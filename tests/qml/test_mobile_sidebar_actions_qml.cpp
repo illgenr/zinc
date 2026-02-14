@@ -23,16 +23,24 @@ bool containsRegex(const QString& text, const QRegularExpression& re) {
 TEST_CASE("QML: Mobile sidebar actions are consolidated", "[qml][sidebar]") {
     const auto actions = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/MobileSidebarActions.qml"));
     REQUIRE(!actions.isEmpty());
-    REQUIRE(actions.contains(QStringLiteral("GridLayout {")));
-    REQUIRE(containsRegex(actions, QRegularExpression(QStringLiteral(R"(columns:\s*2)"))));
+    REQUIRE(actions.contains(QStringLiteral("mobileRowTop")));
+    REQUIRE(actions.contains(QStringLiteral("mobileRowBottom")));
     REQUIRE(actions.contains(QStringLiteral("mobileNewPageButton")));
     REQUIRE(actions.contains(QStringLiteral("mobileFindButton")));
     REQUIRE(actions.contains(QStringLiteral("mobileNewNotebookButton")));
     REQUIRE(actions.contains(QStringLiteral("mobileSortButton")));
+    REQUIRE(actions.contains(QStringLiteral("mobileCollapseButton")));
+    REQUIRE(actions.contains(QStringLiteral("mobileSortCollapseGroup")));
+    REQUIRE(actions.contains(QStringLiteral("signal collapseRequested")));
+    REQUIRE(actions.contains(QStringLiteral("ToolTip.text: \"Collapse actions\"")));
+    REQUIRE(actions.contains(QStringLiteral("ToolTip.text: \"Expand actions\"")));
 
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
     REQUIRE(main.contains(QStringLiteral("MobileSidebarActions {")));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(property bool mobileSidebarActionsCollapsed:\s*false)"))));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(collapsed:\s*mobileSidebarActionsCollapsed)"))));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(onCollapseRequested:\s*mobileSidebarActionsCollapsed\s*=\s*!mobileSidebarActionsCollapsed)"))));
 
     // Mobile pageTree should hide its own top controls to avoid duplicating the actions.
     const auto marker = QStringLiteral("objectName: \"mobilePageTree\"");
@@ -42,4 +50,3 @@ TEST_CASE("QML: Mobile sidebar actions are consolidated", "[qml][sidebar]") {
     REQUIRE(containsRegex(local, QRegularExpression(QStringLiteral(R"(showNewNotebookButton:\s*false)"))));
     REQUIRE(containsRegex(local, QRegularExpression(QStringLiteral(R"(showSortButton:\s*false)"))));
 }
-

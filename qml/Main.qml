@@ -19,6 +19,8 @@ ApplicationWindow {
     
     property var currentPage: null
     property bool sidebarCollapsed: false
+    property bool sidebarActionsCollapsed: false
+    property bool mobileSidebarActionsCollapsed: false
     property var mobilePagesList: []  // Reactive list for mobile
     property bool startupPageAppliedDesktop: false
     property bool startupPageAppliedMobile: false
@@ -217,6 +219,7 @@ ApplicationWindow {
                 MobileSidebarActions {
                     Layout.fillWidth: true
                     Layout.margins: ThemeManager.spacingSmall
+                    collapsed: mobileSidebarActionsCollapsed
                     sortMode: mobilePageTree.sortMode
                     canCreate: root.databaseActive
 
@@ -224,6 +227,7 @@ ApplicationWindow {
                     onFindRequested: searchDialog.open()
                     onNewNotebookRequested: pageTree.beginNewNotebook()
                     onSortModeRequested: function(mode) { mobilePageTree.sortMode = mode }
+                    onCollapseRequested: mobileSidebarActionsCollapsed = !mobileSidebarActionsCollapsed
                 }
 
                 // Notes list
@@ -586,11 +590,45 @@ ApplicationWindow {
 
 	                        onClicked: sidebarCollapsed = !sidebarCollapsed
 	                    }
+
+	                    ToolButton {
+	                        objectName: "sidebarActionsToggleButton"
+	                        width: 24
+	                        height: 24
+	                        visible: !sidebarCollapsed
+
+	                        contentItem: Text {
+	                            text: sidebarActionsCollapsed ? "▾" : "▴"
+	                            color: ThemeManager.textSecondary
+	                            font.pixelSize: ThemeManager.fontSizeSmall
+	                            horizontalAlignment: Text.AlignHCenter
+	                            verticalAlignment: Text.AlignVCenter
+	                        }
+
+	                        background: Rectangle {
+	                            radius: ThemeManager.radiusSmall
+	                            color: parent.hovered ? ThemeManager.surfaceHover : "transparent"
+	                        }
+
+	                        ToolTip.visible: hovered
+	                        ToolTip.text: sidebarActionsCollapsed
+	                            ? "Expand actions"
+	                            : "Collapse actions"
+
+	                        Accessible.name: sidebarActionsCollapsed
+	                            ? "Expand actions"
+	                            : "Collapse actions"
+
+	                        onClicked: sidebarActionsCollapsed = !sidebarActionsCollapsed
+	                    }
                 }
                 
                 DesktopSidebarActions {
                     Layout.fillWidth: true
-                    collapsed: sidebarCollapsed
+                    Layout.preferredHeight: visible ? implicitHeight : 0
+                    Layout.maximumHeight: Layout.preferredHeight
+                    visible: !sidebarActionsCollapsed
+                    collapsed: sidebarActionsCollapsed
                     sortMode: pageTree.sortMode
                     canCreate: root.databaseActive
 

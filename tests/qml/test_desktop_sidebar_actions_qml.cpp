@@ -23,18 +23,23 @@ bool containsRegex(const QString& text, const QRegularExpression& re) {
 TEST_CASE("QML: Desktop sidebar actions are grouped and responsive", "[qml][sidebar]") {
     const auto actions = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/DesktopSidebarActions.qml"));
     REQUIRE(!actions.isEmpty());
-    REQUIRE(actions.contains(QStringLiteral("Flow {")));
-    REQUIRE(actions.contains(QStringLiteral("twoColumns")));
-    REQUIRE(actions.contains(QStringLiteral("primaryButtonWidth")));
-    REQUIRE(actions.contains(QStringLiteral("secondaryButtonWidth")));
+    REQUIRE(actions.contains(QStringLiteral("desktopRowTop")));
+    REQUIRE(actions.contains(QStringLiteral("desktopRowBottom")));
     REQUIRE(actions.contains(QStringLiteral("desktopNewPageButton")));
     REQUIRE(actions.contains(QStringLiteral("desktopFindButton")));
     REQUIRE(actions.contains(QStringLiteral("desktopNewNotebookButton")));
     REQUIRE(actions.contains(QStringLiteral("desktopSortButton")));
+    REQUIRE(actions.contains(QStringLiteral("desktopSortCollapseGroup")));
+    REQUIRE(!actions.contains(QStringLiteral("desktopCollapseButton")));
+    REQUIRE(!actions.contains(QStringLiteral("signal collapseRequested")));
 
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
     REQUIRE(main.contains(QStringLiteral("DesktopSidebarActions {")));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(property bool sidebarActionsCollapsed:\s*false)"))));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(collapsed:\s*sidebarActionsCollapsed)"))));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"sidebarActionsToggleButton\"")));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(onClicked:\s*sidebarActionsCollapsed\s*=\s*!sidebarActionsCollapsed)"))));
 
     // Desktop pageTree should hide its own top controls to avoid duplicating the actions.
     const auto pageTreeMarker = QStringLiteral("objectName: \"pageTree\"");

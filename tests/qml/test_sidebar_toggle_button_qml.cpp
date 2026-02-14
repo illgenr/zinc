@@ -35,5 +35,9 @@ TEST_CASE("QML: Desktop sidebar toggle button collapses left panel", "[qml][side
     REQUIRE(containsRegex(
         local,
         QRegularExpression(QStringLiteral(R"(text:\s*sidebarCollapsed\s*\?\s*"⟩"\s*:\s*"⟨")"))));
+    REQUIRE(contents.contains(QStringLiteral("objectName: \"sidebarActionsToggleButton\"")));
+    REQUIRE(containsRegex(
+        contents,
+        QRegularExpression(QStringLiteral(R"(onClicked:\s*sidebarActionsCollapsed\s*=\s*!sidebarActionsCollapsed)"))));
     REQUIRE(!local.contains(QStringLiteral("newNotebookDialog.open")));
 }
