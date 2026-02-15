@@ -50,9 +50,10 @@ Item {
     property string _pendingDeleteNotebookTitle: ""
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
-
+    property string _lastTreeSnapshotKey: ""
     onSortModeChanged: {
         if (!root._componentReady) return
+        root._lastTreeSnapshotKey = ""
         loadPagesFromStorage()
         pagesChanged()
     }
@@ -155,29 +156,15 @@ Item {
     }
 
     Timer {
-        id: dragAutoScrollTimer
-        interval: 16
-        repeat: true
-        running: root._dragActive
-        onTriggered: {
-            if (!pageList) return
-            const localY = root._dragY - pageList.contentY
-            const threshold = 56
-            const step = 18
-            if (localY < threshold) {
-                pageList.contentY = Math.max(0, pageList.contentY - step)
-            } else if (localY > pageList.height - threshold) {
-                const maxY = Math.max(0, pageList.contentHeight - pageList.height)
-                pageList.contentY = Math.min(maxY, pageList.contentY + step)
-            }
-        }
-    }
-
-    Timer {
         id: typeaheadTimer
         interval: root.typeaheadTimeoutMs
         repeat: false
         onTriggered: root._typeaheadBuffer = ""
+    }
+
+    HoverHandler {
+        id: pageTreeHoverHandler
+        acceptedDevices: PointerDevice.Mouse
     }
 
     function movePageTo(parentKind, targetPageId, targetNotebookId, draggedPageId) {
@@ -465,21 +452,13 @@ Item {
         }
         const target = pageStepIndex(from, direction)
         if (target < 0 || target === from) return false
-        const selected = selectIndex(target)
-        if (selected) {
-            pageList.positionViewAtIndex(target, ListView.Visible)
-        }
-        return selected
+        return selectIndex(target)
     }
 
     function navigateToBoundary(direction) {
         const target = direction < 0 ? nextVisiblePageIndex(-1) : previousVisiblePageIndex(pageModel.count)
         if (target < 0) return false
-        const selected = selectIndex(target)
-        if (selected) {
-            pageList.positionViewAtIndex(target, ListView.Visible)
-        }
-        return selected
+        return selectIndex(target)
     }
 
     function focusTree() {
@@ -709,13 +688,7 @@ Item {
 
         if (matches.length === 0) return ""
         if (matches.length > 1) return " (" + matches.length + " cursors)"
-
-        const one = matches[0]
-        const block = one.blockIndex === undefined ? -1 : one.blockIndex
-        const pos = one.cursorPos === undefined ? -1 : one.cursorPos
-        if (block >= 0 && pos >= 0) return " (cursor " + (block + 1) + ":" + (pos + 1) + ")"
-        if (block >= 0) return " (cursor " + (block + 1) + ")"
-        return ""
+        return " (cursor)"
     }
 
     function remoteTitlePreviewForPage(pageId) {
@@ -781,40 +754,75 @@ Item {
         DataStore.saveAllPages(pages)
     }
 
-    function clampPageListContentY(y) {
-        if (!pageList) return 0
-        const maxY = Math.max(0, pageList.contentHeight - pageList.height)
-        return Math.max(0, Math.min(y, maxY))
+    function treeSnapshotKey(pages, notebooks, includeSortTimestamps) {
+        const pageTokens = []
+        for (let i = 0; i < pages.length; i++) {
+            const p = pages[i] || {}
+            const parts = [
+                p.pageId || "",
+                p.notebookId || "",
+                p.parentId || "",
+                p.title || "",
+                String(p.sortOrder || 0)
+            ]
+            if (includeSortTimestamps) {
+                parts.push(p.updatedAt || "")
+                parts.push(p.createdAt || "")
+            }
+            pageTokens.push(parts.join("\u001f"))
+        }
+        pageTokens.sort()
+
+        const notebookTokens = []
+        for (let i = 0; i < notebooks.length; i++) {
+            const n = notebooks[i] || {}
+            const parts = [
+                n.notebookId || "",
+                n.name || ""
+            ]
+            if (includeSortTimestamps) {
+                parts.push(n.updatedAt || "")
+                parts.push(n.createdAt || "")
+            }
+            notebookTokens.push(parts.join("\u001f"))
+        }
+        notebookTokens.sort()
+
+        return pageTokens.join("\u001e") + "\u001d" + notebookTokens.join("\u001e")
     }
     
     function loadPagesFromStorage() {
         if (!DataStore || DataStore.schemaVersion < 0) {
             cancelInlineEdit()
             root.selectedPageId = ""
+            root._lastTreeSnapshotKey = ""
             pageModel.clear()
             return false
         }
         try {
-            const previousContentY = pageList ? pageList.contentY : 0
             const selectedPageId = root.selectedPageId || ""
+            const preserveKeyboardCurrent = pageList && pageList.activeFocus
+            let selectedIndex = -1
+            if (pageList && !preserveKeyboardCurrent) {
+                pageList.currentIndex = -1
+            }
             let pages = DataStore ? DataStore.getAllPages() : []
             let notebooks = (DataStore && DataStore.getAllNotebooks) ? DataStore.getAllNotebooks() : []
-            rebuildModel(pages || [], notebooks || [])
-
-            if (selectedPageId !== "") {
-                const selectedIndex = indexOfPageId(selectedPageId)
-                if (selectedIndex >= 0) {
-                    pageList.currentIndex = selectedIndex
-                }
-            } else {
-                syncCurrentIndexToSelection()
+            const includeSortTimestamps = preserveKeyboardCurrent && (root.sortMode === "updatedAt" || root.sortMode === "createdAt")
+            const snapshotKey = root.treeSnapshotKey(pages || [], notebooks || [], includeSortTimestamps)
+            if (snapshotKey !== root._lastTreeSnapshotKey) {
+                rebuildModel(pages || [], notebooks || [])
+                root._lastTreeSnapshotKey = snapshotKey
             }
 
-            const restoreY = previousContentY
-            Qt.callLater(() => {
-                if (!pageList) return
-                pageList.contentY = clampPageListContentY(restoreY)
-            })
+            if (selectedPageId !== "") {
+                selectedIndex = indexOfPageId(selectedPageId)
+                if (selectedIndex >= 0 && preserveKeyboardCurrent && pageList.currentIndex < 0) {
+                    pageList.currentIndex = selectedIndex
+                }
+            } else if (preserveKeyboardCurrent) {
+                syncCurrentIndexToSelection()
+            }
 
             const hasAny = (pages && pages.length > 0) || (notebooks && notebooks.length > 0)
             if (!hasAny) {
@@ -1341,6 +1349,15 @@ Item {
             model: pageModel
             clip: true
             spacing: 0
+
+            ScrollBar.vertical: ScrollBar {
+                id: pageListScrollBar
+                policy: ScrollBar.AsNeeded
+                active: pageTreeHoverHandler.hovered || pageList.moving || pageList.flicking
+                visible: active
+                opacity: active ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 120 } }
+            }
 
             DropArea {
                 anchors.fill: parent

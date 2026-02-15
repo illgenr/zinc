@@ -34,8 +34,25 @@ TEST_CASE("QML: PageTree supports remote cursor title suffix", "[qml][cursor][sy
 TEST_CASE("QML: PageTree preserves scroll position when reloading pages", "[qml][pagetree]") {
     const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
     REQUIRE(!pageTreeQml.isEmpty());
-    REQUIRE(pageTreeQml.contains(QStringLiteral("function clampPageListContentY(y)")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("const previousContentY = pageList ? pageList.contentY : 0")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("Qt.callLater(() => {")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("pageList.contentY = clampPageListContentY(restoreY)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("const preserveKeyboardCurrent = pageList && pageList.activeFocus")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("if (pageList && !preserveKeyboardCurrent) {")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("pageList.currentIndex = -1")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("const snapshotKey = root.treeSnapshotKey(")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("if (snapshotKey !== root._lastTreeSnapshotKey) {")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("ScrollBar.vertical: ScrollBar {")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("active: pageTreeHoverHandler.hovered || pageList.moving || pageList.flicking")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("HoverHandler {")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("id: pageTreeHoverHandler")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("function clampPageListContentY(y)")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("positionViewAtIndex(")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("dragAutoScrollTimer")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("pageList.contentY =")));
+}
+
+TEST_CASE("QML: PageTree keeps cursor suffix stable", "[qml][pagetree][cursor]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+    REQUIRE(pageTreeQml.contains(QStringLiteral("if (matches.length > 1) return \" (\" + matches.length + \" cursors)\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("return \" (cursor)\"")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("return \" (cursor \" + (block + 1) + \":\" + (pos + 1) + \")\"")));
 }
