@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 import zinc
 import Zinc 1.0
 import "components"
@@ -56,8 +57,147 @@ ApplicationWindow {
     
     // Detect mobile (Android) vs desktop
     readonly property bool isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios" || width < 600
+    readonly property bool isMobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
     readonly property bool syncDisabled: Qt.application.arguments.indexOf("--no-sync") !== -1
     readonly property bool databaseActive: DataStore && DataStore.schemaVersion >= 0
+    readonly property bool windowPositionPersistenceEnabled: Qt.application.name !== "zinc_qml_tests"
+    readonly property bool debugWindowGeometry: Qt.application.arguments.indexOf("--debug-window-geometry") !== -1
+    readonly property string windowPlatformPlugin: (Qt.platform && Qt.platform.pluginName) ? Qt.platform.pluginName : ""
+    property bool windowGeometryPersistenceStarted: false
+    property bool windowGeometryRestoreInProgress: false
+
+    Settings {
+        id: windowPositionSettings
+        category: "WindowGeometry"
+    }
+
+    function canPersistWindowGeometry() {
+        const enabled = !root.isMobilePlatform
+                && root.windowPositionPersistenceEnabled
+                && GeneralPreferences.rememberWindowPositionOnStartup
+        if (root.debugWindowGeometry) {
+            console.log("WINDOW_GEOMETRY: canPersist=", enabled,
+                        "isMobile=", root.isMobile,
+                        "isMobilePlatform=", root.isMobilePlatform,
+                        "plugin=", root.windowPlatformPlugin,
+                        "prefsEnabled=", GeneralPreferences.rememberWindowPositionOnStartup,
+                        "testsEnabled=", root.windowPositionPersistenceEnabled)
+        }
+        return enabled
+    }
+
+    function canPersistWindowPosition() {
+        if (!root.canPersistWindowGeometry()) return false
+        if (root.windowPlatformPlugin.indexOf("wayland") !== -1) return false
+        return true
+    }
+
+    function restoreWindowGeometry() {
+        root.windowGeometryPersistenceStarted = true
+        if (!root.canPersistWindowGeometry()) {
+            if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: restore skipped")
+            return
+        }
+
+        root.windowGeometryRestoreInProgress = true
+        const rawX = windowPositionSettings.value("x", NaN)
+        const rawY = windowPositionSettings.value("y", NaN)
+        const rawWidth = windowPositionSettings.value("width", NaN)
+        const rawHeight = windowPositionSettings.value("height", NaN)
+        const savedX = Number(rawX)
+        const savedY = Number(rawY)
+        const savedWidth = Number(rawWidth)
+        const savedHeight = Number(rawHeight)
+        if (root.debugWindowGeometry) {
+            console.log("WINDOW_GEOMETRY: restore read rawX=", rawX, "type=", typeof rawX,
+                        "rawY=", rawY, "type=", typeof rawY,
+                        "rawW=", rawWidth, "type=", typeof rawWidth,
+                        "rawH=", rawHeight, "type=", typeof rawHeight)
+            console.log("WINDOW_GEOMETRY: restore numeric x=", savedX,
+                        "y=", savedY, "w=", savedWidth, "h=", savedHeight)
+        }
+
+        Qt.callLater(function() {
+            if (root.canPersistWindowPosition()) {
+                if (isFinite(savedX)) root.x = savedX
+                if (isFinite(savedY)) root.y = savedY
+            } else if (root.debugWindowGeometry) {
+                console.log("WINDOW_GEOMETRY: restore position skipped for platform plugin=", root.windowPlatformPlugin)
+            }
+            if (isFinite(savedWidth)) root.width = Math.max(root.minimumWidth, savedWidth)
+            if (isFinite(savedHeight)) root.height = Math.max(root.minimumHeight, savedHeight)
+            if (root.debugWindowGeometry) {
+                console.log("WINDOW_GEOMETRY: restore applied x=", root.x,
+                            "y=", root.y,
+                            "w=", root.width,
+                            "h=", root.height)
+            }
+            windowGeometryRestoreTimer.restart()
+        })
+    }
+
+    function logWindowGeometryStartupState() {
+        console.log("WINDOW_GEOMETRY: startup",
+                    "debug=", root.debugWindowGeometry,
+                    "isMobile=", root.isMobile,
+                    "rememberPref=", GeneralPreferences.rememberWindowPositionOnStartup,
+                    "testsEnabled=", root.windowPositionPersistenceEnabled,
+                    "args=", Qt.application.arguments.join(" "))
+    }
+
+    function persistWindowGeometry() {
+        if (!root.canPersistWindowGeometry()) {
+            if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: persist skipped (disabled)")
+            return
+        }
+        if (!root.windowGeometryPersistenceStarted) {
+            if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: persist skipped (startup not initialized)")
+            return
+        }
+        if (root.windowGeometryRestoreInProgress) {
+            if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: persist skipped (restore in progress)")
+            return
+        }
+        if (!root.visible) {
+            if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: persist skipped (not visible)")
+            return
+        }
+        if (root.debugWindowGeometry) {
+            console.log("WINDOW_GEOMETRY: persist write x=", root.x,
+                        "y=", root.y,
+                        "w=", root.width,
+                        "h=", root.height)
+        }
+        if (root.canPersistWindowPosition()) {
+            windowPositionSettings.setValue("x", root.x)
+            windowPositionSettings.setValue("y", root.y)
+        } else if (root.debugWindowGeometry) {
+            console.log("WINDOW_GEOMETRY: persist position skipped for platform plugin=", root.windowPlatformPlugin)
+        }
+        windowPositionSettings.setValue("width", root.width)
+        windowPositionSettings.setValue("height", root.height)
+    }
+
+    onXChanged: root.persistWindowGeometry()
+    onYChanged: root.persistWindowGeometry()
+    onWidthChanged: root.persistWindowGeometry()
+    onHeightChanged: root.persistWindowGeometry()
+
+    Timer {
+        id: windowGeometryRestoreTimer
+        interval: 250
+        repeat: false
+        onTriggered: {
+            root.windowGeometryRestoreInProgress = false
+            if (root.debugWindowGeometry) {
+                console.log("WINDOW_GEOMETRY: restore settled x=", root.x,
+                            "y=", root.y,
+                            "w=", root.width,
+                            "h=", root.height)
+            }
+            root.persistWindowGeometry()
+        }
+    }
 
     Connections {
         target: DataStore
@@ -1375,6 +1515,8 @@ ApplicationWindow {
     
     // Initial page (desktop only)
     Component.onCompleted: {
+        root.logWindowGeometryStartupState()
+        root.restoreWindowGeometry()
         if (DataStore) {
             DataStore.initialize()
         }
@@ -1396,6 +1538,19 @@ ApplicationWindow {
             Qt.callLater(root.applyStartupPageMobile)
         }
         Qt.callLater(root.enqueueOutstandingConflicts)
+    }
+
+    Connections {
+        target: GeneralPreferences
+
+        function onRememberWindowPositionOnStartupChanged() {
+            if (root.debugWindowGeometry) {
+                console.log("WINDOW_GEOMETRY: preference changed rememberWindowPositionOnStartup=",
+                            GeneralPreferences.rememberWindowPositionOnStartup)
+            }
+            if (!GeneralPreferences.rememberWindowPositionOnStartup) return
+            root.persistWindowGeometry()
+        }
     }
 
     Timer {
@@ -2162,6 +2317,10 @@ ApplicationWindow {
         if (isMobile && mobileStack.depth > 1) {
             close.accepted = false
             mobileStack.pop()
+            return
         }
+        if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: closing -> flush settings")
+        root.persistWindowGeometry()
+        windowPositionSettings.sync()
     }
 }

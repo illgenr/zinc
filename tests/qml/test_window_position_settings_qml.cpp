@@ -1,0 +1,60 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <QDir>
+#include <QFile>
+#include <QString>
+#include <QStringList>
+
+namespace {
+
+QString readAllText(const QStringList& candidatePaths) {
+    for (const auto& path : candidatePaths) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            continue;
+        }
+        const auto text = QString::fromUtf8(file.readAll());
+        if (!text.isEmpty()) {
+            return text;
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("QML: General settings exposes remember-window-position toggle", "[qml][settings][window]") {
+    const auto pageContents = readAllText({
+        QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"),
+        QDir::cleanPath(QDir::currentPath() + QStringLiteral("/../qml/dialogs/settings/GeneralSettingsPage.qml"))
+    });
+    REQUIRE(!pageContents.isEmpty());
+
+    REQUIRE(pageContents.contains(QStringLiteral("Remember window position")));
+    REQUIRE(pageContents.contains(QStringLiteral("rememberWindowPositionOnStartup")));
+}
+
+TEST_CASE("QML: General preferences stores remember-window-position setting", "[qml][settings][window]") {
+    const auto prefsContents = readAllText({
+        QStringLiteral(":/qt/qml/zinc/qml/preferences/GeneralPreferences.qml"),
+        QDir::cleanPath(QDir::currentPath() + QStringLiteral("/../qml/preferences/GeneralPreferences.qml"))
+    });
+    REQUIRE(!prefsContents.isEmpty());
+
+    REQUIRE(prefsContents.contains(QStringLiteral("property bool rememberWindowPositionOnStartup")));
+    REQUIRE(prefsContents.contains(QStringLiteral("onRememberWindowPositionOnStartupChanged")));
+}
+
+TEST_CASE("QML: Main window persistence is gated by general remember-window-position setting", "[qml][settings][window]") {
+    const auto mainContents = readAllText({
+        QStringLiteral(":/qt/qml/zinc/qml/Main.qml"),
+        QDir::cleanPath(QDir::currentPath() + QStringLiteral("/../qml/Main.qml"))
+    });
+    REQUIRE(!mainContents.isEmpty());
+
+    REQUIRE(mainContents.contains(QStringLiteral("id: windowPositionSettings")));
+    REQUIRE(mainContents.contains(QStringLiteral("GeneralPreferences.rememberWindowPositionOnStartup")));
+    REQUIRE(mainContents.contains(QStringLiteral("category: \"WindowGeometry\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("setValue(\"width\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("setValue(\"height\"")));
+}

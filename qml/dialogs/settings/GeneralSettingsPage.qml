@@ -95,6 +95,16 @@ SettingsPage {
                 onToggled: GeneralPreferences.jumpToNewPageOnCreate = checked
             }
         }
+
+        SettingsRow {
+            label: "Remember window position"
+
+            SettingsSwitch {
+                id: rememberWindowPositionSwitch
+                checked: GeneralPreferences.rememberWindowPositionOnStartup
+                onToggled: GeneralPreferences.rememberWindowPositionOnStartup = checked
+            }
+        }
     }
 
     SettingsSection {

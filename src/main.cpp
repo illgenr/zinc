@@ -117,6 +117,11 @@ int main(int argc, char *argv[])
         QStringLiteral("Enable sync UI debug logging (also sets ZINC_DEBUG_SYNC_UI=1)."));
     parser.addOption(debugSyncUiOption);
 
+    const QCommandLineOption debugWindowGeometryOption(
+        QStringList{QStringLiteral("debug-window-geometry")},
+        QStringLiteral("Enable window geometry debug logging (also sets ZINC_DEBUG_WINDOW_GEOMETRY=1)."));
+    parser.addOption(debugWindowGeometryOption);
+
     parser.addPositionalArgument(QStringLiteral("command"),
                                  QStringLiteral("Command to run (e.g. 'list')."));
     parser.process(app);
@@ -129,6 +134,7 @@ int main(int argc, char *argv[])
     const bool debugSync = parser.isSet(debugSyncOption);
     const bool debugSearchUi = parser.isSet(debugSearchUiOption);
     const bool debugSyncUi = parser.isSet(debugSyncUiOption);
+    const bool debugWindowGeometry = parser.isSet(debugWindowGeometryOption);
 
     if (debugAttachments) {
         qputenv("ZINC_DEBUG_ATTACHMENTS", "1");
@@ -142,6 +148,9 @@ int main(int argc, char *argv[])
     }
     if (debugSyncUi) {
         qputenv("ZINC_DEBUG_SYNC_UI", "1");
+    }
+    if (debugWindowGeometry) {
+        qputenv("ZINC_DEBUG_WINDOW_GEOMETRY", "1");
     }
 
     const auto positional = parser.positionalArguments();
