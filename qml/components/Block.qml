@@ -301,6 +301,27 @@ Item {
         acceptedButtons: Qt.NoButton
     }
 
+    MouseArea {
+        id: multiSelectContextMenuMouse
+        anchors.fill: parent
+        acceptedButtons: Qt.RightButton
+        z: 10
+
+        onPressed: function(mouse) {
+            if (!root.editor || !root.rangeSelected || !root.editor.hasCrossBlockSelection) {
+                mouse.accepted = false
+                return
+            }
+            const p = multiSelectContextMenuMouse.mapToItem(root.editor, mouse.x, mouse.y)
+            if (root.editor.openCrossBlockContextMenuAt) {
+                root.editor.openCrossBlockContextMenuAt(p.x, p.y)
+                mouse.accepted = true
+                return
+            }
+            mouse.accepted = false
+        }
+    }
+
     Connections {
         target: root.textControl
         enabled: root.textControl !== null

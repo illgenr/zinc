@@ -436,6 +436,71 @@ FocusScope {
         Clipboard.setText(MarkdownBlocks.serialize(selectedBlocksForMarkdown()))
     }
 
+    function deleteCrossBlockSelection() {
+        if (!hasCrossBlockSelection) return false
+
+        finalizeTypingMacro()
+        const firstBlock = selectionStartBlockIndex
+        const lastBlock = selectionEndBlockIndex
+        if (firstBlock < 0 || lastBlock < firstBlock) return false
+
+        const before = currentFocusSnapshot()
+        blockModel.beginUndoMacro("Delete")
+        let ended = false
+        try {
+            for (let i = lastBlock; i >= firstBlock; i--) {
+                blockModel.remove(i)
+            }
+            if (blockModel.count === 0) {
+                blockModel.append({
+                    blockId: generateUuid(),
+                    blockType: "paragraph",
+                    content: "",
+                    depth: 0,
+                    checked: false,
+                    collapsed: false,
+                    language: "",
+                    headingLevel: 0
+                })
+            }
+            blockModel.endUndoMacro()
+            ended = true
+        } finally {
+            if (!ended) blockModel.endUndoMacro()
+        }
+
+        const undoIndex = blockModel.undoIndex ? blockModel.undoIndex() : -1
+        const nextIndex = Math.max(0, Math.min(firstBlock, blockModel.count - 1))
+        cursorUndoStack.push({
+            kind: "Delete",
+            undoIndexAfter: undoIndex,
+            beforeIndex: before.index,
+            beforePos: before.pos,
+            afterIndex: nextIndex,
+            afterPos: 0
+        })
+        cursorRedoStack = []
+
+        scheduleAutosave()
+        clearCrossBlockSelection()
+        focusTimer.targetIndex = nextIndex
+        focusTimer.targetCursorPos = 0
+        focusTimer.attemptsRemaining = 10
+        focusTimer.start()
+        return true
+    }
+
+    function cutCrossBlockSelectionToClipboard() {
+        if (!hasCrossBlockSelection) return false
+        copyCrossBlockSelectionToClipboard()
+        return deleteCrossBlockSelection()
+    }
+
+    function openCrossBlockContextMenuAt(editorX, editorY) {
+        if (!hasCrossBlockSelection) return
+        multiBlockContextMenu.popup(editorX, editorY)
+    }
+
     function pasteFromClipboard(atIndex) {
         if (pasteBlocksFromClipboard(atIndex)) {
             return true
@@ -1251,6 +1316,11 @@ FocusScope {
             pageNavigate(-1)
             return true
         }
+        if (event.key === Qt.Key_Delete && hasCrossBlockSelection) {
+            event.accepted = true
+            deleteCrossBlockSelection()
+            return true
+        }
         return false
     }
 
@@ -1842,6 +1912,31 @@ FocusScope {
             } else if (root.reorderDragging) {
                 root.updateReorderBlockByEditorY(root.lastReorderPoint.y)
             }
+        }
+    }
+
+    Menu {
+        id: multiBlockContextMenu
+        objectName: "multiBlockContextMenu"
+
+        MenuItem {
+            text: "Cut"
+            enabled: root.hasCrossBlockSelection
+            onTriggered: root.cutCrossBlockSelectionToClipboard()
+        }
+
+        MenuItem {
+            text: "Copy"
+            enabled: root.hasCrossBlockSelection
+            onTriggered: root.copyCrossBlockSelectionToClipboard()
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: "Delete"
+            enabled: root.hasCrossBlockSelection
+            onTriggered: root.deleteCrossBlockSelection()
         }
     }
     
