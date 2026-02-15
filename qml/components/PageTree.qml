@@ -1353,10 +1353,13 @@ Item {
             ScrollBar.vertical: ScrollBar {
                 id: pageListScrollBar
                 policy: ScrollBar.AsNeeded
-                active: pageTreeHoverHandler.hovered || pageList.moving || pageList.flicking
+                hoverEnabled: true
+                active: pageTreeHoverHandler.hovered || pageList.moving || pageList.flicking || hovered || pressed
                 visible: active
                 opacity: active ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 120 } }
+                Behavior on opacity { NumberAnimation { duration: 1000 } }
+
+                rightPadding: scrollbar.implicitWidth
             }
 
             DropArea {
