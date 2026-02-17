@@ -54,5 +54,8 @@ CMakeCache.txt
 # Test artifacts
 /Testing
 
+# Test Data
+/testData/*
+
 # Cursor plans
 .plan*

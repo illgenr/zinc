@@ -3,11 +3,13 @@
 #include <QDateTime>
 #include <QTimeZone>
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QPointer>
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QStandardPaths>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -483,7 +485,299 @@ std::optional<QString> extract_embedded_markdown_from_zinc_html(const QString& h
 QString normalize_import_format(const QString& format) {
     const auto f = format.trimmed().toLower();
     if (f.isEmpty() || f == QStringLiteral("auto")) return QStringLiteral("auto");
+    if (f == QStringLiteral("notion")) return QStringLiteral("notion");
     return normalize_export_format(f);
+}
+
+QString strip_notion_export_suffix(const QString& baseName) {
+    auto stem = baseName.trimmed();
+    if (stem.endsWith(QStringLiteral("_all"), Qt::CaseInsensitive)) {
+        stem.chop(4);
+        stem = stem.trimmed();
+    }
+
+    static const QRegularExpression re(
+        QStringLiteral(R"(^(.*?)[\s_-]+([0-9a-fA-F]{32}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$)"));
+    if (const auto m = re.match(stem); m.hasMatch()) {
+        const auto candidate = m.captured(1).trimmed();
+        if (!candidate.isEmpty()) return candidate;
+    }
+    return stem;
+}
+
+bool is_notion_page_extension(const QString& ext) {
+    const auto e = ext.trimmed().toLower();
+    return e == QStringLiteral("md")
+        || e == QStringLiteral("markdown")
+        || e == QStringLiteral("html")
+        || e == QStringLiteral("htm")
+        || e == QStringLiteral("csv");
+}
+
+bool is_notion_attachment_extension(const QString& ext) {
+    const auto e = ext.trimmed().toLower();
+    return e == QStringLiteral("png")
+        || e == QStringLiteral("jpg")
+        || e == QStringLiteral("jpeg")
+        || e == QStringLiteral("webp")
+        || e == QStringLiteral("gif")
+        || e == QStringLiteral("bmp")
+        || e == QStringLiteral("svg");
+}
+
+QString notion_workspace_name_from_index_html(const QString& rootPath) {
+    QFile f(QDir(rootPath).filePath(QStringLiteral("index.html")));
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+    const auto html = QString::fromUtf8(f.readAll());
+    static const QRegularExpression re(QStringLiteral(R"(Workspace name:\s*([^<\r\n]+))"));
+    if (const auto m = re.match(html); m.hasMatch()) {
+        return m.captured(1).trimmed();
+    }
+    return {};
+}
+
+QString notion_normalize_relative_path(const QString& rel) {
+    auto out = QDir::cleanPath(rel);
+    out.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (out.startsWith(QStringLiteral("./"))) out.remove(0, 2);
+    if (out == QStringLiteral(".")) return {};
+    return out;
+}
+
+QString notion_resolve_relative_target(const QString& sourceDirRel, const QString& rawTarget) {
+    auto t = rawTarget.trimmed();
+    if (t.isEmpty()) return {};
+    if (t.startsWith(QLatin1Char('<')) && t.endsWith(QLatin1Char('>')) && t.size() >= 2) {
+        t = t.mid(1, t.size() - 2);
+    }
+    const auto hashIndex = t.indexOf(QLatin1Char('#'));
+    if (hashIndex >= 0) t = t.left(hashIndex);
+    const auto queryIndex = t.indexOf(QLatin1Char('?'));
+    if (queryIndex >= 0) t = t.left(queryIndex);
+    if (t.isEmpty()) return {};
+
+    if (t.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive) ||
+        t.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive) ||
+        t.startsWith(QStringLiteral("mailto:"), Qt::CaseInsensitive) ||
+        t.startsWith(QStringLiteral("zinc://"), Qt::CaseInsensitive) ||
+        t.startsWith(QStringLiteral("image://"), Qt::CaseInsensitive) ||
+        t.startsWith(QStringLiteral("data:"), Qt::CaseInsensitive)) {
+        return {};
+    }
+
+    const auto decoded = QUrl::fromPercentEncoding(t.toUtf8());
+    if (decoded.isEmpty()) return {};
+
+    QString combined;
+    if (decoded.startsWith(QLatin1Char('/'))) {
+        combined = decoded.mid(1);
+    } else {
+        combined = sourceDirRel.isEmpty() ? decoded : QDir(sourceDirRel).filePath(decoded);
+    }
+    const auto normalized = notion_normalize_relative_path(combined);
+    if (normalized.isEmpty() || normalized == QStringLiteral("..") || normalized.startsWith(QStringLiteral("../"))) {
+        return {};
+    }
+    return normalized;
+}
+
+QString notion_rewrite_internal_links(const QString& markdown,
+                                      const QString& sourceDirRel,
+                                      const QHash<QString, QString>& replacementByRelativePath) {
+    if (markdown.isEmpty() || replacementByRelativePath.isEmpty()) return markdown;
+
+    QString out;
+    out.reserve(markdown.size());
+    int cursor = 0;
+
+    static const QRegularExpression mdLinkRe(QStringLiteral(R"((!?\[[^\]]*\]\()([^)]+)(\)))"));
+    auto mdIt = mdLinkRe.globalMatch(markdown);
+    while (mdIt.hasNext()) {
+        const auto m = mdIt.next();
+        const auto target = m.captured(2);
+
+        auto pathPart = target;
+        auto suffix = QString{};
+        const auto space = target.indexOf(QLatin1Char(' '));
+        if (space >= 0) {
+            pathPart = target.left(space);
+            suffix = target.mid(space);
+        }
+
+        const auto resolved = notion_resolve_relative_target(sourceDirRel, pathPart);
+        const auto replacement = replacementByRelativePath.value(resolved);
+        if (replacement.isEmpty()) continue;
+
+        out += markdown.mid(cursor, m.capturedStart(0) - cursor);
+        out += m.captured(1);
+        out += replacement + suffix;
+        out += m.captured(3);
+        cursor = m.capturedEnd(0);
+    }
+    out += markdown.mid(cursor);
+
+    QString outHtml;
+    outHtml.reserve(out.size());
+    cursor = 0;
+    static const QRegularExpression htmlAttrRe(QStringLiteral(R"(((?:href|src)\s*=\s*")([^"]+)("))"),
+                                               QRegularExpression::CaseInsensitiveOption);
+    auto htmlIt = htmlAttrRe.globalMatch(out);
+    while (htmlIt.hasNext()) {
+        const auto m = htmlIt.next();
+        const auto resolved = notion_resolve_relative_target(sourceDirRel, m.captured(2));
+        const auto replacement = replacementByRelativePath.value(resolved);
+        if (replacement.isEmpty()) continue;
+
+        outHtml += out.mid(cursor, m.capturedStart(0) - cursor);
+        outHtml += m.captured(1);
+        outHtml += replacement;
+        outHtml += m.captured(3);
+        cursor = m.capturedEnd(0);
+    }
+    outHtml += out.mid(cursor);
+
+    return outHtml;
+}
+
+QVector<QStringList> parse_csv_rows(const QString& csvText) {
+    QVector<QStringList> rows;
+    QStringList row;
+    QString field;
+    bool inQuotes = false;
+
+    auto push_field = [&]() {
+        auto normalized = field;
+        if (normalized.endsWith(QLatin1Char('\r'))) normalized.chop(1);
+        row.append(normalized);
+        field.clear();
+    };
+
+    auto push_row = [&]() {
+        push_field();
+        rows.append(row);
+        row.clear();
+    };
+
+    for (int i = 0; i < csvText.size(); ++i) {
+        const auto ch = csvText.at(i);
+        if (inQuotes) {
+            if (ch == QLatin1Char('"')) {
+                const bool escapedQuote = (i + 1 < csvText.size() && csvText.at(i + 1) == QLatin1Char('"'));
+                if (escapedQuote) {
+                    field += QLatin1Char('"');
+                    ++i;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                field += ch;
+            }
+            continue;
+        }
+
+        if (ch == QLatin1Char('"')) {
+            inQuotes = true;
+            continue;
+        }
+        if (ch == QLatin1Char(',')) {
+            push_field();
+            continue;
+        }
+        if (ch == QLatin1Char('\n')) {
+            push_row();
+            continue;
+        }
+        field += ch;
+    }
+
+    if (!field.isEmpty() || !row.isEmpty()) {
+        push_row();
+    }
+    return rows;
+}
+
+QString markdown_escape_table_cell(const QString& cell) {
+    auto out = cell;
+    out.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    out.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    out.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    out.replace(QLatin1Char('|'), QStringLiteral("\\|"));
+    out.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+    return out;
+}
+
+QString notion_csv_to_markdown_table(const QString& csvText) {
+    const auto rows = parse_csv_rows(csvText);
+    if (rows.isEmpty()) return QStringLiteral("|  |\n| --- |\n");
+
+    int cols = 0;
+    for (const auto& row : rows) cols = std::max(cols, static_cast<int>(row.size()));
+    if (cols <= 0) return QStringLiteral("|  |\n| --- |\n");
+
+    auto to_table_line = [&](const QStringList& src) -> QString {
+        QString line = QStringLiteral("|");
+        for (int c = 0; c < cols; ++c) {
+            const auto value = (c < src.size()) ? src.at(c) : QString{};
+            line += QLatin1Char(' ') + markdown_escape_table_cell(value) + QStringLiteral(" |");
+        }
+        return line;
+    };
+
+    QString out;
+    out += to_table_line(rows.front());
+    out += QLatin1Char('\n');
+    out += QLatin1Char('|');
+    for (int c = 0; c < cols; ++c) {
+        out += QStringLiteral(" --- |");
+    }
+    out += QLatin1Char('\n');
+
+    for (int i = 1; i < rows.size(); ++i) {
+        out += to_table_line(rows.at(i));
+        out += QLatin1Char('\n');
+    }
+
+    return out;
+}
+
+QString normalize_parent_id(const QVariant& value);
+QString normalize_title(const QVariant& value);
+
+bool prepare_import_page_upsert_query(QSqlQuery& query) {
+    return query.prepare(R"SQL(
+        INSERT INTO pages (id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            notebook_id = excluded.notebook_id,
+            title = excluded.title,
+            parent_id = excluded.parent_id,
+            content_markdown = excluded.content_markdown,
+            depth = excluded.depth,
+            sort_order = excluded.sort_order,
+            updated_at = excluded.updated_at;
+    )SQL");
+}
+
+bool upsert_import_page(QSqlQuery& query,
+                        const QString& pageId,
+                        const QString& notebookId,
+                        const QString& title,
+                        const QString& parentId,
+                        const QString& contentMarkdown,
+                        int depth,
+                        int sortOrder,
+                        const QString& updatedAt) {
+    query.bindValue(0, pageId);
+    query.bindValue(1, notebookId);
+    query.bindValue(2, normalize_title(title));
+    query.bindValue(3, normalize_parent_id(parentId));
+    query.bindValue(4, contentMarkdown);
+    query.bindValue(5, depth);
+    query.bindValue(6, sortOrder);
+    query.bindValue(7, updatedAt);
+    const bool ok = query.exec();
+    query.finish();
+    return ok;
 }
 
 QString safe_resolve_export_relative_path(const QString& rootPath, const QString& relativePath) {
@@ -4800,6 +5094,240 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         return false;
     }
 
+    if (normalizedFormat == QStringLiteral("notion")) {
+        qInfo() << "DataStore: Notion import started from" << rootPath
+                << "replaceExisting=" << replaceExisting;
+        emit importProgress(QStringLiteral("Scanning Notion export..."));
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+
+        if (replaceExisting) {
+            if (!resetDatabase()) {
+                emit error(QStringLiteral("Import failed: could not reset database"));
+                return false;
+            }
+        }
+
+        const auto now = now_timestamp_utc();
+        const QDir rootDir(rootPath);
+
+        struct NotionEntry {
+            QString absPath;
+            QString relPath;
+            QString dirRelPath;
+            QString extension;
+            QString title;
+            QString pageId;
+        };
+
+        QVector<NotionEntry> entries;
+        QDirIterator filesIt(rootPath, QDir::Files, QDirIterator::Subdirectories);
+        while (filesIt.hasNext()) {
+            const QFileInfo info(filesIt.next());
+            const auto rel = notion_normalize_relative_path(rootDir.relativeFilePath(info.absoluteFilePath()));
+            if (rel.isEmpty()) continue;
+
+            const auto ext = info.suffix().trimmed().toLower();
+            if (!is_notion_page_extension(ext)) continue;
+            if (rel.compare(QStringLiteral("index.html"), Qt::CaseInsensitive) == 0) continue;
+            if (ext == QStringLiteral("csv") &&
+                info.completeBaseName().endsWith(QStringLiteral("_all"), Qt::CaseInsensitive)) {
+                continue;
+            }
+
+            auto title = strip_notion_export_suffix(info.completeBaseName()).trimmed();
+            if (title.isEmpty()) title = info.completeBaseName().trimmed();
+            if (title.isEmpty()) title = QStringLiteral("Untitled");
+
+            const auto dirRel = notion_normalize_relative_path(QFileInfo(rel).path());
+            entries.push_back(NotionEntry{
+                .absPath = info.absoluteFilePath(),
+                .relPath = rel,
+                .dirRelPath = (dirRel == QStringLiteral(".")) ? QString{} : dirRel,
+                .extension = ext,
+                .title = title,
+            });
+        }
+
+        if (entries.isEmpty()) {
+            qWarning() << "DataStore: Notion import found no page-like files in" << rootPath;
+            emit error(QStringLiteral("Import failed: no Notion pages found"));
+            return false;
+        }
+
+        std::sort(entries.begin(), entries.end(), [](const NotionEntry& a, const NotionEntry& b) {
+            return a.relPath.toLower() < b.relPath.toLower();
+        });
+        qInfo() << "DataStore: Notion import discovered" << entries.size() << "page files";
+
+        QSet<QString> existingNotebookNames;
+        {
+            const auto existing = getAllNotebooks();
+            for (const auto& v : existing) {
+                const auto nb = v.toMap();
+                existingNotebookNames.insert(nb.value(QStringLiteral("name")).toString());
+            }
+        }
+
+        const auto desiredName = [&]() -> QString {
+            const auto workspace = notion_workspace_name_from_index_html(rootPath).trimmed();
+            if (!workspace.isEmpty()) return workspace;
+            const auto base = QFileInfo(rootPath).fileName().trimmed();
+            if (!base.isEmpty()) return base;
+            return QStringLiteral("Imported Notion");
+        }();
+        const auto notebookName = unique_notebook_name_for_import(desiredName, existingNotebookNames);
+        const auto notebookId = createNotebook(notebookName);
+        if (notebookId.isEmpty()) {
+            qWarning() << "DataStore: Notion import failed to create notebook name=" << notebookName;
+            emit error(QStringLiteral("Import failed: could not create notebook"));
+            return false;
+        }
+        qInfo() << "DataStore: Notion import target notebook" << notebookName << notebookId;
+        emit importProgress(QStringLiteral("Importing into notebook: %1").arg(notebookName));
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+
+        QHash<QString, QString> replacementByRelativePath;
+        replacementByRelativePath.reserve(entries.size());
+        for (auto& entry : entries) {
+            entry.pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            replacementByRelativePath.insert(entry.relPath, QStringLiteral("zinc://page/") + entry.pageId);
+        }
+
+        QHash<QString, int> ownerPriority;
+        QHash<QString, QString> ownerByDirectory;
+        for (const auto& entry : entries) {
+            const auto candidateDir = notion_normalize_relative_path(
+                entry.dirRelPath.isEmpty()
+                    ? entry.title
+                    : QDir(entry.dirRelPath).filePath(entry.title));
+            if (candidateDir.isEmpty()) continue;
+            if (!QDir(rootPath).exists(candidateDir)) continue;
+
+            const int priority = (entry.extension == QStringLiteral("csv")) ? 1 : 2;
+            if (ownerPriority.value(candidateDir, -1) > priority) continue;
+            ownerPriority.insert(candidateDir, priority);
+            ownerByDirectory.insert(candidateDir, entry.pageId);
+        }
+        qInfo() << "DataStore: Notion import directory owners mapped" << ownerByDirectory.size();
+
+        {
+            constexpr int kNotionAttachmentBatchSize = 64;
+            int importedAttachmentCount = 0;
+            QVariantList attachmentUpdates;
+            attachmentUpdates.reserve(kNotionAttachmentBatchSize);
+            QDirIterator mediaIt(rootPath, QDir::Files, QDirIterator::Subdirectories);
+            while (mediaIt.hasNext()) {
+                const QFileInfo info(mediaIt.next());
+                const auto ext = info.suffix().trimmed().toLower();
+                if (!is_notion_attachment_extension(ext)) continue;
+
+                const auto bytes = read_file_bytes(info.absoluteFilePath());
+                if (!bytes || bytes->isEmpty()) continue;
+
+                const auto attachmentId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+                QVariantMap a;
+                a.insert(QStringLiteral("attachmentId"), attachmentId);
+                a.insert(QStringLiteral("mimeType"), mime_from_extension(ext));
+                a.insert(QStringLiteral("dataBase64"), QString::fromLatin1(bytes->toBase64()));
+                a.insert(QStringLiteral("updatedAt"), now);
+                attachmentUpdates.append(a);
+
+                const auto rel = notion_normalize_relative_path(rootDir.relativeFilePath(info.absoluteFilePath()));
+                replacementByRelativePath.insert(rel, QStringLiteral("image://attachments/") + attachmentId);
+
+                if (attachmentUpdates.size() >= kNotionAttachmentBatchSize) {
+                    importedAttachmentCount += attachmentUpdates.size();
+                    applyAttachmentUpdates(attachmentUpdates);
+                    attachmentUpdates.clear();
+                }
+            }
+            if (!attachmentUpdates.isEmpty()) {
+                importedAttachmentCount += attachmentUpdates.size();
+                applyAttachmentUpdates(attachmentUpdates);
+            }
+            qInfo() << "DataStore: Notion import stored attachments count=" << importedAttachmentCount;
+        }
+
+        QHash<QString, int> depthByPageId;
+        QHash<QString, int> nextSortByParent;
+        if (!m_db.transaction()) {
+            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            return false;
+        }
+        QSqlQuery pageUpsertQuery(m_db);
+        if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
+            m_db.rollback();
+            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            return false;
+        }
+
+        int processed = 0;
+        for (const auto& entry : entries) {
+            ++processed;
+            const auto progress = QStringLiteral("Importing %1/%2: %3")
+                                      .arg(processed)
+                                      .arg(entries.size())
+                                      .arg(entry.relPath);
+            emit importProgress(progress);
+            qInfo().noquote() << "DataStore:" << progress;
+            QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+
+            QFile f(entry.absPath);
+            if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                qWarning() << "DataStore: Notion import failed to open file" << entry.absPath
+                           << "error=" << f.errorString();
+                m_db.rollback();
+                emit error(QStringLiteral("Import failed: could not read Notion file"));
+                return false;
+            }
+            auto markdown = QString::fromUtf8(f.readAll());
+            if (entry.extension == QStringLiteral("html") || entry.extension == QStringLiteral("htm")) {
+                if (const auto embedded = extract_embedded_markdown_from_zinc_html(markdown); embedded) {
+                    markdown = *embedded;
+                }
+            } else if (entry.extension == QStringLiteral("csv")) {
+                markdown = notion_csv_to_markdown_table(markdown);
+            }
+
+            markdown = notion_rewrite_internal_links(markdown, entry.dirRelPath, replacementByRelativePath);
+
+            const auto parentId = ownerByDirectory.value(entry.dirRelPath);
+            const auto depth = parentId.isEmpty() ? 0 : (depthByPageId.value(parentId, 0) + 1);
+            const auto sortOrder = nextSortByParent.value(parentId, 0);
+            nextSortByParent.insert(parentId, sortOrder + 1);
+            depthByPageId.insert(entry.pageId, depth);
+
+            if (!upsert_import_page(pageUpsertQuery,
+                                    entry.pageId,
+                                    notebookId,
+                                    entry.title,
+                                    parentId,
+                                    markdown,
+                                    depth,
+                                    sortOrder,
+                                    now)) {
+                m_db.rollback();
+                emit error(QStringLiteral("Import failed: could not save imported Notion page"));
+                return false;
+            }
+            qInfo() << "DataStore: Notion import saved page"
+                    << "title=" << entry.title
+                    << "id=" << entry.pageId
+                    << "parentId=" << parentId
+                    << "depth=" << depth;
+        }
+        if (!m_db.commit()) {
+            m_db.rollback();
+            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            return false;
+        }
+
+        qInfo() << "DataStore: Notion import completed pages=" << processed;
+        emit pagesChanged();
+        emit importProgress(QStringLiteral("Import complete."));
+        return true;
+    }
+
     QFile manifestFile(QDir(rootPath).filePath(QStringLiteral("zinc-export.json")));
     QJsonObject manifest;
     if (manifestFile.exists()) {
@@ -4970,6 +5498,17 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             applyAttachmentUpdates(attachmentUpdates);
         }
 
+        if (!m_db.transaction()) {
+            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            return false;
+        }
+        QSqlQuery pageUpsertQuery(m_db);
+        if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
+            m_db.rollback();
+            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            return false;
+        }
+
         for (const auto& v : pagesArr) {
             const auto obj = v.toObject();
             const auto oldPageId = obj.value(QStringLiteral("pageId")).toString();
@@ -4981,16 +5520,19 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
 
             const auto abs = safe_resolve_export_relative_path(rootPath, rel);
             if (abs.isEmpty()) {
+                m_db.rollback();
                 emit error(QStringLiteral("Import failed: invalid page path"));
                 return false;
             }
 
             const auto read = read_markdown_from_file(abs);
             if (!read.ok) {
+                m_db.rollback();
                 emit error(QStringLiteral("Import failed: could not read page file"));
                 return false;
             }
             if (read.missingEmbeddedMarkdown) {
+                m_db.rollback();
                 emit error(QStringLiteral("Import failed: HTML file missing embedded markdown"));
                 return false;
             }
@@ -5006,16 +5548,26 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             const auto newPageId = pageIdMap.value(oldPageId, oldPageId);
             const auto newNotebookId = notebookIdMap.value(oldNotebookId, oldNotebookId);
 
-            QVariantMap page;
-            page.insert(QStringLiteral("pageId"), newPageId);
-            if (!newNotebookId.isEmpty()) page.insert(QStringLiteral("notebookId"), newNotebookId);
-            page.insert(QStringLiteral("title"), title);
-            page.insert(QStringLiteral("parentId"), QString{});
-            page.insert(QStringLiteral("depth"), 0);
-            page.insert(QStringLiteral("sortOrder"), sortOrder);
-            page.insert(QStringLiteral("contentMarkdown"), markdown);
-            savePage(page);
+            if (!upsert_import_page(pageUpsertQuery,
+                                    newPageId,
+                                    newNotebookId,
+                                    title,
+                                    QString{},
+                                    markdown,
+                                    0,
+                                    sortOrder,
+                                    now)) {
+                m_db.rollback();
+                emit error(QStringLiteral("Import failed: could not save imported page"));
+                return false;
+            }
         }
+        if (!m_db.commit()) {
+            m_db.rollback();
+            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            return false;
+        }
+        emit pagesChanged();
 
         return true;
     }
@@ -5080,13 +5632,27 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
 
         const auto pageFiles = nbDir.entryInfoList(QStringList{QStringLiteral("*.%1").arg(resolvedFormat == QStringLiteral("html") ? "html" : "md")},
                                                    QDir::Files | QDir::NoDotAndDotDot);
+        if (!m_db.transaction()) {
+            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            return false;
+        }
+        QSqlQuery pageUpsertQuery(m_db);
+        if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
+            m_db.rollback();
+            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            return false;
+        }
+
+        int insertedPages = 0;
         for (const auto& info : pageFiles) {
             const auto read = read_markdown_from_file(info.absoluteFilePath());
             if (!read.ok) {
+                m_db.rollback();
                 emit error(QStringLiteral("Import failed: could not read page file"));
                 return false;
             }
             if (read.missingEmbeddedMarkdown) {
+                m_db.rollback();
                 emit error(QStringLiteral("Import failed: HTML file missing embedded markdown"));
                 return false;
             }
@@ -5099,15 +5665,28 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             const auto sortOrder = normalize_imported_sort_order_from_filename(info.completeBaseName());
             const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
-            QVariantMap page;
-            page.insert(QStringLiteral("pageId"), pageId);
-            page.insert(QStringLiteral("notebookId"), notebookId);
-            page.insert(QStringLiteral("title"), title);
-            page.insert(QStringLiteral("parentId"), QString{});
-            page.insert(QStringLiteral("depth"), 0);
-            page.insert(QStringLiteral("sortOrder"), sortOrder);
-            page.insert(QStringLiteral("contentMarkdown"), markdown);
-            savePage(page);
+            if (!upsert_import_page(pageUpsertQuery,
+                                    pageId,
+                                    notebookId,
+                                    title,
+                                    QString{},
+                                    markdown,
+                                    0,
+                                    sortOrder,
+                                    now)) {
+                m_db.rollback();
+                emit error(QStringLiteral("Import failed: could not save imported page"));
+                return false;
+            }
+            insertedPages++;
+        }
+        if (!m_db.commit()) {
+            m_db.rollback();
+            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            return false;
+        }
+        if (insertedPages > 0) {
+            emit pagesChanged();
         }
         return true;
     };
@@ -5184,6 +5763,18 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
         siblingTitles.insert(siblingQuery.value(1).toString());
     }
 
+    if (!m_db.transaction()) {
+        emit error(QStringLiteral("Import failed: could not start page import transaction"));
+        return importedPageIds;
+    }
+    QSqlQuery pageUpsertQuery(m_db);
+    if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
+        m_db.rollback();
+        emit error(QStringLiteral("Import failed: could not prepare page import query"));
+        return importedPageIds;
+    }
+    const auto now = now_timestamp_utc();
+
     for (const auto& value : fileUrls) {
         const auto fileUrl = value.toUrl();
         if (!fileUrl.isValid() || !fileUrl.isLocalFile()) continue;
@@ -5218,17 +5809,29 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
 
         const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
-        QVariantMap page;
-        page.insert(QStringLiteral("pageId"), pageId);
-        page.insert(QStringLiteral("notebookId"), resolvedNotebookId);
-        page.insert(QStringLiteral("title"), title);
-        page.insert(QStringLiteral("parentId"), resolvedParentId);
-        page.insert(QStringLiteral("depth"), resolvedDepth);
-        page.insert(QStringLiteral("sortOrder"), nextSortOrder++);
-        page.insert(QStringLiteral("contentMarkdown"), markdown);
-        savePage(page);
+        if (!upsert_import_page(pageUpsertQuery,
+                                pageId,
+                                resolvedNotebookId,
+                                title,
+                                resolvedParentId,
+                                markdown,
+                                resolvedDepth,
+                                nextSortOrder++,
+                                now)) {
+            m_db.rollback();
+            emit error(QStringLiteral("Import failed: could not save imported page"));
+            return {};
+        }
 
         importedPageIds.append(pageId);
+    }
+    if (!m_db.commit()) {
+        m_db.rollback();
+        emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+        return {};
+    }
+    if (!importedPageIds.isEmpty()) {
+        emit pagesChanged();
     }
 
     if (importedPageIds.isEmpty()) {

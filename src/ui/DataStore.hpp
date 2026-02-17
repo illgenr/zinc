@@ -184,7 +184,7 @@ public:
 
     // Import (backup/restore)
     // - sourceFolder must be a local folder URL containing a Zinc export
-    // - format: "auto" | "markdown" | "html"
+    // - format: "auto" | "markdown" | "html" | "notion"
     // - when replaceExisting=true, the current DB + attachments are wiped before import
     Q_INVOKABLE bool importNotebooks(const QUrl& sourceFolder,
                                      const QString& format,
@@ -212,6 +212,7 @@ signals:
     void pageConflictsChanged();
     void pageConflictDetected(const QVariantMap& conflict);
     void notebooksChanged();
+    void importProgress(const QString& message);
     void error(const QString& message);
 
 private:

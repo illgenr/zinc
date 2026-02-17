@@ -21,8 +21,9 @@ SettingsPage {
     property url folderPickerSelectedFolder: ""
     property string exportFolderPickerPathText: ""
     property url importSourceFolder: ""
-    property int importFormatIndex: 0 // 0=auto, 1=markdown, 2=html
+    property int importFormatIndex: 0 // 0=auto, 1=markdown, 2=html, 3=notion
     property bool importReplaceExisting: false
+    property bool importDetailedProgress: false
     property string importStatus: ""
     property bool importSucceeded: false
     property string importFolderPickerStatus: ""
@@ -184,6 +185,12 @@ SettingsPage {
     property Connections _dataStoreConnections: Connections {
         target: DataStore
         function onNotebooksChanged() { refreshNotebooks() }
+        function onImportProgress(message) {
+            if (!(importDialog && importDialog.visible)) return
+            if (!importDetailedProgress) return
+            importStatus = message
+            importSucceeded = false
+        }
         function onError(message) {
             if (newFolderDialog && newFolderDialog.visible) {
                 if (newFolderTarget === "import") {
@@ -648,7 +655,7 @@ SettingsPage {
                 label: "Format"
                 SettingsComboBox {
                     width: parent.width
-                    model: ["Auto", "Markdown (.md)", "HTML (.html)"]
+                    model: ["Auto", "Markdown (.md)", "HTML (.html)", "Notion"]
                     currentIndex: importFormatIndex
                     onCurrentIndexChanged: importFormatIndex = currentIndex
                 }
@@ -660,6 +667,15 @@ SettingsPage {
                     text: "Replace existing data"
                     checked: importReplaceExisting
                     onToggled: importReplaceExisting = checked
+                }
+            }
+
+            SettingsRow {
+                label: "Progress"
+                CheckBox {
+                    text: "Show detailed progress"
+                    checked: importDetailedProgress
+                    onToggled: importDetailedProgress = checked
                 }
             }
 
@@ -723,7 +739,9 @@ SettingsPage {
                         if (!DataStore) return
                         importStatus = ""
                         importSucceeded = false
-                        const fmt = importFormatIndex === 0 ? "auto" : (importFormatIndex === 1 ? "markdown" : "html")
+                        const fmt = importFormatIndex === 0 ? "auto"
+                            : (importFormatIndex === 1 ? "markdown"
+                            : (importFormatIndex === 2 ? "html" : "notion"))
                         const ok = DataStore.importNotebooks(importSourceFolder, fmt, importReplaceExisting)
                         if (ok) {
                             importSucceeded = true
