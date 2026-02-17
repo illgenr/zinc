@@ -1008,6 +1008,32 @@ Item {
         pageModel.setProperty(rowIndex, "expanded", !row.expanded)
     }
 
+    function setExpandedForAllRows(nextExpanded) {
+        for (let i = 0; i < pageModel.count; i++) {
+            if (!hasChildrenAtIndex(i)) continue
+            const row = pageModel.get(i)
+            if (!row || row.expanded === nextExpanded) continue
+            pageModel.setProperty(i, "expanded", nextExpanded)
+        }
+    }
+
+    function hasAnyExpandableRowsWithState(expandedValue) {
+        for (let i = 0; i < pageModel.count; i++) {
+            if (!hasChildrenAtIndex(i)) continue
+            const row = pageModel.get(i)
+            if (row && row.expanded === expandedValue) return true
+        }
+        return false
+    }
+
+    function collapseAll() {
+        setExpandedForAllRows(false)
+    }
+
+    function expandAll() {
+        setExpandedForAllRows(true)
+    }
+
     function handleRowTap(kind, pageId, notebookId, title) {
         if (kind === "notebook") {
             handleNotebookTap(notebookId)
@@ -1812,6 +1838,20 @@ Item {
             MenuItem {
                 text: "New notebook"
                 onTriggered: root.beginNewNotebook()
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                text: "Collapse all"
+                enabled: root.hasAnyExpandableRowsWithState(true)
+                onTriggered: root.collapseAll()
+            }
+
+            MenuItem {
+                text: "Expand all"
+                enabled: root.hasAnyExpandableRowsWithState(false)
+                onTriggered: root.expandAll()
             }
 
             MenuSeparator {}

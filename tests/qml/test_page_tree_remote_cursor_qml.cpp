@@ -56,3 +56,12 @@ TEST_CASE("QML: PageTree keeps cursor suffix stable", "[qml][pagetree][cursor]")
     REQUIRE(pageTreeQml.contains(QStringLiteral("return \" (cursor)\"")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("return \" (cursor \" + (block + 1) + \":\" + (pos + 1) + \")\"")));
 }
+
+TEST_CASE("QML: PageTree context menu exposes expand and collapse all actions", "[qml][pagetree][menu]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function collapseAll()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function expandAll()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Collapse all\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Expand all\"")));
+}
