@@ -31,6 +31,8 @@ ApplicationWindow {
     readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
     property int suppressOutgoingSnapshots: 0
+    property int fullSnapshotReconnectIntervalMs: 15000
+    property var fullSnapshotSentAtByDeviceId: ({})
     property var pendingCursorPersist: null
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
 
@@ -1930,17 +1932,31 @@ ApplicationWindow {
             if (pairingDialog && pairingDialog.visible) {
                 return
             }
-            pagesCursorAt = ""
-            pagesCursorId = ""
-            deletedPagesCursorAt = ""
-            deletedPagesCursorId = ""
-            notebooksCursorAt = ""
-            notebooksCursorId = ""
-            deletedNotebooksCursorAt = ""
-            deletedNotebooksCursorId = ""
-            attachmentsCursorAt = ""
-            attachmentsCursorId = ""
-            root.sendLocalSnapshot(true)
+            const id = deviceId || ""
+            const nowMs = Date.now()
+            const lastFullSnapshotAt = id !== "" && root.fullSnapshotSentAtByDeviceId[id]
+                ? root.fullSnapshotSentAtByDeviceId[id]
+                : 0
+            const shouldSendFullSnapshot = id === "" ||
+                (lastFullSnapshotAt <= 0 || (nowMs - lastFullSnapshotAt) >= root.fullSnapshotReconnectIntervalMs)
+            if (shouldSendFullSnapshot) {
+                if (id !== "") {
+                    root.fullSnapshotSentAtByDeviceId[id] = nowMs
+                }
+                pagesCursorAt = ""
+                pagesCursorId = ""
+                deletedPagesCursorAt = ""
+                deletedPagesCursorId = ""
+                notebooksCursorAt = ""
+                notebooksCursorId = ""
+                deletedNotebooksCursorAt = ""
+                deletedNotebooksCursorId = ""
+                attachmentsCursorAt = ""
+                attachmentsCursorId = ""
+                root.sendLocalSnapshot(true)
+                return
+            }
+            root.sendLocalSnapshot(false)
         }
 
         function onAttachmentSnapshotReceivedAttachments(attachments) {

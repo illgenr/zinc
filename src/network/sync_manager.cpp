@@ -896,6 +896,27 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             break;
     }
 
+    const auto dropPeerSafely = [this](const Uuid& id) {
+        auto it = peers_.find(id);
+        if (it == peers_.end()) {
+            autoconnect_attempted_.erase(id);
+            return;
+        }
+
+        auto peer = std::move(it->second);
+        peers_.erase(it);
+        autoconnect_attempted_.erase(id);
+
+        if (peer && peer->connection) {
+            peer->connection->disconnect();
+            auto* raw = peer->connection.release();
+            if (raw) raw->deleteLater();
+        }
+
+        emit peerDisconnected(id);
+        emit peersChanged();
+    };
+
     {
         auto& peer = *currentIt->second;
         peer.hello_received = true;
@@ -938,13 +959,11 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             (existingRank == currentRank && existingInitiator < currentInitiator);
 
         if (keepExisting) {
-            currentPeer.connection->disconnect();
-            peers_.erase(currentKey);
+            dropPeerSafely(currentKey);
             return;
         }
 
-        existingPeer.connection->disconnect();
-        peers_.erase(existingIt);
+        dropPeerSafely(remoteId);
     }
 
     // Rekey the map entry to the real remoteId if needed (incoming connections start with a temp id).

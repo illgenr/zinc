@@ -33,3 +33,18 @@ TEST_CASE("QML: reconnect timer attempts missing peers even when one peer is con
     REQUIRE_FALSE(block.contains(QStringLiteral("if (appSyncController.peerCount > 0) return")));
     REQUIRE(block.contains(QStringLiteral("appSyncController.isPeerConnected")));
 }
+
+TEST_CASE("QML: peer reconnect throttles full snapshot resend", "[qml][sync]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property int fullSnapshotReconnectIntervalMs: 15000")));
+    REQUIRE(main.contains(QStringLiteral("property var fullSnapshotSentAtByDeviceId: ({})")));
+
+    const auto handlerPos = main.indexOf(QStringLiteral("function onPeerConnected(deviceId)"));
+    REQUIRE(handlerPos >= 0);
+    const auto handlerBlock = main.mid(handlerPos, 1700);
+    REQUIRE(handlerBlock.contains(QStringLiteral("const shouldSendFullSnapshot")));
+    REQUIRE(handlerBlock.contains(QStringLiteral("root.sendLocalSnapshot(true)")));
+    REQUIRE(handlerBlock.contains(QStringLiteral("root.sendLocalSnapshot(false)")));
+}

@@ -18,6 +18,7 @@ Item {
     property bool activateOnSingleTap: true
     property int actionButtonSize: 20
     property string selectedPageId: ""
+    property var selectedNodeKeys: []
     property string sortMode: "alphabetical" // "alphabetical" | "updatedAt" | "createdAt"
     property bool enableContextMenu: true
     property var remoteCursors: []
@@ -51,6 +52,7 @@ Item {
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
     property string _lastTreeSnapshotKey: ""
+    property int _selectionAnchorIndex: -1
     onSortModeChanged: {
         if (!root._componentReady) return
         root._lastTreeSnapshotKey = ""
@@ -301,6 +303,11 @@ Item {
         const firstImported = imported[0] || ""
         if (firstImported && firstImported !== "") {
             root.selectedPageId = firstImported
+            const importedIndex = indexOfPageId(firstImported)
+            if (importedIndex >= 0) {
+                setSingleSelectionAtIndex(importedIndex)
+                pageList.currentIndex = importedIndex
+            }
             const row = DataStore.getPage(firstImported)
             const title = row && row.title ? row.title : "Untitled"
             root.pageSelected(firstImported, title)
@@ -331,6 +338,189 @@ Item {
             if (row && row.kind === "notebook") return i
         }
         return -1
+    }
+
+    function nodeKeyForParts(kind, pageId, notebookId) {
+        const rowKind = (kind || "page") + ""
+        if (rowKind === "notebook") return "notebook:" + (notebookId || "")
+        return "page:" + (pageId || "")
+    }
+
+    function nodeKeyForRow(row) {
+        if (!row) return ""
+        return nodeKeyForParts(row.kind || "page", row.pageId || "", row.notebookId || "")
+    }
+
+    function nodeKeyForIndex(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return ""
+        return nodeKeyForRow(pageModel.get(rowIndex))
+    }
+
+    function selectedNodeCount() {
+        return selectedNodeKeys ? selectedNodeKeys.length : 0
+    }
+
+    function isNodeKeySelected(nodeKey) {
+        if (!nodeKey || !selectedNodeKeys) return false
+        return selectedNodeKeys.indexOf(nodeKey) >= 0
+    }
+
+    function isRowSelectedAtIndex(rowIndex) {
+        return isNodeKeySelected(nodeKeyForIndex(rowIndex))
+    }
+
+    function setSelectionKeys(keys) {
+        const dedup = []
+        const seen = {}
+        const list = keys || []
+        for (let i = 0; i < list.length; i++) {
+            const key = list[i] || ""
+            if (key === "" || seen[key]) continue
+            seen[key] = true
+            dedup.push(key)
+        }
+        root.selectedNodeKeys = dedup
+    }
+
+    function setSingleSelectionAtIndex(rowIndex) {
+        const key = nodeKeyForIndex(rowIndex)
+        if (key === "") {
+            setSelectionKeys([])
+            return
+        }
+        setSelectionKeys([key])
+        root._selectionAnchorIndex = rowIndex
+    }
+
+    function toggleSelectionAtIndex(rowIndex) {
+        const key = nodeKeyForIndex(rowIndex)
+        if (key === "") return
+        const next = (root.selectedNodeKeys || []).slice()
+        const pos = next.indexOf(key)
+        if (pos >= 0) {
+            next.splice(pos, 1)
+        } else {
+            next.push(key)
+        }
+        setSelectionKeys(next)
+        root._selectionAnchorIndex = rowIndex
+    }
+
+    function selectRangeToIndex(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return
+        let anchor = root._selectionAnchorIndex
+        if (anchor < 0 || anchor >= pageModel.count || !rowVisible(anchor)) {
+            anchor = currentKeyboardIndex()
+        }
+        if (anchor < 0 || anchor >= pageModel.count || !rowVisible(anchor)) {
+            setSingleSelectionAtIndex(rowIndex)
+            return
+        }
+        const start = Math.min(anchor, rowIndex)
+        const end = Math.max(anchor, rowIndex)
+        const range = []
+        for (let i = start; i <= end; i++) {
+            if (!rowVisible(i)) continue
+            const key = nodeKeyForIndex(i)
+            if (key !== "") range.push(key)
+        }
+        setSelectionKeys(range)
+    }
+
+    function ensureContextTargetSelected(kind, pageId, notebookId, rowIndex) {
+        const key = nodeKeyForParts(kind, pageId, notebookId)
+        if (!isNodeKeySelected(key)) {
+            if (rowIndex >= 0) {
+                setSingleSelectionAtIndex(rowIndex)
+            } else {
+                setSelectionKeys([key])
+            }
+        } else if (rowIndex >= 0 && root._selectionAnchorIndex < 0) {
+            root._selectionAnchorIndex = rowIndex
+        }
+    }
+
+    function selectedRowsSnapshot() {
+        const out = []
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (!row) continue
+            if (!isNodeKeySelected(nodeKeyForRow(row))) continue
+            out.push({
+                kind: row.kind || "page",
+                pageId: row.pageId || "",
+                notebookId: row.notebookId || "",
+                parentId: row.parentId || ""
+            })
+        }
+        return out
+    }
+
+    function selectedNotebookIdsForDelete() {
+        const rows = selectedRowsSnapshot()
+        const out = []
+        const seen = {}
+        for (let i = 0; i < rows.length; i++) {
+            const row = rows[i] || {}
+            if (row.kind !== "notebook" || !row.notebookId || seen[row.notebookId]) continue
+            seen[row.notebookId] = true
+            out.push(row.notebookId)
+        }
+        return out
+    }
+
+    function selectedPageIdsForDelete() {
+        const rows = selectedRowsSnapshot()
+        const selectedNotebooks = {}
+        const notebookIds = selectedNotebookIdsForDelete()
+        for (let i = 0; i < notebookIds.length; i++) {
+            selectedNotebooks[notebookIds[i]] = true
+        }
+        const selectedPages = {}
+        for (let i = 0; i < rows.length; i++) {
+            const row = rows[i] || {}
+            if (row.kind !== "page" || !row.pageId) continue
+            if (row.notebookId && selectedNotebooks[row.notebookId]) continue
+            selectedPages[row.pageId] = row
+        }
+
+        const topLevel = []
+        for (const pageId in selectedPages) {
+            let keep = true
+            let parentId = selectedPages[pageId].parentId || ""
+            while (parentId !== "") {
+                if (selectedPages[parentId]) {
+                    keep = false
+                    break
+                }
+                const parentRowIndex = indexOfPageId(parentId)
+                if (parentRowIndex < 0) break
+                const parentRow = pageModel.get(parentRowIndex)
+                if (!parentRow) break
+                parentId = parentRow.parentId || ""
+            }
+            if (keep) topLevel.push(pageId)
+        }
+        return topLevel
+    }
+
+    function deleteSelectedItems() {
+        const notebookIds = selectedNotebookIdsForDelete()
+        const toDelete = selectedPageIdsForDelete()
+        if (notebookIds.length <= 0 && toDelete.length <= 0) return
+        for (let i = 0; i < notebookIds.length; i++) {
+            if (DataStore && DataStore.deleteNotebook) {
+                DataStore.deleteNotebook(notebookIds[i], true)
+            }
+        }
+        for (let i = 0; i < toDelete.length; i++) {
+            deletePage(toDelete[i])
+        }
+        setSelectionKeys([])
+    }
+
+    function hasDeletableSelectedItems() {
+        return selectedNotebookIdsForDelete().length > 0 || selectedPageIdsForDelete().length > 0
     }
 
     function nextVisibleIndex(fromIndex) {
@@ -471,16 +661,21 @@ Item {
         const idx = indexOfPageId(root.selectedPageId)
         if (idx >= 0) {
             pageList.currentIndex = idx
+            if (selectedNodeCount() <= 0) setSingleSelectionAtIndex(idx)
             return
         }
         const first = nextVisibleIndex(-1)
-        if (first >= 0) pageList.currentIndex = first
+        if (first >= 0) {
+            pageList.currentIndex = first
+            if (selectedNodeCount() <= 0) setSingleSelectionAtIndex(first)
+        }
     }
 
     function selectIndex(idx) {
         if (idx < 0 || idx >= pageModel.count) return false
         if (!rowVisible(idx)) return false
         pageList.currentIndex = idx
+        setSingleSelectionAtIndex(idx)
         const row = pageModel.get(idx)
         if (!row) return false
         if (row.kind === "notebook") return true
@@ -623,6 +818,11 @@ Item {
 
         if (selectAfterCreate) {
             root.selectedPageId = id
+            const createdIndex = indexOfPageId(id)
+            if (createdIndex >= 0) {
+                setSingleSelectionAtIndex(createdIndex)
+                pageList.currentIndex = createdIndex
+            }
             pageSelected(id, "Untitled")
         }
         return id
@@ -795,6 +995,8 @@ Item {
         if (!DataStore || DataStore.schemaVersion < 0) {
             cancelInlineEdit()
             root.selectedPageId = ""
+            setSelectionKeys([])
+            root._selectionAnchorIndex = -1
             root._lastTreeSnapshotKey = ""
             pageModel.clear()
             return false
@@ -828,12 +1030,27 @@ Item {
             if (!hasAny) {
                 cancelInlineEdit()
                 root.selectedPageId = ""
+                setSelectionKeys([])
+                root._selectionAnchorIndex = -1
+            } else {
+                const filtered = []
+                for (let i = 0; i < root.selectedNodeKeys.length; i++) {
+                    const key = root.selectedNodeKeys[i] || ""
+                    if (key === "") continue
+                    const parts = key.split(":")
+                    if (parts.length !== 2) continue
+                    if (parts[0] === "page" && indexOfPageId(parts[1]) >= 0) filtered.push(key)
+                    if (parts[0] === "notebook" && indexOfNotebookId(parts[1]) >= 0) filtered.push(key)
+                }
+                setSelectionKeys(filtered)
             }
             return hasAny
         } catch (e) {
             console.log("Error loading pages:", e)
             cancelInlineEdit()
             root.selectedPageId = ""
+            setSelectionKeys([])
+            root._selectionAnchorIndex = -1
             pageModel.clear()
         }
         return false
@@ -1088,6 +1305,7 @@ Item {
             const page = pageModel.get(i)
             if (page && page.kind === "page" && page.pageId === pageId) {
                 root.selectedPageId = pageId
+                setSingleSelectionAtIndex(i)
                 pageSelected(pageId, page.title)
                 return true
             }
@@ -1104,6 +1322,7 @@ Item {
             const row = pageModel.get(i)
             if (row && row.kind === "page") {
                 root.selectedPageId = row.pageId
+                setSingleSelectionAtIndex(i)
                 pageSelected(row.pageId, row.title)
                 return
             }
@@ -1383,9 +1602,7 @@ Item {
                 active: pageTreeHoverHandler.hovered || pageList.moving || pageList.flicking || hovered || pressed
                 visible: active
                 opacity: active ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 1000 } }
-
-                rightPadding: scrollbar.implicitWidth
+                Behavior on opacity { NumberAnimation { duration: 1000 } }                
             }
 
             DropArea {
@@ -1526,7 +1743,7 @@ Item {
                     height: delegateItem.rowHeight
                     visible: delegateItem.visible
                     radius: ThemeManager.radiusSmall
-                    readonly property bool selected: root.selectedPageId === model.pageId
+                    readonly property bool selected: root.isRowSelectedAtIndex(index)
                     readonly property bool keyboardCurrent: pageList.activeFocus && pageList.currentIndex === index
                     readonly property string pageId: model.pageId || ""
                     color: selected
@@ -1591,6 +1808,12 @@ Item {
                         
                         onPressed: function(mouse) {
                             if (mouse.button === Qt.RightButton) {
+                                root.ensureContextTargetSelected(
+                                    model.kind || "page",
+                                    model.pageId || "",
+                                    model.notebookId || "",
+                                    index
+                                )
                                 root.openContextMenu(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
                                 mouse.accepted = true
                             }
@@ -1598,7 +1821,20 @@ Item {
 
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.LeftButton) {
+                                pageList.currentIndex = index
+                                if (mouse.modifiers & Qt.ShiftModifier) {
+                                    root.selectRangeToIndex(index)
+                                    mouse.accepted = true
+                                    return
+                                }
+                                if (mouse.modifiers & Qt.ControlModifier) {
+                                    root.toggleSelectionAtIndex(index)
+                                    mouse.accepted = true
+                                    return
+                                }
+                                root.setSingleSelectionAtIndex(index)
                                 root.handleRowTap(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
+                                mouse.accepted = true
                             }
                         }
                     }
@@ -1812,6 +2048,12 @@ Item {
                             preventStealing: true
                             onPressed: function(mouse) { mouse.accepted = true }
                             onClicked: function(mouse) {
+                                root.ensureContextTargetSelected(
+                                    model.kind || "page",
+                                    model.pageId || "",
+                                    model.notebookId || "",
+                                    index
+                                )
                                 root.openContextMenu(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
                                 mouse.accepted = true
                             }
@@ -1883,8 +2125,14 @@ Item {
             MenuSeparator {}
 
             MenuItem {
-                text: pageContextMenu.targetKind === "notebook" ? "Delete notebook" : "Delete"
+                text: (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
+                    ? "Delete selected items"
+                    : (pageContextMenu.targetKind === "notebook" ? "Delete notebook" : "Delete")
                 onTriggered: {
+                    if (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems()) {
+                        root.deleteSelectedItems()
+                        return
+                    }
                     if (pageContextMenu.targetKind === "notebook") {
                         root.requestDeleteNotebook(pageContextMenu.targetNotebookId, pageContextMenu.targetTitle)
                         return

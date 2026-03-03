@@ -65,3 +65,16 @@ TEST_CASE("QML: PageTree context menu exposes expand and collapse all actions", 
     REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Collapse all\"")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Expand all\"")));
 }
+
+TEST_CASE("QML: PageTree supports shift/ctrl multi-select and bulk delete label", "[qml][pagetree][menu][selection]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+    REQUIRE(pageTreeQml.contains(QStringLiteral("property var selectedNodeKeys: []")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function selectRangeToIndex(rowIndex)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function toggleSelectionAtIndex(rowIndex)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("if (mouse.modifiers & Qt.ShiftModifier)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("if (mouse.modifiers & Qt.ControlModifier)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function deleteSelectedItems()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function selectedNotebookIdsForDelete()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("? \"Delete selected items\"")));
+}

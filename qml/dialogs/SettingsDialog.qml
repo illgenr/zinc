@@ -100,7 +100,9 @@ Dialog {
     }
 
     function currentWindowFocusItem() {
-        const win = Window.window ? Window.window : Qt.application.activeWindow
+        const win = (root.contentItem && root.contentItem.Window && root.contentItem.Window.window)
+            ? root.contentItem.Window.window
+            : Qt.application.activeWindow
         if (win && win.activeFocusItem) return win.activeFocusItem
         return null
     }
