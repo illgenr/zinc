@@ -52,6 +52,7 @@ Item {
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
     property string _lastTreeSnapshotKey: ""
+    property real _pendingViewportContentY: -1
     property int _selectionAnchorIndex: -1
     onSortModeChanged: {
         if (!root._componentReady) return
@@ -765,6 +766,10 @@ Item {
         const selectAfterCreate = options && ("selectAfterCreate" in options)
             ? !!options.selectAfterCreate
             : GeneralPreferences.jumpToNewPageOnCreate
+        const viewportSnapshot = !selectAfterCreate ? snapshotPageListViewport() : null
+        if (!selectAfterCreate && viewportSnapshot && viewportSnapshot.valid) {
+            root._pendingViewportContentY = viewportSnapshot.contentY
+        }
 
         // Calculate depth and notebook based on parent page (if any).
         if (parentId && parentId !== "") {
@@ -814,6 +819,14 @@ Item {
 
         // Save to storage
         savePagesToStorage()
+        if (!selectAfterCreate) {
+            restorePageListViewport(viewportSnapshot)
+            const targetY = viewportSnapshot && viewportSnapshot.valid ? viewportSnapshot.contentY : 0
+            Qt.callLater(() => {
+                pageList["contentY"] = targetY
+                Qt.callLater(() => pageList["contentY"] = targetY)
+            })
+        }
         pagesChanged()
 
         if (selectAfterCreate) {
@@ -990,6 +1003,60 @@ Item {
 
         return pageTokens.join("\u001e") + "\u001d" + notebookTokens.join("\u001e")
     }
+
+    function snapshotExpandedState() {
+        const stateByNodeKey = {}
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (!row) continue
+            const nodeKey = nodeKeyForRow(row)
+            if (nodeKey === "") continue
+            stateByNodeKey[nodeKey] = !!row.expanded
+        }
+        return stateByNodeKey
+    }
+
+    function restoreExpandedState(stateByNodeKey) {
+        if (!stateByNodeKey) return
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (!row) continue
+            const nodeKey = nodeKeyForRow(row)
+            if (nodeKey === "" || !(nodeKey in stateByNodeKey)) continue
+            const nextExpanded = !!stateByNodeKey[nodeKey]
+            if (!!row.expanded === nextExpanded) continue
+            pageModel.setProperty(i, "expanded", nextExpanded)
+        }
+    }
+
+    function maxPageListContentY() {
+        if (!pageList) return 0
+        return Math.max(0, pageList.contentHeight - pageList.height)
+    }
+
+    function snapshotPageListViewport() {
+        if (!pageList) return { valid: false }
+        const maxY = maxPageListContentY()
+        const y = Math.max(0, Math.min(pageList.contentY, maxY))
+        return { valid: true, contentY: y }
+    }
+
+    function restorePageListViewport(viewportSnapshot) {
+        if (!pageList || !viewportSnapshot || !viewportSnapshot.valid) return
+        const applyViewport = () => {
+            const maxY = maxPageListContentY()
+            const targetY = Math.max(0, Math.min(viewportSnapshot.contentY, maxY))
+            pageList["contentY"] = targetY
+        }
+        applyViewport()
+        Qt.callLater(() => {
+            applyViewport()
+            Qt.callLater(() => {
+                applyViewport()
+                Qt.callLater(applyViewport)
+            })
+        })
+    }
     
     function loadPagesFromStorage() {
         if (!DataStore || DataStore.schemaVersion < 0) {
@@ -998,6 +1065,7 @@ Item {
             setSelectionKeys([])
             root._selectionAnchorIndex = -1
             root._lastTreeSnapshotKey = ""
+            root._pendingViewportContentY = -1
             pageModel.clear()
             return false
         }
@@ -1013,7 +1081,15 @@ Item {
             const includeSortTimestamps = preserveKeyboardCurrent && (root.sortMode === "updatedAt" || root.sortMode === "createdAt")
             const snapshotKey = root.treeSnapshotKey(pages || [], notebooks || [], includeSortTimestamps)
             if (snapshotKey !== root._lastTreeSnapshotKey) {
+                const expandedState = snapshotExpandedState()
+                const viewportSnapshot = snapshotPageListViewport()
+                if (root._pendingViewportContentY >= 0) {
+                    viewportSnapshot.contentY = root._pendingViewportContentY
+                    root._pendingViewportContentY = -1
+                }
                 rebuildModel(pages || [], notebooks || [])
+                restoreExpandedState(expandedState)
+                restorePageListViewport(viewportSnapshot)
                 root._lastTreeSnapshotKey = snapshotKey
             }
 
@@ -1051,6 +1127,7 @@ Item {
             root.selectedPageId = ""
             setSelectionKeys([])
             root._selectionAnchorIndex = -1
+            root._pendingViewportContentY = -1
             pageModel.clear()
         }
         return false
