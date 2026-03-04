@@ -105,7 +105,7 @@ Rectangle {
             color: ThemeManager.text
             font.family: ThemeManager.monoFontFamily
             font.pixelSize: ThemeManager.fontSizeNormal
-            wrapMode: TextEdit.NoWrap
+            wrapMode: TextEdit.Wrap
             selectByMouse: true
             persistentSelection: true
             tabStopDistance: 40

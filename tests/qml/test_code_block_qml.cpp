@@ -90,3 +90,17 @@ TEST_CASE("QML: CodeBlock emits languageEdited when language field changes", "[q
     REQUIRE(args.size() == 1);
     REQUIRE(args.at(0).toString() == QStringLiteral("python"));
 }
+
+TEST_CASE("QML: CodeBlock editor wraps text by default", "[qml][codeblock]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createCodeBlock(engine);
+    REQUIRE(root);
+
+    auto* textControl = root->property("textControl").value<QObject*>();
+    REQUIRE(textControl);
+
+    const int wrapMode = textControl->property("wrapMode").toInt();
+    REQUIRE(wrapMode != 0);
+}
