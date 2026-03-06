@@ -34,6 +34,9 @@ TEST_CASE("QML: PageTree supports remote cursor title suffix", "[qml][cursor][sy
 TEST_CASE("QML: PageTree preserves scroll position when reloading pages", "[qml][pagetree]") {
     const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
     REQUIRE(!pageTreeQml.isEmpty());
+    REQUIRE(pageTreeQml.contains(QStringLiteral("property int _suppressNextStoragePageReloads: 0")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("if (root._suppressNextStoragePageReloads > 0) {")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("refreshTreeDerivedState()")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("const preserveKeyboardCurrent = pageList && pageList.activeFocus")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("if (pageList && !preserveKeyboardCurrent) {")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("pageList.currentIndex = -1")));
@@ -47,6 +50,16 @@ TEST_CASE("QML: PageTree preserves scroll position when reloading pages", "[qml]
     REQUIRE(!pageTreeQml.contains(QStringLiteral("positionViewAtIndex(")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("dragAutoScrollTimer")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("pageList.contentY =")));
+}
+
+TEST_CASE("QML: PageTree derives hasChildren and rowVisible roles", "[qml][pagetree][perf]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function refreshTreeDerivedState()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("hasChildren: false")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("rowVisible: true")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property bool rowIsVisible: model.rowVisible")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property bool rowHasKids: model.hasChildren")));
 }
 
 TEST_CASE("QML: PageTree keeps cursor suffix stable", "[qml][pagetree][cursor]") {

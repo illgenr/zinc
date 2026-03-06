@@ -2337,7 +2337,7 @@ QVariantMap DataStore::getPage(const QString& pageId) {
     if (!m_ready) return page;
     
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order FROM pages WHERE id = ?");
+    query.prepare("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_at, updated_at FROM pages WHERE id = ?");
     query.addBindValue(pageId);
     
     if (query.exec() && query.next()) {
@@ -2348,9 +2348,63 @@ QVariantMap DataStore::getPage(const QString& pageId) {
         page["contentMarkdown"] = query.value(4).toString();
         page["depth"] = query.value(5).toInt();
         page["sortOrder"] = query.value(6).toInt();
+        page["createdAt"] = query.value(7).toString();
+        page["updatedAt"] = query.value(8).toString();
     }
     
     return page;
+}
+
+QString DataStore::createPage(const QString& title,
+                              const QString& parentId,
+                              const QString& notebookId,
+                              int depth,
+                              int sortOrder) {
+    if (!m_ready) return {};
+
+    const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto updatedAt = now_timestamp_utc();
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO pages (id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    )SQL");
+    query.addBindValue(pageId);
+    query.addBindValue(notebookId);
+    query.addBindValue(normalize_title(title));
+    query.addBindValue(normalize_parent_id(parentId));
+    query.addBindValue(QStringLiteral(""));
+    query.addBindValue(std::max(depth, 0));
+    query.addBindValue(sortOrder);
+    query.addBindValue(updatedAt);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to create page:" << query.lastError().text();
+        emit error("Failed to create page: " + query.lastError().text());
+        return {};
+    }
+
+    emit pagesChanged();
+    return pageId;
+}
+
+void DataStore::renamePage(const QString& pageId, const QString& title) {
+    if (!m_ready) return;
+    if (pageId.isEmpty()) return;
+
+    const auto updatedAt = now_timestamp_utc();
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE pages SET title = ?, updated_at = ? WHERE id = ?");
+    query.addBindValue(normalize_title(title));
+    query.addBindValue(updatedAt);
+    query.addBindValue(pageId);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to rename page:" << query.lastError().text();
+        emit error("Failed to rename page: " + query.lastError().text());
+        return;
+    }
+    if (query.numRowsAffected() <= 0) return;
+    emit pagesChanged();
 }
 
 void DataStore::savePage(const QVariantMap& page) {

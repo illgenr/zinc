@@ -54,6 +54,7 @@ Item {
     property string _lastTreeSnapshotKey: ""
     property real _pendingViewportContentY: -1
     property int _selectionAnchorIndex: -1
+    property int _suppressNextStoragePageReloads: 0
     onSortModeChanged: {
         if (!root._componentReady) return
         root._lastTreeSnapshotKey = ""
@@ -735,6 +736,12 @@ Item {
         target: DataStore
 
         function onPagesChanged() {
+            if (root._suppressNextStoragePageReloads > 0) {
+                root._suppressNextStoragePageReloads--
+                refreshTreeDerivedState()
+                pagesChanged()
+                return
+            }
             loadPagesFromStorage()
             pagesChanged()
         }
@@ -759,7 +766,10 @@ Item {
 
     function createPageWithNotebook(parentId, notebookId, options) {
         if (!root.databaseActive) return ""
-        let id = generateUuid()
+        const requestedTitle = options && ("initialTitle" in options) && (options.initialTitle || "").trim() !== ""
+            ? options.initialTitle
+            : "Untitled"
+        let id = ""
         let depth = 0
         let insertIndex = pageModel.count
         let resolvedNotebookId = notebookId || ""
@@ -771,6 +781,85 @@ Item {
             root._pendingViewportContentY = viewportSnapshot.contentY
         }
 
+        function normalizedSortMode() {
+            if (root.sortMode === "updatedAt") return "updatedAt"
+            if (root.sortMode === "createdAt") return "createdAt"
+            return "alphabetical"
+        }
+
+        function compareAlpha(a, b) {
+            const aTitle = ((a.title || "") + "").toLowerCase()
+            const bTitle = ((b.title || "") + "").toLowerCase()
+            const byTitle = aTitle.localeCompare(bTitle)
+            if (byTitle !== 0) return byTitle
+            const aId = (a.pageId || "") + ""
+            const bId = (b.pageId || "") + ""
+            return aId.localeCompare(bId)
+        }
+
+        function compareTimestampDesc(field, a, b) {
+            const aTs = (a && a[field]) ? (a[field] + "") : ""
+            const bTs = (b && b[field]) ? (b[field] + "") : ""
+            const byTs = bTs.localeCompare(aTs)
+            if (byTs !== 0) return byTs
+            return compareAlpha(a, b)
+        }
+
+        function comparePagesForTree(a, b) {
+            const mode = normalizedSortMode()
+            if (mode === "updatedAt") return compareTimestampDesc("updatedAt", a, b)
+            if (mode === "createdAt") return compareTimestampDesc("createdAt", a, b)
+            return compareAlpha(a, b)
+        }
+
+        function subtreeEndIndex(startIndex) {
+            if (startIndex < 0 || startIndex >= pageModel.count) return startIndex + 1
+            const row = pageModel.get(startIndex)
+            if (!row) return startIndex + 1
+            let end = startIndex + 1
+            while (end < pageModel.count) {
+                const next = pageModel.get(end)
+                if (!next || next.depth <= row.depth) break
+                end++
+            }
+            return end
+        }
+
+        function sortedInsertIndexForPage(newPage) {
+            const targetDepth = newPage.depth || 0
+            const targetParentId = newPage.parentId || ""
+            const targetNotebookId = newPage.notebookId || ""
+            let cursorAfterSiblings = -1
+
+            for (let i = 0; i < pageModel.count; i++) {
+                const row = pageModel.get(i)
+                if (!row || row.kind !== "page") continue
+                if ((row.depth || 0) !== targetDepth) continue
+                if ((row.parentId || "") !== targetParentId) continue
+                if ((row.notebookId || "") !== targetNotebookId) continue
+
+                if (comparePagesForTree(newPage, row) < 0) {
+                    return i
+                }
+                cursorAfterSiblings = subtreeEndIndex(i)
+                i = cursorAfterSiblings - 1
+            }
+
+            if (cursorAfterSiblings >= 0) {
+                return cursorAfterSiblings
+            }
+            if (targetParentId !== "") {
+                const parentIdx = indexOfPageId(targetParentId)
+                return parentIdx >= 0 ? (parentIdx + 1) : pageModel.count
+            }
+            if (targetNotebookId !== "") {
+                const nbIndex = indexOfNotebookId(targetNotebookId)
+                return nbIndex >= 0 ? (nbIndex + 1) : pageModel.count
+            }
+            const firstNotebook = indexOfFirstNotebookRow()
+            return firstNotebook >= 0 ? firstNotebook : pageModel.count
+        }
+
         // Calculate depth and notebook based on parent page (if any).
         if (parentId && parentId !== "") {
             for (let i = 0; i < pageModel.count; i++) {
@@ -778,47 +867,66 @@ Item {
                 if (row && row.kind === "page" && row.pageId === parentId) {
                     resolvedNotebookId = row.notebookId || ""
                     depth = row.depth + 1
-                    // Find insert position (after parent and its children)
-                    insertIndex = i + 1
-                    while (insertIndex < pageModel.count &&
-                           pageModel.get(insertIndex).depth > row.depth) {
-                        insertIndex++
-                    }
                     break
                 }
             }
         } else if (resolvedNotebookId !== "") {
-            // Root page inside a notebook.
             depth = 1
-            const nbIndex = indexOfNotebookId(resolvedNotebookId)
-            if (nbIndex >= 0) {
-                insertIndex = nbIndex + 1
-                while (insertIndex < pageModel.count &&
-                       pageModel.get(insertIndex).depth > 0) {
-                    insertIndex++
-                }
-            }
-        } else {
-            // Root page not in a notebook: insert before first notebook folder.
-            const firstNotebook = indexOfFirstNotebookRow()
-            if (firstNotebook >= 0) {
-                insertIndex = firstNotebook
-            }
         }
 
-        pageModel.insert(insertIndex, {
-            kind: "page",
+        let persisted = null
+        if (DataStore && DataStore.createPage) {
+            root._suppressNextStoragePageReloads++
+            id = DataStore.createPage(requestedTitle, parentId || "", resolvedNotebookId, depth, insertIndex)
+            if (!id || id === "") {
+                if (root._suppressNextStoragePageReloads > 0) {
+                    root._suppressNextStoragePageReloads--
+                }
+                return ""
+            }
+            persisted = DataStore.getPage ? DataStore.getPage(id) : null
+        } else {
+            id = generateUuid()
+        }
+
+        const newPage = {
             pageId: id,
             notebookId: resolvedNotebookId,
-            title: "Untitled",
+            title: requestedTitle,
             parentId: parentId || "",
-            expanded: true,
             depth: depth,
-            sortOrder: insertIndex
-        })
+            sortOrder: insertIndex,
+            createdAt: persisted && persisted.createdAt ? persisted.createdAt : "",
+            updatedAt: persisted && persisted.updatedAt ? persisted.updatedAt : ""
+        }
+        insertIndex = sortedInsertIndexForPage(newPage)
 
-        // Save to storage
-        savePagesToStorage({ preserveViewport: !selectAfterCreate })
+        const existingIndex = indexOfPageId(id)
+        if (existingIndex < 0) {
+            pageModel.insert(insertIndex, {
+                kind: "page",
+                pageId: id,
+                notebookId: resolvedNotebookId,
+                title: requestedTitle,
+                parentId: parentId || "",
+                expanded: true,
+                depth: depth,
+                sortOrder: insertIndex,
+                createdAt: newPage.createdAt,
+                updatedAt: newPage.updatedAt,
+                hasChildren: false,
+                rowVisible: true
+            })
+        } else {
+            insertIndex = existingIndex
+            pageModel.setProperty(existingIndex, "title", requestedTitle)
+        }
+        refreshTreeDerivedState()
+
+        // Save to storage when incremental create API is unavailable.
+        if (!(DataStore && DataStore.createPage)) {
+            savePagesToStorage({ preserveViewport: !selectAfterCreate })
+        }
         pagesChanged()
 
         if (selectAfterCreate) {
@@ -828,7 +936,7 @@ Item {
                 setSingleSelectionAtIndex(createdIndex)
                 pageList.currentIndex = createdIndex
             }
-            pageSelected(id, "Untitled")
+            pageSelected(id, requestedTitle)
         }
         return id
     }
@@ -857,7 +965,11 @@ Item {
             const row = pageModel.get(i)
             if (row && row.kind === "page" && row.pageId === pageId) {
                 pageModel.setProperty(i, "title", newTitle)
-                savePagesToStorage({ preserveViewport: true })
+                if (DataStore && DataStore.renamePage) {
+                    DataStore.renamePage(pageId, newTitle)
+                } else {
+                    savePagesToStorage({ preserveViewport: true })
+                }
                 pagesChanged()
                 break
             }
@@ -947,6 +1059,7 @@ Item {
         for (let i = toDelete.length - 1; i >= 0; i--) {
             pageModel.remove(toDelete[i])
         }
+        refreshTreeDerivedState()
         
         savePagesToStorage({ preserveViewport: true })
         pagesChanged()
@@ -1032,6 +1145,7 @@ Item {
             if (!!row.expanded === nextExpanded) continue
             pageModel.setProperty(i, "expanded", nextExpanded)
         }
+        refreshTreeDerivedState()
     }
 
     function maxPageListContentY() {
@@ -1096,6 +1210,8 @@ Item {
                 restoreExpandedState(expandedState)
                 restorePageListViewport(viewportSnapshot)
                 root._lastTreeSnapshotKey = snapshotKey
+            } else {
+                refreshTreeDerivedState()
             }
 
             if (selectedPageId !== "") {
@@ -1232,7 +1348,9 @@ Item {
                     depth: depthBase,
                     sortOrder: p.sortOrder || 0,
                     createdAt: p.createdAt || "",
-                    updatedAt: p.updatedAt || ""
+                    updatedAt: p.updatedAt || "",
+                    hasChildren: false,
+                    rowVisible: true
                 })
                 appendTree(childrenMap, p.pageId, depthBase + 1, notebookId)
             }
@@ -1265,10 +1383,58 @@ Item {
                     expanded: expandedForNode("notebook", "", notebookId),
                     depth: 0,
                     createdAt: nb.createdAt || "",
-                    updatedAt: nb.updatedAt || ""
+                    updatedAt: nb.updatedAt || "",
+                    hasChildren: false,
+                    rowVisible: true
                 })
                 const notebookPages = byNotebook[notebookId] || []
                 appendTree(toChildrenMap(notebookPages), "", 1, notebookId)
+            }
+        }
+        refreshTreeDerivedState()
+    }
+
+    function refreshTreeDerivedState() {
+        if (!pageModel) return
+        const count = pageModel.count
+        if (count <= 0) return
+
+        const hasChildrenFlags = []
+        const visibleFlags = []
+        const childVisibilityByDepth = []
+        childVisibilityByDepth[0] = true
+
+        for (let i = 0; i < count; i++) {
+            const row = pageModel.get(i)
+            if (!row) {
+                hasChildrenFlags[i] = false
+                visibleFlags[i] = false
+                continue
+            }
+
+            const depth = Math.max(0, row.depth || 0)
+            const rowVisibleNow = depth < childVisibilityByDepth.length
+                ? !!childVisibilityByDepth[depth]
+                : true
+            visibleFlags[i] = rowVisibleNow
+
+            childVisibilityByDepth[depth + 1] = rowVisibleNow && !!row.expanded
+            childVisibilityByDepth.length = depth + 2
+
+            const next = i + 1 < count ? pageModel.get(i + 1) : null
+            hasChildrenFlags[i] = !!(next && (next.depth || 0) > depth)
+        }
+
+        for (let i = 0; i < count; i++) {
+            const row = pageModel.get(i)
+            if (!row) continue
+            const nextHasChildren = !!hasChildrenFlags[i]
+            const nextVisible = !!visibleFlags[i]
+            if (!!row.hasChildren !== nextHasChildren) {
+                pageModel.setProperty(i, "hasChildren", nextHasChildren)
+            }
+            if (!!row.rowVisible !== nextVisible) {
+                pageModel.setProperty(i, "rowVisible", nextVisible)
             }
         }
     }
@@ -1277,14 +1443,9 @@ Item {
         if (rowIndex < 0 || rowIndex >= pageModel.count) return false
         const row = pageModel.get(rowIndex)
         if (!row) return false
-        const baseDepth = row.depth
-        for (let i = rowIndex + 1; i < pageModel.count; i++) {
-            const next = pageModel.get(i)
-            if (!next) continue
-            if (next.depth <= baseDepth) break
-            if (next.depth === baseDepth + 1) return true
-        }
-        return false
+        if (row.hasChildren !== undefined) return !!row.hasChildren
+        const next = (rowIndex + 1 < pageModel.count) ? pageModel.get(rowIndex + 1) : null
+        return !!(next && (next.depth || 0) > (row.depth || 0))
     }
 
     // Determine if a row should be visible based on ancestor expanded state.
@@ -1292,18 +1453,12 @@ Item {
         if (rowIndex < 0 || rowIndex >= pageModel.count) return false
         const row = pageModel.get(rowIndex)
         if (!row) return false
-        if (row.depth <= 0) return true
-
-        let neededDepth = row.depth - 1
-        for (let i = rowIndex - 1; i >= 0 && neededDepth >= 0; i--) {
-            const candidate = pageModel.get(i)
-            if (!candidate) continue
-            if (candidate.depth === neededDepth) {
-                if (!candidate.expanded) return false
-                neededDepth--
-            }
-        }
-        return neededDepth < 0
+        if (row.rowVisible !== undefined) return !!row.rowVisible
+        if ((row.depth || 0) <= 0) return true
+        const parentIdx = parentIndexForRow(rowIndex)
+        if (parentIdx < 0) return true
+        const parent = pageModel.get(parentIdx)
+        return !!(parent && parent.expanded)
     }
 
     function toggleExpandedAtIndex(rowIndex) {
@@ -1312,15 +1467,31 @@ Item {
         if (!row) return
         if (!hasChildrenAtIndex(rowIndex)) return
         pageModel.setProperty(rowIndex, "expanded", !row.expanded)
+        refreshTreeDerivedState()
+    }
+
+    function setExpandedAtIndex(rowIndex, nextExpanded) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return
+        const row = pageModel.get(rowIndex)
+        if (!row) return
+        if (!hasChildrenAtIndex(rowIndex)) return
+        const expandedNow = !!row.expanded
+        const next = !!nextExpanded
+        if (expandedNow === next) return
+        pageModel.setProperty(rowIndex, "expanded", next)
+        refreshTreeDerivedState()
     }
 
     function setExpandedForAllRows(nextExpanded) {
+        let changed = false
         for (let i = 0; i < pageModel.count; i++) {
             if (!hasChildrenAtIndex(i)) continue
             const row = pageModel.get(i)
             if (!row || row.expanded === nextExpanded) continue
             pageModel.setProperty(i, "expanded", nextExpanded)
+            changed = true
         }
+        if (changed) refreshTreeDerivedState()
     }
 
     function hasAnyExpandableRowsWithState(expandedValue) {
@@ -1425,10 +1596,11 @@ Item {
             return
         }
         pageModel.clear()
-        pageModel.append({ kind: "page", pageId: "1", notebookId: "", title: "Getting Started", parentId: "", expanded: true, depth: 0 })
-        pageModel.append({ kind: "page", pageId: "2", notebookId: "", title: "Projects", parentId: "", expanded: true, depth: 0 })
-        pageModel.append({ kind: "page", pageId: "3", notebookId: "", title: "Work Project", parentId: "2", expanded: true, depth: 1 })
-        pageModel.append({ kind: "page", pageId: "4", notebookId: "", title: "Personal", parentId: "", expanded: true, depth: 0 })
+        pageModel.append({ kind: "page", pageId: "1", notebookId: "", title: "Getting Started", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "2", notebookId: "", title: "Projects", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "3", notebookId: "", title: "Work Project", parentId: "2", expanded: true, depth: 1, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "4", notebookId: "", title: "Personal", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        refreshTreeDerivedState()
         savePagesToStorage()
     }
     
@@ -1742,7 +1914,7 @@ Item {
                     const hasKids = root.hasChildrenAtIndex(idx)
                     if (!hasKids) return
                     if (!row.expanded) {
-                        pageModel.setProperty(idx, "expanded", true)
+                        root.setExpandedAtIndex(idx, true)
                         return
                     }
                     selectIndex(firstChildIndex(idx))
@@ -1756,7 +1928,7 @@ Item {
                     if (!row) return
                     const hasKids = root.hasChildrenAtIndex(idx)
                     if (hasKids && row.expanded) {
-                        pageModel.setProperty(idx, "expanded", false)
+                        root.setExpandedAtIndex(idx, false)
                         return
                     }
                     selectIndex(parentIndexForRow(idx))
@@ -1806,10 +1978,24 @@ Item {
                 objectName: "pageTreeRow_" + index
                 width: pageList.width
 
-                readonly property bool rowIsVisible: rowVisible(index)
-                readonly property bool rowHasKids: root.hasChildrenAtIndex(index)
+                HoverHandler {
+                    id: rowHoverHandler
+                    acceptedDevices: PointerDevice.Mouse
+                }
+
+                readonly property bool rowIsVisible: model.rowVisible === undefined ? root.rowVisible(index) : !!model.rowVisible
+                readonly property bool rowHasKids: model.hasChildren === undefined ? root.hasChildrenAtIndex(index) : !!model.hasChildren
                 readonly property bool rowIsCollapsedFolder: rowHasKids && !model.expanded
-                readonly property bool rowHovered: delegateMouseArea.containsMouse
+                readonly property real hoverTopInRoot: delegateItem.mapToItem(root, 0, 0).y
+                readonly property real hoverBottomInRoot: hoverTopInRoot + delegateItem.height
+                readonly property bool pointerWithinRow: pageTreeHoverHandler.hovered
+                    && pageTreeHoverHandler.point.position.x >= 0
+                    && pageTreeHoverHandler.point.position.x <= root.width
+                    && pageTreeHoverHandler.point.position.y >= hoverTopInRoot
+                    && pageTreeHoverHandler.point.position.y < hoverBottomInRoot
+                readonly property bool rowHovered: rowHoverHandler.hovered
+                    || pointerWithinRow
+                    || delegateMouseArea.containsMouse
                     || arrowMouse.containsMouse
                     || addChildMouse.containsMouse
                     || menuMouse.containsMouse
@@ -1971,7 +2157,7 @@ Item {
                         enabled: parent.showArrow
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                         onClicked: function(mouse) {
-                            model.expanded = !model.expanded
+                            root.toggleExpandedAtIndex(index)
                             mouse.accepted = true
                         }
                     }

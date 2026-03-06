@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QString>
+#include <QSignalSpy>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -182,4 +183,57 @@ TEST_CASE("DataStore: deleteNotebook(deletePages=true) deletes pages and tombsto
     }
     REQUIRE(has1);
     REQUIRE(has2);
+}
+
+TEST_CASE("DataStore: createPage inserts a page incrementally", "[qml][datastore][notebooks]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QSignalSpy pagesSpy(&store, &zinc::ui::DataStore::pagesChanged);
+
+    const auto notebookId = store.createNotebook(QStringLiteral("Work"));
+    REQUIRE_FALSE(notebookId.isEmpty());
+
+    const auto pageId = store.createPage(QStringLiteral("API Created"),
+                                         QStringLiteral(""),
+                                         notebookId,
+                                         1,
+                                         42);
+    REQUIRE_FALSE(pageId.isEmpty());
+
+    const auto page = store.getPage(pageId);
+    REQUIRE(page.value(QStringLiteral("pageId")).toString() == pageId);
+    REQUIRE(page.value(QStringLiteral("title")).toString() == QStringLiteral("API Created"));
+    REQUIRE(page.value(QStringLiteral("notebookId")).toString() == notebookId);
+    REQUIRE(page.value(QStringLiteral("parentId")).toString().isEmpty());
+    REQUIRE(page.value(QStringLiteral("depth")).toInt() == 1);
+    REQUIRE(page.value(QStringLiteral("sortOrder")).toInt() == 42);
+
+    REQUIRE(pagesSpy.count() == 1);
+}
+
+TEST_CASE("DataStore: renamePage updates only the target page title", "[qml][datastore][notebooks]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = store.createPage(QStringLiteral("Before"),
+                                         QStringLiteral(""),
+                                         QStringLiteral(""),
+                                         0,
+                                         0);
+    REQUIRE_FALSE(pageId.isEmpty());
+
+    QSignalSpy pagesSpy(&store, &zinc::ui::DataStore::pagesChanged);
+
+    store.renamePage(pageId, QStringLiteral("After"));
+
+    const auto page = store.getPage(pageId);
+    REQUIRE(page.value(QStringLiteral("title")).toString() == QStringLiteral("After"));
+    REQUIRE(pagesSpy.count() == 1);
+
+    pagesSpy.clear();
+    store.renamePage(QStringLiteral("does_not_exist"), QStringLiteral("Ignored"));
+    REQUIRE(pagesSpy.count() == 0);
 }

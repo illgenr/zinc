@@ -575,9 +575,11 @@ ApplicationWindow {
 
                 onCreateChildPageRequested: function(title, blockIndex) {
                     if (!title || title === "") return
-                    var newId = pageTree.createPage(mobileBlockEditor.pageId, { selectAfterCreate: false })
+                    var newId = pageTree.createPage(mobileBlockEditor.pageId, {
+                        selectAfterCreate: false,
+                        initialTitle: title
+                    })
                     if (!newId || newId === "") return
-                    pageTree.updatePageTitle(newId, title)
                     mobileBlockEditor.setLinkAtIndex(blockIndex, newId, title)
                     if (GeneralPreferences.jumpToNewPageOnCreate) {
                         pageTree.selectPage(newId)
@@ -586,9 +588,11 @@ ApplicationWindow {
 
                 onCreateChildPageInlineRequested: function(title, blockIndex, replaceStart, replaceEnd) {
                     if (!title || title === "") return
-                    var newId = pageTree.createPage(mobileBlockEditor.pageId, { selectAfterCreate: false })
+                    var newId = pageTree.createPage(mobileBlockEditor.pageId, {
+                        selectAfterCreate: false,
+                        initialTitle: title
+                    })
                     if (!newId || newId === "") return
-                    pageTree.updatePageTitle(newId, title)
                     if (mobileBlockEditor && mobileBlockEditor.insertPageLinkAt) {
                         mobileBlockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, title)
                     }
@@ -904,9 +908,11 @@ ApplicationWindow {
 
                         onCreateChildPageRequested: function(title, blockIndex) {
                             if (!title || title === "") return
-                            var newId = pageTree.createPage(blockEditor.pageId, { selectAfterCreate: false })
+                            var newId = pageTree.createPage(blockEditor.pageId, {
+                                selectAfterCreate: false,
+                                initialTitle: title
+                            })
                             if (!newId || newId === "") return
-                            pageTree.updatePageTitle(newId, title)
                             blockEditor.setLinkAtIndex(blockIndex, newId, title)
                             if (GeneralPreferences.jumpToNewPageOnCreate) {
                                 pageTree.selectPage(newId)
@@ -915,9 +921,11 @@ ApplicationWindow {
 
                         onCreateChildPageInlineRequested: function(title, blockIndex, replaceStart, replaceEnd) {
                             if (!title || title === "") return
-                            var newId = pageTree.createPage(blockEditor.pageId, { selectAfterCreate: false })
+                            var newId = pageTree.createPage(blockEditor.pageId, {
+                                selectAfterCreate: false,
+                                initialTitle: title
+                            })
                             if (!newId || newId === "") return
-                            pageTree.updatePageTitle(newId, title)
                             if (blockEditor && blockEditor.insertPageLinkAt) {
                                 blockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, title)
                             }
