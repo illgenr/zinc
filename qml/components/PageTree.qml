@@ -818,15 +818,7 @@ Item {
         })
 
         // Save to storage
-        savePagesToStorage()
-        if (!selectAfterCreate) {
-            restorePageListViewport(viewportSnapshot)
-            const targetY = viewportSnapshot && viewportSnapshot.valid ? viewportSnapshot.contentY : 0
-            Qt.callLater(() => {
-                pageList["contentY"] = targetY
-                Qt.callLater(() => pageList["contentY"] = targetY)
-            })
-        }
+        savePagesToStorage({ preserveViewport: !selectAfterCreate })
         pagesChanged()
 
         if (selectAfterCreate) {
@@ -865,7 +857,7 @@ Item {
             const row = pageModel.get(i)
             if (row && row.kind === "page" && row.pageId === pageId) {
                 pageModel.setProperty(i, "title", newTitle)
-                savePagesToStorage()
+                savePagesToStorage({ preserveViewport: true })
                 pagesChanged()
                 break
             }
@@ -956,15 +948,28 @@ Item {
             pageModel.remove(toDelete[i])
         }
         
-        savePagesToStorage()
+        savePagesToStorage({ preserveViewport: true })
         pagesChanged()
     }
     
     // Storage functions - using SQLite via DataStore
-    function savePagesToStorage() {
+    function savePagesToStorage(options) {
         if (!DataStore || DataStore.schemaVersion < 0) return
+        const preserveViewport = options && ("preserveViewport" in options)
+            ? !!options.preserveViewport
+            : true
+        let viewportSnapshot = null
+        if (preserveViewport) {
+            viewportSnapshot = snapshotPageListViewport()
+            if (viewportSnapshot && viewportSnapshot.valid) {
+                root._pendingViewportContentY = viewportSnapshot.contentY
+            }
+        }
         let pages = getAllPages()
         DataStore.saveAllPages(pages)
+        if (preserveViewport) {
+            restorePageListViewport(viewportSnapshot)
+        }
     }
 
     function treeSnapshotKey(pages, notebooks, includeSortTimestamps) {
@@ -1087,7 +1092,7 @@ Item {
                     viewportSnapshot.contentY = root._pendingViewportContentY
                     root._pendingViewportContentY = -1
                 }
-                rebuildModel(pages || [], notebooks || [])
+                rebuildModel(pages || [], notebooks || [], expandedState)
                 restoreExpandedState(expandedState)
                 restorePageListViewport(viewportSnapshot)
                 root._lastTreeSnapshotKey = snapshotKey
@@ -1133,13 +1138,20 @@ Item {
         return false
     }
 
-    function rebuildModel(pages, notebooks) {
+    function rebuildModel(pages, notebooks, expandedStateByNodeKey) {
         const byNotebook = {}
         for (let i = 0; i < pages.length; i++) {
             const p = pages[i] || {}
             const nb = p.notebookId || ""
             if (!byNotebook[nb]) byNotebook[nb] = []
             byNotebook[nb].push(p)
+        }
+        const expandedState = expandedStateByNodeKey || {}
+
+        function expandedForNode(kind, pageId, notebookId) {
+            const key = nodeKeyForParts(kind || "page", pageId || "", notebookId || "")
+            if (key in expandedState) return !!expandedState[key]
+            return true
         }
 
         function normalizedSortMode() {
@@ -1216,7 +1228,7 @@ Item {
                     notebookId: notebookId || "",
                     title: p.title,
                     parentId: p.parentId || "",
-                    expanded: true,
+                    expanded: expandedForNode("page", p.pageId, notebookId || ""),
                     depth: depthBase,
                     sortOrder: p.sortOrder || 0,
                     createdAt: p.createdAt || "",
@@ -1250,7 +1262,7 @@ Item {
                     notebookId: notebookId,
                     title: nb.name || "Untitled Notebook",
                     parentId: "",
-                    expanded: true,
+                    expanded: expandedForNode("notebook", "", notebookId),
                     depth: 0,
                     createdAt: nb.createdAt || "",
                     updatedAt: nb.updatedAt || ""

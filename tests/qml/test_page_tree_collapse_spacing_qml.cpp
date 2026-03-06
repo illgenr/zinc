@@ -328,3 +328,138 @@ TEST_CASE("QML: PageTree add page preserves collapsed state and avoids snapping 
     REQUIRE(childVisibleAfterVar.toBool() == false);
     REQUIRE(finalGap >= 40.0);
 }
+
+TEST_CASE("QML: PageTree create+rename flow preserves collapsed state and avoids snapping to list bottom", "[qml][pagetree][notebook][scroll][slash]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 520\n"
+        "    height: 460\n"
+        "    visible: true\n"
+        "    property string notebookId: \"\"\n"
+        "    property string childPageId: \"\"\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        Component.onCompleted: {\n"
+        "            GeneralPreferences.jumpToNewPageOnCreate = false\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            if (DataStore) notebookId = DataStore.createNotebook(\"Slash Notebook\")\n"
+        "            const parentId = createPageWithNotebook(\"\", notebookId, { selectAfterCreate: false })\n"
+        "            updatePageTitle(parentId, \"Parent\")\n"
+        "            childPageId = createPage(parentId, { selectAfterCreate: false })\n"
+        "            updatePageTitle(childPageId, \"Child\")\n"
+        "            for (let i = 0; i < 90; i++) {\n"
+        "                const id = createPage(\"\", { selectAfterCreate: false })\n"
+        "                updatePageTitle(id, \"Loose \" + i)\n"
+        "            }\n"
+        "            loadPagesFromStorage()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeCreateRenamePreserveStateHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    REQUIRE(waitUntil([&]() {
+        return !root->property("notebookId").toString().isEmpty()
+            && !root->property("childPageId").toString().isEmpty();
+    }));
+    REQUIRE(waitUntil([&]() {
+        return pageList->property("contentHeight").toReal() > pageList->property("height").toReal() + 300.0;
+    }));
+
+    const auto notebookId = root->property("notebookId").toString();
+    const auto childPageId = root->property("childPageId").toString();
+
+    QVariant notebookIndexVar;
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "indexOfNotebookId",
+        Q_RETURN_ARG(QVariant, notebookIndexVar),
+        Q_ARG(QVariant, notebookId)));
+    const int notebookIndex = notebookIndexVar.toInt();
+    REQUIRE(notebookIndex >= 0);
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "toggleExpandedAtIndex",
+        Q_ARG(QVariant, notebookIndex)));
+
+    QVariant childIndexVar;
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "indexOfPageId",
+        Q_RETURN_ARG(QVariant, childIndexVar),
+        Q_ARG(QVariant, childPageId)));
+    const int childIndex = childIndexVar.toInt();
+    REQUIRE(childIndex >= 0);
+
+    QVariant childVisibleBeforeVar;
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "rowVisible",
+        Q_RETURN_ARG(QVariant, childVisibleBeforeVar),
+        Q_ARG(QVariant, childIndex)));
+    REQUIRE(childVisibleBeforeVar.toBool() == false);
+
+    REQUIRE(waitUntil([&]() {
+        const qreal maxY = maxContentY(pageList);
+        const qreal target = std::max<qreal>(0.0, std::min(maxY, maxY * 0.5));
+        pageList->setProperty("contentY", target);
+        return pageList->property("contentY").toReal() > 40.0;
+    }));
+    const qreal startY = pageList->property("contentY").toReal();
+
+    QVariant createdPageIdVar;
+    QVariantMap options;
+    options.insert(QStringLiteral("selectAfterCreate"), false);
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "createPage",
+        Q_RETURN_ARG(QVariant, createdPageIdVar),
+        Q_ARG(QVariant, QVariant(QStringLiteral(""))),
+        Q_ARG(QVariant, QVariant(options))));
+    const auto createdPageId = createdPageIdVar.toString();
+    REQUIRE(!createdPageId.isEmpty());
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "updatePageTitle",
+        Q_ARG(QVariant, QVariant(createdPageId)),
+        Q_ARG(QVariant, QVariant(QStringLiteral("Slash created page")))));
+
+    QTest::qWait(80);
+
+    QVariant childVisibleAfterVar;
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "rowVisible",
+        Q_RETURN_ARG(QVariant, childVisibleAfterVar),
+        Q_ARG(QVariant, childIndex)));
+    const qreal finalY = pageList->property("contentY").toReal();
+    const qreal finalGap = std::max<qreal>(0.0, maxContentY(pageList) - finalY);
+
+    CAPTURE(startY, finalY, finalGap, maxContentY(pageList));
+    REQUIRE(childVisibleAfterVar.toBool() == false);
+    REQUIRE(finalGap >= 40.0);
+}
