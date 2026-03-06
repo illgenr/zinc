@@ -361,6 +361,8 @@ ApplicationWindow {
                 MobileSidebarActions {
                     Layout.fillWidth: true
                     Layout.margins: ThemeManager.spacingSmall
+                    Layout.topMargin: 20
+
                     collapsed: mobileSidebarActionsCollapsed
                     sortMode: mobilePageTree.sortMode
                     canCreate: root.databaseActive
