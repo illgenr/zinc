@@ -733,16 +733,23 @@ FocusScope {
             return
         }
 
+        if (action.kind === "convertBulletedToParagraph") {
+            blockModel.setProperty(blockIndex, "blockType", "paragraph")
+            blockModel.setProperty(blockIndex, "content", "")
+            return
+        }
+
         if (action.kind !== "insert") return
 
         const insertIndex = action.insertIndex
         const newBlockType = action.newBlockType || "paragraph"
+        const initialContent = action.initialContent || ""
         const focusCursorPos = ("focusCursorPos" in action) ? action.focusCursorPos : 0
         const newChecked = false
         const newBlock = {
             blockId: generateUuid(),
             blockType: newBlockType,
-            content: "",
+            content: initialContent,
             depth: row.depth || 0,
             checked: newChecked,
             collapsed: false,
@@ -2013,7 +2020,8 @@ FocusScope {
                     // Transform current block
                     if (!inline) {
                         blockModel.setProperty(idx, "blockType", command.type)
-                        blockModel.setProperty(idx, "content", "")
+                        const nextContent = command.type === "bulleted" ? "• " : ""
+                        blockModel.setProperty(idx, "content", nextContent)
                         if (command.type === "heading") {
                             blockModel.setProperty(idx, "headingLevel", command.level || 1)
                         }

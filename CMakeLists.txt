@@ -627,6 +627,7 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_block_editor_cursor_visibility_qml.cpp
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp
 			        tests/qml/test_block_editor_enter_logic_qml.cpp
+                    tests/qml/test_block_editor_slash_commands_qml.cpp
 			        tests/qml/test_block_editor_backspace_delete_empty_block_qml.cpp
                     tests/qml/test_block_editor_home_end_shortcuts_qml.cpp
                     tests/qml/test_block_editor_multi_block_context_menu_qml.cpp

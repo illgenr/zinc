@@ -6,6 +6,7 @@ function enterAction(params) {
     const cursorPos = params && ("cursorPos" in params) ? params.cursorPos : -1
     const blockType = params && ("blockType" in params) ? (params.blockType || "paragraph") : "paragraph"
     const content = params && ("content" in params) ? (params.content || "") : ""
+    const trimmed = content.trim()
 
     if (blockIndex < 0) {
         return { kind: "noop" }
@@ -15,14 +16,21 @@ function enterAction(params) {
         return { kind: "convertTodoToParagraph" }
     }
 
+    if (blockType === "bulleted" && (trimmed === "" || trimmed === "•" || trimmed === "-" || trimmed === "*")) {
+        return { kind: "convertBulletedToParagraph" }
+    }
+
     const insertAbove = cursorPos === 0 && content.length > 0
     const insertIndex = insertAbove ? blockIndex : (blockIndex + 1)
-    const newBlockType = (blockType === "todo") ? "todo" : "paragraph"
+    const newBlockType = (blockType === "todo") ? "todo" : (blockType === "bulleted" ? "bulleted" : "paragraph")
+    const initialContent = blockType === "bulleted" ? "• " : ""
+    const focusCursorPos = blockType === "bulleted" ? 2 : 0
 
     return {
         kind: "insert",
         insertIndex: insertIndex,
         newBlockType: newBlockType,
-        focusCursorPos: 0,
+        initialContent: initialContent,
+        focusCursorPos: focusCursorPos,
     }
 }
