@@ -23,6 +23,7 @@ Item {
     property bool enableContextMenu: true
     property var remoteCursors: []
     property int remoteCursorsRevision: 0
+    property string expansionStateScope: ""
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
     property int typeaheadTimeoutMs: 700
@@ -55,8 +56,16 @@ Item {
     property real _pendingViewportContentY: -1
     property int _selectionAnchorIndex: -1
     property int _suppressNextStoragePageReloads: 0
+    property var _persistedExpandedStateByNodeKey: ({})
     onSortModeChanged: {
         if (!root._componentReady) return
+        root._lastTreeSnapshotKey = ""
+        loadPagesFromStorage()
+        pagesChanged()
+    }
+    onExpansionStateScopeChanged: {
+        if (!root._componentReady) return
+        root._persistedExpandedStateByNodeKey = loadPersistedExpandedState()
         root._lastTreeSnapshotKey = ""
         loadPagesFromStorage()
         pagesChanged()
@@ -724,6 +733,8 @@ Item {
         if (DataStore) {
             DataStore.initialize()
         }
+
+        root._persistedExpandedStateByNodeKey = loadPersistedExpandedState()
         
         if (!loadPagesFromStorage()) {
             createDefaultPages()
@@ -1134,6 +1145,36 @@ Item {
         return stateByNodeKey
     }
 
+    function expansionStateScopeKey() {
+        if (root.expansionStateScope && root.expansionStateScope !== "") return root.expansionStateScope
+        if (DataStore && DataStore.databasePath) return DataStore.databasePath
+        return "default"
+    }
+
+    function loadPersistedExpandedState() {
+        if (!DataStore || !DataStore.pageTreeExpansionState) return {}
+        const raw = DataStore.pageTreeExpansionState(expansionStateScopeKey())
+        if (!raw) return {}
+        const normalized = {}
+        for (const key in raw) {
+            if (!key || key === "") continue
+            normalized[key] = !!raw[key]
+        }
+        return normalized
+    }
+
+    function persistExpandedState(stateByNodeKey) {
+        if (!DataStore || !DataStore.setPageTreeExpansionState) return
+        const normalized = {}
+        const source = stateByNodeKey || {}
+        for (const key in source) {
+            if (!key || key === "") continue
+            normalized[key] = !!source[key]
+        }
+        DataStore.setPageTreeExpansionState(expansionStateScopeKey(), normalized)
+        root._persistedExpandedStateByNodeKey = normalized
+    }
+
     function restoreExpandedState(stateByNodeKey) {
         if (!stateByNodeKey) return
         for (let i = 0; i < pageModel.count; i++) {
@@ -1201,13 +1242,22 @@ Item {
             const snapshotKey = root.treeSnapshotKey(pages || [], notebooks || [], includeSortTimestamps)
             if (snapshotKey !== root._lastTreeSnapshotKey) {
                 const expandedState = snapshotExpandedState()
+                const mergedExpandedState = {}
+                const persistedExpandedState = root._persistedExpandedStateByNodeKey || {}
+                for (const key in persistedExpandedState) {
+                    mergedExpandedState[key] = !!persistedExpandedState[key]
+                }
+                for (const key in expandedState) {
+                    mergedExpandedState[key] = !!expandedState[key]
+                }
                 const viewportSnapshot = snapshotPageListViewport()
                 if (root._pendingViewportContentY >= 0) {
                     viewportSnapshot.contentY = root._pendingViewportContentY
                     root._pendingViewportContentY = -1
                 }
-                rebuildModel(pages || [], notebooks || [], expandedState)
-                restoreExpandedState(expandedState)
+                rebuildModel(pages || [], notebooks || [], mergedExpandedState)
+                restoreExpandedState(mergedExpandedState)
+                persistExpandedState(snapshotExpandedState())
                 restorePageListViewport(viewportSnapshot)
                 root._lastTreeSnapshotKey = snapshotKey
             } else {
@@ -1466,8 +1516,7 @@ Item {
         const row = pageModel.get(rowIndex)
         if (!row) return
         if (!hasChildrenAtIndex(rowIndex)) return
-        pageModel.setProperty(rowIndex, "expanded", !row.expanded)
-        refreshTreeDerivedState()
+        setExpandedAtIndex(rowIndex, !row.expanded)
     }
 
     function setExpandedAtIndex(rowIndex, nextExpanded) {
@@ -1480,6 +1529,7 @@ Item {
         if (expandedNow === next) return
         pageModel.setProperty(rowIndex, "expanded", next)
         refreshTreeDerivedState()
+        persistExpandedState(snapshotExpandedState())
     }
 
     function setExpandedForAllRows(nextExpanded) {
@@ -1491,7 +1541,17 @@ Item {
             pageModel.setProperty(i, "expanded", nextExpanded)
             changed = true
         }
-        if (changed) refreshTreeDerivedState()
+        if (changed) {
+            refreshTreeDerivedState()
+            persistExpandedState(snapshotExpandedState())
+        }
+    }
+
+    function expandedAtIndex(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return false
+        const row = pageModel.get(rowIndex)
+        if (!row) return false
+        return !!row.expanded
     }
 
     function hasAnyExpandableRowsWithState(expandedValue) {

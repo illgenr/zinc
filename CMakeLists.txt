@@ -663,6 +663,7 @@ if(ZINC_BUILD_TESTS)
 				        tests/qml/test_image_block_interactions.cpp
 				        tests/qml/test_page_tree_keyboard_shortcut_qml.cpp
 	                    tests/qml/test_page_tree_collapse_spacing_qml.cpp
+                        tests/qml/test_page_tree_expansion_state_persistence_qml.cpp
                         tests/qml/test_page_tree_hover_stability_qml.cpp
                         tests/qml/test_page_tree_sync_scroll_stability_qml.cpp
                         tests/qml/test_page_tree_remote_cursor_scroll_stability_qml.cpp

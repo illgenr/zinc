@@ -91,6 +91,13 @@ public:
     Q_INVOKABLE void setLastViewedCursor(const QString& pageId, int blockIndex, int cursorPos);
     // Returns { pageId, blockIndex, cursorPos } for a given startup page id, based on startup mode.
     Q_INVOKABLE QVariantMap resolveStartupCursorHint(const QString& startupPageId) const;
+
+    // Page tree expansion state (per client scope).
+    // - clientScope can be a workspace/device/database-derived key from QML.
+    // - state maps node keys (e.g. "page:<id>", "notebook:<id>") to booleans.
+    Q_INVOKABLE QVariantMap pageTreeExpansionState(const QString& clientScope) const;
+    Q_INVOKABLE void setPageTreeExpansionState(const QString& clientScope,
+                                               const QVariantMap& state);
     
     // Block operations  
     Q_INVOKABLE QVariantList getBlocksForPage(const QString& pageId);

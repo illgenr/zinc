@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QCryptographicHash>
 #include <QSettings>
 #include <QSet>
 #include <QDebug>
@@ -66,6 +67,7 @@ constexpr const char* kSettingsLastViewedCursorPageId = "ui/last_viewed_cursor_p
 constexpr const char* kSettingsLastViewedCursorBlockIndex = "ui/last_viewed_cursor_block_index";
 constexpr const char* kSettingsLastViewedCursorPos = "ui/last_viewed_cursor_pos";
 constexpr const char* kSettingsExportLastFolder = "ui/export_last_folder";
+constexpr const char* kSettingsPageTreeExpansionState = "ui/page_tree_expansion_state";
 constexpr const char* kSettingsDatabasePath = "storage/database_path";
 constexpr int kDefaultDeletedPagesRetention = 100;
 constexpr int kMaxDeletedPagesRetention = 10000;
@@ -1000,6 +1002,17 @@ void set_database_path_override_in_settings(const QString& absoluteFilePath) {
         return;
     }
     settings.setValue(QString::fromLatin1(kSettingsDatabasePath), absoluteFilePath);
+}
+
+QString page_tree_expansion_settings_key(const QString& clientScope) {
+    const auto scope = clientScope.trimmed();
+    if (scope.isEmpty()) {
+        return QString::fromLatin1(kSettingsPageTreeExpansionState) + QStringLiteral("/default");
+    }
+    const auto digest =
+        QCryptographicHash::hash(scope.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return QString::fromLatin1(kSettingsPageTreeExpansionState)
+        + QLatin1Char('/') + QString::fromLatin1(digest);
 }
 
 int normalize_cursor_int(int value) {
@@ -3380,6 +3393,35 @@ QVariantMap DataStore::resolveStartupCursorHint(const QString& startupPageId) co
                                last_viewed_cursor_page_id(),
                                last_viewed_cursor_block_index(),
                                last_viewed_cursor_pos());
+}
+
+QVariantMap DataStore::pageTreeExpansionState(const QString& clientScope) const {
+    QSettings settings;
+    const auto stored =
+        settings.value(page_tree_expansion_settings_key(clientScope), QVariantMap{}).toMap();
+    QVariantMap normalized;
+    for (auto it = stored.constBegin(); it != stored.constEnd(); ++it) {
+        const auto key = it.key().trimmed();
+        if (key.isEmpty()) {
+            continue;
+        }
+        normalized.insert(key, it.value().toBool());
+    }
+    return normalized;
+}
+
+void DataStore::setPageTreeExpansionState(const QString& clientScope,
+                                          const QVariantMap& state) {
+    QVariantMap normalized;
+    for (auto it = state.constBegin(); it != state.constEnd(); ++it) {
+        const auto key = it.key().trimmed();
+        if (key.isEmpty()) {
+            continue;
+        }
+        normalized.insert(key, it.value().toBool());
+    }
+    QSettings settings;
+    settings.setValue(page_tree_expansion_settings_key(clientScope), normalized);
 }
 
 QVariantList DataStore::getBlocksForSync() {
