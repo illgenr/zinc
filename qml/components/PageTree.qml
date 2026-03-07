@@ -2181,45 +2181,47 @@ Item {
 		                spacing: ThemeManager.spacingSmall
 		                z: 1
 	                
-	                // Left affordance: small icon, becomes expand/collapse arrow on hover.
-	                Item {
+	                // Left affordance: dedicated expand/collapse glyph plus notebook/page icon.
+	                RowLayout {
 	                    Layout.fillHeight: true
 	                    Layout.alignment: Qt.AlignVCenter
-	                    Layout.preferredWidth: 18
-	                    width: 18
+	                    Layout.preferredWidth: 26
+	                    spacing: 2
 
-	                    readonly property bool showArrow: !collapsed && delegateItem.rowHasKids &&
-	                                                     (root.showExpandArrowsAlways || delegateItem.rowHovered)
+	                    Item {
+	                        Layout.fillHeight: true
+	                        Layout.alignment: Qt.AlignVCenter
+	                        Layout.preferredWidth: 10
+	                        Layout.minimumWidth: 10
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: "▶"
-                        color: ThemeManager.textMuted
-                        font.pixelSize: 9
-                        rotation: model.expanded ? 90 : 0
-                        visible: parent.showArrow
+                        Text {
+                            id: expandGlyph
+                            objectName: "pageTreeExpandGlyph_" + index
+                            anchors.centerIn: parent
+                            text: delegateItem.rowHasKids ? (model.expanded ? "﹀" : "〉") : ""
+                            color: ThemeManager.textMuted
+                            font.pixelSize: collapsed ? 11 : 10
+                        }
 
-                        Behavior on rotation {
-                            NumberAnimation { duration: ThemeManager.animationFast }
+                        MouseArea {
+                            id: arrowMouse
+                            objectName: "pageTreeExpandButton_" + index
+                            anchors.fill: parent
+                            enabled: delegateItem.rowHasKids
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: function(mouse) {
+                                root.toggleExpandedAtIndex(index)
+                                mouse.accepted = true
+                            }
                         }
                     }
 
                     Text {
-                        anchors.centerIn: parent
+                        id: treeRowIcon
+                        objectName: "pageTreeNodeIcon_" + index
+                        Layout.alignment: Qt.AlignVCenter
                         text: model.kind === "notebook" ? "📁" : "📄"
                         font.pixelSize: collapsed ? 14 : 12
-                        visible: !parent.showArrow
-                    }
-
-                    MouseArea {
-                        id: arrowMouse
-                        anchors.fill: parent
-                        enabled: parent.showArrow
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: function(mouse) {
-                            root.toggleExpandedAtIndex(index)
-                            mouse.accepted = true
-                        }
                     }
                 }
                 

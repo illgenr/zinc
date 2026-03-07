@@ -57,6 +57,12 @@ QObject* findOrNull(QObject* root, const char* objectName) {
     return root->findChild<QObject*>(QString::fromLatin1(objectName));
 }
 
+QQuickItem* requireItem(QObject* root, const QString& objectName) {
+    auto* item = root ? root->findChild<QQuickItem*>(objectName) : nullptr;
+    REQUIRE(item);
+    return item;
+}
+
 qreal maxContentY(QObject* pageList) {
     const qreal contentHeight = pageList->property("contentHeight").toReal();
     const qreal height = pageList->property("height").toReal();
@@ -141,10 +147,17 @@ TEST_CASE("QML: Collapsing a notebook does not leave blank spacing rows", "[qml]
     auto* pageList = findOrNull(pageTree, "pageTree_list");
     REQUIRE(pageList);
 
-    // Collapse the first notebook and wait for the second notebook row to "snap" directly below it.
+    // Normalize expansion state, then collapse the first notebook and wait for the second notebook row
+    // to "snap" directly below it.
     REQUIRE(QMetaObject::invokeMethod(pageTree,
-        "toggleExpandedAtIndex",
-        Q_ARG(QVariant, firstIndex)));
+        "setExpandedAtIndex",
+        Q_ARG(QVariant, firstIndex),
+        Q_ARG(QVariant, true)));
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "setExpandedAtIndex",
+        Q_ARG(QVariant, firstIndex),
+        Q_ARG(QVariant, false)));
 
     QQuickItem* firstRow = nullptr;
     QQuickItem* secondRow = nullptr;
@@ -462,4 +475,101 @@ TEST_CASE("QML: PageTree create+rename flow preserves collapsed state and avoids
     CAPTURE(startY, finalY, finalGap, maxContentY(pageList));
     REQUIRE(childVisibleAfterVar.toBool() == false);
     REQUIRE(finalGap >= 40.0);
+}
+
+TEST_CASE("QML: PageTree expandable rows always show expand glyph left of node icon", "[qml][pagetree][layout][expand]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 520\n"
+        "    height: 460\n"
+        "    visible: true\n"
+        "    property string notebookId: \"\"\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            Qt.callLater(() => {\n"
+        "                const nbs = DataStore ? DataStore.getAllNotebooks() : []\n"
+        "                for (let i = 0; i < nbs.length; i++) {\n"
+        "                    if (nbs[i].name === \"My Notebook\") notebookId = nbs[i].notebookId\n"
+        "                }\n"
+        "            })\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeExpandGlyphAlwaysHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(60);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    REQUIRE(waitUntil([&]() {
+        return !root->property("notebookId").toString().isEmpty();
+    }));
+    const auto notebookId = root->property("notebookId").toString();
+
+    QVariant notebookIndexVar;
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "indexOfNotebookId",
+        Q_RETURN_ARG(QVariant, notebookIndexVar),
+        Q_ARG(QVariant, notebookId)));
+    const int notebookIndex = notebookIndexVar.toInt();
+    REQUIRE(notebookIndex >= 0);
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "setExpandedAtIndex",
+        Q_ARG(QVariant, notebookIndex),
+        Q_ARG(QVariant, true)));
+
+    QQuickItem* notebookRow = nullptr;
+    REQUIRE(waitUntil([&]() {
+        QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, notebookIndex), Q_ARG(int, 3));
+        QMetaObject::invokeMethod(pageList, "forceLayout");
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, notebookRow), Q_ARG(int, notebookIndex))
+            && notebookRow;
+    }));
+
+    const auto expandGlyphName = QStringLiteral("pageTreeExpandGlyph_%1").arg(notebookIndex);
+    const auto iconName = QStringLiteral("pageTreeNodeIcon_%1").arg(notebookIndex);
+    auto* expandGlyph = requireItem(notebookRow, expandGlyphName);
+    auto* nodeIcon = requireItem(notebookRow, iconName);
+
+    const auto expandedGlyph = expandGlyph->property("text").toString();
+    REQUIRE(expandedGlyph == QStringLiteral("﹀"));
+    REQUIRE(expandGlyph->mapToItem(notebookRow, QPointF(0, 0)).x() < nodeIcon->mapToItem(notebookRow, QPointF(0, 0)).x());
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "setExpandedAtIndex",
+        Q_ARG(QVariant, notebookIndex),
+        Q_ARG(QVariant, false)));
+    QMetaObject::invokeMethod(pageList, "forceLayout");
+
+    const auto collapsedGlyph = expandGlyph->property("text").toString();
+    REQUIRE(collapsedGlyph == QStringLiteral("〉"));
 }
