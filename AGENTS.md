@@ -204,6 +204,41 @@ Build
 ninja -C ./build/build-debug
 ```
 
+## iOS (Device)
+
+Configure
+```bash
+~/Qt/6.10.2/ios/bin/qt-cmake -S . -B ./build/build-ios-device \
+  -DQT_HOST_PATH=~/Qt/6.10.2/macos \
+  -DCMAKE_OSX_SYSROOT=iphoneos \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DZINC_BUILD_TESTS=OFF
+```
+
+Build
+```bash
+cmake --build ./build/build-ios-device --config Debug --parallel
+```
+
+## iOS (Simulator)
+
+Configure
+```bash
+~/Qt/6.10.2/ios/bin/qt-cmake -S . -B ./build/build-ios-simulator \
+  -DQT_HOST_PATH=~/Qt/6.10.2/macos \
+  -DZINC_IOS_SIMULATOR=ON \
+  -DZINC_BUILD_TESTS=OFF
+```
+
+Build
+```bash
+cmake --build ./build/build-ios-simulator --config Debug --parallel
+```
+
+Notes
+- If you switch an existing build directory between device and simulator, clean and re-configure (`rm -rf ./build/build-ios-simulator`).
+- If link fails with `built for 'iOS'` while targeting `iOS-simulator`, install Qt iOS simulator binaries (or a Qt iOS kit that includes simulator slices).
+
 
 ## Packaging
 

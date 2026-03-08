@@ -1,5 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 
+# Set before project() so Apple platform selection picks the right SDK on first configure.
+set(ZINC_IOS_SIMULATOR OFF CACHE BOOL "Build for iOS Simulator instead of iOS device")
+if(APPLE AND ZINC_IOS_SIMULATOR)
+    set(CMAKE_OSX_SYSROOT iphonesimulator CACHE STRING "Apple SDK sysroot" FORCE)
+    if(NOT DEFINED CMAKE_OSX_ARCHITECTURES OR CMAKE_OSX_ARCHITECTURES STREQUAL "")
+        set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "Apple architectures" FORCE)
+    endif()
+endif()
+
 project(zinc VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -485,7 +494,23 @@ if(IOS)
     )
 endif()
 
-
+  if(IOS AND ZINC_IOS_SIMULATOR)
+      qt_import_plugins(appzinc
+          EXCLUDE
+              Qt6::QDebugMessageServiceFactoryPlugin_init
+              Qt6::QLocalClientConnectionFactoryPlugin_init
+              Qt6::QQmlDebugServerFactoryPlugin_init
+              Qt6::QQmlDebuggerServiceFactoryPlugin_init
+              Qt6::QQmlInspectorServiceFactoryPlugin_init
+              Qt6::QQmlNativeDebugConnectorFactoryPlugin_init
+              Qt6::QQmlNativeDebugServiceFactoryPlugin_init
+              Qt6::QQmlPreviewServiceFactoryPlugin_init
+              Qt6::QQmlProfilerServiceFactoryPlugin_init
+              Qt6::QQuick3DProfilerAdapterFactoryPlugin_init
+              Qt6::QQuickProfilerAdapterFactoryPlugin_init
+              Qt6::QTcpServerConnectionFactoryPlugin_init
+      )
+  endif()
 
 target_link_libraries(appzinc PRIVATE
     zinc_ui
