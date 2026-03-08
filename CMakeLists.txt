@@ -523,33 +523,35 @@ add_custom_target(zinc_android_icon_check
     VERBATIM
 )
 
-add_executable(zinc_sync_connect_endpoint_check
-    tools/sync_connect_endpoint_check.cpp
-)
-target_link_libraries(zinc_sync_connect_endpoint_check PRIVATE
-    zinc_network
-    Qt6::Core
-)
+if(NOT IOS AND NOT ANDROID)
+    add_executable(zinc_sync_connect_endpoint_check
+        tools/sync_connect_endpoint_check.cpp
+    )
+    target_link_libraries(zinc_sync_connect_endpoint_check PRIVATE
+        zinc_network
+        Qt6::Core
+    )
 
-add_custom_target(zinc_sync_connect_endpoint_check_run
-    COMMAND $<TARGET_FILE:zinc_sync_connect_endpoint_check>
-    COMMENT "Checking SyncManager connectToEndpoint does not cancel in-progress connects"
-    VERBATIM
-)
+    add_custom_target(zinc_sync_connect_endpoint_check_run
+        COMMAND $<TARGET_FILE:zinc_sync_connect_endpoint_check>
+        COMMENT "Checking SyncManager connectToEndpoint does not cancel in-progress connects"
+        VERBATIM
+    )
 
-add_executable(zinc_sync_hello_check
-    tools/sync_hello_check.cpp
-)
-target_link_libraries(zinc_sync_hello_check PRIVATE
-    zinc_network
-    Qt6::Core
-)
+    add_executable(zinc_sync_hello_check
+        tools/sync_hello_check.cpp
+    )
+    target_link_libraries(zinc_sync_hello_check PRIVATE
+        zinc_network
+        Qt6::Core
+    )
 
-add_custom_target(zinc_sync_hello_check_run
-    COMMAND $<TARGET_FILE:zinc_sync_hello_check>
-    COMMENT "Checking SyncManager Hello/rekey handshake"
-    VERBATIM
-)
+    add_custom_target(zinc_sync_hello_check_run
+        COMMAND $<TARGET_FILE:zinc_sync_hello_check>
+        COMMENT "Checking SyncManager Hello/rekey handshake"
+        VERBATIM
+    )
+endif()
 
 # Testing
 if(ZINC_BUILD_TESTS)
