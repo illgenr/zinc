@@ -9,7 +9,7 @@ if(APPLE AND ZINC_IOS_SIMULATOR)
     endif()
 endif()
 
-project(zinc VERSION 0.3.0 LANGUAGES C CXX)
+project(zinc VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -477,20 +477,32 @@ if(IOS)
     set(ZINC_IOS_APPICON_ASSETCATALOG
         "${CMAKE_CURRENT_SOURCE_DIR}/ios/AppIcon.xcassets"
     )
+    set(ZINC_IOS_LAUNCHSCREEN_STORYBOARD
+        "${CMAKE_CURRENT_SOURCE_DIR}/ios/LaunchScreen.storyboard"
+    )
+    set(ZINC_IOS_LAUNCHSCREEN_ICON
+        "${CMAKE_CURRENT_SOURCE_DIR}/ios/launch-icon.png"
+    )
     target_sources(appzinc PRIVATE
         ${ZINC_IOS_APPICON_ASSETCATALOG}
+        ${ZINC_IOS_LAUNCHSCREEN_STORYBOARD}
+        ${ZINC_IOS_LAUNCHSCREEN_ICON}
     )
     set(_zinc_ios_scope_args)
     if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.18")
         set(_zinc_ios_scope_args TARGET_DIRECTORY appzinc)
     endif()
-    set_source_files_properties(${ZINC_IOS_APPICON_ASSETCATALOG} ${_zinc_ios_scope_args}
+    set_source_files_properties(
+        ${ZINC_IOS_APPICON_ASSETCATALOG}
+        ${ZINC_IOS_LAUNCHSCREEN_ICON}
+        ${_zinc_ios_scope_args}
         PROPERTIES MACOSX_PACKAGE_LOCATION Resources
     )
     unset(_zinc_ios_scope_args)
     set_target_properties(appzinc PROPERTIES
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS YES
+        XCODE_ATTRIBUTE_INFOPLIST_KEY_UILaunchStoryboardName LaunchScreen
     )
 endif()
 
@@ -545,6 +557,12 @@ install(TARGETS appzinc
 add_custom_target(zinc_android_icon_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_android_icons.cmake
     COMMENT "Checking Android launcher icons"
+    VERBATIM
+)
+
+add_custom_target(zinc_ios_launchscreen_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_ios_launchscreen.cmake
+    COMMENT "Checking iOS launch screen icon wiring"
     VERBATIM
 )
 
