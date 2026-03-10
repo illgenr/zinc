@@ -477,6 +477,194 @@ TEST_CASE("QML: PageTree create+rename flow preserves collapsed state and avoids
     REQUIRE(finalGap >= 40.0);
 }
 
+TEST_CASE("QML: PageTree rename clamps viewport when content shrinks", "[qml][pagetree][scroll][rename]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 520\n"
+        "    height: 460\n"
+        "    visible: true\n"
+        "    property string tailPageId: \"\"\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        sortMode: \"alphabetical\"\n"
+        "        Component.onCompleted: {\n"
+        "            GeneralPreferences.jumpToNewPageOnCreate = false\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            const notebookId = DataStore ? DataStore.createNotebook(\"Rename Scroll\") : \"\"\n"
+        "            for (let i = 0; i < 80; i++) {\n"
+        "                const suffix = i < 10 ? (\"0\" + i) : (\"\" + i)\n"
+        "                const id = createPageWithNotebook(\"\", notebookId, {\n"
+        "                    selectAfterCreate: false,\n"
+        "                    initialTitle: \"Page \" + suffix\n"
+        "                })\n"
+        "                if (i === 79) tailPageId = id\n"
+        "            }\n"
+        "            loadPagesFromStorage()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeRenameViewportClampHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    REQUIRE(waitUntil([&]() {
+        return !root->property("tailPageId").toString().isEmpty();
+    }));
+    REQUIRE(waitUntil([&]() {
+        return pageList->property("contentHeight").toReal() > pageList->property("height").toReal() + 300.0;
+    }));
+
+    REQUIRE(waitUntil([&]() {
+        const qreal initialMax = maxContentY(pageList);
+        const qreal target = std::max<qreal>(80.0, std::min(initialMax * 0.3, initialMax - 400.0));
+        pageList->setProperty("contentY", target);
+        return pageList->property("contentY").toReal() >= target - 0.5;
+    }));
+
+    const QString tailPageId = root->property("tailPageId").toString();
+    const qreal startY = pageList->property("contentY").toReal();
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "updatePageTitle",
+        Q_ARG(QVariant, QVariant(tailPageId)),
+        Q_ARG(QVariant, QVariant(QStringLiteral("AAA Renamed To Top")))));
+
+    REQUIRE(waitUntil([&]() {
+        const qreal y = pageList->property("contentY").toReal();
+        return y <= maxContentY(pageList) + 0.5;
+    }));
+
+    const qreal finalY = pageList->property("contentY").toReal();
+    const qreal finalMax = maxContentY(pageList);
+    CAPTURE(startY, finalY, finalMax);
+    REQUIRE(finalY <= finalMax + 0.5);
+}
+
+TEST_CASE("QML: PageTree delete clamps viewport when content shrinks", "[qml][pagetree][scroll][delete]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 520\n"
+        "    height: 460\n"
+        "    visible: true\n"
+        "    property string parentPageId: \"\"\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        Component.onCompleted: {\n"
+        "            GeneralPreferences.jumpToNewPageOnCreate = false\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            const notebookId = DataStore ? DataStore.createNotebook(\"Delete Scroll\") : \"\"\n"
+        "            parentPageId = createPageWithNotebook(\"\", notebookId, {\n"
+        "                selectAfterCreate: false,\n"
+        "                initialTitle: \"Parent\"\n"
+        "            })\n"
+        "            for (let i = 0; i < 50; i++) {\n"
+        "                createPage(parentPageId, {\n"
+        "                    selectAfterCreate: false,\n"
+        "                    initialTitle: \"Child \" + i\n"
+        "                })\n"
+        "            }\n"
+        "            for (let i = 0; i < 60; i++) {\n"
+        "                createPage(\"\", {\n"
+        "                    selectAfterCreate: false,\n"
+        "                    initialTitle: \"Loose \" + i\n"
+        "                })\n"
+        "            }\n"
+        "            loadPagesFromStorage()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeDeleteViewportClampHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    REQUIRE(waitUntil([&]() {
+        return !root->property("parentPageId").toString().isEmpty();
+    }));
+    REQUIRE(waitUntil([&]() {
+        return pageList->property("contentHeight").toReal() > pageList->property("height").toReal() + 500.0;
+    }));
+
+    REQUIRE(waitUntil([&]() {
+        const qreal initialMax = maxContentY(pageList);
+        const qreal target = std::max<qreal>(80.0, std::min(initialMax * 0.3, initialMax - 400.0));
+        pageList->setProperty("contentY", target);
+        return pageList->property("contentY").toReal() >= target - 0.5;
+    }));
+
+    const QString parentPageId = root->property("parentPageId").toString();
+    const qreal startY = pageList->property("contentY").toReal();
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree,
+        "deletePage",
+        Q_ARG(QVariant, QVariant(parentPageId))));
+
+    REQUIRE(waitUntil([&]() {
+        const qreal y = pageList->property("contentY").toReal();
+        return y <= maxContentY(pageList) + 0.5;
+    }));
+
+    const qreal finalY = pageList->property("contentY").toReal();
+    const qreal finalMax = maxContentY(pageList);
+    const qreal finalGap = std::max<qreal>(0.0, finalMax - finalY);
+    CAPTURE(startY, finalY, finalMax, finalGap);
+    REQUIRE(finalY <= finalMax + 0.5);
+    REQUIRE(finalGap >= 40.0);
+}
+
 TEST_CASE("QML: PageTree expandable rows always show expand glyph left of node icon", "[qml][pagetree][layout][expand]") {
     registerTypesOnce();
 

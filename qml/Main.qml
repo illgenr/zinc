@@ -1730,6 +1730,20 @@ ApplicationWindow {
         }
     }
 
+    function resolveExistingPageAfterRemoval() {
+        if (!DataStore) return null
+        const pages = DataStore.getAllPages()
+        if (!pages || pages.length === 0) return null
+        const startupId = DataStore.resolveStartupPageId ? DataStore.resolveStartupPageId(pages) : ""
+        const fallbackId = startupId && startupId !== "" ? startupId : (pages[0].pageId || "")
+        if (!fallbackId || fallbackId === "") return null
+        const page = DataStore.getPage ? DataStore.getPage(fallbackId) : null
+        return {
+            id: fallbackId,
+            title: page && page.title ? page.title : "Untitled"
+        }
+    }
+
     Connections {
         target: DataStore
 
@@ -1738,6 +1752,20 @@ ApplicationWindow {
                 const refreshed = DataStore ? DataStore.getPage(root.currentPage.id) : null
                 if (refreshed && refreshed.title !== undefined && refreshed.title !== root.currentPage.title) {
                     root.currentPage = { id: root.currentPage.id, title: refreshed.title || "Untitled" }
+                } else if (!refreshed) {
+                    const replacement = root.resolveExistingPageAfterRemoval()
+                    root.currentPage = replacement
+                    const replacementId = replacement && replacement.id ? replacement.id : ""
+                    if (pageTree) pageTree.selectedPageId = replacementId
+                    if (typeof mobilePageTree !== "undefined" && mobilePageTree) mobilePageTree.selectedPageId = replacementId
+                    if (!isMobile) {
+                        if (replacementId !== "") {
+                            root.loadCurrentPageInActiveEditor(replacementId)
+                        } else {
+                            if (blockEditor && blockEditor.clearPage) blockEditor.clearPage()
+                            if (markdownEditor && markdownEditor.clearPage) markdownEditor.clearPage()
+                        }
+                    }
                 }
             }
             if (isMobile) {

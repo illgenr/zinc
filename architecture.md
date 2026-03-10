@@ -51,6 +51,15 @@ Core UI components:
 - `qml/components/PageTree.qml`: page list/navigation and page-title updates.
   - `updatePageTitlePreview(pageId, newTitle)`: UI-only title update (no save/re-sort).
   - `updatePageTitle(pageId, newTitle)`: persisted title update (saves + re-sorts according to `sortMode`).
+  - `loadPagesFromStorage()`: rebuilds the flat page-tree model from `DataStore` and must preserve both selection and viewport across delete/rename/sort churn.
+
+PageTree viewport notes:
+
+- `PageTree` is a `ListView` over a rebuilt flat model, so rename/delete in alphabetical mode can temporarily leave the view in a partial rebuild state.
+- During rebuild, `ListView.count`/`contentHeight` may transiently collapse to only the first realized rows before the full model is restored.
+- The viewport restore logic in `PageTree.qml` therefore treats the pre-mutation scroll offset as authoritative and defers clamping/restoration until the full `contentHeight` has stabilized.
+- Clearing `ListView.currentIndex` during reload is unsafe here: the eventual stable state depends on syncing `currentIndex` back to the selected page after rebuild.
+- Deleting the selected page must immediately choose a replacement visible page and update the active editor, otherwise the tree and editor can keep pointing at a deleted node.
 
 Dialogs:
 

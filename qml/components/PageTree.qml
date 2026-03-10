@@ -56,6 +56,15 @@ Item {
     property string _typeaheadLastSingleChar: ""
     property string _lastTreeSnapshotKey: ""
     property real _pendingViewportContentY: -1
+    property var _pendingViewportSnapshot: null
+    property int _pendingViewportRestoreAttempt: 0
+    property real _lastStableContentHeight: 0
+    property real _lastStableContentY: 0
+    property bool _viewportClampScheduled: false
+    property bool _viewportGuardActive: false
+    property string _lastViewportLogKey: ""
+    property real _lastLoggedContentHeight: -1
+    property int _lastLoggedVisibleRowCount: -1
     property int _selectionAnchorIndex: -1
     property int _suppressNextStoragePageReloads: 0
     property var _persistedExpandedStateByNodeKey: ({})
@@ -64,6 +73,14 @@ Item {
         root._lastTreeSnapshotKey = ""
         loadPagesFromStorage()
         pagesChanged()
+    }
+    onSelectedPageIdChanged: {
+        if (!debugSyncUi) return
+        debugLogPageTreeStructure("selectedPageChanged", {
+            selectedPageId: root.selectedPageId || "",
+            contentY: pageList ? pageList.contentY : -1,
+            contentHeight: pageList ? pageList.contentHeight : -1
+        })
     }
     onExpansionStateScopeChanged: {
         if (!root._componentReady) return
@@ -175,6 +192,30 @@ Item {
         interval: root.typeaheadTimeoutMs
         repeat: false
         onTriggered: root._typeaheadBuffer = ""
+    }
+
+    Timer {
+        id: viewportRestoreTimer
+        interval: 16
+        repeat: false
+        onTriggered: root.applyPendingViewportRestore()
+    }
+
+    Timer {
+        id: viewportClampTimer
+        interval: 16
+        repeat: false
+        onTriggered: {
+            root._viewportClampScheduled = false
+            root.clampPageListViewport()
+        }
+    }
+
+    Timer {
+        id: viewportGuardTimer
+        interval: 450
+        repeat: false
+        onTriggered: root._viewportGuardActive = false
     }
 
     HoverHandler {
@@ -521,13 +562,20 @@ Item {
         const notebookIds = selectedNotebookIdsForDelete()
         const toDelete = selectedPageIdsForDelete()
         if (notebookIds.length <= 0 && toDelete.length <= 0) return
+        const viewportSnapshot = snapshotPageListViewport()
+        if (viewportSnapshot && viewportSnapshot.valid) {
+            root._pendingViewportContentY = viewportSnapshot.contentY
+        }
         for (let i = 0; i < notebookIds.length; i++) {
             if (DataStore && DataStore.deleteNotebook) {
                 DataStore.deleteNotebook(notebookIds[i], true)
             }
         }
         for (let i = 0; i < toDelete.length; i++) {
-            deletePage(toDelete[i])
+            deletePageWithOptions(toDelete[i], {
+                preserveViewport: true,
+                viewportSnapshot: viewportSnapshot
+            })
         }
         setSelectionKeys([])
     }
@@ -749,6 +797,9 @@ Item {
         target: DataStore
 
         function onPagesChanged() {
+            if (!root.visible && root.objectName === "mobilePageTree") {
+                return
+            }
             if (root._suppressNextStoragePageReloads > 0) {
                 root._suppressNextStoragePageReloads--
                 refreshTreeDerivedState()
@@ -760,6 +811,9 @@ Item {
         }
 
         function onNotebooksChanged() {
+            if (!root.visible && root.objectName === "mobilePageTree") {
+                return
+            }
             loadPagesFromStorage()
             pagesChanged()
         }
@@ -1048,6 +1102,15 @@ Item {
     
     // Update page title
     function updatePageTitle(pageId, newTitle) {
+        const viewportSnapshot = snapshotPageListViewport()
+        if (viewportSnapshot && viewportSnapshot.valid) {
+            root._pendingViewportContentY = viewportSnapshot.contentY
+            debugLogPageTreeViewport("rename:capture", { pageId: pageId, snapshotY: viewportSnapshot.contentY, title: newTitle })
+            debugLogPageTreeStructure("rename:target", {
+                row: debugRowSummaryByPageId(pageId),
+                visibleRows: debugVisibleRowCount()
+            })
+        }
         for (let i = 0; i < pageModel.count; i++) {
             const row = pageModel.get(i)
             if (row && row.kind === "page" && row.pageId === pageId) {
@@ -1055,7 +1118,10 @@ Item {
                 if (DataStore && DataStore.renamePage) {
                     DataStore.renamePage(pageId, newTitle)
                 } else {
-                    savePagesToStorage({ preserveViewport: true })
+                    savePagesToStorage({
+                        preserveViewport: true,
+                        viewportSnapshot: viewportSnapshot
+                    })
                 }
                 pagesChanged()
                 break
@@ -1122,6 +1188,27 @@ Item {
     
     // Delete a page and its children
     function deletePage(pageId) {
+        deletePageWithOptions(pageId, null)
+    }
+
+    function deletePageWithOptions(pageId, options) {
+        const preserveViewport = !(options && ("preserveViewport" in options)) || !!options.preserveViewport
+        const viewportSnapshot = preserveViewport
+            ? ((options && options.viewportSnapshot && options.viewportSnapshot.valid)
+                ? options.viewportSnapshot
+                : snapshotPageListViewport())
+            : null
+        const selectedPageDeleted = (root.selectedPageId || "") === (pageId || "")
+        if (viewportSnapshot && viewportSnapshot.valid) {
+            root._pendingViewportContentY = viewportSnapshot.contentY
+            debugLogPageTreeViewport("delete:capture", { pageId: pageId, snapshotY: viewportSnapshot.contentY })
+            debugLogPageTreeStructure("delete:target", {
+                row: debugRowSummaryByPageId(pageId),
+                visibleRows: debugVisibleRowCount(),
+                selectedMatchesTarget: root.selectedPageId === pageId
+            })
+        }
+
         // Find all pages to delete (the page and its descendants)
         let toDelete = []
         let pageDepth = -1
@@ -1143,12 +1230,21 @@ Item {
         }
         
         // Delete from end to start to maintain indices
+        const firstRemovedIndex = toDelete.length > 0 ? toDelete[0] : -1
         for (let i = toDelete.length - 1; i >= 0; i--) {
             pageModel.remove(toDelete[i])
         }
         refreshTreeDerivedState()
+        if (selectedPageDeleted) {
+            selectReplacementPageAfterDelete(firstRemovedIndex)
+        }
+        debugLogPageTreeViewport("delete:afterRemove", { pageId: pageId, removedCount: toDelete.length })
         
-        savePagesToStorage({ preserveViewport: true })
+        savePagesToStorage({
+            preserveViewport: preserveViewport,
+            viewportSnapshot: viewportSnapshot
+        })
+        debugLogPageTreeViewport("delete:afterSave", { pageId: pageId })
         pagesChanged()
     }
     
@@ -1158,17 +1254,23 @@ Item {
         const preserveViewport = options && ("preserveViewport" in options)
             ? !!options.preserveViewport
             : true
-        let viewportSnapshot = null
+        let viewportSnapshot = options && options.viewportSnapshot && options.viewportSnapshot.valid
+            ? options.viewportSnapshot
+            : null
         if (preserveViewport) {
-            viewportSnapshot = snapshotPageListViewport()
+            if (!viewportSnapshot) {
+                viewportSnapshot = snapshotPageListViewport()
+            }
             if (viewportSnapshot && viewportSnapshot.valid) {
                 root._pendingViewportContentY = viewportSnapshot.contentY
+                debugLogPageTreeViewport("save:capture", { snapshotY: viewportSnapshot.contentY })
             }
         }
         let pages = getAllPages()
         DataStore.saveAllPages(pages)
         if (preserveViewport) {
             restorePageListViewport(viewportSnapshot)
+            debugLogPageTreeViewport("save:restoreQueued", { snapshotY: viewportSnapshot ? viewportSnapshot.contentY : -1 })
         }
     }
 
@@ -1253,6 +1355,7 @@ Item {
 
     function restoreExpandedState(stateByNodeKey) {
         if (!stateByNodeKey) return
+        let changedCount = 0
         for (let i = 0; i < pageModel.count; i++) {
             const row = pageModel.get(i)
             if (!row) continue
@@ -1261,6 +1364,13 @@ Item {
             const nextExpanded = !!stateByNodeKey[nodeKey]
             if (!!row.expanded === nextExpanded) continue
             pageModel.setProperty(i, "expanded", nextExpanded)
+            changedCount++
+        }
+        if (debugSyncUi && changedCount > 0) {
+            debugLogPageTreeStructure("restoreExpandedState", {
+                changedRows: changedCount,
+                sample: debugVisibleRowsSample(10)
+            })
         }
         refreshTreeDerivedState()
     }
@@ -1270,28 +1380,368 @@ Item {
         return Math.max(0, pageList.contentHeight - pageList.height)
     }
 
+    function rememberStableViewportMetrics() {
+        if (!pageList) return
+        const maxY = maxPageListContentY()
+        if (pageList.contentHeight < pageList.height) return
+        if (pageList.contentY < -0.5) return
+        if (pageList.contentY > maxY + 0.5) return
+        root._lastStableContentHeight = pageList.contentHeight
+        root._lastStableContentY = pageList.contentY
+    }
+
+    function hasTransientViewportGeometry() {
+        if (!pageList || !root.visible) return false
+        if (root._pendingViewportSnapshot && root._pendingViewportSnapshot.valid) return false
+        if (root._lastStableContentHeight <= 0) return false
+        if (pageList.contentHeight >= root._lastStableContentHeight * 0.5) return false
+        if (pageList.contentHeight >= pageList.height + 200) return false
+        return true
+    }
+
+    function debugLogPageTreeViewport(label, extra) {
+        if (!debugSyncUi) return
+        if (label === "scheduleClamp"
+            || label === "clamp:skipTransientGeometry"
+            || label === "clamp:skipGuardedNegativeY"
+            || label === "clamp") return
+        let extraText = ""
+        const extraPayload = extra || {}
+        for (const key in extraPayload) {
+            extraText += " " + key + "=" + extraPayload[key]
+        }
+        const treeName = root.objectName && root.objectName !== "" ? root.objectName : "<unnamed>"
+        const dedupeKey = [
+            label,
+            treeName,
+            Math.round(pageList ? pageList.contentY : -1),
+            Math.round(pageList ? pageList.contentHeight : -1),
+            Math.round(pageList ? pageList.height : -1),
+            Math.round(maxPageListContentY()),
+            pageList ? pageList.currentIndex : -1,
+            root._pendingViewportContentY,
+            root._viewportGuardActive,
+            extraText
+        ].join("|")
+        if (dedupeKey === root._lastViewportLogKey) return
+        root._lastViewportLogKey = dedupeKey
+        console.log("SYNCUI: PageTreeViewport", label,
+                    "tree=", treeName,
+                    "visible=", root.visible,
+                    "collapsed=", root.collapsed,
+                    "rootWidth=", root.width,
+                    "rootHeight=", root.height,
+                    "contentY=", pageList ? pageList.contentY : -1,
+                    "contentHeight=", pageList ? pageList.contentHeight : -1,
+                    "height=", pageList ? pageList.height : -1,
+                    "maxY=", maxPageListContentY(),
+                    "pending=", root._pendingViewportContentY,
+                    "guard=", root._viewportGuardActive,
+                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "pageCount=", pageModel ? pageModel.count : -1,
+                    extraText)
+    }
+
+    function debugVisibleRowCount() {
+        let count = 0
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row && row.rowVisible) count++
+        }
+        return count
+    }
+
+    function debugRowSummaryByPageId(pageId) {
+        const idx = indexOfPageId(pageId)
+        if (idx < 0) return "missing"
+        return debugRowSummaryByIndex(idx)
+    }
+
+    function debugRowSummaryByIndex(idx) {
+        if (idx < 0 || idx >= pageModel.count) return "missing"
+        const row = pageModel.get(idx)
+        if (!row) return "missing"
+        return "idx=" + idx
+            + " kind=" + (row.kind || "page")
+            + " depth=" + (row.depth || 0)
+            + " visible=" + (!!row.rowVisible)
+            + " expanded=" + (!!row.expanded)
+            + " parentId=" + (row.parentId || "")
+            + " title=" + ((row.title || "").slice(0, 24))
+    }
+
+    function debugRealizedDelegateSample(limit) {
+        if (!pageList || !pageList.contentItem || !pageList.contentItem.children) return ""
+        const maxItems = limit || 8
+        const parts = []
+        const children = pageList.contentItem.children
+        for (let i = 0; i < children.length && parts.length < maxItems; i++) {
+            const child = children[i]
+            if (!child || !child.objectName || child.objectName.indexOf("pageTreeRow_") !== 0) continue
+            const indexText = child.objectName.slice("pageTreeRow_".length)
+            const idx = parseInt(indexText, 10)
+            const row = Number.isNaN(idx) ? null : pageModel.get(idx)
+            parts.push(
+                child.objectName
+                + ":y" + Math.round(child.y)
+                + ":h" + Math.round(child.height)
+                + ":v" + (!!child.visible)
+                + ":rowV" + (row ? !!row.rowVisible : false)
+                + ":" + (row ? (row.title || "").slice(0, 18) : "")
+            )
+        }
+        return parts.join(" | ")
+    }
+
+    function debugLogPageTreeStructure(label, extra) {
+        if (!debugSyncUi) return
+        let extraText = ""
+        const extraPayload = extra || {}
+        for (const key in extraPayload) {
+            extraText += " " + key + "=" + extraPayload[key]
+        }
+        const treeName = root.objectName && root.objectName !== "" ? root.objectName : "<unnamed>"
+        console.log("SYNCUI: PageTreeStructure", label,
+                    "tree=", treeName,
+                    "visible=", root.visible,
+                    "sortMode=", root.sortMode,
+                    "selectedPageId=", root.selectedPageId || "",
+                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "pageCount=", pageModel ? pageModel.count : -1,
+                    extraText)
+    }
+
+    function debugVisibleRowsSample(limit) {
+        const maxItems = limit || 12
+        const parts = []
+        let seen = 0
+        for (let i = 0; i < pageModel.count && seen < maxItems; i++) {
+            const row = pageModel.get(i)
+            if (!row) continue
+            parts.push(
+                "#" + i
+                + ":" + (row.kind || "page")
+                + ":d" + (row.depth || 0)
+                + ":v" + (!!row.rowVisible)
+                + ":e" + (!!row.expanded)
+                + ":" + ((row.title || "").slice(0, 24))
+            )
+            seen++
+        }
+        return parts.join(" | ")
+    }
+
+    function debugExpansionSummary() {
+        let expandable = 0
+        let expanded = 0
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (!row) continue
+            if (!hasChildrenAtIndex(i)) continue
+            expandable++
+            if (row.expanded) expanded++
+        }
+        return { expandable: expandable, expanded: expanded }
+    }
+
+    function logSignificantContentHeightChange() {
+        if (!debugSyncUi || !pageList) return
+        const current = pageList.contentHeight
+        const last = root._lastLoggedContentHeight
+        root._lastLoggedContentHeight = current
+        if (last < 0) return
+        const delta = Math.abs(current - last)
+        const collapsedHeavily = root._lastStableContentHeight > 0 && current < root._lastStableContentHeight * 0.5
+        if (delta < 400 && !collapsedHeavily) return
+        debugLogPageTreeStructure("contentHeightChanged", {
+            contentHeight: current,
+            lastContentHeight: last,
+            stableContentHeight: root._lastStableContentHeight,
+            contentY: pageList.contentY,
+            childrenRectHeight: pageList.contentItem ? pageList.contentItem.childrenRect.height : -1,
+            count: pageList.count !== undefined ? pageList.count : -1,
+            selectedRow: debugRowSummaryByPageId(root.selectedPageId || ""),
+            currentRow: debugRowSummaryByIndex(pageList.currentIndex),
+            realized: collapsedHeavily ? debugRealizedDelegateSample(8) : ""
+        })
+    }
+
+    function handleSuspectContentHeightCollapse() {
+        if (!pageList) return
+        if (!hasTransientViewportGeometry()) return
+        if (!pageList.forceLayout) return
+        if (debugSyncUi) {
+            debugLogPageTreeStructure("forceLayoutOnTransientCollapse", {
+                contentHeight: pageList.contentHeight,
+                stableContentHeight: root._lastStableContentHeight,
+                childrenRectHeight: pageList.contentItem ? pageList.contentItem.childrenRect.height : -1,
+                contentY: pageList.contentY,
+                selectedRow: debugRowSummaryByPageId(root.selectedPageId || ""),
+                currentRow: debugRowSummaryByIndex(pageList.currentIndex),
+                realized: debugRealizedDelegateSample(8)
+            })
+        }
+        pageList.forceLayout()
+        Qt.callLater(() => {
+            if (pageList && pageList.forceLayout) pageList.forceLayout()
+        })
+    }
+
+    function logCurrentIndexChange() {
+        if (!debugSyncUi || !pageList) return
+        debugLogPageTreeStructure("currentIndexChanged", {
+            contentY: pageList.contentY,
+            contentHeight: pageList.contentHeight
+        })
+    }
+
+    function nearestVisiblePageIndex(preferredIndex) {
+        if (pageModel.count <= 0) return -1
+        const start = Math.max(0, Math.min(preferredIndex, pageModel.count - 1))
+        for (let i = start; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row && row.kind === "page" && rowVisible(i)) return i
+        }
+        for (let i = start - 1; i >= 0; i--) {
+            const row = pageModel.get(i)
+            if (row && row.kind === "page" && rowVisible(i)) return i
+        }
+        return -1
+    }
+
+    function selectReplacementPageAfterDelete(preferredIndex) {
+        const idx = nearestVisiblePageIndex(preferredIndex)
+        if (idx < 0) {
+            root.selectedPageId = ""
+            setSelectionKeys([])
+            root._selectionAnchorIndex = -1
+            if (pageList) pageList.currentIndex = -1
+            return
+        }
+        const row = pageModel.get(idx)
+        if (!row || row.kind !== "page") return
+        root.selectedPageId = row.pageId || ""
+        setSingleSelectionAtIndex(idx)
+        if (pageList) pageList.currentIndex = idx
+        pageSelected(row.pageId || "", row.title || "")
+    }
+
+    function clampPageListViewport() {
+        if (!pageList) return
+        if (root._pendingViewportSnapshot && root._pendingViewportSnapshot.valid) {
+            debugLogPageTreeViewport("clamp:skipPendingRestore")
+            return
+        }
+        if (hasTransientViewportGeometry()) {
+            debugLogPageTreeViewport("clamp:skipTransientGeometry", {
+                stableContentHeight: root._lastStableContentHeight,
+                stableContentY: root._lastStableContentY
+            })
+            return
+        }
+        if (root._viewportGuardActive && pageList.contentY < -0.5) {
+            debugLogPageTreeViewport("clamp:skipGuardedNegativeY", {
+                stableContentY: root._lastStableContentY
+            })
+            return
+        }
+        const maxY = maxPageListContentY()
+        const targetY = Math.max(0, Math.min(pageList.contentY, maxY))
+        if (Math.abs(targetY - pageList.contentY) <= 0.5) return
+        debugLogPageTreeViewport("clamp", { targetY: targetY })
+        pageList["contentY"] = targetY
+    }
+
+    function schedulePageListViewportClamp() {
+        if (!pageList) return
+        if (root._pendingViewportSnapshot && root._pendingViewportSnapshot.valid) {
+            debugLogPageTreeViewport("scheduleClamp:skipPendingRestore")
+            return
+        }
+        if (root._viewportClampScheduled) return
+        root._viewportClampScheduled = true
+        viewportClampTimer.restart()
+    }
+
     function snapshotPageListViewport() {
         if (!pageList) return { valid: false }
         const maxY = maxPageListContentY()
         const y = Math.max(0, Math.min(pageList.contentY, maxY))
+        debugLogPageTreeViewport("snapshot", { snapshotY: y })
         return { valid: true, contentY: y }
+    }
+
+    function clearPendingViewportRestore() {
+        root._pendingViewportSnapshot = null
+        root._pendingViewportRestoreAttempt = 0
+    }
+
+    function armViewportGuard() {
+        root._viewportGuardActive = true
+        viewportGuardTimer.restart()
+    }
+
+    function schedulePendingViewportRestore() {
+        if (!root._pendingViewportSnapshot || !root._pendingViewportSnapshot.valid) return
+        viewportRestoreTimer.restart()
+    }
+
+    function applyPendingViewportRestore() {
+        const viewportSnapshot = root._pendingViewportSnapshot
+        if (!pageList || !viewportSnapshot || !viewportSnapshot.valid) {
+            clearPendingViewportRestore()
+            return
+        }
+
+        const maxY = maxPageListContentY()
+        const desiredY = viewportSnapshot.contentY
+        const allowClampToMax = maxY >= desiredY - 0.5 || root._pendingViewportRestoreAttempt >= 40
+
+        if (!allowClampToMax || hasTransientViewportGeometry()) {
+            debugLogPageTreeViewport("restore:defer", {
+                snapshotY: desiredY,
+                attempt: root._pendingViewportRestoreAttempt,
+                maxY: maxY,
+                transientGeometry: hasTransientViewportGeometry()
+            })
+            root._pendingViewportRestoreAttempt++
+            schedulePendingViewportRestore()
+            return
+        }
+
+        const targetY = Math.max(0, Math.min(desiredY, maxY))
+        if (Math.abs(targetY - pageList.contentY) > 0.5) {
+            debugLogPageTreeViewport("restore:apply", {
+                snapshotY: desiredY,
+                targetY: targetY,
+                attempt: root._pendingViewportRestoreAttempt
+            })
+            pageList["contentY"] = targetY
+        } else {
+            debugLogPageTreeViewport("restore:settled", {
+                snapshotY: desiredY,
+                targetY: targetY,
+                attempt: root._pendingViewportRestoreAttempt
+            })
+        }
+
+        armViewportGuard()
+        if (Math.abs(targetY - pageList.contentY) > 0.5 && root._pendingViewportRestoreAttempt < 40) {
+            root._pendingViewportRestoreAttempt++
+            schedulePendingViewportRestore()
+            return
+        }
+
+        clearPendingViewportRestore()
     }
 
     function restorePageListViewport(viewportSnapshot) {
         if (!pageList || !viewportSnapshot || !viewportSnapshot.valid) return
-        const applyViewport = () => {
-            const maxY = maxPageListContentY()
-            const targetY = Math.max(0, Math.min(viewportSnapshot.contentY, maxY))
-            pageList["contentY"] = targetY
-        }
-        applyViewport()
-        Qt.callLater(() => {
-            applyViewport()
-            Qt.callLater(() => {
-                applyViewport()
-                Qt.callLater(applyViewport)
-            })
-        })
+        debugLogPageTreeViewport("restore:start", { snapshotY: viewportSnapshot.contentY })
+        root._pendingViewportSnapshot = viewportSnapshot
+        root._pendingViewportRestoreAttempt = 0
+        applyPendingViewportRestore()
+        schedulePendingViewportRestore()
     }
     
     function loadPagesFromStorage() {
@@ -1302,16 +1752,15 @@ Item {
             root._selectionAnchorIndex = -1
             root._lastTreeSnapshotKey = ""
             root._pendingViewportContentY = -1
+            clearPendingViewportRestore()
             pageModel.clear()
             return false
         }
         try {
+            debugLogPageTreeViewport("load:start")
             const selectedPageId = root.selectedPageId || ""
             const preserveKeyboardCurrent = pageList && pageList.activeFocus
             let selectedIndex = -1
-            if (pageList && !preserveKeyboardCurrent) {
-                pageList.currentIndex = -1
-            }
             let pages = DataStore ? DataStore.getAllPages() : []
             let notebooks = (DataStore && DataStore.getAllNotebooks) ? DataStore.getAllNotebooks() : []
             const includeSortTimestamps = preserveKeyboardCurrent && (root.sortMode === "updatedAt" || root.sortMode === "createdAt")
@@ -1329,20 +1778,28 @@ Item {
                 const viewportSnapshot = snapshotPageListViewport()
                 if (root._pendingViewportContentY >= 0) {
                     viewportSnapshot.contentY = root._pendingViewportContentY
+                    debugLogPageTreeViewport("load:usePending", { snapshotY: viewportSnapshot.contentY })
                     root._pendingViewportContentY = -1
                 }
+                // Rebuild is not atomic from ListView's perspective: during rename/delete churn
+                // the view can briefly report only the first few realized rows. Keep the saved
+                // viewport authoritative until contentHeight stabilizes again.
                 rebuildModel(pages || [], notebooks || [], mergedExpandedState)
                 restoreExpandedState(mergedExpandedState)
                 persistExpandedState(snapshotExpandedState())
                 restorePageListViewport(viewportSnapshot)
                 root._lastTreeSnapshotKey = snapshotKey
+                debugLogPageTreeViewport("load:rebuildDone", { snapshotY: viewportSnapshot.contentY })
             } else {
                 refreshTreeDerivedState()
+                debugLogPageTreeViewport("load:refreshOnly")
             }
 
             if (selectedPageId !== "") {
                 selectedIndex = indexOfPageId(selectedPageId)
-                if (selectedIndex >= 0 && preserveKeyboardCurrent && pageList.currentIndex < 0) {
+                if (selectedIndex >= 0 && pageList && pageList.currentIndex !== selectedIndex) {
+                    // Do not clear currentIndex during reload; restoring it to the selected page
+                    // is part of getting ListView back to a stable geometry after rebuild.
                     pageList.currentIndex = selectedIndex
                 }
             } else if (preserveKeyboardCurrent) {
@@ -1375,12 +1832,17 @@ Item {
             setSelectionKeys([])
             root._selectionAnchorIndex = -1
             root._pendingViewportContentY = -1
+            clearPendingViewportRestore()
             pageModel.clear()
         }
         return false
     }
 
     function rebuildModel(pages, notebooks, expandedStateByNodeKey) {
+        debugLogPageTreeStructure("rebuild:start", {
+            pages: pages ? pages.length : 0,
+            notebooks: notebooks ? notebooks.length : 0
+        })
         const byNotebook = {}
         for (let i = 0; i < pages.length; i++) {
             const p = pages[i] || {}
@@ -1518,6 +1980,9 @@ Item {
             }
         }
         refreshTreeDerivedState()
+        debugLogPageTreeStructure("rebuild:done", {
+            modelCount: pageModel.count
+        })
     }
 
     function refreshTreeDerivedState() {
@@ -1529,6 +1994,7 @@ Item {
         const visibleFlags = []
         const childVisibilityByDepth = []
         childVisibilityByDepth[0] = true
+        let visibleCount = 0
 
         for (let i = 0; i < count; i++) {
             const row = pageModel.get(i)
@@ -1543,6 +2009,7 @@ Item {
                 ? !!childVisibilityByDepth[depth]
                 : true
             visibleFlags[i] = rowVisibleNow
+            if (rowVisibleNow) visibleCount++
 
             childVisibilityByDepth[depth + 1] = rowVisibleNow && !!row.expanded
             childVisibilityByDepth.length = depth + 2
@@ -1562,6 +2029,17 @@ Item {
             if (!!row.rowVisible !== nextVisible) {
                 pageModel.setProperty(i, "rowVisible", nextVisible)
             }
+        }
+        if (debugSyncUi && visibleCount !== root._lastLoggedVisibleRowCount) {
+            const expansion = debugExpansionSummary()
+            debugLogPageTreeStructure("visibleRowsChanged", {
+                visibleRows: visibleCount,
+                hiddenRows: Math.max(0, count - visibleCount),
+                expandableRows: expansion.expandable,
+                expandedRows: expansion.expanded,
+                sample: debugVisibleRowsSample(10)
+            })
+            root._lastLoggedVisibleRowCount = visibleCount
         }
     }
     
@@ -1991,6 +2469,15 @@ Item {
             model: pageModel
             clip: true
             spacing: 0
+            boundsBehavior: Flickable.StopAtBounds
+            onContentYChanged: root.rememberStableViewportMetrics()
+            onContentHeightChanged: {
+                root.logSignificantContentHeightChange()
+                root.handleSuspectContentHeightCollapse()
+                root.schedulePageListViewportClamp()
+            }
+            onHeightChanged: root.schedulePageListViewportClamp()
+            onCurrentIndexChanged: root.logCurrentIndexChange()
 
             ScrollBar.vertical: ScrollBar {
                 id: pageListScrollBar
