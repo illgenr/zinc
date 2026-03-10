@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@ZINC_LINUX_APP_ID@.desktop</id>
+  <name>Zinc</name>
+  <summary>Local-first note taking with peer sync</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.illgenr">
+    <name>illgenr</name>
+  </developer>
+  <description>
+    <p>
+      Zinc is a Qt Quick note app with local-first storage, Markdown-based pages,
+      and peer-to-peer sync.
+    </p>
+  </description>
+  <launchable type="desktop-id">@ZINC_LINUX_APP_ID@.desktop</launchable>
+  <provides>
+    <binary>zinc</binary>
+  </provides>
+  <categories>
+    <category>Office</category>
+    <category>TextEditor</category>
+  </categories>
+  <url type="homepage">https://github.com/illgenr/zinc</url>
+  <releases>
+    <release version="@PROJECT_VERSION@" date="2026-03-10"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

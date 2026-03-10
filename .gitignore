@@ -48,6 +48,9 @@ CMakeCache.txt
 /install/wininstaller/ZincInstaller.exe
 /install/wininstaller/packages/Zinc/data/*
 
+# zsync
+*.zsync
+
 # Crash logs
 *.crash
 
@@ -59,6 +62,9 @@ CMakeCache.txt
 
 # Cursor plans
 .plan*
+
+# MCP configs
+/.serena
 
 # Mac ignores
 .DS_Store

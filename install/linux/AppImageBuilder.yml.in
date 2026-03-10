@@ -1,0 +1,164 @@
+version: 1
+
+script:
+  - rm -rf "$TARGET_APPDIR"
+  - mkdir -p "$TARGET_APPDIR"
+  - cmake -S "{{REPO_ROOT}}" -B "{{REPO_ROOT}}/build/build-release" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="{{CMAKE_PREFIX_PATH}}" -DZINC_BUILD_TESTS=OFF
+  - cmake --build "{{REPO_ROOT}}/build/build-release" --parallel
+  - cmake --install "{{REPO_ROOT}}/build/build-release" --prefix "$TARGET_APPDIR/usr"
+  - strip --strip-unneeded "$TARGET_APPDIR/usr/bin/zinc"
+  - mkdir -p "$TARGET_APPDIR/usr/lib" "$TARGET_APPDIR/usr/plugins" "$TARGET_APPDIR/usr/qml"
+  - cp -a "{{QT_ROOT}}"/lib/*.so* "$TARGET_APPDIR/usr/lib/"
+  - cp -a "{{QT_ROOT}}/plugins/platforms" "$TARGET_APPDIR/usr/plugins/"
+  - cp -a "{{QT_ROOT}}/plugins/platforminputcontexts" "$TARGET_APPDIR/usr/plugins/"
+  - cp -a "{{QT_ROOT}}/plugins/imageformats" "$TARGET_APPDIR/usr/plugins/"
+  - cp -a "{{QT_ROOT}}/plugins/iconengines" "$TARGET_APPDIR/usr/plugins/"
+  - cp -a "{{QT_ROOT}}/plugins/networkinformation" "$TARGET_APPDIR/usr/plugins/"
+  - cp -a "{{QT_ROOT}}/plugins/sqldrivers" "$TARGET_APPDIR/usr/plugins/"
+  - cp -a "{{QT_ROOT}}/plugins/tls" "$TARGET_APPDIR/usr/plugins/"
+  - cp -a "{{QT_ROOT}}/plugins/xcbglintegrations" "$TARGET_APPDIR/usr/plugins/"
+  - cp -a "{{QT_ROOT}}/qml/QML" "$TARGET_APPDIR/usr/qml/"
+  - mkdir -p "$TARGET_APPDIR/usr/qml/Qt/labs"
+  - cp -a "{{QT_ROOT}}/qml/Qt/labs/folderlistmodel" "$TARGET_APPDIR/usr/qml/Qt/labs/"
+  - cp -a "{{QT_ROOT}}/qml/QtCore" "$TARGET_APPDIR/usr/qml/"
+  - cp -a "{{QT_ROOT}}/qml/QtNetwork" "$TARGET_APPDIR/usr/qml/"
+  - cp -a "{{QT_ROOT}}/qml/QtQml" "$TARGET_APPDIR/usr/qml/"
+  - cp -a "{{QT_ROOT}}/qml/QtQuick" "$TARGET_APPDIR/usr/qml/"
+
+AppDir:
+  path: ./AppDir
+
+  app_info:
+    id: io.github.illgenr.zinc
+    name: Zinc
+    icon: zinc
+    version: {{APP_VERSION}}
+    exec: usr/bin/zinc
+    exec_args: $@
+
+  files:
+    exclude:
+      - usr/lib/*.a
+      - usr/lib/objects-*
+      - usr/include
+      - usr/lib/cmake
+      - usr/lib/pkgconfig
+      - usr/lib/*.prl
+      - usr/lib/*.la
+      - usr/mkspecs
+      - usr/modules
+      - usr/qml/**/*.debug
+      - usr/lib/libQt6Bundled*.a
+      - usr/lib/libQt6ExamplesAssetDownloader.a
+      - usr/lib/libQt6Qml*.a
+      - usr/lib/libQt6Quick*Test*.a
+      - usr/lib/libQt6MultimediaTestLib.a
+      - usr/lib/libQt6InputSupport.a
+      - usr/lib/libQt6KmsSupport.a
+      - usr/lib/libQt6FbSupport.a
+      - usr/lib/libQt6DeviceDiscoverySupport.a
+      - usr/lib/libQt6PacketProtocol.a
+      - usr/lib/libQt6Designer*
+      - usr/lib/libQt6Help*
+      - usr/lib/libQt6Charts*
+      - usr/lib/libQt6Quick3D*
+      - usr/lib/libQt6LabsAnimation*
+      - usr/lib/libQt6LabsPlatform*
+      - usr/lib/libQt6LabsQmlModels*
+      - usr/lib/libQt6LabsSettings*
+      - usr/lib/libQt6LabsSharedImage*
+      - usr/lib/libQt6LabsSynchronizer*
+      - usr/lib/libQt6LabsWavefrontMesh*
+      - usr/lib/libQt6MultimediaWidgets*
+      - usr/lib/libQt6Multimedia*
+      - usr/lib/libQt6OpenGLWidgets*
+      - usr/lib/libQt6PrintSupport*
+      - usr/lib/libQt6QuickEffects*
+      - usr/lib/libQt6QuickParticles*
+      - usr/lib/libQt6QuickShapes*
+      - usr/lib/libQt6QuickTimeline*
+      - usr/lib/libQt6QuickVectorImage*
+      - usr/lib/libQt6QuickWidgets*
+      - usr/lib/libQt6UiTools*
+      - usr/lib/libQt6Widgets*
+      - usr/lib/libQt6WaylandClient*
+      - usr/lib/libQt6WlShellIntegration*
+      - usr/lib/libQt6XcbQpa.prl
+      - usr/lib/libQt6Test*
+      - usr/lib/libQt6SpatialAudio*
+      - usr/lib/libQt6FFmpegStub-*
+      - usr/lib/libavcodec.so*
+      - usr/lib/libavformat.so*
+      - usr/lib/libavutil.so*
+      - usr/lib/libswresample.so*
+      - usr/lib/libswscale.so*
+      - usr/lib/libicuio.so*
+      - usr/lib/libicutest.so*
+      - usr/lib/libicutu.so*
+      - usr/plugins/assetimporters
+      - usr/plugins/designer
+      - usr/plugins/egldeviceintegrations
+      - usr/plugins/generic
+      - usr/plugins/help
+      - usr/plugins/printsupport
+      - usr/plugins/qmllint
+      - usr/plugins/qmlls
+      - usr/plugins/qmltooling
+      - usr/plugins/wayland-decoration-client
+      - usr/plugins/wayland-graphics-integration-client
+      - usr/plugins/wayland-shell-integration
+      - usr/plugins/platforms/libqeglfs.so
+      - usr/plugins/platforms/libqlinuxfb.so
+      - usr/plugins/platforms/libqminimal.so
+      - usr/plugins/platforms/libqminimalegl.so
+      - usr/plugins/platforms/libqvkkhrdisplay.so
+      - usr/plugins/platforms/libqvnc.so
+      - usr/plugins/platforms/libqwayland.so
+      - usr/plugins/multimedia
+      - usr/plugins/platformthemes
+      - usr/plugins/sqldrivers/libqsqlibase.so
+      - usr/plugins/sqldrivers/libqsqlmimer.so
+      - usr/plugins/sqldrivers/libqsqlmysql.so
+      - usr/plugins/sqldrivers/libqsqloci.so
+      - usr/plugins/sqldrivers/libqsqlodbc.so
+      - usr/plugins/sqldrivers/libqsqlpsql.so
+      - usr/qml/QmlTime
+      - usr/qml/QtCharts
+      - usr/qml/QtMultimedia
+      - usr/qml/QtQuick3D
+      - usr/qml/QtTest
+      - usr/qml/QtWayland
+      - usr/qml/Qt/labs/animation
+      - usr/qml/Qt/labs/assetdownloader
+      - usr/qml/Qt/labs/platform
+      - usr/qml/Qt/labs/qmlmodels
+      - usr/qml/Qt/labs/settings
+      - usr/qml/Qt/labs/sharedimage
+      - usr/qml/Qt/labs/synchronizer
+      - usr/qml/Qt/labs/wavefrontmesh
+      - usr/qml/Qt/test
+      - usr/qml/QtQuick/Controls/FluentWinUI3
+      - usr/qml/QtQuick/Controls/Imagine
+      - usr/qml/QtQuick/Controls/Material
+      - usr/qml/QtQuick/Controls/Universal
+      - usr/qml/QtQuick/Controls/designer
+      - usr/lib/libQt6QuickControls2FluentWinUI3StyleImpl.so*
+      - usr/lib/libQt6QuickControls2Imagine.so*
+      - usr/lib/libQt6QuickControls2ImagineStyleImpl.so*
+      - usr/lib/libQt6QuickControls2Material.so*
+      - usr/lib/libQt6QuickControls2MaterialStyleImpl.so*
+      - usr/lib/libQt6QuickControls2Universal.so*
+      - usr/lib/libQt6QuickControls2UniversalStyleImpl.so*
+
+  runtime:
+    env:
+      QT_QUICK_CONTROLS_STYLE: Fusion
+      QML2_IMPORT_PATH: '${APPDIR}/usr/qml'
+      QT_PLUGIN_PATH: '${APPDIR}/usr/plugins'
+      QT_QPA_PLATFORM_PLUGIN_PATH: '${APPDIR}/usr/plugins/platforms'
+      XDG_DATA_DIRS: '${APPDIR}/usr/share:${XDG_DATA_DIRS}'
+
+AppImage:
+  arch: x86_64
+  update-information: None
+  file_name: 'Zinc-{{APP_VERSION}}-x86_64.AppImage'

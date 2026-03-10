@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Zinc
+GenericName=Notes
+Comment=Local-first note taking with peer sync
+Exec=zinc
+Icon=zinc
+Terminal=false
+Categories=Office;TextEditor;
+StartupNotify=true
+StartupWMClass=zinc

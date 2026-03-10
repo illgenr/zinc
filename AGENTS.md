@@ -52,6 +52,35 @@ ninja -C ./build-tests zinc_qml_tests
 ctest --test-dir ./build-tests -R zinc_qml_tests --output-on-failure
 ```
 
+## Linux AppImage
+
+Prerequisites:
+- `appimage-builder` on `PATH`, or `/home/raleigh/Applications/appimage-builder-x86_64.AppImage`
+- `linuxdeploy` and `linuxdeploy-plugin-qt` on `PATH`, or `linuxdeployqt` on `PATH`
+- `desktop-file-validate`
+- `appstreamcli`
+
+Build:
+```bash
+bash scripts/build_appimage.sh
+```
+
+Output:
+- AppDir staging area: `./build/AppDir/`
+- AppImage output directory: `./build/appimage/`
+
+Notes:
+- Backend selection defaults to: `appimage-builder`, then `linuxdeploy`, then `linuxdeployqt`
+- The script configures a fresh release build in `./build/build-release/`.
+- Override backend with `APPIMAGE_BACKEND=appimage-builder`, `APPIMAGE_BACKEND=linuxdeploy`, or `APPIMAGE_BACKEND=linuxdeployqt`
+- Override Qt with `CMAKE_PREFIX_PATH=/path/to/Qt/.../lib/cmake bash scripts/build_appimage.sh`
+- Override Qt root copied into the AppDir for `appimage-builder` with `QT_ROOT=/path/to/Qt/...`
+- Override tool paths with `APPIMAGE_BUILDER=...`, `LINUXDEPLOY=...`, `LINUXDEPLOY_PLUGIN_QT=...`, or `LINUXDEPLOYQT=...`
+- `appimage-builder` may download AppRun runtime helper assets on its first run, so network access may be required
+- Validate Linux desktop metadata only:
+  - `cmake -S . -B ./build/build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=~/Qt/6.10.1/gcc_64/lib/cmake -DZINC_BUILD_TESTS=OFF`
+  - `cmake --build ./build/build-release --target zinc_linux_metadata_check`
+
 ## Native (Windows) Debug Build (Qt Desktop)
 cmd.exe:
 set PATH=%PATH%;C:\Qt\Tools\mingw1310_64\bin

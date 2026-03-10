@@ -548,11 +548,59 @@ if(IOS AND NOT ZINC_ENABLE_QR)
 endif()
 
 include(GNUInstallDirs)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    set(ZINC_LINUX_APP_ID "io.github.illgenr.zinc")
+    set(ZINC_LINUX_DESKTOP_FILE "${CMAKE_CURRENT_BINARY_DIR}/dist/${ZINC_LINUX_APP_ID}.desktop")
+    set(ZINC_LINUX_METAINFO_FILE "${CMAKE_CURRENT_BINARY_DIR}/dist/${ZINC_LINUX_APP_ID}.metainfo.xml")
+
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/install/linux/zinc.desktop.in"
+        "${ZINC_LINUX_DESKTOP_FILE}"
+        @ONLY
+    )
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/install/linux/zinc.metainfo.xml.in"
+        "${ZINC_LINUX_METAINFO_FILE}"
+        @ONLY
+    )
+endif()
+
 install(TARGETS appzinc
     BUNDLE DESTINATION .
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    install(FILES "${ZINC_LINUX_DESKTOP_FILE}"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/applications"
+    )
+    install(FILES "${ZINC_LINUX_METAINFO_FILE}"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo"
+    )
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/icon.png"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps"
+        RENAME "zinc.png"
+    )
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/icon.svg"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
+        RENAME "zinc.svg"
+    )
+
+    find_program(DESKTOP_FILE_VALIDATE_EXECUTABLE desktop-file-validate)
+    find_program(APPSTREAMCLI_EXECUTABLE appstreamcli)
+
+    if(DESKTOP_FILE_VALIDATE_EXECUTABLE AND APPSTREAMCLI_EXECUTABLE)
+        add_custom_target(zinc_linux_metadata_check
+            COMMAND "${DESKTOP_FILE_VALIDATE_EXECUTABLE}" "${ZINC_LINUX_DESKTOP_FILE}"
+            COMMAND "${APPSTREAMCLI_EXECUTABLE}" validate --no-net "${ZINC_LINUX_METAINFO_FILE}"
+            DEPENDS appzinc
+            COMMENT "Validating Linux desktop metadata"
+            VERBATIM
+        )
+    endif()
+endif()
 
 add_custom_target(zinc_android_icon_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_android_icons.cmake

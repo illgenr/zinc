@@ -44,6 +44,28 @@ Run:
 ./build/build-debug/bin/zinc
 ```
 
+## Build An AppImage (Linux Desktop)
+
+Prerequisites:
+- `appimage-builder` on `PATH`, or `/home/raleigh/Applications/appimage-builder-x86_64.AppImage`
+- `linuxdeploy` and `linuxdeploy-plugin-qt` on `PATH`, or `linuxdeployqt` on `PATH`
+- `desktop-file-validate`
+- `appstreamcli`
+
+Build:
+
+```bash
+bash scripts/build_appimage.sh
+```
+
+The script prefers `appimage-builder` when available, then falls back to `linuxdeploy` or `linuxdeployqt`.
+`appimage-builder` may download AppRun helper assets on its first run, so network access can be required.
+
+Output:
+
+- `./build/AppDir/`
+- `./build/appimage/*.AppImage`
+
 ## Run Tests
 
 Configure test build:
