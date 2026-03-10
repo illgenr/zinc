@@ -79,6 +79,19 @@ TEST_CASE("QML: PageTree context menu exposes expand and collapse all actions", 
     REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Expand all\"")));
 }
 
+TEST_CASE("QML: PageTree context menu exposes template creation actions", "[qml][pagetree][menu][template]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+    REQUIRE(pageTreeQml.contains(QStringLiteral("property string templatesNotebookName: \"Templates\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function createTemplateFromPage(pageId)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function beginCreateSubpageFromTemplate(parentPageId)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function createPageFromTemplate(parentId, notebookId, templatePageId, options)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Create Template from Page\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Create a Subpage from Template\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("dialogTitle: \"Create a Subpage from Template\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("searchPlaceholderText: \"Search templates...\"")));
+}
+
 TEST_CASE("QML: PageTree supports shift/ctrl multi-select and bulk delete label", "[qml][pagetree][menu][selection]") {
     const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
     REQUIRE(!pageTreeQml.isEmpty());

@@ -290,8 +290,12 @@ int main(int argc, char *argv[])
     }
 
     // Install file logging early so crashes (especially on Windows GUI builds) are actionable.
+    const auto fileLoggingEnabled = zinc::ui::file_logging_enabled();
     zinc::ui::install_file_logging();
-    qInfo() << "Zinc: logging to" << zinc::ui::default_log_file_path();
+    if (fileLoggingEnabled) {
+        qInfo() << "Zinc: logging to" << zinc::ui::default_log_file_path()
+                << "(max bytes:" << zinc::ui::max_log_file_size_bytes() << ")";
+    }
     if (debugAttachments) {
         qInfo() << "Zinc: attachment debug enabled";
     }

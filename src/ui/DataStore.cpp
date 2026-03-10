@@ -2401,6 +2401,48 @@ QString DataStore::createPage(const QString& title,
     return pageId;
 }
 
+QString DataStore::createPageFromTemplate(const QString& templatePageId,
+                                          const QString& title,
+                                          const QString& parentId,
+                                          const QString& notebookId,
+                                          int depth,
+                                          int sortOrder) {
+    if (!m_ready || templatePageId.isEmpty()) {
+        return {};
+    }
+
+    const auto templatePage = getPage(templatePageId);
+    if (templatePage.isEmpty()) {
+        return {};
+    }
+
+    const auto resolvedTitle = normalize_title(
+        title.trimmed().isEmpty()
+            ? templatePage.value(QStringLiteral("title")).toString()
+            : title);
+    const auto pageId = createPage(resolvedTitle, parentId, notebookId, depth, sortOrder);
+    if (pageId.isEmpty()) {
+        return {};
+    }
+
+    savePageContentMarkdown(pageId, getPageContentMarkdown(templatePageId));
+
+    const auto templateBlocks = getBlocksForPage(templatePageId);
+    if (!templateBlocks.isEmpty()) {
+        QVariantList clonedBlocks;
+        clonedBlocks.reserve(templateBlocks.size());
+        for (const auto& entry : templateBlocks) {
+            auto block = entry.toMap();
+            block.insert(QStringLiteral("blockId"),
+                         QUuid::createUuid().toString(QUuid::WithoutBraces));
+            clonedBlocks.append(block);
+        }
+        saveBlocksForPage(pageId, clonedBlocks);
+    }
+
+    return pageId;
+}
+
 void DataStore::renamePage(const QString& pageId, const QString& title) {
     if (!m_ready) return;
     if (pageId.isEmpty()) return;

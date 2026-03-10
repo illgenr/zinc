@@ -237,3 +237,71 @@ TEST_CASE("DataStore: renamePage updates only the target page title", "[qml][dat
     store.renamePage(QStringLiteral("does_not_exist"), QStringLiteral("Ignored"));
     REQUIRE(pagesSpy.count() == 0);
 }
+
+TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml][datastore][notebooks][template]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto notebookId = store.createNotebook(QStringLiteral("Templates"));
+    REQUIRE_FALSE(notebookId.isEmpty());
+
+    const auto templateId = store.createPage(QStringLiteral("Meeting Notes"),
+                                             QStringLiteral(""),
+                                             notebookId,
+                                             1,
+                                             0);
+    REQUIRE_FALSE(templateId.isEmpty());
+
+    store.savePageContentMarkdown(templateId, QStringLiteral("# Heading\n\nTemplate body"));
+
+    QVariantList blocks;
+    {
+        QVariantMap heading;
+        heading.insert(QStringLiteral("blockId"), QStringLiteral("block_heading"));
+        heading.insert(QStringLiteral("blockType"), QStringLiteral("heading"));
+        heading.insert(QStringLiteral("content"), QStringLiteral("Heading"));
+        heading.insert(QStringLiteral("depth"), 0);
+        heading.insert(QStringLiteral("checked"), false);
+        heading.insert(QStringLiteral("collapsed"), false);
+        heading.insert(QStringLiteral("language"), QStringLiteral(""));
+        heading.insert(QStringLiteral("headingLevel"), 1);
+        blocks.append(heading);
+    }
+    {
+        QVariantMap paragraph;
+        paragraph.insert(QStringLiteral("blockId"), QStringLiteral("block_paragraph"));
+        paragraph.insert(QStringLiteral("blockType"), QStringLiteral("paragraph"));
+        paragraph.insert(QStringLiteral("content"), QStringLiteral("Template body"));
+        paragraph.insert(QStringLiteral("depth"), 0);
+        paragraph.insert(QStringLiteral("checked"), false);
+        paragraph.insert(QStringLiteral("collapsed"), false);
+        paragraph.insert(QStringLiteral("language"), QStringLiteral(""));
+        paragraph.insert(QStringLiteral("headingLevel"), 0);
+        blocks.append(paragraph);
+    }
+    store.saveBlocksForPage(templateId, blocks);
+
+    const auto clonedId = store.createPageFromTemplate(templateId,
+                                                       QStringLiteral("Meeting Copy"),
+                                                       templateId,
+                                                       QStringLiteral(""),
+                                                       1,
+                                                       3);
+    REQUIRE_FALSE(clonedId.isEmpty());
+    REQUIRE(clonedId != templateId);
+
+    const auto clonedPage = store.getPage(clonedId);
+    REQUIRE(clonedPage.value(QStringLiteral("title")).toString() == QStringLiteral("Meeting Copy"));
+    REQUIRE(clonedPage.value(QStringLiteral("parentId")).toString() == templateId);
+    REQUIRE(clonedPage.value(QStringLiteral("notebookId")).toString().isEmpty());
+    REQUIRE(clonedPage.value(QStringLiteral("depth")).toInt() == 1);
+    REQUIRE(clonedPage.value(QStringLiteral("contentMarkdown")).toString() == QStringLiteral("# Heading\n\nTemplate body"));
+
+    const auto clonedBlocks = store.getBlocksForPage(clonedId);
+    REQUIRE(clonedBlocks.size() == 2);
+    REQUIRE(clonedBlocks[0].toMap().value(QStringLiteral("content")).toString() == QStringLiteral("Heading"));
+    REQUIRE(clonedBlocks[1].toMap().value(QStringLiteral("content")).toString() == QStringLiteral("Template body"));
+    REQUIRE(clonedBlocks[0].toMap().value(QStringLiteral("blockId")).toString() != QStringLiteral("block_heading"));
+    REQUIRE(clonedBlocks[1].toMap().value(QStringLiteral("blockId")).toString() != QStringLiteral("block_paragraph"));
+}

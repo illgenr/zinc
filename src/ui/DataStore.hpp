@@ -55,6 +55,12 @@ public:
                                    const QString& notebookId,
                                    int depth,
                                    int sortOrder);
+    Q_INVOKABLE QString createPageFromTemplate(const QString& templatePageId,
+                                               const QString& title,
+                                               const QString& parentId,
+                                               const QString& notebookId,
+                                               int depth,
+                                               int sortOrder);
     Q_INVOKABLE void renamePage(const QString& pageId, const QString& title);
     Q_INVOKABLE void savePage(const QVariantMap& page);
     Q_INVOKABLE void deletePage(const QString& pageId);

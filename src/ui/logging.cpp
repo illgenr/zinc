@@ -5,8 +5,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMutex>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QtGlobal>
+
+#include <limits>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -14,6 +17,11 @@
 
 namespace zinc::ui {
 namespace {
+
+constexpr auto kLoggingEnabledKey = "General/loggingEnabled";
+constexpr auto kLogSizeMbKey = "General/logSizeMb";
+constexpr qint64 kOneMegabyte = 1024 * 1024;
+constexpr qint64 kDefaultMaxLogBytes = 5 * kOneMegabyte;
 
 QString compute_log_file_path() {
     const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
@@ -37,7 +45,6 @@ const char* level_tag(QtMsgType type) {
 struct LoggerState {
     QMutex mu;
     QFile file;
-    bool initialized = false;
 };
 
 LoggerState& state() {
@@ -45,11 +52,36 @@ LoggerState& state() {
     return s;
 }
 
-void ensure_open(LoggerState& s) {
-    if (s.initialized) return;
-    s.initialized = true;
+bool read_logging_enabled(QSettings& settings) {
+    return settings.value(QString::fromLatin1(kLoggingEnabledKey), true).toBool();
+}
 
-    const auto path = compute_log_file_path();
+qint64 read_max_log_file_size_bytes(QSettings& settings) {
+    const auto sizeMb = qMax(settings.value(QString::fromLatin1(kLogSizeMbKey), 5).toInt(), 1);
+    return static_cast<qint64>(sizeMb) * kOneMegabyte;
+}
+
+QByteArray bounded_log_bytes(const QByteArray& existing,
+                             const QByteArray& appended,
+                             const qint64 maxBytes) {
+    const auto combined = existing + appended;
+    if (maxBytes <= 0 || combined.size() <= maxBytes) {
+        return combined;
+    }
+
+    const auto keepBytes = static_cast<int>(qMin(maxBytes, static_cast<qint64>(std::numeric_limits<int>::max())));
+    return combined.right(keepBytes);
+}
+
+void ensure_open(LoggerState& s, const QString& path) {
+    if (s.file.isOpen() && s.file.fileName() == path) {
+        return;
+    }
+
+    if (s.file.isOpen()) {
+        s.file.close();
+    }
+
     if (path.isEmpty()) {
         return;
     }
@@ -58,15 +90,57 @@ void ensure_open(LoggerState& s) {
     dir.mkpath(QStringLiteral("."));
 
     s.file.setFileName(path);
-    s.file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    const auto opened = s.file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    Q_UNUSED(opened);
+}
+
+void write_bounded_log(QFile& file,
+                       const QByteArray& lineUtf8,
+                       const qint64 maxBytes) {
+    if (!file.isOpen()) {
+        return;
+    }
+
+    if (file.size() + lineUtf8.size() <= maxBytes) {
+        file.write(lineUtf8);
+        file.flush();
+        return;
+    }
+
+    const auto path = file.fileName();
+    file.flush();
+    file.close();
+
+    QFile reader(path);
+    QByteArray existing;
+    if (reader.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        existing = reader.readAll();
+        reader.close();
+    }
+
+    QFile writer(path);
+    if (writer.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        writer.write(bounded_log_bytes(existing, lineUtf8, maxBytes));
+        writer.flush();
+        writer.close();
+    }
+
+    file.setFileName(path);
+    const auto reopened = file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    Q_UNUSED(reopened);
 }
 
 void message_handler(QtMsgType type,
                      const QMessageLogContext& ctx,
                      const QString& msg) {
+    QSettings settings;
+    if (!read_logging_enabled(settings)) {
+        return;
+    }
+
     auto& s = state();
     QMutexLocker lock(&s.mu);
-    ensure_open(s);
+    ensure_open(s, compute_log_file_path());
 
     const auto ts = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const auto cat = ctx.category ? QString::fromLatin1(ctx.category) : QStringLiteral("");
@@ -75,8 +149,7 @@ void message_handler(QtMsgType type,
                           .arg(ts, QString::fromLatin1(level_tag(type)), cat, msg);
 
     if (s.file.isOpen()) {
-        s.file.write(line.toUtf8());
-        s.file.flush();
+        write_bounded_log(s.file, line.toUtf8(), read_max_log_file_size_bytes(settings));
     }
 
 #ifdef Q_OS_WIN
@@ -90,6 +163,16 @@ void install_file_logging() {
     // Keep the pattern stable; our message handler already stamps time/level/category.
     qSetMessagePattern(QStringLiteral("%{category} %{message}"));
     qInstallMessageHandler(message_handler);
+}
+
+bool file_logging_enabled() {
+    QSettings settings;
+    return read_logging_enabled(settings);
+}
+
+qint64 max_log_file_size_bytes() {
+    QSettings settings;
+    return read_max_log_file_size_bytes(settings);
 }
 
 QString default_log_file_path() {

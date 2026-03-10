@@ -24,6 +24,7 @@ Item {
     property var remoteCursors: []
     property int remoteCursorsRevision: 0
     property string expansionStateScope: ""
+    property string templatesNotebookName: "Templates"
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
     property int typeaheadTimeoutMs: 700
@@ -50,6 +51,7 @@ Item {
 
     property string _pendingDeleteNotebookId: ""
     property string _pendingDeleteNotebookTitle: ""
+    property string _pendingTemplateParentPageId: ""
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
     property string _lastTreeSnapshotKey: ""
@@ -775,6 +777,69 @@ Item {
         return createPageWithNotebook(parentId, "", options)
     }
 
+    function findNotebookIdByName(name) {
+        if (!DataStore || !DataStore.getAllNotebooks || !name || name === "") return ""
+        const notebooks = DataStore.getAllNotebooks()
+        const needle = (name + "").trim().toLowerCase()
+        for (let i = 0; i < notebooks.length; i++) {
+            const notebook = notebooks[i]
+            const notebookMap = notebook && notebook.toMap ? notebook.toMap() : notebook
+            const notebookName = notebookMap && notebookMap.name ? (notebookMap.name + "").trim().toLowerCase() : ""
+            if (notebookName === needle) {
+                return notebookMap.notebookId || ""
+            }
+        }
+        return ""
+    }
+
+    function ensureNotebookNamed(name) {
+        const existingId = findNotebookIdByName(name)
+        if (existingId && existingId !== "") return existingId
+        if (!DataStore || !DataStore.createNotebook) return ""
+        const notebookId = DataStore.createNotebook(name)
+        if (notebookId && notebookId !== "") {
+            loadPagesFromStorage()
+            pagesChanged()
+        }
+        return notebookId || ""
+    }
+
+    function templatePages() {
+        const notebookId = findNotebookIdByName(root.templatesNotebookName)
+        if (!notebookId || notebookId === "" || !DataStore || !DataStore.getPagesForNotebook) return []
+        return DataStore.getPagesForNotebook(notebookId) || []
+    }
+
+    function createPageFromTemplate(parentId, notebookId, templatePageId, options) {
+        if (!root.databaseActive || !DataStore || !DataStore.createPageFromTemplate) return ""
+        if (!templatePageId || templatePageId === "") return ""
+
+        const templatePage = DataStore.getPage ? DataStore.getPage(templatePageId) : null
+        const baseOptions = options || {}
+        const resolvedOptions = Object.assign({}, baseOptions)
+        if ((!resolvedOptions.initialTitle || resolvedOptions.initialTitle === "") && templatePage && templatePage.title) {
+            resolvedOptions.initialTitle = templatePage.title
+        }
+        resolvedOptions.templatePageId = templatePageId
+        return createPageWithNotebook(parentId, notebookId, resolvedOptions)
+    }
+
+    function createTemplateFromPage(pageId) {
+        if (!pageId || pageId === "") return ""
+        const templateNotebookId = ensureNotebookNamed(root.templatesNotebookName)
+        if (!templateNotebookId || templateNotebookId === "") return ""
+        return createPageFromTemplate("", templateNotebookId, pageId, {
+            selectAfterCreate: false
+        })
+    }
+
+    function beginCreateSubpageFromTemplate(parentPageId) {
+        if (!parentPageId || parentPageId === "") return
+        root._pendingTemplateParentPageId = parentPageId
+        templatePagePicker.pages = templatePages()
+        templatePagePicker.open()
+    }
+
     function createPageWithNotebook(parentId, notebookId, options) {
         if (!root.databaseActive) return ""
         const requestedTitle = options && ("initialTitle" in options) && (options.initialTitle || "").trim() !== ""
@@ -888,7 +953,18 @@ Item {
         let persisted = null
         if (DataStore && DataStore.createPage) {
             root._suppressNextStoragePageReloads++
-            id = DataStore.createPage(requestedTitle, parentId || "", resolvedNotebookId, depth, insertIndex)
+            if (options && options.templatePageId && options.templatePageId !== "" && DataStore.createPageFromTemplate) {
+                id = DataStore.createPageFromTemplate(
+                    options.templatePageId,
+                    requestedTitle,
+                    parentId || "",
+                    resolvedNotebookId,
+                    depth,
+                    insertIndex
+                )
+            } else {
+                id = DataStore.createPage(requestedTitle, parentId || "", resolvedNotebookId, depth, insertIndex)
+            }
             if (!id || id === "") {
                 if (root._suppressNextStoragePageReloads > 0) {
                     root._suppressNextStoragePageReloads--
@@ -2446,6 +2522,20 @@ Item {
                 }
             }
 
+            MenuItem {
+                text: "Create Template from Page"
+                visible: pageContextMenu.targetKind === "page"
+                enabled: pageContextMenu.targetPageId !== ""
+                onTriggered: root.createTemplateFromPage(pageContextMenu.targetPageId)
+            }
+
+            MenuItem {
+                text: "Create a Subpage from Template"
+                visible: pageContextMenu.targetKind === "page"
+                enabled: pageContextMenu.targetPageId !== ""
+                onTriggered: root.beginCreateSubpageFromTemplate(pageContextMenu.targetPageId)
+            }
+
             MenuSeparator {}
 
             MenuItem {
@@ -2480,6 +2570,29 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    PagePickerDialog {
+        id: templatePagePicker
+        parent: Overlay.overlay
+        visible: false
+        dialogTitle: "Create a Subpage from Template"
+        dialogIcon: "📄"
+        searchPlaceholderText: "Search templates..."
+        emptyText: "No templates found"
+
+        onPageSelected: function(pageId, pageTitle) {
+            if (!root._pendingTemplateParentPageId || root._pendingTemplateParentPageId === "") {
+                return
+            }
+            root.createPageFromTemplate(root._pendingTemplateParentPageId, "", pageId, {
+                initialTitle: pageTitle
+            })
+            root._pendingTemplateParentPageId = ""
+        }
+        onClosed: {
+            root._pendingTemplateParentPageId = ""
         }
     }
     } // End ColumnLayout

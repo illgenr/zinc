@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 import zinc
 
 SettingsPage {
@@ -149,6 +150,73 @@ SettingsPage {
                 onActivated: {
                     if (DataStore) DataStore.setStartupFixedPageId(currentValue)
                 }
+            }
+        }
+    }
+
+    SettingsSection {
+        title: "Logging"
+
+        SettingsRow {
+            label: "Enable logging"
+
+            SettingsSwitch {
+                id: loggingEnabledSwitch
+                checked: GeneralPreferences.loggingEnabled
+                onToggled: GeneralPreferences.loggingEnabled = checked
+            }
+        }
+
+        SettingsRow {
+            label: "Log size"
+
+            SpinBox {
+                id: logSizeSpinBox
+                from: 1
+                to: 100
+                value: GeneralPreferences.logSizeMb
+                editable: true
+                enabled: GeneralPreferences.loggingEnabled
+
+                validator: IntValidator {
+                    bottom: logSizeSpinBox.from
+                    top: logSizeSpinBox.to
+                }
+
+                textFromValue: function(value) {
+                    return value + " MB"
+                }
+
+                valueFromText: function(text) {
+                    const parsed = parseInt(text, 10)
+                    if (isNaN(parsed))
+                        return GeneralPreferences.logSizeMb
+                    return Math.max(logSizeSpinBox.from, Math.min(logSizeSpinBox.to, parsed))
+                }
+
+                onValueModified: {
+                    if (GeneralPreferences.logSizeMb !== value)
+                        GeneralPreferences.logSizeMb = value
+                }
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: ThemeManager.spacingSmall
+
+            Text {
+                text: "Log location"
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeNormal
+            }
+
+            Text {
+                width: Math.max(0, page.width - 180)
+                text: GeneralPreferences.logLocation
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.WrapAnywhere
             }
         }
     }

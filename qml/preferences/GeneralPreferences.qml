@@ -14,6 +14,14 @@ Item {
     property bool rememberWindowPositionOnStartup: true
     // Future settings toggle: page-tree keyboard typeahead title matching mode.
     property bool pageTreeTypeaheadCaseSensitive: false
+    // If disabled, the application does not write diagnostic log messages.
+    property bool loggingEnabled: true
+    // Maximum retained log size in megabytes.
+    property int logSizeMb: 5
+    property string logLocation: {
+        const base = StandardPaths.writableLocation(StandardPaths.AppLocalDataLocation)
+        return base === "" ? "" : base + "/logs/zinc.log"
+    }
 
     Loader {
         id: settingsLoader
@@ -23,6 +31,8 @@ Item {
             property bool jumpToNewPageOnCreate: true
             property bool rememberWindowPositionOnStartup: true
             property bool pageTreeTypeaheadCaseSensitive: false
+            property bool loggingEnabled: true
+            property int logSizeMb: 5
         }
 
         onLoaded: {
@@ -30,6 +40,8 @@ Item {
                 root.jumpToNewPageOnCreate = item.jumpToNewPageOnCreate
                 root.rememberWindowPositionOnStartup = item.rememberWindowPositionOnStartup
                 root.pageTreeTypeaheadCaseSensitive = item.pageTreeTypeaheadCaseSensitive
+                root.loggingEnabled = item.loggingEnabled
+                root.logSizeMb = item.logSizeMb
             }
         }
     }
@@ -55,6 +67,18 @@ Item {
                 root.pageTreeTypeaheadCaseSensitive = settingsLoader.item.pageTreeTypeaheadCaseSensitive
             }
         }
+
+        function onLoggingEnabledChanged() {
+            if (root.loggingEnabled !== settingsLoader.item.loggingEnabled) {
+                root.loggingEnabled = settingsLoader.item.loggingEnabled
+            }
+        }
+
+        function onLogSizeMbChanged() {
+            if (root.logSizeMb !== settingsLoader.item.logSizeMb) {
+                root.logSizeMb = settingsLoader.item.logSizeMb
+            }
+        }
     }
 
     Connections {
@@ -78,6 +102,18 @@ Item {
             if (settingsLoader.item
                     && settingsLoader.item.pageTreeTypeaheadCaseSensitive !== root.pageTreeTypeaheadCaseSensitive) {
                 settingsLoader.item.pageTreeTypeaheadCaseSensitive = root.pageTreeTypeaheadCaseSensitive
+            }
+        }
+
+        function onLoggingEnabledChanged() {
+            if (settingsLoader.item && settingsLoader.item.loggingEnabled !== root.loggingEnabled) {
+                settingsLoader.item.loggingEnabled = root.loggingEnabled
+            }
+        }
+
+        function onLogSizeMbChanged() {
+            if (settingsLoader.item && settingsLoader.item.logSizeMb !== root.logSizeMb) {
+                settingsLoader.item.logSizeMb = root.logSizeMb
             }
         }
     }

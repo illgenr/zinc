@@ -7,10 +7,14 @@ Dialog {
     id: root
     
     property var pages: []  // Array of {pageId, title, depth}
+    property string dialogTitle: "Link to Page"
+    property string dialogIcon: "🔗"
+    property string searchPlaceholderText: "Search pages..."
+    property string emptyText: "No pages found"
     
     signal pageSelected(string pageId, string pageTitle)
     
-    title: "Link to Page"
+    title: dialogTitle
     modal: true
     standardButtons: Dialog.Cancel
     
@@ -36,13 +40,13 @@ Dialog {
             Layout.margins: ThemeManager.spacingMedium
             
             Text {
-                text: "🔗"
+                text: root.dialogIcon
                 font.pixelSize: 20
             }
             
             Text {
                 Layout.fillWidth: true
-                text: "Link to Page"
+                text: root.dialogTitle
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeLarge
                 font.weight: Font.Medium
@@ -80,7 +84,7 @@ Dialog {
                     
                     Text {
                         anchors.fill: parent
-                        text: "Search pages..."
+                        text: root.searchPlaceholderText
                         color: ThemeManager.textPlaceholder
                         font: parent.font
                         visible: parent.text.length === 0 && !parent.activeFocus
@@ -155,7 +159,7 @@ Dialog {
         // Empty state
         Text {
             anchors.centerIn: parent
-            text: filteredPages.length === 0 ? "No pages found" : ""
+            text: filteredPages.length === 0 ? root.emptyText : ""
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeNormal
             visible: filteredPages.length === 0
@@ -168,4 +172,3 @@ Dialog {
         filterPages()
     }
 }
-
