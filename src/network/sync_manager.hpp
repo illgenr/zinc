@@ -87,7 +87,7 @@ public:
     Q_INVOKABLE void connectToPeer(const Uuid& device_id);
 
     /**
-     * Connect to a peer directly using endpoint info (e.g., from QR).
+     * Connect to a peer directly using endpoint info.
      */
     void connectToEndpoint(const Uuid& device_id,
                            const QHostAddress& host,
@@ -148,6 +148,7 @@ signals:
     void peerDiscovered(const PeerInfo& peer);
     void peerHelloReceived(const Uuid& device_id,
                            const QString& device_name,
+                           const QString& workspace_name,
                            const QString& host,
                            uint16_t port);
     void peerIdentityMismatch(const Uuid& expected_device_id,

@@ -18,21 +18,11 @@ set(CMAKE_AUTOMOC ON)
 
 # Options
 option(ZINC_BUILD_TESTS "Build unit tests" OFF)
-option(ZINC_ENABLE_QR "Enable QR-based pairing flow" OFF)
 option(ZINC_USE_SQLCIPHER "Use SQLCipher for database encryption" OFF)
 option(ZINC_USE_SYSTEM_SODIUM "Use system libsodium" OFF)
 
-if(ZINC_ENABLE_QR)
-    add_compile_definitions(ZINC_ENABLE_QR=1)
-else()
-    add_compile_definitions(ZINC_ENABLE_QR=0)
-endif()
-
 # Find Qt packages
 find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg Test)
-if(ZINC_ENABLE_QR)
-    find_package(Qt6 REQUIRED COMPONENTS Multimedia)
-endif()
 
 qt_standard_project_setup(REQUIRES 6.8)
 
@@ -260,8 +250,6 @@ add_library(zinc_ui STATIC
     src/ui/Clipboard.cpp
     src/ui/AttachmentImageProvider.hpp
     src/ui/AttachmentImageProvider.cpp
-    src/ui/FeatureFlags.hpp
-    src/ui/FeatureFlags.cpp
     src/ui/Cmark.hpp
     src/ui/Cmark.cpp
     src/ui/DataStore.hpp
@@ -315,34 +303,6 @@ set(CMAKE_MACOSX_BUNDLE ${_ZINC_SAVED_CMAKE_MACOSX_BUNDLE})
 unset(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE)
 target_link_libraries(zinc_ui PRIVATE cmark)
 
-if(ZINC_ENABLE_QR)
-    target_sources(zinc_ui PRIVATE
-        src/ui/QrScanner.hpp
-        src/ui/QrScanner.cpp
-    )
-endif()
-
-if(ZINC_ENABLE_QR)
-    set(ZXING_CPP_DIR "")
-    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zxing-cpp/CMakeLists.txt)
-        set(ZXING_CPP_DIR third_party/zxing-cpp)
-    elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zxing/CMakeLists.txt)
-        set(ZXING_CPP_DIR third_party/zxing)
-    endif()
-
-    if(ZXING_CPP_DIR)
-        add_subdirectory(${ZXING_CPP_DIR} EXCLUDE_FROM_ALL)
-        target_link_libraries(zinc_ui PRIVATE ZXing::ZXing)
-        target_compile_definitions(zinc_ui PRIVATE ZINC_HAS_ZXING)
-    elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zxing-cpp)
-        message(WARNING "ZXing C++ submodule not initialized (missing third_party/zxing-cpp/CMakeLists.txt); QR scanning disabled.")
-    elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zxing)
-        message(WARNING "Found third_party/zxing, but QR scanning needs zxing-cpp; QR scanning disabled.")
-    else()
-        message(WARNING "QR pairing enabled but no ZXing source found; QR scanning disabled.")
-    endif()
-endif()
-
 target_include_directories(zinc_ui PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -357,10 +317,6 @@ target_link_libraries(zinc_ui PUBLIC
     zinc_network
     Qt6::Quick
 )
-
-if(ZINC_ENABLE_QR)
-    target_link_libraries(zinc_ui PUBLIC Qt6::Multimedia)
-endif()
 
 target_sources(zinc_ui PRIVATE
     src/ui/controllers/sync_presence.cpp
@@ -423,16 +379,6 @@ set(ZINC_QML_FILES
     qml/theme/Theme.qml
     qml/theme/ThemeManager.qml
 )
-
-set(ZINC_QML_QR_FILES
-    qml/components/QRCodeImage.qml
-    qml/dialogs/PairingDialogQrPane.qml
-    qml/dialogs/QRCodeDialog.qml
-)
-
-if(ZINC_ENABLE_QR)
-    list(APPEND ZINC_QML_FILES ${ZINC_QML_QR_FILES})
-endif()
 
 # Mark ThemeManager as a singleton BEFORE qt_add_qml_module
 set_source_files_properties(qml/theme/ThemeManager.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -534,14 +480,9 @@ target_link_libraries(appzinc PRIVATE
     Qt6::Sql
     Qt6::Svg
 )
-
-if(ZINC_ENABLE_QR)
-    target_link_libraries(appzinc PRIVATE Qt6::Multimedia)
-endif()
-
-# On iOS with static Qt, QML import scanning can auto-link multimedia plugins.
-# When QR is disabled, force-disable multimedia plugins to avoid FFmpeg link failures.
-if(IOS AND NOT ZINC_ENABLE_QR)
+# QR support is deprecated and no longer built. On iOS with static Qt, keep multimedia
+# plugins out of the import set to avoid unnecessary FFmpeg link failures.
+if(IOS)
     qt_import_plugins(appzinc
         EXCLUDE Qt6::quickmultimedia Qt6::QFFmpegMediaPlugin Qt6::QDarwinMediaPlugin
     )
@@ -742,7 +683,6 @@ if(ZINC_BUILD_TESTS)
 
 			    add_executable(zinc_qml_tests
 			        tests/qml/test_main.cpp
-			        tests/qml/test_feature_flags.cpp
 			        tests/qml/test_cli_list_tree.cpp
 			        tests/qml/test_cli_note.cpp
 			        tests/qml/test_cli_mutations.cpp
@@ -792,6 +732,7 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_keyboard_shortcuts_settings_qml.cpp
 		        tests/qml/test_formatting_shortcuts_qml.cpp
 		        tests/qml/test_pairing_dialog_qml.cpp
+		        tests/qml/test_main_workspace_startup_qml.cpp
 		        tests/qml/test_search_dialog_qml.cpp
 		        tests/qml/test_markdown_editor_qml.cpp
 		        tests/qml/test_code_block_qml.cpp

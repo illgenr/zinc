@@ -7,30 +7,24 @@ import "../components"
 
 Dialog {
     id: root
+
     signal addViaHostnameRequested()
-    
+
     title: "Pair Device"
     anchors.centerIn: parent
     modal: true
     standardButtons: Dialog.Cancel
-    
-    // Responsive sizing
-    property bool isMobile: Qt.platform.os === "android" || parent.width < 600
-    width: isMobile ? parent.width * 0.95 : Math.min(420, parent.width * 0.9)
-    height: isMobile ? parent.height * 0.85 : Math.min(520, parent.height * 0.9)
-    
-    readonly property bool qrEnabled: FeatureFlags.qrEnabled
-    property var qrCamera: null
 
-    property string mode: "select"  // select, qr_show, qr_scan, code_show, code_enter, passphrase
+    property bool isMobile: Qt.platform.os === "android" || parent.width < 600
+    width: isMobile ? parent.width * 0.95 : Math.min(460, parent.width * 0.9)
+    height: isMobile ? parent.height * 0.88 : Math.min(620, parent.height * 0.92)
+
+    property string mode: "select"  // select, code_show, code_enter, passphrase
     property string verificationCode: pairingController.verificationCode
-    property string qrData: pairingController.qrCodeData
     property string statusOverride: ""
     property string statusMessage: statusOverride !== "" ? statusOverride : pairingController.status
-    property bool cameraActive: false
-    property bool cameraPermissionGranted: false
-    property bool scanInProgress: false
     property string workspaceId: ""
+    property string joinWorkspaceName: ""
     property string deviceName: "Zinc Device"
     property bool suppressOutgoingSnapshots: false
     property SyncController externalSyncController: null
@@ -49,33 +43,8 @@ Dialog {
     PairingController {
         id: pairingController
 
-        onPairingComplete: function() {
-            statusOverride = ""
-            scanInProgress = false
-            var deviceId = pairingController.peerDeviceId
-            // Only persist when we have a real endpoint (QR flow); numeric code
-            // pairing is completed via the sync connection.
-            if (deviceId !== "" && pairingController.peerHost !== "" && pairingController.peerPort > 0) {
-                var name = pairingController.peerName
-                if (name === "") {
-                    name = "Paired device"
-                }
-                var wsId = pairingController.workspaceId
-                if (wsId === "") {
-                    wsId = workspaceId
-                }
-                if (wsId !== "") {
-                    DataStore.savePairedDevice(deviceId, name, wsId)
-                    DataStore.updatePairedDeviceEndpoint(deviceId, pairingController.peerHost, pairingController.peerPort)
-                }
-            }
-            Qt.callLater(function() { root.close() })
-        }
-
         onPairingFailed: function(reason) {
             statusOverride = reason
-            scanInProgress = false
-            cameraActive = false
         }
     }
 
@@ -84,8 +53,6 @@ Dialog {
 
         onError: function(message) {
             statusOverride = message
-            scanInProgress = false
-            cameraActive = false
         }
     }
 
@@ -97,14 +64,12 @@ Dialog {
 
         function onPeerCountChanged() {
             if (activeSyncController.peerCount > 0 &&
-                (mode === "code_show" || mode === "qr_show" || mode === "code_enter")) {
+                (mode === "code_show" || mode === "code_enter" || mode === "passphrase")) {
                 statusOverride = "Pairing complete!"
             }
         }
 
         function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
-            // Do not implicitly "pair" devices on discovery; only persist a paired
-            // device once the pairing flow completes.
             if (!deviceId || deviceId === "") return
             discovered[deviceId] = {
                 deviceId: deviceId,
@@ -115,8 +80,18 @@ Dialog {
             }
         }
 
+        function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
+            if (workspaceName && workspaceName !== "" &&
+                activeSyncController && activeSyncController.workspaceName === "" &&
+                activeSyncController.setWorkspaceName) {
+                activeSyncController.setWorkspaceName(workspaceName)
+                if (mode === "code_enter" || mode === "passphrase") {
+                    joinWorkspaceName = workspaceName
+                }
+            }
+        }
+
         function onPeerConnected(deviceId) {
-            console.log("PairingDialog: peer connected", deviceId)
             if (DataStore && discovered[deviceId]) {
                 var d = discovered[deviceId]
                 if (d.workspaceId && d.workspaceId !== "") {
@@ -126,9 +101,11 @@ Dialog {
                     }
                 }
             }
-            if (mode === "code_show" || mode === "code_enter" || mode === "qr_show") {
+
+            if (mode === "code_show" || mode === "code_enter" || mode === "passphrase") {
                 Qt.callLater(function() { root.close() })
             }
+
             pagesCursorAt = ""
             pagesCursorId = ""
             deletedPagesCursorAt = ""
@@ -139,40 +116,28 @@ Dialog {
         }
 
         function onAttachmentSnapshotReceivedAttachments(attachments) {
-            if (!attachments) {
-                return
-            }
-            console.log("PairingDialog: received attachments", attachments.length)
+            if (!attachments) return
             suppressOutgoingSnapshots = true
             DataStore.applyAttachmentUpdates(attachments)
             Qt.callLater(function() { suppressOutgoingSnapshots = false })
         }
 
         function onPageSnapshotReceivedPages(pages) {
-            if (!pages) {
-                return
-            }
-            console.log("PairingDialog: received snapshot pages", pages.length)
+            if (!pages) return
             suppressOutgoingSnapshots = true
             DataStore.applyPageUpdates(pages)
             Qt.callLater(function() { suppressOutgoingSnapshots = false })
         }
 
         function onDeletedPageSnapshotReceivedPages(deletedPages) {
-            if (!deletedPages) {
-                return
-            }
-            console.log("PairingDialog: received deleted pages", deletedPages.length)
+            if (!deletedPages) return
             suppressOutgoingSnapshots = true
             DataStore.applyDeletedPageUpdates(deletedPages)
             Qt.callLater(function() { suppressOutgoingSnapshots = false })
         }
 
         function onBlockSnapshotReceivedBlocks(blocks) {
-            if (!blocks) {
-                return
-            }
-            console.log("PairingDialog: received blocks", blocks.length)
+            if (!blocks) return
             suppressOutgoingSnapshots = true
             DataStore.applyBlockUpdates(blocks)
             Qt.callLater(function() { suppressOutgoingSnapshots = false })
@@ -213,6 +178,17 @@ Dialog {
         interval: 150
         repeat: false
         onTriggered: sendLocalPagesSnapshot(false)
+    }
+
+    function trimText(value) {
+        return value ? value.trim() : ""
+    }
+
+    function suggestedWorkspaceName() {
+        if (activeSyncController && activeSyncController.workspaceName !== "") {
+            return activeSyncController.workspaceName
+        }
+        return "Shared Workspace"
     }
 
     function scheduleOutgoingSnapshot() {
@@ -258,6 +234,7 @@ Dialog {
     function mergeAttachments(primaryList, extraList) {
         var seen = {}
         var out = []
+
         function add(list) {
             if (!list) return
             for (var i = 0; i < list.length; i++) {
@@ -268,18 +245,17 @@ Dialog {
                 out.push(entry)
             }
         }
+
         add(primaryList)
         add(extraList)
         return out
     }
 
     function sendLocalPagesSnapshot(full) {
-        if (!activeSyncController.syncing) {
+        if (!activeSyncController.syncing || activeSyncController.peerCount <= 0) {
             return
         }
-        if (activeSyncController.peerCount <= 0) {
-            return
-        }
+
         var pages = full ? DataStore.getPagesForSync()
                          : DataStore.getPagesForSyncSince(pagesCursorAt, pagesCursorId)
         var deletedPages = full ? DataStore.getDeletedPagesForSync()
@@ -290,12 +266,14 @@ Dialog {
                                     : (DataStore.getDeletedNotebooksForSyncSince ? DataStore.getDeletedNotebooksForSyncSince(deletedNotebooksCursorAt, deletedNotebooksCursorId) : [])
         var attachments = full ? DataStore.getAttachmentsForSync()
                                : DataStore.getAttachmentsForSyncSince(attachmentsCursorAt, attachmentsCursorId)
+
         if (!full && DataStore.getAttachmentsByIds) {
             var neededIds = collectAttachmentIdsFromPages(pages)
             if (neededIds.length > 0) {
                 attachments = mergeAttachments(attachments, DataStore.getAttachmentsByIds(neededIds))
             }
         }
+
         if (!full && (!pages || pages.length === 0) &&
             (!deletedPages || deletedPages.length === 0) &&
             (!notebooks || notebooks.length === 0) &&
@@ -303,7 +281,8 @@ Dialog {
             (!attachments || attachments.length === 0)) {
             return
         }
-        var payload = JSON.stringify({
+
+        activeSyncController.sendPageSnapshot(JSON.stringify({
             v: 3,
             workspaceId: activeSyncController.workspaceId,
             full: full === true,
@@ -312,10 +291,7 @@ Dialog {
             notebooks: notebooks,
             deletedNotebooks: deletedNotebooks,
             attachments: attachments
-        })
-        console.log("PairingDialog: sending snapshot full=", full === true, "pages", pages.length, "deleted", deletedPages.length,
-                    "notebooks", notebooks.length, "deletedNotebooks", deletedNotebooks.length, "attachments", attachments.length)
-        activeSyncController.sendPageSnapshot(payload)
+        }))
 
         advanceCursorFrom(pages, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
         advanceCursorFrom(deletedPages, "deletedPagesCursorAt", "deletedPagesCursorId", "deletedAt", "pageId")
@@ -323,26 +299,105 @@ Dialog {
         advanceCursorFrom(deletedNotebooks, "deletedNotebooksCursorAt", "deletedNotebooksCursorId", "deletedAt", "notebookId")
         advanceCursorFrom(attachments, "attachmentsCursorAt", "attachmentsCursorId", "updatedAt", "attachmentId")
     }
-    
+
+    function startSyncForWorkspace(wsId, wsName) {
+        if (!activeSyncController.configured || activeSyncController.workspaceId !== wsId) {
+            if (activeSyncController.syncing) {
+                activeSyncController.stopSync()
+            }
+            if (!activeSyncController.configure(wsId, deviceName)) {
+                return false
+            }
+        }
+        if (activeSyncController.setWorkspaceName) {
+            activeSyncController.setWorkspaceName(trimText(wsName))
+        }
+        return activeSyncController.startSync()
+    }
+
+    function beginNumericCodeSharing() {
+        const name = trimText(shareWorkspaceNameField.text)
+        if (name === "") {
+            statusOverride = "Workspace name is required"
+            return
+        }
+
+        statusOverride = ""
+        pairingController.configureLocalDevice(deviceName, "", 0)
+        pairingController.startPairingAsInitiator("numeric")
+        workspaceId = pairingController.workspaceId
+        if (!startSyncForWorkspace(workspaceId, name)) {
+            statusOverride = "Failed to start sync"
+        }
+    }
+
+    function joinWithNumericCode() {
+        const code = trimText(codeField.text)
+        if (code.length !== 6) {
+            statusOverride = "Enter a 6-digit code"
+            return
+        }
+
+        statusOverride = ""
+        pairingController.submitCode(code)
+        workspaceId = pairingController.workspaceId
+        if (!startSyncForWorkspace(workspaceId, joinWorkspaceName)) {
+            statusOverride = "Failed to start sync"
+        }
+    }
+
+    function joinWithPassphrase() {
+        const passphrase = trimText(passphraseField.text)
+        if (passphrase.length < 4) {
+            statusOverride = "Passphrase must be at least 4 characters"
+            return
+        }
+
+        statusOverride = ""
+        pairingController.configureLocalDevice(deviceName, "", 0)
+        pairingController.startPairingAsInitiator("passphrase")
+        pairingController.submitCode(passphrase)
+        workspaceId = pairingController.workspaceId
+        if (!startSyncForWorkspace(workspaceId, joinWorkspaceName)) {
+            statusOverride = "Failed to start sync"
+        }
+    }
+
+    onOpened: {
+        mode = "select"
+        statusOverride = ""
+        workspaceId = ""
+        codeField.text = ""
+        passphraseField.text = ""
+        shareWorkspaceNameField.text = suggestedWorkspaceName()
+        joinWorkspaceName = ""
+        pairingController.cancel()
+    }
+
+    onClosed: {
+        statusOverride = ""
+        pairingController.cancel()
+    }
+
     background: Rectangle {
         color: ThemeManager.surface
         border.width: isMobile ? 0 : 1
         border.color: ThemeManager.border
         radius: ThemeManager.radiusLarge
     }
-    
+
     header: Rectangle {
         height: 52
         color: "transparent"
-        
+
         RowLayout {
             anchors.fill: parent
             anchors.margins: ThemeManager.spacingMedium
-            
+
             ToolButton {
                 visible: mode !== "select"
                 contentItem: Text {
-                    text: "←"
+                    text: "<"
                     color: ThemeManager.text
                     font.pixelSize: 20
                 }
@@ -351,23 +406,19 @@ Dialog {
                     radius: ThemeManager.radiusSmall
                 }
                 onClicked: {
-                    cameraActive = false
                     mode = "select"
                     statusOverride = ""
-                    scanInProgress = false
                     pairingController.cancel()
                 }
             }
-            
+
             Text {
                 Layout.fillWidth: true
                 text: {
                     if (mode === "select") return "Pair Device"
-                    if (mode === "qr_show") return "Show QR Code"
-                    if (mode === "qr_scan") return "Scan QR Code"
-                    if (mode === "code_show") return "Share Code"
-                    if (mode === "code_enter") return "Enter Code"
-                    if (mode === "passphrase") return "Enter Passphrase"
+                    if (mode === "code_show") return "Share Pairing Code"
+                    if (mode === "code_enter") return "Enter Pairing Code"
+                    if (mode === "passphrase") return "Use Passphrase"
                     return "Pair Device"
                 }
                 color: ThemeManager.text
@@ -375,10 +426,10 @@ Dialog {
                 font.weight: Font.Medium
                 horizontalAlignment: mode === "select" ? Text.AlignHCenter : Text.AlignLeft
             }
-            
+
             Item { width: mode !== "select" ? 32 : 0 }
         }
-        
+
         Rectangle {
             anchors.bottom: parent.bottom
             width: parent.width
@@ -386,187 +437,145 @@ Dialog {
             color: ThemeManager.border
         }
     }
-    
+
     contentItem: Flickable {
         contentHeight: contentColumn.height
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        
+
         ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AsNeeded
         }
-        
+
         ColumnLayout {
             id: contentColumn
             width: parent.width
             spacing: ThemeManager.spacingMedium
-            
-            // Mode selection
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.margins: ThemeManager.spacingMedium
-                spacing: ThemeManager.spacingSmall
-                visible: mode === "select"
-                
-                Text {
-                    text: "How would you like to pair?"
-                    color: ThemeManager.textSecondary
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                }
-                
-                PairingOption {
-                    Layout.fillWidth: true
-                    visible: qrEnabled
-                    icon: "📱"
-                    label: "Show QR Code"
-                    description: "Let another device scan your code"
-                    onClicked: {
-                        statusOverride = ""
-                        scanInProgress = false
-                        cameraActive = false
-                        var wsId = ensureWorkspaceId()
-                        if (!startSyncForWorkspace(wsId)) {
-                            statusOverride = "Failed to start sync"
-                            return
-                        }
-                        pairingController.configureLocalDevice(deviceName, wsId,
-                            activeSyncController.listeningPort())
-                        pairingController.startPairingAsInitiator("qr")
-                        mode = "qr_show"
-                    }
-                }
-                
-                PairingOption {
-                    Layout.fillWidth: true
-                    visible: qrEnabled
-                    icon: "📷"
-                    label: "Scan QR Code"
-                    description: "Scan a code from another device"
-                    onClicked: {
-                        statusOverride = "Scanning for QR..."
-                        scanInProgress = false
-                        workspaceId = ""
-                        mode = "qr_scan"
-                        pairingController.configureLocalDevice(deviceName, "", 0)
-                        pairingController.startPairingAsResponder()
-                        requestCameraPermission()
-                    }
-                }
-                
-                PairingOption {
-                    Layout.fillWidth: true
-                    icon: "🔢"
-                    label: "Show Pairing Code"
-                    description: "Share a 6-digit code to join your workspace"
-                    onClicked: {
-                        statusOverride = ""
-                        scanInProgress = false
-                        cameraActive = false
-                        workspaceId = ""
-                        pairingController.configureLocalDevice(deviceName, "", 0)
-                        pairingController.startPairingAsInitiator("numeric")
-                        workspaceId = pairingController.workspaceId
-                        if (!startSyncForWorkspace(workspaceId)) {
-                            statusOverride = "Failed to start sync"
-                            return
-                        }
-                        mode = "code_show"
-                    }
-                }
-                
-                PairingOption {
-                    Layout.fillWidth: true
-                    icon: "⌨️"
-                    label: "Enter Pairing Code"
-                    description: "Join a workspace using a 6-digit code"
-                    onClicked: {
-                        statusOverride = ""
-                        scanInProgress = false
-                        cameraActive = false
-                        workspaceId = ""
-                        codeField.text = ""
-                        pairingController.configureLocalDevice(deviceName, "", 0)
-                        pairingController.startPairingAsResponder()
-                        mode = "code_enter"
-                    }
-                }
 
-                PairingOption {
-                    Layout.fillWidth: true
-                    icon: "🔐"
-                    label: "Use Passphrase"
-                    description: "Join using a shared phrase"
-                    onClicked: {
-                        statusOverride = ""
-                        scanInProgress = false
-                        cameraActive = false
-                        workspaceId = ""
-                        passphraseField.text = ""
-                        pairingController.configureLocalDevice(deviceName, "", 0)
-                        pairingController.startPairingAsInitiator("passphrase")
-                        mode = "passphrase"
-                    }
-                }
-
-                PairingOption {
-                    Layout.fillWidth: true
-                    icon: "🌐"
-                    label: "Add via Hostname (Tailscale)"
-                    description: "Connect directly using MagicDNS or Tailscale IP"
-                    onClicked: {
-                        statusOverride = ""
-                        scanInProgress = false
-                        cameraActive = false
-                        pairingController.cancel()
-                        root.close()
-                        root.addViaHostnameRequested()
-                    }
-                }
-            }
-            
-            Loader {
-                id: qrPaneLoader
-                Layout.fillWidth: true
-                active: qrEnabled
-                source: qrEnabled ? "PairingDialogQrPane.qml" : ""
-
-                onStatusChanged: {
-                    if (status === Loader.Ready && item) {
-                        item.dialog = root
-                        item.pairingController = pairingController
-                        item.syncController = activeSyncController
-                    }
-                }
-            }
-            
-            // Code entry
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.margins: ThemeManager.spacingMedium
                 spacing: ThemeManager.spacingMedium
-                visible: mode === "code_show" || mode === "code_enter"
-                
-                // Your code display
+                visible: mode === "select"
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Choose how the devices should agree on a workspace. Code and passphrase pairing let one device set the shared workspace name for both."
+                    color: ThemeManager.textSecondary
+                    font.pixelSize: ThemeManager.fontSizeNormal
+                    wrapMode: Text.Wrap
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: ThemeManager.spacingMedium
+
+                    PairingOption {
+                        width: Math.min(parent.width, 360)
+                        icon: "🔢"
+                        label: "Show Pairing Code"
+                        description: "Create a 6-digit code and choose the shared workspace name."
+                        onClicked: {
+                            statusOverride = ""
+                            workspaceId = ""
+                            shareWorkspaceNameField.text = suggestedWorkspaceName()
+                            pairingController.cancel()
+                            mode = "code_show"
+                        }
+                    }
+
+                    PairingOption {
+                        width: Math.min(parent.width, 360)
+                        icon: "⌨"
+                        label: "Enter Pairing Code"
+                        description: "Join from a 6-digit code. Leave the workspace name blank to adopt the other device's name."
+                        onClicked: {
+                            statusOverride = ""
+                            workspaceId = ""
+                            codeField.text = ""
+                            joinWorkspaceName = ""
+                            pairingController.configureLocalDevice(deviceName, "", 0)
+                            pairingController.startPairingAsResponder()
+                            mode = "code_enter"
+                        }
+                    }
+
+                    PairingOption {
+                        width: Math.min(parent.width, 360)
+                        icon: "🔐"
+                        label: "Use Passphrase"
+                        description: "Both devices enter the same passphrase. One device can set the workspace name for both."
+                        onClicked: {
+                            statusOverride = ""
+                            workspaceId = ""
+                            passphraseField.text = ""
+                            joinWorkspaceName = ""
+                            pairingController.cancel()
+                            mode = "passphrase"
+                        }
+                    }
+
+                    PairingOption {
+                        width: Math.min(parent.width, 360)
+                        icon: "🌐"
+                        label: "Add via Hostname (Tailscale)"
+                        description: "Connect directly using MagicDNS or a reachable IP."
+                        onClicked: {
+                            statusOverride = ""
+                            pairingController.cancel()
+                            root.close()
+                            root.addViaHostnameRequested()
+                        }
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: ThemeManager.spacingMedium
+                spacing: ThemeManager.spacingMedium
+                visible: mode === "code_show"
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Choose the workspace name to send with this pairing. The other device will use it once the devices connect."
+                    color: ThemeManager.textSecondary
+                    font.pixelSize: ThemeManager.fontSizeNormal
+                    wrapMode: Text.Wrap
+                }
+
+                TextField {
+                    id: shareWorkspaceNameField
+                    Layout.fillWidth: true
+                    placeholderText: "Workspace name"
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    text: verificationCode === "" ? "Generate Code" : "Regenerate Code"
+                    onClicked: beginNumericCodeSharing()
+                }
+
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 64
+                    Layout.preferredHeight: 84
+                    visible: verificationCode !== ""
                     color: ThemeManager.background
                     radius: ThemeManager.radiusSmall
                     border.width: 1
                     border.color: ThemeManager.border
-                    visible: mode === "code_show"
-                    
+
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: ThemeManager.spacingSmall
-                        spacing: 2
-                        
+                        anchors.margins: ThemeManager.spacingMedium
+                        spacing: ThemeManager.spacingSmall
+
                         Text {
-                            text: "Your code (share this)"
+                            text: "Share this code"
                             color: ThemeManager.textSecondary
                             font.pixelSize: ThemeManager.fontSizeSmall
                         }
-                        
+
                         Text {
                             Layout.fillWidth: true
                             text: verificationCode
@@ -578,20 +587,34 @@ Dialog {
                         }
                     }
                 }
-                
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: ThemeManager.spacingMedium
+                spacing: ThemeManager.spacingMedium
+                visible: mode === "code_enter"
+
                 Text {
-                    visible: mode === "code_enter"
-                    text: "Enter pairing code:"
+                    Layout.fillWidth: true
+                    text: "Enter the code. Leave the workspace name empty if the other device should choose it for both devices."
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
+                    wrapMode: Text.Wrap
                 }
-                
+
+                TextField {
+                    id: joinWorkspaceNameField
+                    Layout.fillWidth: true
+                    text: joinWorkspaceName
+                    placeholderText: "Workspace name (optional)"
+                    onTextChanged: joinWorkspaceName = text
+                }
+
                 TextField {
                     id: codeField
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
-                    visible: mode === "code_enter"
-                    
                     horizontalAlignment: Text.AlignHCenter
                     font.pixelSize: ThemeManager.fontSizeH2
                     font.family: ThemeManager.monoFontFamily
@@ -601,159 +624,69 @@ Dialog {
                     validator: RegularExpressionValidator { regularExpression: /[0-9]*/ }
                     inputMethodHints: Qt.ImhDigitsOnly
                     placeholderText: "000000"
-                    
-                    background: Rectangle {
-                        radius: ThemeManager.radiusSmall
-                        color: ThemeManager.background
-                        border.width: 2
-                        border.color: parent.activeFocus ? ThemeManager.accent : ThemeManager.border
-                    }
                 }
-                
+
                 Button {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 48
-                    text: "Connect"
-                    visible: mode === "code_enter"
-                    enabled: mode === "code_enter" && codeField.text.length === 6
-                    
-                    background: Rectangle {
-                        radius: ThemeManager.radiusSmall
-                        color: parent.enabled 
-                            ? (parent.pressed ? ThemeManager.accentHover : ThemeManager.accent)
-                            : ThemeManager.surfaceActive
-                    }
-                    
-                    contentItem: Text {
-                        text: parent.text
-                        color: parent.enabled ? "white" : ThemeManager.textMuted
-                        font.pixelSize: ThemeManager.fontSizeNormal
-                        font.weight: Font.Medium
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    
-                    onClicked: {
-                        statusOverride = ""
-                        pairingController.submitCode(codeField.text)
-                        workspaceId = pairingController.workspaceId
-                        if (!startSyncForWorkspace(workspaceId)) {
-                            statusOverride = "Failed to start sync"
-                        }
-                    }
+                    text: "Join Workspace"
+                    enabled: codeField.text.length === 6
+                    onClicked: joinWithNumericCode()
                 }
             }
-            
-            // Passphrase entry
+
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.margins: ThemeManager.spacingMedium
                 spacing: ThemeManager.spacingMedium
                 visible: mode === "passphrase"
-                
+
                 Text {
                     Layout.fillWidth: true
-                    text: "Enter a shared passphrase known to both devices"
+                    text: "Enter the same passphrase on both devices. One device can choose the workspace name and the other can leave it blank."
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
                 }
-                
+
+                TextField {
+                    Layout.fillWidth: true
+                    text: joinWorkspaceName
+                    placeholderText: "Workspace name (optional)"
+                    onTextChanged: joinWorkspaceName = text
+                }
+
                 TextField {
                     id: passphraseField
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 48
-                    
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    color: ThemeManager.text
-                    placeholderText: "Enter passphrase..."
+                    placeholderText: "Enter passphrase"
                     echoMode: showPassphrase.checked ? TextInput.Normal : TextInput.Password
-                    
-                    background: Rectangle {
-                        radius: ThemeManager.radiusSmall
-                        color: ThemeManager.background
-                        border.width: 1
-                        border.color: parent.activeFocus ? ThemeManager.accent : ThemeManager.border
-                    }
                 }
-                
+
                 CheckBox {
                     id: showPassphrase
                     text: "Show passphrase"
-                    
-                    contentItem: Text {
-                        text: parent.text
-                        color: ThemeManager.textSecondary
-                        font.pixelSize: ThemeManager.fontSizeSmall
-                        leftPadding: parent.indicator.width + parent.spacing
-                    }
-                    
-                    indicator: Rectangle {
-                        implicitWidth: 20
-                        implicitHeight: 20
-                        x: parent.leftPadding
-                        y: parent.height / 2 - height / 2
-                        radius: 4
-                        border.width: 1
-                        border.color: ThemeManager.border
-                        color: parent.checked ? ThemeManager.accent : "transparent"
-                        
-                        Text {
-                            anchors.centerIn: parent
-                            text: "✓"
-                            color: "white"
-                            font.pixelSize: 12
-                            visible: parent.parent.checked
-                        }
-                    }
                 }
-                
+
                 Button {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 48
-                    text: "Connect"
-                    enabled: passphraseField.text.length >= 4
-                    
-                    background: Rectangle {
-                        radius: ThemeManager.radiusSmall
-                        color: parent.enabled 
-                            ? (parent.pressed ? ThemeManager.accentHover : ThemeManager.accent)
-                            : ThemeManager.surfaceActive
-                    }
-                    
-                    contentItem: Text {
-                        text: parent.text
-                        color: parent.enabled ? "white" : ThemeManager.textMuted
-                        font.pixelSize: ThemeManager.fontSizeNormal
-                        font.weight: Font.Medium
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    
-                    onClicked: {
-                        statusOverride = ""
-                        pairingController.submitCode(passphraseField.text)
-                        workspaceId = pairingController.workspaceId
-                        if (!startSyncForWorkspace(workspaceId)) {
-                            statusOverride = "Failed to start sync"
-                        }
-                    }
+                    text: "Join Workspace"
+                    enabled: trimText(passphraseField.text).length >= 4
+                    onClicked: joinWithPassphrase()
                 }
             }
-            
-            // Status indicator
+
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.margins: ThemeManager.spacingMedium
                 spacing: ThemeManager.spacingSmall
                 visible: statusMessage !== "Ready"
-                
+
                 BusyIndicator {
                     Layout.preferredWidth: 24
                     Layout.preferredHeight: 24
                     running: pairingController.pairing
                 }
-                
+
                 Text {
                     text: statusMessage
                     color: statusMessage === "Pairing complete!" ? ThemeManager.success : ThemeManager.textSecondary
@@ -762,164 +695,53 @@ Dialog {
             }
         }
     }
-    
-    // Request camera permission (Android)
-    function requestCameraPermission() {
-        if (Qt.platform.os === "android" && AndroidUtils) {
-            // First check if we already have permission
-            if (AndroidUtils.hasCameraPermission()) {
-                cameraPermissionGranted = true
-                cameraActive = true
-            } else {
-                // Request permission - system will show dialog
-                AndroidUtils.requestCameraPermission()
-            }
-        } else {
-            // Non-Android, just try to use camera
-            cameraPermissionGranted = true
-            cameraActive = true
-        }
-        
-        // Check if camera actually works after a short delay
-        Qt.callLater(function() {
-            if (qrCamera && qrCamera.error !== Camera.NoError) {
-                cameraPermissionGranted = false
-            }
-        })
-    }
-    
-    // Handle permission result from Android
-    Connections {
-        target: AndroidUtils
-        enabled: Qt.platform.os === "android" && AndroidUtils !== null
-        
-        function onCameraPermissionGranted() {
-            console.log("Camera permission granted!")
-            cameraPermissionGranted = true
-            cameraActive = true
-        }
-        
-        function onCameraPermissionDenied() {
-            console.log("Camera permission denied")
-            cameraPermissionGranted = false
-        }
-    }
-    
-    function normalizeUuid(uuidString) {
-        return uuidString.replace(/[{}]/g, "")
-    }
 
-    function createUuidV4() {
-        // Qt.createUuid() is not available on all Qt/QML versions we target.
-        // This is sufficient for generating a local workspace id.
-        function hex(n) { return n.toString(16).padStart(2, "0") }
-        var bytes = []
-        for (var i = 0; i < 16; i++) bytes.push(Math.floor(Math.random() * 256))
-        bytes[6] = (bytes[6] & 0x0f) | 0x40
-        bytes[8] = (bytes[8] & 0x3f) | 0x80
-        var s = ""
-        for (var j = 0; j < 16; j++) {
-            s += hex(bytes[j])
-            if (j === 3 || j === 5 || j === 7 || j === 9) s += "-"
-        }
-        return s
-    }
-
-    function ensureWorkspaceId() {
-        if (workspaceId === "") {
-            workspaceId = createUuidV4()
-        }
-        return workspaceId
-    }
-
-    function startSyncForWorkspace(wsId) {
-        if (!activeSyncController.configured || activeSyncController.workspaceId !== wsId) {
-            if (activeSyncController.syncing) {
-                activeSyncController.stopSync()
-            }
-            if (!activeSyncController.configure(wsId, deviceName)) {
-                return false
-            }
-        }
-        return activeSyncController.startSync()
-    }
-
-    onOpened: {
-        mode = "select"
-        statusOverride = ""
-        codeField.text = ""
-        passphraseField.text = ""
-        cameraActive = false
-        scanInProgress = false
-        pairingController.cancel()
-    }
-    
-    onClosed: {
-        cameraActive = false
-        scanInProgress = false
-        statusOverride = ""
-        pairingController.cancel()
-    }
-    
-    // Pairing option button component
     component PairingOption: Rectangle {
         id: pairingOption
-        
+
         property string icon: ""
         property string label: ""
         property string description: ""
-        
+
         signal clicked()
-        
-        height: 72
+
+        implicitWidth: 180
+        implicitHeight: 112
         radius: ThemeManager.radiusSmall
         color: optionMouse.containsMouse ? ThemeManager.surfaceHover : ThemeManager.background
         border.width: 1
         border.color: ThemeManager.border
-        
-        RowLayout {
+
+        ColumnLayout {
             anchors.fill: parent
             anchors.margins: ThemeManager.spacingMedium
-            spacing: ThemeManager.spacingMedium
-            
-            Rectangle {
-                width: 44
-                height: 44
-                radius: ThemeManager.radiusSmall
-                color: ThemeManager.accentLight
-                
-                Text {
-                    anchors.centerIn: parent
-                    text: pairingOption.icon
-                    font.pixelSize: 22
-                }
-            }
-            
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                
-                Text {
-                    text: pairingOption.label
-                    color: ThemeManager.text
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    font.weight: Font.Medium
-                }
-                
-                Text {
-                    text: pairingOption.description
-                    color: ThemeManager.textMuted
-                    font.pixelSize: ThemeManager.fontSizeSmall
-                }
-            }
-            
+            spacing: ThemeManager.spacingSmall
+
             Text {
-                text: "→"
-                color: ThemeManager.textMuted
-                font.pixelSize: ThemeManager.fontSizeLarge
+                text: pairingOption.icon
+                color: ThemeManager.accent
+                font.pixelSize: ThemeManager.fontSizeSmall
+                font.weight: Font.Bold
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: pairingOption.label
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                font.weight: Font.Medium
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: pairingOption.description
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
             }
         }
-        
+
         MouseArea {
             id: optionMouse
             anchors.fill: parent

@@ -31,6 +31,22 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: "Workspace name"
+
+            TextField {
+                Layout.fillWidth: true
+                text: page.syncController ? page.syncController.workspaceName : ""
+                placeholderText: "Unnamed workspace"
+
+                onEditingFinished: {
+                    if (page.syncController && page.syncController.setWorkspaceName) {
+                        page.syncController.setWorkspaceName(text)
+                    }
+                }
+            }
+        }
+
+        SettingsRow {
             label: "Workspace ID"
 
             TextField {

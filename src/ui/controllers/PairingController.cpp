@@ -1,5 +1,4 @@
 #include "ui/controllers/PairingController.hpp"
-#include <algorithm>
 
 namespace zinc::ui {
 
@@ -14,8 +13,6 @@ PairingController::PairingController(QObject* parent)
             });
     connect(session_.get(), &network::PairingSession::verificationCodeChanged,
             this, &PairingController::verificationCodeChanged);
-    connect(session_.get(), &network::PairingSession::qrCodeDataChanged,
-            this, &PairingController::qrCodeDataChanged);
     connect(session_.get(), &network::PairingSession::pairingComplete,
             this, [this](const network::PairingInfo& info) {
                 updatePeerInfo(info);
@@ -34,10 +31,6 @@ bool PairingController::isPairing() const {
 
 QString PairingController::verificationCode() const {
     return session_->verificationCode();
-}
-
-QString PairingController::qrCodeData() const {
-    return session_->qrCodeData();
 }
 
 QString PairingController::status() const {
@@ -83,27 +76,21 @@ int PairingController::peerPort() const {
 void PairingController::configureLocalDevice(const QString& deviceName,
                                              const QString& workspaceId,
                                              int listenPort) {
+    Q_UNUSED(listenPort)
     device_name_ = deviceName.isEmpty() ? QStringLiteral("This Device") : deviceName;
     workspace_id_ = workspaceId;
-    listen_port_ = listenPort;
     peer_info_ = {};
     emit peerInfoChanged();
     emit workspaceIdChanged();
 }
 
 void PairingController::startPairingAsInitiator(const QString& method) {
-    network::PairingMethod pm = network::PairingMethod::QRCode;
-    if (method == "numeric") {
-        pm = network::PairingMethod::NumericCode;
-    } else if (method == "passphrase") {
+    network::PairingMethod pm = network::PairingMethod::NumericCode;
+    if (method == "passphrase") {
         pm = network::PairingMethod::Passphrase;
+    } else if (method == "numeric") {
+        pm = network::PairingMethod::NumericCode;
     }
-#if !ZINC_ENABLE_QR
-    if (pm == network::PairingMethod::QRCode) {
-        emit pairingFailed("QR pairing disabled in this build");
-        return;
-    }
-#endif
     
     auto keys = crypto::generate_keypair();
     Uuid workspace_id{};
@@ -113,7 +100,6 @@ void PairingController::startPairingAsInitiator(const QString& method) {
             workspace_id = *parsed;
         }
     }
-    session_->setListenPort(static_cast<uint16_t>(std::max(0, listen_port_)));
     session_->startAsInitiator(keys, workspace_id, device_name_, pm);
     workspace_id_ = QString::fromStdString(session_->workspaceId().to_string());
     emit workspaceIdChanged();
@@ -127,22 +113,6 @@ void PairingController::startPairingAsResponder() {
 void PairingController::submitCode(const QString& code) {
     session_->submitCode(code);
     workspace_id_ = QString::fromStdString(session_->workspaceId().to_string());
-    emit workspaceIdChanged();
-}
-
-void PairingController::submitQrCodeData(const QString& qrData) {
-#if !ZINC_ENABLE_QR
-    Q_UNUSED(qrData)
-    emit pairingFailed("QR pairing disabled in this build");
-    return;
-#endif
-    session_->submitQrCodeData(qrData);
-    if (session_->state() == network::PairingSession::PairingState::Failed) {
-        return;
-    }
-    updatePeerInfo(session_->pairedDevice());
-    workspace_id_ = QString::fromStdString(
-        session_->pairedDevice().workspace_id.to_string());
     emit workspaceIdChanged();
 }
 

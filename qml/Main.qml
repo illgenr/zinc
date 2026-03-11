@@ -1874,8 +1874,8 @@ ApplicationWindow {
             pendingPairByHostname = null
         }
 
-        function onPeerHelloReceived(deviceId, deviceName, host, port) {
-            console.log("SYNCUI: peerHelloReceived", deviceId, deviceName, host, port)
+        function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
+            console.log("SYNCUI: peerHelloReceived", deviceId, deviceName, workspaceName, host, port)
             if (DataStore && deviceId && deviceId !== "" && host && host !== "" && port && port > 0) {
                 DataStore.updatePairedDeviceEndpoint(deviceId, host, port)
             }
@@ -2317,12 +2317,19 @@ ApplicationWindow {
             return
         }
 
-        // Fallback: infer workspace id from previously paired devices.
+        // Fallback: recover from previously paired devices only when they all agree on one workspace.
         if (DataStore) {
             var devices = DataStore.getPairedDevices()
             if (devices && devices.length > 0) {
-                var wsId = devices[0].workspaceId
-                if (wsId && wsId !== "") {
+                var uniqueWorkspaceIds = []
+                for (var i = 0; i < devices.length; i++) {
+                    var candidate = devices[i] && devices[i].workspaceId ? devices[i].workspaceId : ""
+                    if (candidate === "") continue
+                    if (uniqueWorkspaceIds.indexOf(candidate) >= 0) continue
+                    uniqueWorkspaceIds.push(candidate)
+                }
+                if (uniqueWorkspaceIds.length === 1) {
+                    var wsId = uniqueWorkspaceIds[0]
                     if (appSyncController.configure(wsId, "Zinc Device")) {
                         appSyncController.startSync()
                         console.log("SYNC: started from paired devices workspaceId", wsId)

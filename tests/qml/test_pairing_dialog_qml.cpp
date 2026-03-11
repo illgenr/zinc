@@ -70,4 +70,10 @@ TEST_CASE("QML: PairingDialog exposes add via hostname option", "[qml]") {
     const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/PairingDialog.qml"));
     REQUIRE(!contents.isEmpty());
     REQUIRE(contents.contains(QStringLiteral("Add via Hostname (Tailscale)")));
+    REQUIRE_FALSE(contents.contains(QStringLiteral("Show QR Code")));
+    REQUIRE_FALSE(contents.contains(QStringLiteral("Scan QR Code")));
+    REQUIRE(contents.contains(QStringLiteral("Use Passphrase")));
+    REQUIRE(contents.contains(QStringLiteral("Show Pairing Code")));
+    REQUIRE(contents.contains(QStringLiteral("Enter Pairing Code")));
+    REQUIRE(contents.contains(QStringLiteral("Workspace name")));
 }

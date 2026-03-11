@@ -32,7 +32,6 @@ Executables:
 
 Key feature flags:
 
-- `ZINC_ENABLE_QR`: includes QR pairing QML + ZXing.
 - `ZINC_USE_SQLCIPHER`: optional SQLCipher support (mostly for `src/storage`, not the QML datastore).
 
 ## Module Map (Where to Look)

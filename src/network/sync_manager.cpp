@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QPointer>
+#include <QSettings>
 #include <algorithm>
 
 namespace zinc::network {
@@ -778,6 +779,8 @@ void SyncManager::sendHello(Connection& conn) const {
     QJsonObject obj;
     obj["id"] = QString::fromStdString(device_id_.to_string());
     obj["ws"] = QString::fromStdString(workspace_id_.to_string());
+    QSettings settings;
+    obj["wsName"] = settings.value(QStringLiteral("sync/workspace_name")).toString();
     obj["name"] = device_name_;
     obj["port"] = static_cast<int>(listeningPort());
     const auto bytes = QJsonDocument(obj).toJson(QJsonDocument::Compact);
@@ -811,6 +814,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     const auto obj = doc.object();
     const auto idStr = obj.value("id").toString();
     const auto wsStr = obj.value("ws").toString();
+    const auto workspaceName = obj.value("wsName").toString().trimmed();
     const auto name = obj.value("name").toString();
     const auto port = obj.value("port").toInt();
 
@@ -984,8 +988,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     const bool initiatedByUs = updatedPeer.initiated_by_us;
 
     // Use queued emission to avoid re-entrancy hazards (slots may trigger additional sync actions).
-    QMetaObject::invokeMethod(this, [this, remoteId, name, hostStr, peerPort]() {
-        emit peerHelloReceived(remoteId, name, hostStr, peerPort);
+    QMetaObject::invokeMethod(this, [this, remoteId, name, workspaceName, hostStr, peerPort]() {
+        emit peerHelloReceived(remoteId, name, workspaceName, hostStr, peerPort);
     }, Qt::QueuedConnection);
 
     // If we're not yet in the same workspace, treat this connection as pairing-only.

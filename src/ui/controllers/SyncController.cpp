@@ -17,6 +17,7 @@ namespace {
 
 constexpr const char* kSettingsDeviceId = "sync/device_id";
 constexpr const char* kSettingsWorkspaceId = "sync/workspace_id";
+constexpr const char* kSettingsWorkspaceName = "sync/workspace_name";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
 
 Uuid get_or_create_device_id(QSettings& settings) {
@@ -122,6 +123,7 @@ SyncController::SyncController(QObject* parent)
     connect(sync_manager_.get(), &network::SyncManager::peerHelloReceived,
             this, [this, upsertDiscoveredPeer](const Uuid& device_id,
                          const QString& device_name,
+                         const QString& workspace_name,
                          const QString& host,
                          uint16_t port) {
                 upsertDiscoveredPeer(
@@ -148,6 +150,7 @@ SyncController::SyncController(QObject* parent)
                 emit peerHelloReceived(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
+                    workspace_name,
                     host,
                     static_cast<int>(port));
             });
@@ -320,6 +323,10 @@ QString SyncController::workspaceId() const {
     return workspace_id_;
 }
 
+QString SyncController::workspaceName() const {
+    return workspace_name_;
+}
+
 QVariantList SyncController::discoveredPeers() const {
     return discovered_peers_;
 }
@@ -388,6 +395,7 @@ bool SyncController::configure(const QString& workspaceId, const QString& device
     auto keys = crypto::generate_keypair();
     QSettings settings;
     const auto device_id = get_or_create_device_id(settings);
+    workspace_name_ = settings.value(QString::fromLatin1(kSettingsWorkspaceName)).toString();
     settings.setValue(QString::fromLatin1(kSettingsWorkspaceId), workspaceId);
     settings.setValue(QString::fromLatin1(kSettingsDeviceName), resolved_name);
     sync_manager_->initialize(keys, *parsed, resolved_name, device_id);
@@ -396,9 +404,22 @@ bool SyncController::configure(const QString& workspaceId, const QString& device
     discovered_peers_.clear();
     emit discoveredPeersChanged();
     emit configuredChanged();
+    emit workspaceNameChanged();
     remote_presences_.clear();
     emit remotePresenceChanged();
     return true;
+}
+
+void SyncController::setWorkspaceName(const QString& workspaceName) {
+    const auto trimmed = workspaceName.trimmed();
+    if (workspace_name_ == trimmed) {
+        return;
+    }
+
+    workspace_name_ = trimmed;
+    QSettings settings;
+    settings.setValue(QString::fromLatin1(kSettingsWorkspaceName), workspace_name_);
+    emit workspaceNameChanged();
 }
 
 bool SyncController::tryAutoStart(const QString& defaultDeviceName) {
