@@ -769,6 +769,7 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_paragraph_block_destroy_qml.cpp
 			        tests/qml/test_block_model.cpp
 		        tests/qml/test_block_model_undo.cpp
+                    tests/qml/test_page_tree_model.cpp
 			        tests/qml/test_markdown_blocks.cpp
 			        tests/qml/test_inline_formatting.cpp
 			        tests/qml/test_inline_rich_text.cpp

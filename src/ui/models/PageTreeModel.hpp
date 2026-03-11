@@ -1,68 +1,89 @@
 #pragma once
 
-#include "core/page.hpp"
-#include <QAbstractItemModel>
+#include <QAbstractListModel>
 #include <QQmlEngine>
+#include <QVariantList>
+#include <QVariantMap>
 #include <vector>
 
 namespace zinc::ui {
 
-/**
- * PageTreeModel - Qt tree model for page hierarchy.
- */
-class PageTreeModel : public QAbstractItemModel {
+class PageTreeModel : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
-    
-    Q_PROPERTY(QString workspaceId READ workspaceId WRITE setWorkspaceId NOTIFY workspaceIdChanged)
-    Q_PROPERTY(int pageCount READ pageCount NOTIFY pageCountChanged)
-    
+
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+
 public:
     enum Roles {
-        IdRole = Qt::UserRole + 1,
+        KindRole = Qt::UserRole + 1,
+        PageIdRole,
+        NotebookIdRole,
         TitleRole,
         ParentIdRole,
+        ExpandedRole,
+        DepthRole,
         SortOrderRole,
-        IsArchivedRole,
-        DepthRole
+        CreatedAtRole,
+        UpdatedAtRole,
+        HasChildrenRole,
+        RowVisibleRole,
     };
-    
+
     explicit PageTreeModel(QObject* parent = nullptr);
-    
-    // QAbstractItemModel interface
-    QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
-    QModelIndex parent(const QModelIndex& child) const override;
+
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
-    int columnCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+    bool setData(const QModelIndex& index, const QVariant& value, int role) override;
     QHash<int, QByteArray> roleNames() const override;
-    
-    // Properties
-    [[nodiscard]] QString workspaceId() const;
-    void setWorkspaceId(const QString& id);
-    [[nodiscard]] int pageCount() const { return static_cast<int>(pages_.size()); }
-    
-    // Page operations
-    Q_INVOKABLE void loadPages();
-    Q_INVOKABLE QString createPage(const QString& title, const QString& parentId = QString());
-    Q_INVOKABLE void renamePage(const QString& pageId, const QString& newTitle);
-    Q_INVOKABLE void movePage(const QString& pageId, const QString& newParentId);
-    Q_INVOKABLE void archivePage(const QString& pageId);
-    Q_INVOKABLE void deletePage(const QString& pageId);
-    
+    Qt::ItemFlags flags(const QModelIndex& index) const override;
+
+    [[nodiscard]] int count() const { return static_cast<int>(rows_.size()); }
+
+    Q_INVOKABLE QVariantMap get(int index) const;
+    Q_INVOKABLE void setProperty(int index, const QString& property, const QVariant& value);
+    Q_INVOKABLE void insert(int index, const QVariantMap& row);
+    Q_INVOKABLE void append(const QVariantMap& row);
+    Q_INVOKABLE void remove(int index, int count = 1);
+    Q_INVOKABLE void clear();
+
+    Q_INVOKABLE void rebuild(const QVariantList& pages,
+                             const QVariantList& notebooks,
+                             const QVariantMap& expandedStateByNodeKey,
+                             const QString& sortMode);
+    Q_INVOKABLE void refreshDerivedState();
+
 signals:
-    void workspaceIdChanged();
-    void pageCountChanged();
-    void pageSelected(const QString& pageId);
+    void countChanged();
 
 private:
-    std::vector<Page> pages_;
-    Uuid workspace_id_;
-    
-    [[nodiscard]] std::vector<Page*> getChildren(const std::optional<Uuid>& parentId);
-    [[nodiscard]] Page* findPage(const Uuid& id);
-    [[nodiscard]] int getPageIndex(const Uuid& id) const;
+    struct TreeRow {
+        QString kind = QStringLiteral("page");
+        QString page_id;
+        QString notebook_id;
+        QString title;
+        QString parent_id;
+        bool expanded = true;
+        int depth = 0;
+        int sort_order = 0;
+        QString created_at;
+        QString updated_at;
+        bool has_children = false;
+        bool row_visible = true;
+    };
+
+    std::vector<TreeRow> rows_;
+
+    static TreeRow normalize(TreeRow row);
+    static TreeRow fromVariantMap(const QVariantMap& map);
+    static QVariantMap toVariantMap(const TreeRow& row);
+    static int roleForPropertyName(const QString& property);
+    static QString nodeKeyForParts(const QString& kind, const QString& pageId, const QString& notebookId);
+    static int compareAlpha(const TreeRow& a, const TreeRow& b);
+    static int compareTimestampDesc(const QString& field, const TreeRow& a, const TreeRow& b);
+    static QString normalizedSortMode(const QString& sortMode);
+
+    void emitCountChangedIfNeeded(int oldCount);
 };
 
 } // namespace zinc::ui
-

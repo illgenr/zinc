@@ -48,6 +48,9 @@ void registerQmlTypes() {
     qmlRegisterType<BlockModel>("Zinc", 1, 0, "BlockModel");
     qmlRegisterType<PageTreeModel>("Zinc", 1, 0, "PageTreeModel");
     qmlRegisterType<SearchResultModel>("Zinc", 1, 0, "SearchResultModel");
+    qmlRegisterType<BlockModel>("zinc", 1, 0, "BlockModel");
+    qmlRegisterType<PageTreeModel>("zinc", 1, 0, "PageTreeModel");
+    qmlRegisterType<SearchResultModel>("zinc", 1, 0, "SearchResultModel");
     
     // Controllers
     qmlRegisterType<EditorController>("Zinc", 1, 0, "EditorController");

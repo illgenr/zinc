@@ -36,9 +36,9 @@ TEST_CASE("QML: PageTree preserves scroll position when reloading pages", "[qml]
     REQUIRE(!pageTreeQml.isEmpty());
     REQUIRE(pageTreeQml.contains(QStringLiteral("property int _suppressNextStoragePageReloads: 0")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("if (root._suppressNextStoragePageReloads > 0) {")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("PageTreeModel {")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("refreshTreeDerivedState()")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("const preserveKeyboardCurrent = pageList && pageList.activeFocus")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("if (pageList && !preserveKeyboardCurrent) {")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("pageList.currentIndex = -1")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("const snapshotKey = root.treeSnapshotKey(")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("if (snapshotKey !== root._lastTreeSnapshotKey) {")));

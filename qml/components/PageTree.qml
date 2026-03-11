@@ -1843,143 +1843,7 @@ Item {
             pages: pages ? pages.length : 0,
             notebooks: notebooks ? notebooks.length : 0
         })
-        const byNotebook = {}
-        for (let i = 0; i < pages.length; i++) {
-            const p = pages[i] || {}
-            const nb = p.notebookId || ""
-            if (!byNotebook[nb]) byNotebook[nb] = []
-            byNotebook[nb].push(p)
-        }
-        const expandedState = expandedStateByNodeKey || {}
-
-        function expandedForNode(kind, pageId, notebookId) {
-            const key = nodeKeyForParts(kind || "page", pageId || "", notebookId || "")
-            if (key in expandedState) return !!expandedState[key]
-            return true
-        }
-
-        function normalizedSortMode() {
-            if (root.sortMode === "updatedAt") return "updatedAt"
-            if (root.sortMode === "createdAt") return "createdAt"
-            return "alphabetical"
-        }
-
-        function compareAlpha(a, b) {
-            const aTitle = ((a.title || "") + "").toLowerCase()
-            const bTitle = ((b.title || "") + "").toLowerCase()
-            const byTitle = aTitle.localeCompare(bTitle)
-            if (byTitle !== 0) return byTitle
-            const aId = (a.pageId || a.notebookId || "") + ""
-            const bId = (b.pageId || b.notebookId || "") + ""
-            return aId.localeCompare(bId)
-        }
-
-        function compareTimestampDesc(field, a, b) {
-            const aTs = (a && a[field]) ? (a[field] + "") : ""
-            const bTs = (b && b[field]) ? (b[field] + "") : ""
-            const byTs = bTs.localeCompare(aTs)
-            if (byTs !== 0) return byTs
-            const byTitle = compareAlpha(a, b)
-            if (byTitle !== 0) return byTitle
-            const aOrder = a.sortOrder || 0
-            const bOrder = b.sortOrder || 0
-            return aOrder - bOrder
-        }
-
-        function pageComparator() {
-            const mode = normalizedSortMode()
-            if (mode === "updatedAt") return (a, b) => compareTimestampDesc("updatedAt", a, b)
-            if (mode === "createdAt") return (a, b) => compareTimestampDesc("createdAt", a, b)
-            return compareAlpha
-        }
-
-        function notebookComparator() {
-            const mode = normalizedSortMode()
-            if (mode === "updatedAt") return (a, b) => compareTimestampDesc("updatedAt", a, b)
-            if (mode === "createdAt") return (a, b) => compareTimestampDesc("createdAt", a, b)
-            return (a, b) => {
-                const aName = ((a.name || "") + "").toLowerCase()
-                const bName = ((b.name || "") + "").toLowerCase()
-                const byName = aName.localeCompare(bName)
-                if (byName !== 0) return byName
-                const aId = (a.notebookId || "") + ""
-                const bId = (b.notebookId || "") + ""
-                return aId.localeCompare(bId)
-            }
-        }
-
-        function toChildrenMap(list) {
-            const m = {}
-            for (let i = 0; i < list.length; i++) {
-                const p = list[i] || {}
-                const parent = p.parentId || ""
-                if (!m[parent]) m[parent] = []
-                m[parent].push(p)
-            }
-            for (const key in m) {
-                m[key].sort(pageComparator())
-            }
-            return m
-        }
-
-        function appendTree(childrenMap, parentId, depthBase, notebookId) {
-            const kids = childrenMap[parentId] || []
-            for (let i = 0; i < kids.length; i++) {
-                const p = kids[i] || {}
-                pageModel.append({
-                    kind: "page",
-                    pageId: p.pageId,
-                    notebookId: notebookId || "",
-                    title: p.title,
-                    parentId: p.parentId || "",
-                    expanded: expandedForNode("page", p.pageId, notebookId || ""),
-                    depth: depthBase,
-                    sortOrder: p.sortOrder || 0,
-                    createdAt: p.createdAt || "",
-                    updatedAt: p.updatedAt || "",
-                    hasChildren: false,
-                    rowVisible: true
-                })
-                appendTree(childrenMap, p.pageId, depthBase + 1, notebookId)
-            }
-        }
-
-        pageModel.clear()
-
-        // 1) Loose notes (no notebook) at root.
-        const loosePages = byNotebook[""] || []
-        appendTree(toChildrenMap(loosePages), "", 0, "")
-
-        // 2) Notebook folders + their notes.
-        if (notebooks && notebooks.length > 0) {
-            const notebookList = []
-            for (let i = 0; i < notebooks.length; i++) {
-                notebookList.push(notebooks[i] || {})
-            }
-            notebookList.sort(notebookComparator())
-
-            for (let i = 0; i < notebookList.length; i++) {
-                const nb = notebookList[i] || {}
-                const notebookId = nb.notebookId || ""
-                if (notebookId === "") continue
-                pageModel.append({
-                    kind: "notebook",
-                    pageId: "",
-                    notebookId: notebookId,
-                    title: nb.name || "Untitled Notebook",
-                    parentId: "",
-                    expanded: expandedForNode("notebook", "", notebookId),
-                    depth: 0,
-                    createdAt: nb.createdAt || "",
-                    updatedAt: nb.updatedAt || "",
-                    hasChildren: false,
-                    rowVisible: true
-                })
-                const notebookPages = byNotebook[notebookId] || []
-                appendTree(toChildrenMap(notebookPages), "", 1, notebookId)
-            }
-        }
-        refreshTreeDerivedState()
+        pageModel.rebuild(pages || [], notebooks || [], expandedStateByNodeKey || {}, root.sortMode || "alphabetical")
         debugLogPageTreeStructure("rebuild:done", {
             modelCount: pageModel.count
         })
@@ -1987,48 +1851,12 @@ Item {
 
     function refreshTreeDerivedState() {
         if (!pageModel) return
+        pageModel.refreshDerivedState()
         const count = pageModel.count
-        if (count <= 0) return
-
-        const hasChildrenFlags = []
-        const visibleFlags = []
-        const childVisibilityByDepth = []
-        childVisibilityByDepth[0] = true
         let visibleCount = 0
-
         for (let i = 0; i < count; i++) {
             const row = pageModel.get(i)
-            if (!row) {
-                hasChildrenFlags[i] = false
-                visibleFlags[i] = false
-                continue
-            }
-
-            const depth = Math.max(0, row.depth || 0)
-            const rowVisibleNow = depth < childVisibilityByDepth.length
-                ? !!childVisibilityByDepth[depth]
-                : true
-            visibleFlags[i] = rowVisibleNow
-            if (rowVisibleNow) visibleCount++
-
-            childVisibilityByDepth[depth + 1] = rowVisibleNow && !!row.expanded
-            childVisibilityByDepth.length = depth + 2
-
-            const next = i + 1 < count ? pageModel.get(i + 1) : null
-            hasChildrenFlags[i] = !!(next && (next.depth || 0) > depth)
-        }
-
-        for (let i = 0; i < count; i++) {
-            const row = pageModel.get(i)
-            if (!row) continue
-            const nextHasChildren = !!hasChildrenFlags[i]
-            const nextVisible = !!visibleFlags[i]
-            if (!!row.hasChildren !== nextHasChildren) {
-                pageModel.setProperty(i, "hasChildren", nextHasChildren)
-            }
-            if (!!row.rowVisible !== nextVisible) {
-                pageModel.setProperty(i, "rowVisible", nextVisible)
-            }
+            if (row && row.rowVisible) visibleCount++
         }
         if (debugSyncUi && visibleCount !== root._lastLoggedVisibleRowCount) {
             const expansion = debugExpansionSummary()
@@ -2218,7 +2046,7 @@ Item {
         savePagesToStorage()
     }
     
-    ListModel {
+    PageTreeModel {
         id: pageModel
     }
 
