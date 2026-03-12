@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
+#include <cmath>
 #include <chrono>
 #include <memory>
 
@@ -179,4 +180,185 @@ TEST_CASE("QML: PageTree keeps bottom viewport stable during sync-like reload bu
     REQUIRE(finalY >= -0.5);
     REQUIRE(finalY <= finalMax + 0.5);
     REQUIRE(finalGap <= 420.0);
+}
+
+TEST_CASE("QML: PageTree defers viewport restore while geometry is transient even with a pending snapshot",
+          "[qml][pagetree][sync][scroll][transient]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 420\n"
+        "    height: 320\n"
+        "    visible: true\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            let pages = []\n"
+        "            for (let i = 0; i < 16; i++) {\n"
+        "                pages.push({\n"
+        "                    pageId: \"transient_\" + i,\n"
+        "                    notebookId: \"\",\n"
+        "                    title: \"Transient row \" + i,\n"
+        "                    parentId: \"\",\n"
+        "                    depth: 0,\n"
+        "                    sortOrder: i\n"
+        "                })\n"
+        "            }\n"
+        "            if (DataStore) DataStore.saveAllPages(pages)\n"
+        "            loadPagesFromStorage()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeTransientViewportRestoreHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    REQUIRE(waitUntil([&]() {
+        return pageList->property("contentHeight").toReal() > 260.0;
+    }));
+
+    const qreal initialContentHeight = pageList->property("contentHeight").toReal();
+    window->setHeight(static_cast<int>(std::round(initialContentHeight - 150.0)));
+    QTest::qWait(50);
+
+    REQUIRE(waitUntil([&]() {
+        const qreal contentHeight = pageList->property("contentHeight").toReal();
+        const qreal height = pageList->property("height").toReal();
+        const qreal maxY = maxContentY(pageList);
+        return maxY >= 120.0 && contentHeight < height + 200.0;
+    }));
+
+    const qreal initialContentY = pageList->property("contentY").toReal();
+    const qreal contentHeight = pageList->property("contentHeight").toReal();
+    const qreal height = pageList->property("height").toReal();
+    const qreal maxY = maxContentY(pageList);
+
+    CAPTURE(contentHeight, height, maxY);
+    REQUIRE(maxY >= 120.0);
+
+    pageTree->setProperty("_lastStableContentHeight", 1500.0);
+
+    QVariantMap pendingSnapshot;
+    pendingSnapshot.insert(QStringLiteral("valid"), true);
+    pendingSnapshot.insert(QStringLiteral("contentY"), 120.0);
+    pageTree->setProperty("_pendingViewportSnapshot", pendingSnapshot);
+    pageTree->setProperty("_pendingViewportRestoreAttempt", 0);
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree, "applyPendingViewportRestore"));
+
+    const QVariant restoredSnapshot = pageTree->property("_pendingViewportSnapshot");
+    const int restoreAttempt = pageTree->property("_pendingViewportRestoreAttempt").toInt();
+    const qreal finalContentY = pageList->property("contentY").toReal();
+
+    CAPTURE(initialContentY, finalContentY, restoreAttempt, restoredSnapshot);
+    REQUIRE(restoredSnapshot.toMap().value(QStringLiteral("valid")).toBool());
+    REQUIRE(restoreAttempt > 0);
+    REQUIRE(finalContentY <= initialContentY + 0.5);
+}
+
+TEST_CASE("QML: PageTree does not relearn stable viewport metrics from collapsed geometry",
+          "[qml][pagetree][sync][scroll][stable-metrics]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 420\n"
+        "    height: 360\n"
+        "    visible: true\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            let pages = []\n"
+        "            for (let i = 0; i < 24; i++) {\n"
+        "                pages.push({\n"
+        "                    pageId: \"stable_\" + i,\n"
+        "                    notebookId: \"\",\n"
+        "                    title: \"Stable row \" + i,\n"
+        "                    parentId: \"\",\n"
+        "                    depth: 0,\n"
+        "                    sortOrder: i\n"
+        "                })\n"
+        "            }\n"
+        "            if (DataStore) DataStore.saveAllPages(pages)\n"
+        "            loadPagesFromStorage()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeStableViewportMetricsHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    REQUIRE(waitUntil([&]() {
+        return pageList->property("contentHeight").toReal() > 500.0;
+    }));
+
+    pageTree->setProperty("_lastStableContentHeight", 14100.0);
+    pageTree->setProperty("_lastStableContentY", 248.0);
+
+    pageList->setProperty("contentY", 301.0);
+    pageList->setProperty("contentHeight", 6107.0);
+
+    REQUIRE(QMetaObject::invokeMethod(pageTree, "rememberStableViewportMetrics"));
+
+    const qreal stableHeight = pageTree->property("_lastStableContentHeight").toReal();
+    const qreal stableY = pageTree->property("_lastStableContentY").toReal();
+
+    CAPTURE(stableHeight, stableY);
+    REQUIRE(stableHeight == 14100.0);
+    REQUIRE(stableY == 248.0);
 }

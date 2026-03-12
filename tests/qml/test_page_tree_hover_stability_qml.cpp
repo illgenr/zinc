@@ -179,3 +179,92 @@ TEST_CASE("QML: Hovering a collapsed folder row stays highlighted (no periodic h
         REQUIRE(notebookRow->property("rowHovered").toBool());
     }
 }
+
+TEST_CASE("QML: Hovering the page tree near the bottom does not snap the viewport upward", "[qml][pagetree][hover][scroll]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 340\n"
+        "    height: 340\n"
+        "    visible: true\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            let pages = []\n"
+        "            for (let i = 0; i < 60; i++) {\n"
+        "                pages.push({\n"
+        "                    pageId: \"hover_scroll_\" + i,\n"
+        "                    notebookId: \"\",\n"
+        "                    title: \"Hover bottom title that wraps near the scrollbar threshold \" + i,\n"
+        "                    parentId: \"\",\n"
+        "                    depth: 0,\n"
+        "                    sortOrder: i\n"
+        "                })\n"
+        "            }\n"
+        "            if (DataStore) DataStore.saveAllPages(pages)\n"
+        "            loadPagesFromStorage()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeHoverBottomScrollHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    REQUIRE(waitUntil([&]() {
+        const qreal contentHeight = pageList->property("contentHeight").toReal();
+        const qreal height = pageList->property("height").toReal();
+        return contentHeight > height + 300.0;
+    }));
+
+    REQUIRE(QMetaObject::invokeMethod(pageList, "positionViewAtEnd"));
+    QTest::qWait(50);
+
+    const qreal maxY = std::max<qreal>(0.0,
+        pageList->property("contentHeight").toReal() - pageList->property("height").toReal());
+    const qreal startContentY = maxY + 40.0;
+    pageList->setProperty("contentY", startContentY);
+    QTest::qWait(20);
+
+    const qreal startContentHeight = pageList->property("contentHeight").toReal();
+
+    auto* pageTreeItem = qobject_cast<QQuickItem*>(pageTree);
+    REQUIRE(pageTreeItem);
+    const QPoint hoverPoint = centerPointInWindow(pageTreeItem);
+    QTest::mouseMove(window, hoverPoint, 1);
+    QTest::qWait(150);
+
+    const qreal finalContentY = pageList->property("contentY").toReal();
+    const qreal finalContentHeight = pageList->property("contentHeight").toReal();
+
+    CAPTURE(startContentY, finalContentY, startContentHeight, finalContentHeight);
+    REQUIRE(finalContentY >= startContentY - 4.0);
+    REQUIRE(std::abs(finalContentHeight - startContentHeight) <= 4.0);
+}

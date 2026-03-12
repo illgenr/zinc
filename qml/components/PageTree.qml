@@ -1386,13 +1386,14 @@ Item {
         if (pageList.contentHeight < pageList.height) return
         if (pageList.contentY < -0.5) return
         if (pageList.contentY > maxY + 0.5) return
+        if (root._lastStableContentHeight > 0
+                && pageList.contentHeight < root._lastStableContentHeight * 0.5) return
         root._lastStableContentHeight = pageList.contentHeight
         root._lastStableContentY = pageList.contentY
     }
 
     function hasTransientViewportGeometry() {
         if (!pageList || !root.visible) return false
-        if (root._pendingViewportSnapshot && root._pendingViewportSnapshot.valid) return false
         if (root._lastStableContentHeight <= 0) return false
         if (pageList.contentHeight >= root._lastStableContentHeight * 0.5) return false
         if (pageList.contentHeight >= pageList.height + 200) return false
@@ -1646,6 +1647,18 @@ Item {
             return
         }
         const maxY = maxPageListContentY()
+        const hoverOverscroll = pageList.contentY - maxY
+        if (!pageList.activeFocus
+                && pageList.currentIndex < 0
+                && pageTreeHoverHandler.hovered
+                && hoverOverscroll > 0.5
+                && hoverOverscroll <= 64) {
+            debugLogPageTreeViewport("clamp:skipHoverOverscroll", {
+                overscroll: hoverOverscroll,
+                maxY: maxY
+            })
+            return
+        }
         const targetY = Math.max(0, Math.min(pageList.contentY, maxY))
         if (Math.abs(targetY - pageList.contentY) <= 0.5) return
         debugLogPageTreeViewport("clamp", { targetY: targetY })
@@ -2296,7 +2309,11 @@ Item {
             Layout.fillHeight: true
             model: pageModel
             clip: true
+            pixelAligned: true
             spacing: 0
+            displayMarginBeginning: 400
+            displayMarginEnd: 800
+            cacheBuffer: Math.max(height * 4, 2400)
             boundsBehavior: Flickable.StopAtBounds
             onContentYChanged: root.rememberStableViewportMetrics()
             onContentHeightChanged: {
@@ -2315,6 +2332,26 @@ Item {
                 visible: active
                 opacity: active ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 1000 } }                
+            }
+
+            WheelHandler {
+                target: null
+                acceptedDevices: PointerDevice.Mouse
+
+                function wheelPixels(wheel) {
+                    if (!wheel) return 0
+                    if (wheel.pixelDelta && wheel.pixelDelta.y !== 0) return wheel.pixelDelta.y
+                    if (wheel.angleDelta && wheel.angleDelta.y !== 0) return (wheel.angleDelta.y / 120) * 120
+                    return 0
+                }
+
+                onWheel: function(wheel) {
+                    const dy = wheelPixels(wheel)
+                    if (dy === 0) return
+                    const maxY = root.maxPageListContentY()
+                    pageList.contentY = Math.max(0, Math.min(pageList.contentY - dy, maxY))
+                    wheel.accepted = true
+                }
             }
 
             DropArea {
@@ -2708,12 +2745,18 @@ Item {
                     }
                 }
                 
-	                // Actions (appear on hover)
+	                // Reserve action width so hover does not reflow titles and perturb scroll geometry.
 	                RowLayout {
+	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed
+	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder ? 1 : 2
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.fillHeight: true
+	                    Layout.preferredWidth: actionsShown || !collapsed
+	                        ? Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
+	                        : 0
 	                    spacing: 2
-	                    visible: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed
+	                    visible: !collapsed
+	                    opacity: actionsShown ? 1 : 0
 	                    
 	                    Rectangle {
 	                        id: addChildButton
@@ -2736,6 +2779,7 @@ Item {
                             id: addChildMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            enabled: parent.parent.actionsShown
                             cursorShape: Qt.PointingHandCursor
                             acceptedButtons: Qt.LeftButton
                             preventStealing: true
@@ -2771,6 +2815,7 @@ Item {
                             id: menuMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            enabled: parent.parent.actionsShown
                             cursorShape: Qt.PointingHandCursor
                             acceptedButtons: Qt.LeftButton
                             preventStealing: true
