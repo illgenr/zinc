@@ -106,6 +106,35 @@ SettingsPage {
                 onToggled: GeneralPreferences.rememberWindowPositionOnStartup = checked
             }
         }
+
+        SettingsRow {
+            label: "View history depth"
+
+            SpinBox {
+                id: viewHistoryDepthSpinBox
+                from: 1
+                to: 200
+                value: GeneralPreferences.viewHistoryDepth
+                editable: true
+
+                validator: IntValidator {
+                    bottom: viewHistoryDepthSpinBox.from
+                    top: viewHistoryDepthSpinBox.to
+                }
+
+                valueFromText: function(text) {
+                    const parsed = parseInt(text, 10)
+                    if (isNaN(parsed)) return GeneralPreferences.viewHistoryDepth
+                    return Math.max(viewHistoryDepthSpinBox.from, Math.min(viewHistoryDepthSpinBox.to, parsed))
+                }
+
+                onValueModified: {
+                    if (GeneralPreferences.viewHistoryDepth !== value) {
+                        GeneralPreferences.viewHistoryDepth = value
+                    }
+                }
+            }
+        }
     }
 
     SettingsSection {

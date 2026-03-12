@@ -35,6 +35,8 @@ ApplicationWindow {
     property var fullSnapshotSentAtByDeviceId: ({})
     property var pendingCursorPersist: null
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
+    property var viewBackHistory: []
+    property var viewForwardHistory: []
 
     property string pagesCursorAt: ""
     property string pagesCursorId: ""
@@ -207,6 +209,8 @@ ApplicationWindow {
         function onSchemaVersionChanged() {
             if (!DataStore || DataStore.schemaVersion >= 0) return
             root.currentPage = null
+            root.viewBackHistory = []
+            root.viewForwardHistory = []
             root.pendingStartupCursorHint = null
             root.pendingSearchBlockIndex = -1
             root.pendingSearchBlockId = ""
@@ -217,6 +221,15 @@ ApplicationWindow {
             if (mobileStack && mobileStack.depth > 1) {
                 while (mobileStack.depth > 1) mobileStack.pop()
             }
+        }
+    }
+
+    Connections {
+        target: GeneralPreferences
+
+        function onViewHistoryDepthChanged() {
+            root.viewBackHistory = root.trimHistoryStack(root.viewBackHistory || [])
+            root.viewForwardHistory = root.trimHistoryStack(root.viewForwardHistory || [])
         }
     }
     
@@ -392,9 +405,11 @@ ApplicationWindow {
                     onNewNotebookRequested: mobilePageTree.beginNewNotebook()
 
                     onPageSelected: function(pageId, title) {
-                        if (DataStore) DataStore.setLastViewedPageId(pageId)
-                        root.currentPage = { id: pageId, title: title }
-                        mobileStack.push(mobileEditorComponent)
+                        root.navigateToPage(pageId, {
+                            recordHistory: true,
+                            syncSelection: false,
+                            openMobileEditor: true
+                        })
                     }
                 }
 
@@ -569,10 +584,11 @@ ApplicationWindow {
 
                 onNavigateToPage: function(targetPageId) {
                     if (!targetPageId || targetPageId === "") return
-                    var page = DataStore ? DataStore.getPage(targetPageId) : null
-                    var title = page && page.title ? page.title : "Untitled"
-                    root.currentPage = { id: targetPageId, title: title }
-                    mobileBlockEditor.loadPage(targetPageId)
+                    root.navigateToPage(targetPageId, {
+                        recordHistory: true,
+                        syncSelection: true,
+                        openMobileEditor: false
+                    })
                 }
 
                 onCreateChildPageRequested: function(title, blockIndex) {
@@ -805,13 +821,11 @@ ApplicationWindow {
                     }
                     
                     onPageSelected: function(pageId, title) {
-                        if (DataStore) DataStore.setLastViewedPageId(pageId)
-                        root.currentPage = { id: pageId, title: title }
-                        if (isMobile) {
-                            mobileStack.push(mobileEditorComponent)
-                        } else {
-                            root.loadCurrentPageInActiveEditor(pageId)
-                        }
+                        root.navigateToPage(pageId, {
+                            recordHistory: true,
+                            syncSelection: false,
+                            openMobileEditor: true
+                        })
                     }
                     
                     onPagesChanged: {
@@ -901,11 +915,11 @@ ApplicationWindow {
 
                         onNavigateToPage: function(targetPageId) {
                             if (!targetPageId || targetPageId === "") return
-                            var page = DataStore ? DataStore.getPage(targetPageId) : null
-                            var title = page && page.title ? page.title : "Untitled"
-                            if (DataStore) DataStore.setLastViewedPageId(targetPageId)
-                            root.currentPage = { id: targetPageId, title: title }
-                            root.loadCurrentPageInActiveEditor(targetPageId)
+                            root.navigateToPage(targetPageId, {
+                                recordHistory: true,
+                                syncSelection: true,
+                                openMobileEditor: false
+                            })
                         }
 
                         onCreateChildPageRequested: function(title, blockIndex) {
@@ -1012,14 +1026,37 @@ ApplicationWindow {
                     }
                 }
 
-                ToolButton {
-                    id: editorModeToggleButton
+                Flow {
+                    id: editorHeaderActions
                     anchors.top: parent.top
                     anchors.right: parent.right
                     anchors.margins: ThemeManager.spacingSmall
-                    text: root.editorModeToggleLabel()
-                    enabled: root.databaseActive && root.currentPage !== null
-                    onClicked: root.switchEditorMode()
+                    spacing: ThemeManager.spacingSmall
+
+                    ToolButton {
+                        id: viewHistoryBackButton
+                        text: "←"
+                        enabled: root.databaseActive && root.currentPage !== null && root.canNavigateBackInHistory()
+                        onClicked: root.navigateBackInHistory()
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Back"
+                    }
+
+                    ToolButton {
+                        id: viewHistoryForwardButton
+                        text: "→"
+                        enabled: root.databaseActive && root.currentPage !== null && root.canNavigateForwardInHistory()
+                        onClicked: root.navigateForwardInHistory()
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Forward"
+                    }
+
+                    ToolButton {
+                        id: editorModeToggleButton
+                        text: root.editorModeToggleLabel()
+                        enabled: root.databaseActive && root.currentPage !== null
+                        onClicked: root.switchEditorMode()
+                    }
                 }
             }
         }
@@ -1040,16 +1077,16 @@ ApplicationWindow {
                             "isMobile=", isMobile,
                             "editorMode=", root.editorMode)
             }
-            if (DataStore) DataStore.setLastViewedPageId(pageId)
             root.pendingSearchBlockIndex = blockIndex
             root.pendingSearchBlockId = blockId || ""
-            root.currentPage = { id: pageId, title: title }
-            if (pageTree) pageTree.selectedPageId = pageId
-            if (typeof mobilePageTree !== "undefined" && mobilePageTree) mobilePageTree.selectedPageId = pageId
+            root.navigateToPage(pageId, {
+                recordHistory: true,
+                syncSelection: true,
+                openMobileEditor: true
+            })
             if (isMobile) {
-                mobileStack.push(mobileEditorComponent)
+                if (mobileStack.depth === 1) mobileStack.push(mobileEditorComponent)
             } else {
-                root.loadCurrentPageInActiveEditor(pageId)
                 Qt.callLater(function() {
                     if (root.editorMode === 0 && blockEditor && blockEditor.focusSearchResult) {
                         blockEditor.focusSearchResult(blockId || "", blockIndex)
@@ -1770,6 +1807,153 @@ ApplicationWindow {
         }
     }
 
+    function normalizedViewHistoryDepth() {
+        const raw = GeneralPreferences && GeneralPreferences.viewHistoryDepth
+            ? GeneralPreferences.viewHistoryDepth
+            : 50
+        const parsed = parseInt(raw, 10)
+        if (isNaN(parsed)) return 50
+        return Math.max(1, Math.min(200, parsed))
+    }
+
+    function trimHistoryStack(stack) {
+        const source = stack || []
+        const depth = root.normalizedViewHistoryDepth()
+        return source.length <= depth ? source : source.slice(source.length - depth)
+    }
+
+    function pageById(pageId) {
+        if (!DataStore || !pageId || pageId === "") return null
+        return DataStore.getPage ? DataStore.getPage(pageId) : null
+    }
+
+    function pageExists(pageId) {
+        return !!root.pageById(pageId)
+    }
+
+    function sanitizedHistoryStack(stack) {
+        const source = stack || []
+        const seen = ({})
+        const out = []
+        for (let i = 0; i < source.length; i++) {
+            const id = source[i] || ""
+            if (!id || id === "" || seen[id]) continue
+            if (!root.pageExists(id)) continue
+            seen[id] = true
+            out.push(id)
+        }
+        return root.trimHistoryStack(out)
+    }
+
+    function pruneViewHistoryStacks() {
+        root.viewBackHistory = root.sanitizedHistoryStack(root.viewBackHistory)
+        root.viewForwardHistory = root.sanitizedHistoryStack(root.viewForwardHistory)
+    }
+
+    function pushCurrentPageToBackHistoryFor(targetPageId) {
+        const currentId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
+        if (!currentId || currentId === "" || currentId === targetPageId) return
+        const withoutCurrent = (root.viewBackHistory || []).filter(function(id) { return id !== currentId })
+        root.viewBackHistory = root.trimHistoryStack(withoutCurrent.concat([currentId]))
+    }
+
+    function canNavigateBackInHistory() {
+        return (root.viewBackHistory || []).length > 0
+    }
+
+    function canNavigateForwardInHistory() {
+        return (root.viewForwardHistory || []).length > 0
+    }
+
+    function navigateToPage(pageId, options) {
+        const id = pageId || ""
+        if (!id || id === "") return false
+        const page = root.pageById(id)
+        if (!page) return false
+
+        const opts = options || ({})
+        const recordHistory = !("recordHistory" in opts) || !!opts.recordHistory
+        const shouldSyncSelection = !("syncSelection" in opts) || !!opts.syncSelection
+        const shouldOpenMobileEditor = !("openMobileEditor" in opts) || !!opts.openMobileEditor
+
+        if (recordHistory) {
+            root.pushCurrentPageToBackHistoryFor(id)
+            root.viewForwardHistory = []
+        }
+
+        const title = page.title ? page.title : "Untitled"
+        if (DataStore && DataStore.setLastViewedPageId) {
+            DataStore.setLastViewedPageId(id)
+        }
+        root.currentPage = { id: id, title: title }
+
+        if (shouldSyncSelection) {
+            if (pageTree) pageTree.selectedPageId = id
+            if (typeof mobilePageTree !== "undefined" && mobilePageTree) mobilePageTree.selectedPageId = id
+        }
+
+        if (isMobile) {
+            if (shouldOpenMobileEditor && mobileStack.depth === 1) {
+                mobileStack.push(mobileEditorComponent)
+            }
+            if (mobileBlockEditor && mobileBlockEditor.loadPage) {
+                mobileBlockEditor.loadPage(id)
+            }
+        } else {
+            root.loadCurrentPageInActiveEditor(id)
+        }
+        return true
+    }
+
+    function navigateBackInHistory() {
+        if (!root.canNavigateBackInHistory()) return
+        const source = root.viewBackHistory || []
+        const targetId = source[source.length - 1] || ""
+        if (!targetId || targetId === "") return
+        const currentId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
+        root.viewBackHistory = source.slice(0, source.length - 1)
+        if (currentId && currentId !== "") {
+            const withoutCurrent = (root.viewForwardHistory || []).filter(function(id) { return id !== currentId })
+            root.viewForwardHistory = root.trimHistoryStack(withoutCurrent.concat([currentId]))
+        }
+        if (!root.navigateToPage(targetId, { recordHistory: false })) {
+            root.pruneViewHistoryStacks()
+        }
+    }
+
+    function navigateForwardInHistory() {
+        if (!root.canNavigateForwardInHistory()) return
+        const source = root.viewForwardHistory || []
+        const targetId = source[source.length - 1] || ""
+        if (!targetId || targetId === "") return
+        const currentId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
+        root.viewForwardHistory = source.slice(0, source.length - 1)
+        if (currentId && currentId !== "") {
+            const withoutCurrent = (root.viewBackHistory || []).filter(function(id) { return id !== currentId })
+            root.viewBackHistory = root.trimHistoryStack(withoutCurrent.concat([currentId]))
+        }
+        if (!root.navigateToPage(targetId, { recordHistory: false })) {
+            root.pruneViewHistoryStacks()
+        }
+    }
+
+    function resolveHistoryReplacementAfterRemoval(removedPageId) {
+        root.pruneViewHistoryStacks()
+        const removedId = removedPageId || ""
+        const back = (root.viewBackHistory || []).filter(function(id) { return id !== removedId })
+        const forward = (root.viewForwardHistory || []).filter(function(id) { return id !== removedId })
+        root.viewBackHistory = back
+        root.viewForwardHistory = forward
+        if (back.length > 0) {
+            const targetId = back[back.length - 1] || ""
+            root.viewBackHistory = back.slice(0, back.length - 1)
+            if (targetId && targetId !== "") {
+                return root.pageById(targetId)
+            }
+        }
+        return null
+    }
+
     function applyStartupPageDesktop() {
         if (startupPageAppliedDesktop || isMobile) return
         const pages = pageTree ? pageTree.getAllPages() : []
@@ -1794,18 +1978,24 @@ ApplicationWindow {
         if (DataStore.resolveStartupCursorHint) {
             root.pendingStartupCursorHint = DataStore.resolveStartupCursorHint(startupId)
         }
-        const page = DataStore.getPage(startupId)
-        const title = page && page.title ? page.title : "Note"
         startupPageAppliedMobile = true
-        DataStore.setLastViewedPageId(startupId)
-        root.currentPage = { id: startupId, title: title }
-        if (mobileStack.depth === 1) {
-            mobileStack.push(mobileEditorComponent)
-        }
+        root.navigateToPage(startupId, {
+            recordHistory: false,
+            syncSelection: true,
+            openMobileEditor: true
+        })
     }
 
     function resolveExistingPageAfterRemoval() {
         if (!DataStore) return null
+        const removedPageId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
+        const historyCandidate = root.resolveHistoryReplacementAfterRemoval(removedPageId)
+        if (historyCandidate && historyCandidate.pageId) {
+            return {
+                id: historyCandidate.pageId,
+                title: historyCandidate.title || "Untitled"
+            }
+        }
         const pages = DataStore.getAllPages()
         if (!pages || pages.length === 0) return null
         const startupId = DataStore.resolveStartupPageId ? DataStore.resolveStartupPageId(pages) : ""
@@ -1822,20 +2012,25 @@ ApplicationWindow {
         target: DataStore
 
         function onPagesChanged() {
+            root.pruneViewHistoryStacks()
             if (root.currentPage && root.currentPage.id && root.currentPage.id !== "") {
                 const refreshed = DataStore ? DataStore.getPage(root.currentPage.id) : null
                 if (refreshed && refreshed.title !== undefined && refreshed.title !== root.currentPage.title) {
                     root.currentPage = { id: root.currentPage.id, title: refreshed.title || "Untitled" }
                 } else if (!refreshed) {
                     const replacement = root.resolveExistingPageAfterRemoval()
-                    root.currentPage = replacement
                     const replacementId = replacement && replacement.id ? replacement.id : ""
-                    if (pageTree) pageTree.selectedPageId = replacementId
-                    if (typeof mobilePageTree !== "undefined" && mobilePageTree) mobilePageTree.selectedPageId = replacementId
-                    if (!isMobile) {
-                        if (replacementId !== "") {
-                            root.loadCurrentPageInActiveEditor(replacementId)
-                        } else {
+                    if (replacementId !== "") {
+                        root.navigateToPage(replacementId, {
+                            recordHistory: false,
+                            syncSelection: true,
+                            openMobileEditor: false
+                        })
+                    } else {
+                        root.currentPage = null
+                        if (pageTree) pageTree.selectedPageId = ""
+                        if (typeof mobilePageTree !== "undefined" && mobilePageTree) mobilePageTree.selectedPageId = ""
+                        if (!isMobile) {
                             if (blockEditor && blockEditor.clearPage) blockEditor.clearPage()
                             if (markdownEditor && markdownEditor.clearPage) markdownEditor.clearPage()
                         }

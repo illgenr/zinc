@@ -18,6 +18,8 @@ Item {
     property bool loggingEnabled: true
     // Maximum retained log size in megabytes.
     property int logSizeMb: 5
+    // Max number of page ids retained in each view-history stack.
+    property int viewHistoryDepth: 50
     property string logLocation: {
         const base = StandardPaths.writableLocation(StandardPaths.AppLocalDataLocation)
         return base === "" ? "" : base + "/logs/zinc.log"
@@ -33,6 +35,7 @@ Item {
             property bool pageTreeTypeaheadCaseSensitive: false
             property bool loggingEnabled: true
             property int logSizeMb: 5
+            property int viewHistoryDepth: 50
         }
 
         onLoaded: {
@@ -42,6 +45,7 @@ Item {
                 root.pageTreeTypeaheadCaseSensitive = item.pageTreeTypeaheadCaseSensitive
                 root.loggingEnabled = item.loggingEnabled
                 root.logSizeMb = item.logSizeMb
+                root.viewHistoryDepth = Math.max(1, item.viewHistoryDepth || 50)
             }
         }
     }
@@ -79,6 +83,13 @@ Item {
                 root.logSizeMb = settingsLoader.item.logSizeMb
             }
         }
+
+        function onViewHistoryDepthChanged() {
+            const normalized = Math.max(1, settingsLoader.item.viewHistoryDepth || 50)
+            if (root.viewHistoryDepth !== normalized) {
+                root.viewHistoryDepth = normalized
+            }
+        }
     }
 
     Connections {
@@ -114,6 +125,12 @@ Item {
         function onLogSizeMbChanged() {
             if (settingsLoader.item && settingsLoader.item.logSizeMb !== root.logSizeMb) {
                 settingsLoader.item.logSizeMb = root.logSizeMb
+            }
+        }
+
+        function onViewHistoryDepthChanged() {
+            if (settingsLoader.item && settingsLoader.item.viewHistoryDepth !== root.viewHistoryDepth) {
+                settingsLoader.item.viewHistoryDepth = Math.max(1, root.viewHistoryDepth || 50)
             }
         }
     }

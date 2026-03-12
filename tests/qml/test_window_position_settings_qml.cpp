@@ -32,6 +32,8 @@ TEST_CASE("QML: General settings exposes remember-window-position toggle", "[qml
 
     REQUIRE(pageContents.contains(QStringLiteral("Remember window position")));
     REQUIRE(pageContents.contains(QStringLiteral("rememberWindowPositionOnStartup")));
+    REQUIRE(pageContents.contains(QStringLiteral("View history depth")));
+    REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.viewHistoryDepth")));
     REQUIRE(pageContents.contains(QStringLiteral("Enable logging")));
     REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.loggingEnabled")));
     REQUIRE(pageContents.contains(QStringLiteral("Log size")));
@@ -51,9 +53,11 @@ TEST_CASE("QML: General preferences stores remember-window-position setting", "[
     REQUIRE(prefsContents.contains(QStringLiteral("onRememberWindowPositionOnStartupChanged")));
     REQUIRE(prefsContents.contains(QStringLiteral("property bool loggingEnabled")));
     REQUIRE(prefsContents.contains(QStringLiteral("property int logSizeMb")));
+    REQUIRE(prefsContents.contains(QStringLiteral("property int viewHistoryDepth")));
     REQUIRE(prefsContents.contains(QStringLiteral("property string logLocation")));
     REQUIRE(prefsContents.contains(QStringLiteral("onLoggingEnabledChanged")));
     REQUIRE(prefsContents.contains(QStringLiteral("onLogSizeMbChanged")));
+    REQUIRE(prefsContents.contains(QStringLiteral("onViewHistoryDepthChanged")));
 }
 
 TEST_CASE("QML: Main window persistence is gated by general remember-window-position setting", "[qml][settings][window]") {

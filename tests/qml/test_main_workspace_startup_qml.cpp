@@ -33,3 +33,29 @@ TEST_CASE("QML: startup sync recovery only infers a workspace when paired device
     REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceNames.length === 1")));
     REQUIRE_FALSE(block.contains(QStringLiteral("var wsId = devices[0].workspaceId")));
 }
+
+TEST_CASE("QML: Main defines view history navigation helpers", "[qml][history]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property var viewBackHistory: []")));
+    REQUIRE(main.contains(QStringLiteral("property var viewForwardHistory: []")));
+    REQUIRE(main.contains(QStringLiteral("function navigateToPage(pageId, options)")));
+    REQUIRE(main.contains(QStringLiteral("function navigateBackInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("function navigateForwardInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("function resolveHistoryReplacementAfterRemoval(removedPageId)")));
+    REQUIRE(main.contains(QStringLiteral("const historyCandidate = root.resolveHistoryReplacementAfterRemoval(removedPageId)")));
+    REQUIRE(main.contains(QStringLiteral("root.navigateToPage(replacementId, {")));
+    REQUIRE(main.contains(QStringLiteral("recordHistory: false")));
+}
+
+TEST_CASE("QML: Main exposes back/forward buttons beside editor mode toggle", "[qml][history]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("id: viewHistoryBackButton")));
+    REQUIRE(main.contains(QStringLiteral("id: viewHistoryForwardButton")));
+    REQUIRE(main.contains(QStringLiteral("id: editorModeToggleButton")));
+    REQUIRE(main.contains(QStringLiteral("onClicked: root.navigateBackInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("onClicked: root.navigateForwardInHistory()")));
+}
