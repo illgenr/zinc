@@ -1104,6 +1104,17 @@ ApplicationWindow {
         return id !== "" && !!repairRejectedByDeviceId[id]
     }
 
+    function adoptPeerWorkspaceAndRepair(deviceId, workspaceName) {
+        if (!appSyncController) return
+        const id = deviceId || ""
+        const resolvedWorkspace = workspaceName ? workspaceName.trim() : ""
+        if (resolvedWorkspace === "") return
+        if (id !== "") clearRepairRejection(id)
+        if (appSyncController.stopSync) appSyncController.stopSync()
+        if (appSyncController.setWorkspaceName) appSyncController.setWorkspaceName(resolvedWorkspace)
+        if (appSyncController.startSync) appSyncController.startSync()
+    }
+
     function hasPendingConflict(pageId) {
         if (!pageId || pageId === "") return false
         if (syncConflictDialog.visible &&
@@ -1222,11 +1233,13 @@ ApplicationWindow {
         property string pairedDeviceId: ""
         property string details: ""
         property bool canRemovePairing: false
+        property string suggestedWorkspaceName: ""
 
         onClosed: {
             pairedDeviceId = ""
             details = ""
             canRemovePairing = false
+            suggestedWorkspaceName = ""
         }
 
         background: Rectangle {
@@ -1237,8 +1250,8 @@ ApplicationWindow {
         }
 
         contentItem: Item {
-            implicitWidth: 420
-            implicitHeight: contentLayout.implicitHeight + ThemeManager.spacingMedium * 2
+            implicitWidth: 460
+            implicitHeight: Math.min(root.height * 0.75, 380)
 
             ColumnLayout {
                 id: contentLayout
@@ -1246,22 +1259,30 @@ ApplicationWindow {
                 anchors.margins: ThemeManager.spacingMedium
                 spacing: ThemeManager.spacingMedium
 
-                Text {
+                ScrollView {
+                    id: repairDetailsScroll
                     Layout.fillWidth: true
-                    text: repairRequiredDialog.details !== "" ? repairRequiredDialog.details
-                                                          : "This device and the peer are not in the same workspace or the peer was reset. Re-pairing is required."
-                    color: ThemeManager.text
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    wrapMode: Text.Wrap
+                    Layout.fillHeight: true
+                    clip: true
+
+                    Text {
+                        width: repairDetailsScroll.availableWidth
+                        text: repairRequiredDialog.details !== "" ? repairRequiredDialog.details
+                                                              : "This device and the peer are not in the same workspace or the peer was reset. Re-pairing is required."
+                        color: ThemeManager.text
+                        font.pixelSize: ThemeManager.fontSizeNormal
+                        wrapMode: Text.Wrap
+                    }
                 }
 
                 Flow {
-                    width: parent.width
+                    Layout.fillWidth: true
                     spacing: ThemeManager.spacingSmall
 
                     Button {
                         text: "Open Devices"
                         onClicked: {
+                            clearRepairRejection(repairRequiredDialog.pairedDeviceId)
                             if (settingsDialog) {
                                 settingsDialog.open()
                                 if (settingsDialog.openDevicesTab) settingsDialog.openDevicesTab()
@@ -1274,7 +1295,7 @@ ApplicationWindow {
                         text: "Remove Pairing"
                         visible: repairRequiredDialog.canRemovePairing && DataStore && repairRequiredDialog.pairedDeviceId !== ""
                         onClicked: {
-                            rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)
+                            clearRepairRejection(repairRequiredDialog.pairedDeviceId)
                             if (DataStore && repairRequiredDialog.pairedDeviceId !== "") {
                                 DataStore.removePairedDevice(repairRequiredDialog.pairedDeviceId)
                             }
@@ -1283,7 +1304,19 @@ ApplicationWindow {
                     }
 
                     Button {
-                        text: "Reject"
+                        text: "Use Peer Workspace"
+                        visible: repairRequiredDialog.suggestedWorkspaceName !== ""
+                        onClicked: {
+                            adoptPeerWorkspaceAndRepair(
+                                repairRequiredDialog.pairedDeviceId,
+                                repairRequiredDialog.suggestedWorkspaceName
+                            )
+                            repairRequiredDialog.close()
+                        }
+                    }
+
+                    Button {
+                        text: "Close"
                         onClicked: {
                             rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)
                             repairRequiredDialog.close()
@@ -1960,6 +1993,7 @@ ApplicationWindow {
 
             repairRequiredDialog.pairedDeviceId = expectedDeviceId
             repairRequiredDialog.canRemovePairing = true
+            repairRequiredDialog.suggestedWorkspaceName = ""
             repairRequiredDialog.details =
                 "This paired device was reset/reinstalled.\n\n" +
                 "Expected deviceId: " + expectedDeviceId + "\n" +
@@ -1981,6 +2015,7 @@ ApplicationWindow {
 
             repairRequiredDialog.pairedDeviceId = deviceId
             repairRequiredDialog.canRemovePairing = true
+            repairRequiredDialog.suggestedWorkspaceName = remoteWorkspaceId || ""
             repairRequiredDialog.details =
                 "This device is not in the same workspace as the peer.\n\n" +
                 "Peer: " + deviceId + (deviceName ? (" (" + deviceName + ")") : "") + "\n" +

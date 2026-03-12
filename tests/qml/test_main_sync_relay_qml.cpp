@@ -113,8 +113,12 @@ TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][syn
     REQUIRE(main.contains(QStringLiteral("property var repairRejectedByDeviceId: ({})")));
     REQUIRE(main.contains(QStringLiteral("function rejectRepairUntilManual(deviceId)")));
     REQUIRE(main.contains(QStringLiteral("function clearRepairRejection(deviceId)")));
+    REQUIRE(main.contains(QStringLiteral("function adoptPeerWorkspaceAndRepair(deviceId, workspaceName)")));
     REQUIRE(main.contains(QStringLiteral("if (isRepairRejected(deviceId))")));
     REQUIRE(main.contains(QStringLiteral("if (isRepairRejected(id)) {")));
-    REQUIRE(main.contains(QStringLiteral("text: \"Reject\"")));
+    REQUIRE(main.contains(QStringLiteral("text: \"Close\"")));
+    REQUIRE(main.contains(QStringLiteral("text: \"Use Peer Workspace\"")));
+    REQUIRE(main.contains(QStringLiteral("id: repairDetailsScroll")));
     REQUIRE(main.contains(QStringLiteral("rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)")));
+    REQUIRE(main.contains(QStringLiteral("adoptPeerWorkspaceAndRepair(")));
 }

@@ -131,6 +131,17 @@ Global options:
 - Database default: Qt `AppDataLocation` + `zinc.db`
 - Attachments default: `<database_folder>/attachments`
 - Log file: Qt `AppLocalDataLocation` + `logs/zinc.log`
+- macOS log file example: `~/Library/Application Support/Zinc/Zinc/logs/zinc.log`
+
+## Qt Quick Controls Style
+
+- On Windows and macOS, Zinc defaults to `Fusion` style when `QT_QUICK_CONTROLS_STYLE` is not set.
+- This avoids native-style limitations with customized controls (`background` / `contentItem`) and prevents repeated QML style warnings.
+- You can override explicitly, for example:
+
+```bash
+QT_QUICK_CONTROLS_STYLE=Fusion ./build/build-debug/bin/zinc
+```
 
 Useful env vars:
 

@@ -306,9 +306,10 @@ int main(int argc, char *argv[])
         qInfo() << "Zinc: search UI debug enabled";
     }
 
-#ifdef Q_OS_WIN
-    // Qt Quick Controls' native styles can reject customization of certain controls (background/contentItem).
-    // Prefer a non-native style by default on Windows, while allowing explicit overrides via env var.
+// Qt Quick Controls' native styles can reject customization of certain controls (background/contentItem).
+// Prefer a non-native style by default where we heavily customize controls, while allowing explicit
+// overrides via QT_QUICK_CONTROLS_STYLE.
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
         QQuickStyle::setStyle(QStringLiteral("Fusion"));
     }
