@@ -10,7 +10,7 @@ Dialog {
     id: root
     
     signal pairDeviceRequested()
-    signal manualDeviceAddRequested(string host, int port)
+    signal manualDeviceAddRequested(string host, int port, string deviceId, string deviceName)
     property var syncController: null
     property bool focusDebugLogging: true
     property bool connectProbeDebugLogging: true
@@ -33,21 +33,29 @@ Dialog {
         connectProbePending = null
         const label = (pending.deviceName && pending.deviceName !== "") ? pending.deviceName : pending.deviceId
         connectResultDialog.standardButtons = Dialog.Ok
-        connectResultDialog.title = reachable ? "Device Reachable" : "Device Unreachable"
+        connectResultDialog.title = reachable
+                ? (pending.mode === "pair" ? "Pairing In Progress" : "Device Reachable")
+                : (pending.mode === "pair" ? "Pairing Failed" : "Device Unreachable")
         connectResultDialog.resultText = reachable
-                ? (label + " responded at " + pending.host + ":" + pending.port + ".")
-                : (label + " did not respond at " + pending.host + ":" + pending.port + ".")
+                ? (pending.mode === "pair"
+                    ? (label + " is pairing at " + pending.host + ":" + pending.port + ".")
+                    : (label + " responded at " + pending.host + ":" + pending.port + "."))
+                : (pending.mode === "pair"
+                    ? ("Could not pair with " + label + " at " + pending.host + ":" + pending.port + ".")
+                    : (label + " did not respond at " + pending.host + ":" + pending.port + "."))
         connectResultDialog.detailText = detail ? detail : ""
         connectResultDialog.open()
     }
 
-    function startConnectProbe(deviceId, deviceName, host, port) {
+    function startConnectProbe(deviceId, deviceName, host, port, mode) {
+        const connectMode = mode && mode !== "" ? mode : "connect"
         if (syncController && syncController.isPeerConnected && syncController.isPeerConnected(deviceId)) {
             connectProbePending = {
                 deviceId: deviceId,
                 deviceName: deviceName ? deviceName : "",
                 host: host ? host : "",
-                port: port
+                port: port,
+                mode: connectMode
             }
             resolveConnectProbe(true, "Peer is already connected.")
             return
@@ -56,12 +64,15 @@ Dialog {
             deviceId: deviceId,
             deviceName: deviceName ? deviceName : "",
             host: host ? host : "",
-            port: port
+            port: port,
+            mode: connectMode
         }
         logConnectProbe("start", connectProbePending)
         const label = (deviceName && deviceName !== "") ? deviceName : deviceId
         connectResultDialog.title = "Checking Device"
-        connectResultDialog.resultText = "Trying " + label + " at " + host + ":" + port + "…"
+        connectResultDialog.resultText = connectMode === "pair"
+                ? ("Trying to pair with " + label + " at " + host + ":" + port + "…")
+                : ("Trying " + label + " at " + host + ":" + port + "…")
         connectResultDialog.detailText = ""
         connectResultDialog.standardButtons = Dialog.NoButton
         connectResultDialog.open()
@@ -340,15 +351,16 @@ Dialog {
             if (!d) continue
             // Filter out other workspaces if we know ours.
             if (syncController.workspaceId && syncController.workspaceId !== "" &&
-                d.workspaceId && d.workspaceId !== "" &&
-                d.workspaceId !== syncController.workspaceId) {
+                d.workspaceName && d.workspaceName !== "" &&
+                d.workspaceName !== syncController.workspaceId) {
                 continue
             }
             availableDevicesModel.append({
                 deviceId: d.deviceId,
                 deviceName: d.deviceName,
                 pairedDeviceName: pairedNames[d.deviceId] ? pairedNames[d.deviceId] : "",
-                workspaceId: d.workspaceId,
+                workspaceName: d.workspaceName ? d.workspaceName : d.workspaceId,
+                workspaceId: d.workspaceName ? d.workspaceName : d.workspaceId,
                 host: d.host,
                 port: d.port,
                 lastSeen: d.lastSeen
@@ -373,6 +385,7 @@ Dialog {
 
         function onPairedDevicesChanged() {
             refreshPairedDevices()
+            refreshAvailableDevices()
         }
     }
 
@@ -416,15 +429,16 @@ Dialog {
             }
         }
 
-        function onPeerHelloReceived(deviceId, deviceName, host, port) {
-            console.log("SettingsDialog: peerHelloReceived", deviceId, deviceName, host, port)
+        function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
+            console.log("SettingsDialog: peerHelloReceived", deviceId, deviceName, workspaceName, host, port)
             logConnectProbe("signal-peerHelloReceived", {
-                                deviceId: deviceId, deviceName: deviceName, host: host, port: port
+                                deviceId: deviceId, deviceName: deviceName, workspaceName: workspaceName, host: host, port: port
                             })
             if (DataStore && deviceId && deviceId !== "" && host && host !== "" && port && port > 0) {
                 DataStore.updatePairedDeviceEndpoint(deviceId, host, port)
             }
-            if (isCurrentConnectProbe(deviceId, host, port)) {
+            if (isCurrentConnectProbe(deviceId, host, port) &&
+                    (!connectProbePending || connectProbePending.mode !== "pair")) {
                 resolveConnectProbe(true, "Handshake succeeded.")
             }
             if (!manualAddDialog.visible) return
@@ -479,13 +493,19 @@ Dialog {
         function onPeerConnected(deviceId) {
             logConnectProbe("signal-peerConnected", { deviceId: deviceId })
             if (isCurrentConnectProbe(deviceId, "", 0)) {
-                resolveConnectProbe(true, "Connection established.")
+                resolveConnectProbe(true,
+                                    connectProbePending && connectProbePending.mode === "pair"
+                                        ? "Pairing accepted and connection established."
+                                        : "Connection established.")
             }
         }
 
         function onPeerDisconnected(deviceId) {
             logConnectProbe("signal-peerDisconnected", { deviceId: deviceId })
             if (isCurrentConnectProbe(deviceId, "", 0)) {
+                if (connectProbePending && connectProbePending.mode === "pair") {
+                    return
+                }
                 resolveConnectProbe(false, "Connection failed or was closed before handshake completed.")
             }
         }
@@ -504,6 +524,22 @@ Dialog {
                                 count: pages ? pages.length : 0
                             })
             resolveConnectProbe(true, "Sync data was received from a connected peer.")
+        }
+
+        function onPairingResponseReceived(deviceId, accepted, reason, workspaceId) {
+            if (!connectProbePending || connectProbePending.mode !== "pair") return
+            logConnectProbe("signal-pairingResponseReceived", {
+                                deviceId: deviceId,
+                                accepted: accepted,
+                                reason: reason,
+                                workspaceId: workspaceId
+                            })
+            if (!isCurrentConnectProbe(deviceId, "", 0)) return
+            if (accepted) {
+                resolveConnectProbe(true, "Pairing accepted.")
+                return
+            }
+            resolveConnectProbe(false, reason && reason !== "" ? reason : "Pairing was rejected.")
         }
     }
 
@@ -706,8 +742,19 @@ Dialog {
                     refreshAvailableDevices: root.refreshAvailableDevices
                     connectToPeer: function(deviceId, deviceName, host, port) {
                         if (!root.syncController) return
-                        root.startConnectProbe(deviceId, deviceName, host, port)
-                        root.syncController.connectToPeer(deviceId, host, port)
+                        const paired = (function() {
+                            for (let i = 0; i < pairedDevicesModel.count; i++) {
+                                const d = pairedDevicesModel.get(i)
+                                if (d && d.deviceId === deviceId) return true
+                            }
+                            return false
+                        })()
+                        root.startConnectProbe(deviceId, deviceName, host, port, paired ? "connect" : "pair")
+                        if (paired) {
+                            root.syncController.connectToPeer(deviceId, host, port)
+                            return
+                        }
+                        root.manualDeviceAddRequested(host, port, deviceId, deviceName)
                     }
                     openEndpointEditor: function(deviceId, deviceName, host, portText) {
                         endpointEditDialog.deviceId = deviceId
@@ -812,8 +859,19 @@ Dialog {
                     refreshAvailableDevices: root.refreshAvailableDevices
                     connectToPeer: function(deviceId, deviceName, host, port) {
                         if (!root.syncController) return
-                        root.startConnectProbe(deviceId, deviceName, host, port)
-                        root.syncController.connectToPeer(deviceId, host, port)
+                        const paired = (function() {
+                            for (let i = 0; i < pairedDevicesModel.count; i++) {
+                                const d = pairedDevicesModel.get(i)
+                                if (d && d.deviceId === deviceId) return true
+                            }
+                            return false
+                        })()
+                        root.startConnectProbe(deviceId, deviceName, host, port, paired ? "connect" : "pair")
+                        if (paired) {
+                            root.syncController.connectToPeer(deviceId, host, port)
+                            return
+                        }
+                        root.manualDeviceAddRequested(host, port, deviceId, deviceName)
                     }
                     openEndpointEditor: function(deviceId, deviceName, host, portText) {
                         endpointEditDialog.deviceId = deviceId
@@ -1302,7 +1360,7 @@ Dialog {
                             console.log("SettingsDialog: manualDeviceAddRequested host=", host, "port=", port)
                             manualAddDialog.pending = { host: host, port: port, startedAt: Date.now() }
                             manualAddDialog.statusText = "Connecting…"
-                            root.manualDeviceAddRequested(host, port)
+                            root.manualDeviceAddRequested(host, port, "", "")
                         }
                     }
                 }

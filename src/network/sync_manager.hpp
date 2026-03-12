@@ -39,6 +39,8 @@ struct PeerConnection {
     // When true, the peers_ map key is a temporary placeholder and may be rekeyed
     // to the real remoteId after Hello (e.g. inbound connections or manual hostname connect).
     bool allow_rekey_on_hello = false;
+    // Pairing bootstrap connections must not become sync-approved until pairing is accepted.
+    bool pairing_only = false;
     QString device_name;
     QHostAddress host;
     uint16_t port = 0;
@@ -67,7 +69,7 @@ public:
      * Initialize with our identity and workspace.
      */
     void initialize(const crypto::KeyPair& identity,
-                   const Uuid& workspace_id,
+                   const QString& workspace_name,
                    const QString& device_name,
                    const Uuid& device_id);
     
@@ -92,7 +94,8 @@ public:
     void connectToEndpoint(const Uuid& device_id,
                            const QHostAddress& host,
                            uint16_t port,
-                           bool allow_rekey_on_hello = false);
+                           bool allow_rekey_on_hello = false,
+                           bool pairing_only = false);
 
     /**
      * Connect to a peer using a hostname (e.g., Tailscale MagicDNS).
@@ -100,7 +103,8 @@ public:
     void connectToEndpoint(const Uuid& device_id,
                            const QString& host,
                            uint16_t port,
-                           bool allow_rekey_on_hello = false);
+                           bool allow_rekey_on_hello = false,
+                           bool pairing_only = false);
 
     /**
      * Approve or reject an incoming connection after Hello.
@@ -112,11 +116,13 @@ public:
      * Pairing protocol (explicit, over secure transport).
      */
     void sendPairingRequest(const Uuid& device_id,
-                            const Uuid& workspace_id);
+                            const QString& workspace_name);
     void sendPairingResponse(const Uuid& device_id,
                              bool accepted,
                              const QString& reason,
-                             const Uuid& workspace_id);
+                             const QString& workspace_name);
+
+    void setTrustedPeerIds(const std::set<Uuid>& device_ids);
     
     /**
      * Disconnect from a peer.
@@ -157,8 +163,8 @@ signals:
                               const QString& host,
                               uint16_t port);
     void peerWorkspaceMismatch(const Uuid& device_id,
-                               const Uuid& remote_workspace_id,
-                               const Uuid& local_workspace_id,
+                               const QString& remote_workspace_name,
+                               const QString& local_workspace_name,
                                const QString& device_name,
                                const QString& host,
                                uint16_t port);
@@ -170,11 +176,11 @@ signals:
                                 const QString& device_name,
                                 const QString& host,
                                 uint16_t port,
-                                const Uuid& workspace_id);
+                                const QString& workspace_name);
     void pairingResponseReceived(const Uuid& device_id,
                                  bool accepted,
                                  const QString& reason,
-                                 const Uuid& workspace_id);
+                                 const QString& workspace_name);
     void pageSnapshotReceived(const QByteArray& payload);
     void presenceReceived(const Uuid& peer_id, const QByteArray& payload);
     void changeReceived(const QString& doc_id, const QByteArray& change_bytes);
@@ -196,7 +202,7 @@ private:
     std::map<Uuid, std::unique_ptr<PeerConnection>> peers_;
     
     crypto::KeyPair identity_;
-    Uuid workspace_id_;
+    QString workspace_name_;
     Uuid device_id_;
     QString device_name_;
     
@@ -206,6 +212,7 @@ private:
 
     // Prevent repeated auto-connect attempts on every discovery heartbeat.
     std::set<Uuid> autoconnect_attempted_;
+    std::set<Uuid> trusted_peer_ids_;
     
     void setupConnection(PeerConnection& peer);
     void sendHello(Connection& conn) const;
@@ -213,6 +220,7 @@ private:
     void handleSyncRequest(const Uuid& peer_id, const std::vector<uint8_t>& payload);
     void handleSyncResponse(const Uuid& peer_id, const std::vector<uint8_t>& payload);
     void handleChangeNotify(const Uuid& peer_id, const std::vector<uint8_t>& payload);
+    [[nodiscard]] bool isTrustedPeer(const Uuid& device_id) const;
 
 public:
     void sendPageSnapshot(const std::vector<uint8_t>& payload);

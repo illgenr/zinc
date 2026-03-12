@@ -20,7 +20,7 @@ struct PeerInfo {
     uint16_t port;
     std::vector<uint8_t> public_key_fingerprint;
     Timestamp last_seen;
-    Uuid workspace_id;
+    QString workspace_name;
     int protocol_version;
     
     bool operator==(const PeerInfo& other) const {
@@ -36,7 +36,7 @@ struct ServiceInfo {
     QString device_name;
     uint16_t port;
     std::vector<uint8_t> public_key_fingerprint;
-    Uuid workspace_id;
+    QString workspace_name;
     int protocol_version;
 };
 
@@ -72,7 +72,7 @@ public:
  * - v=<protocol_version>
  * - id=<device_uuid>
  * - pk=<base64_public_key_fingerprint>
- * - ws=<workspace_uuid>
+ * - ws=<workspace_name>
  */
 class DiscoveryService : public QObject {
     Q_OBJECT
@@ -151,4 +151,3 @@ std::unique_ptr<DiscoveryBackend> createDiscoveryBackend();
 
 // Register metatypes for Qt signals
 Q_DECLARE_METATYPE(zinc::network::PeerInfo)
-

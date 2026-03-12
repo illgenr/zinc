@@ -10,7 +10,7 @@ using namespace zinc::network;
 TEST_CASE("UDP discovery datagram: encodes/decodes service info", "[integration][network][discovery]") {
     ServiceInfo info{};
     info.device_id = Uuid::generate();
-    info.workspace_id = Uuid::generate();
+    info.workspace_name = QStringLiteral("Shared Notes");
     info.device_name = QStringLiteral("My Device");
     info.port = 47888;
     info.public_key_fingerprint = {0x01, 0x02, 0x03, 0x04};
@@ -24,7 +24,7 @@ TEST_CASE("UDP discovery datagram: encodes/decodes service info", "[integration]
 
     const auto peer = decoded.unwrap();
     REQUIRE(peer.device_id == info.device_id);
-    REQUIRE(peer.workspace_id == info.workspace_id);
+    REQUIRE(peer.workspace_name == info.workspace_name);
     REQUIRE(peer.device_name == info.device_name);
     REQUIRE(peer.host == sender);
     REQUIRE(peer.port == info.port);
@@ -43,4 +43,3 @@ TEST_CASE("UDP discovery datagram: rejects wrong message type", "[integration][n
     const auto decoded = decode_discovery_datagram(QByteArray("{\"t\":\"nope\"}"), sender);
     REQUIRE(decoded.is_err());
 }
-

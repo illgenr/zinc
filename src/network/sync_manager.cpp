@@ -70,11 +70,11 @@ SyncManager::~SyncManager() {
 }
 
 void SyncManager::initialize(const crypto::KeyPair& identity,
-                             const Uuid& workspace_id,
+                             const QString& workspace_name,
                              const QString& device_name,
                              const Uuid& device_id) {
     identity_ = identity;
-    workspace_id_ = workspace_id;
+    workspace_name_ = workspace_name.trimmed();
     device_name_ = device_name;
     device_id_ = device_id.is_nil() ? Uuid::generate() : device_id;
 }
@@ -97,10 +97,10 @@ bool SyncManager::start(uint16_t port) {
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: listen port=" << actual_port
                 << "device_id=" << QString::fromStdString(device_id_.to_string())
-                << "workspace_id=" << QString::fromStdString(workspace_id_.to_string());
+                << "workspace_name=" << workspace_name_;
     }
 
-    if (sync_discovery_disabled() || workspace_id_.is_nil()) {
+    if (sync_discovery_disabled() || normalize_workspace_name(workspace_name_).isEmpty()) {
         started_ = true;
         syncing_ = true;
         emit syncingChanged();
@@ -113,7 +113,7 @@ bool SyncManager::start(uint16_t port) {
         .device_name = device_name_,
         .port = actual_port,
         .public_key_fingerprint = crypto::fingerprint(identity_.public_key),
-        .workspace_id = workspace_id_,
+        .workspace_name = workspace_name_,
         .protocol_version = DiscoveryService::PROTOCOL_VERSION
     };
     
@@ -203,7 +203,8 @@ void SyncManager::connectToPeer(const Uuid& device_id) {
 void SyncManager::connectToEndpoint(const Uuid& device_id,
                                     const QHostAddress& host,
                                     uint16_t port,
-                                    bool allow_rekey_on_hello) {
+                                    bool allow_rekey_on_hello,
+                                    bool pairing_only) {
     if (device_id.is_nil()) {
         emit error("Invalid peer device ID");
         return;
@@ -235,6 +236,7 @@ void SyncManager::connectToEndpoint(const Uuid& device_id,
     peer->initiated_by_us = true;
     peer->approved = true;
     peer->allow_rekey_on_hello = allow_rekey_on_hello;
+    peer->pairing_only = pairing_only;
     
     setupConnection(*peer);
     peer->connection->connectToPeer(host, port, identity_);
@@ -245,7 +247,8 @@ void SyncManager::connectToEndpoint(const Uuid& device_id,
 void SyncManager::connectToEndpoint(const Uuid& device_id,
                                     const QString& host,
                                     uint16_t port,
-                                    bool allow_rekey_on_hello) {
+                                    bool allow_rekey_on_hello,
+                                    bool pairing_only) {
     if (device_id.is_nil()) {
         emit error("Invalid peer device ID");
         return;
@@ -281,6 +284,7 @@ void SyncManager::connectToEndpoint(const Uuid& device_id,
     peer->initiated_by_us = true;
     peer->approved = true;
     peer->allow_rekey_on_hello = allow_rekey_on_hello;
+    peer->pairing_only = pairing_only;
 
     setupConnection(*peer);
     peer->connection->connectToPeer(host.trimmed(), port, identity_);
@@ -317,7 +321,7 @@ void SyncManager::approvePeer(const Uuid& device_id, bool approved) {
 }
 
 void SyncManager::sendPairingRequest(const Uuid& device_id,
-                                     const Uuid& workspace_id) {
+                                     const QString& workspace_name) {
     auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second || !it->second->connection || !it->second->connection->isConnected()) {
         emit error("Pairing failed: peer not connected");
@@ -326,7 +330,7 @@ void SyncManager::sendPairingRequest(const Uuid& device_id,
 
     QJsonObject obj;
     obj["v"] = 1;
-    obj["ws"] = QString::fromStdString(workspace_id.to_string());
+    obj["ws"] = workspace_name.trimmed();
     obj["name"] = device_name_;
     obj["id"] = QString::fromStdString(device_id_.to_string());
 
@@ -334,7 +338,7 @@ void SyncManager::sendPairingRequest(const Uuid& device_id,
     const std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: send PairingRequest to" << QString::fromStdString(device_id.to_string())
-                << "ws=" << QString::fromStdString(workspace_id.to_string());
+                << "ws=" << workspace_name.trimmed();
     }
     it->second->connection->send(MessageType::PairingRequest, payload);
 }
@@ -342,7 +346,7 @@ void SyncManager::sendPairingRequest(const Uuid& device_id,
 void SyncManager::sendPairingResponse(const Uuid& device_id,
                                       bool accepted,
                                       const QString& reason,
-                                      const Uuid& workspace_id) {
+                                      const QString& workspace_name) {
     auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second || !it->second->connection || !it->second->connection->isConnected()) {
         return;
@@ -352,14 +356,14 @@ void SyncManager::sendPairingResponse(const Uuid& device_id,
     obj["v"] = 1;
     obj["ok"] = accepted;
     obj["reason"] = reason;
-    obj["ws"] = QString::fromStdString(workspace_id.to_string());
+    obj["ws"] = workspace_name.trimmed();
 
     const auto bytes = to_bytes(obj);
     const std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: send PairingResponse to" << QString::fromStdString(device_id.to_string())
                 << "ok=" << accepted
-                << "ws=" << QString::fromStdString(workspace_id.to_string())
+                << "ws=" << workspace_name.trimmed()
                 << "reason=" << reason;
     }
     it->second->connection->send(MessageType::PairingResponse, payload);
@@ -390,6 +394,33 @@ void SyncManager::disconnectFromPeer(const Uuid& device_id) {
 
     emit peerDisconnected(device_id);
     emit peersChanged();
+}
+
+void SyncManager::setTrustedPeerIds(const std::set<Uuid>& device_ids) {
+    trusted_peer_ids_ = device_ids;
+
+    std::vector<Uuid> stale_peer_ids;
+    stale_peer_ids.reserve(peers_.size());
+    for (const auto& [id, peer] : peers_) {
+        if (!peer || peer->pairing_only) {
+            continue;
+        }
+        if (!isTrustedPeer(id)) {
+            stale_peer_ids.push_back(id);
+        }
+    }
+
+    for (const auto& id : stale_peer_ids) {
+        disconnectFromPeer(id);
+    }
+
+    for (auto it = autoconnect_attempted_.begin(); it != autoconnect_attempted_.end();) {
+        if (isTrustedPeer(*it)) {
+            ++it;
+        } else {
+            it = autoconnect_attempted_.erase(it);
+        }
+    }
 }
 
 void SyncManager::broadcastChange(const std::string& doc_id,
@@ -469,7 +500,7 @@ void SyncManager::setupConnection(PeerConnection& peer) {
 void SyncManager::onPeerDiscovered(const PeerInfo& peer) {
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: peerDiscovered device_id=" << QString::fromStdString(peer.device_id.to_string())
-                << "workspace_id=" << QString::fromStdString(peer.workspace_id.to_string())
+                << "workspace_name=" << peer.workspace_name
                 << "host=" << peer.host.toString()
                 << "port=" << peer.port
                 << "protocol=" << peer.protocol_version;
@@ -477,8 +508,9 @@ void SyncManager::onPeerDiscovered(const PeerInfo& peer) {
     if (peer.device_id == device_id_) {
         return;
     }
-    // Auto-connect to peers in same workspace
-    if (peer.workspace_id == workspace_id_) {
+    // Auto-connect only to peers we explicitly trust and that match our workspace.
+    if (isTrustedPeer(peer.device_id) &&
+        normalize_workspace_name(peer.workspace_name) == normalize_workspace_name(workspace_name_)) {
         if (autoconnect_attempted_.insert(peer.device_id).second) {
             connectToPeer(peer.device_id);
         }
@@ -635,10 +667,9 @@ void SyncManager::onMessageReceived(MessageType type,
                 return;
             }
             const auto obj = *objOpt;
-            const auto wsStr = obj.value("ws").toString();
+            const auto requestedWorkspaceName = obj.value("ws").toString().trimmed();
             const auto name = obj.value("name").toString();
-            const auto wsParsed = Uuid::parse(wsStr.toStdString());
-            if (!wsParsed) {
+            if (requestedWorkspaceName.isEmpty()) {
                 return;
             }
 
@@ -656,22 +687,24 @@ void SyncManager::onMessageReceived(MessageType type,
                 return;
             }
 
-            const auto requestedWs = *wsParsed;
-            if (!workspace_id_.is_nil() && requestedWs != workspace_id_) {
+            const auto requestedWorkspaceKey = normalize_workspace_name(requestedWorkspaceName);
+            const auto localWorkspaceKey = normalize_workspace_name(workspace_name_);
+            if (!localWorkspaceKey.isEmpty() && requestedWorkspaceKey != localWorkspaceKey) {
                 qInfo() << "SYNC: PairingRequest rejected (already configured for different workspace)"
                         << "remote_id=" << QString::fromStdString(pid.to_string())
-                        << "requested_ws=" << QString::fromStdString(requestedWs.to_string())
-                        << "local_ws=" << QString::fromStdString(workspace_id_.to_string());
-                sendPairingResponse(pid, false, QStringLiteral("Device is already paired to a different workspace"), requestedWs);
+                        << "requested_ws=" << requestedWorkspaceName
+                        << "local_ws=" << workspace_name_;
+                sendPairingResponse(pid, false, QStringLiteral("Device is already paired to a different workspace"), requestedWorkspaceName);
                 return;
             }
-            if (!workspace_id_.is_nil() && requestedWs == workspace_id_) {
+            if (!localWorkspaceKey.isEmpty() && requestedWorkspaceKey == localWorkspaceKey &&
+                isTrustedPeer(pid)) {
                 if (sync_debug_enabled()) {
                     qInfo() << "SYNC: PairingRequest no-op (already in requested workspace)"
                             << "remote_id=" << QString::fromStdString(pid.to_string())
-                            << "requested_ws=" << QString::fromStdString(requestedWs.to_string());
+                            << "requested_ws=" << requestedWorkspaceName;
                 }
-                sendPairingResponse(pid, true, QString{}, requestedWs);
+                sendPairingResponse(pid, true, QString{}, requestedWorkspaceName);
                 return;
             }
 
@@ -680,8 +713,8 @@ void SyncManager::onMessageReceived(MessageType type,
                     << "remote_name=" << name
                     << "endpoint=" << peer->host.toString()
                     << "port=" << peer->port
-                    << "requested_ws=" << QString::fromStdString(requestedWs.to_string());
-            emit pairingRequestReceived(pid, name, peer->host.toString(), peer->port, requestedWs);
+                    << "requested_ws=" << requestedWorkspaceName;
+            emit pairingRequestReceived(pid, name, peer->host.toString(), peer->port, requestedWorkspaceName);
             break;
         }
         case MessageType::PairingResponse: {
@@ -696,9 +729,8 @@ void SyncManager::onMessageReceived(MessageType type,
             const auto obj = *objOpt;
             const auto ok = obj.value("ok").toBool(false);
             const auto reason = obj.value("reason").toString();
-            const auto wsStr = obj.value("ws").toString();
-            const auto wsParsed = Uuid::parse(wsStr.toStdString());
-            if (!wsParsed) {
+            const auto workspaceName = obj.value("ws").toString().trimmed();
+            if (workspaceName.isEmpty()) {
                 return;
             }
 
@@ -714,9 +746,9 @@ void SyncManager::onMessageReceived(MessageType type,
             qInfo() << "SYNC: PairingResponse received"
                     << "remote_id=" << QString::fromStdString(pid.to_string())
                     << "ok=" << ok
-                    << "ws=" << wsStr
+                    << "ws=" << workspaceName
                     << "reason=" << reason;
-            emit pairingResponseReceived(pid, ok, reason, *wsParsed);
+            emit pairingResponseReceived(pid, ok, reason, workspaceName);
             break;
         }
         case MessageType::PagesSnapshot: {
@@ -778,9 +810,8 @@ void SyncManager::onMessageReceived(MessageType type,
 void SyncManager::sendHello(Connection& conn) const {
     QJsonObject obj;
     obj["id"] = QString::fromStdString(device_id_.to_string());
-    obj["ws"] = QString::fromStdString(workspace_id_.to_string());
-    QSettings settings;
-    obj["wsName"] = settings.value(QStringLiteral("sync/workspace_name")).toString();
+    obj["ws"] = workspace_name_;
+    obj["wsName"] = workspace_name_;
     obj["name"] = device_name_;
     obj["port"] = static_cast<int>(listeningPort());
     const auto bytes = QJsonDocument(obj).toJson(QJsonDocument::Compact);
@@ -813,22 +844,22 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
 
     const auto obj = doc.object();
     const auto idStr = obj.value("id").toString();
-    const auto wsStr = obj.value("ws").toString();
-    const auto workspaceName = obj.value("wsName").toString().trimmed();
+    const auto remoteWorkspaceName = obj.value("ws").toString().trimmed();
+    const auto workspaceName = obj.value("wsName").toString().trimmed().isEmpty()
+        ? remoteWorkspaceName
+        : obj.value("wsName").toString().trimmed();
     const auto name = obj.value("name").toString();
     const auto port = obj.value("port").toInt();
 
     const auto remoteIdParsed = Uuid::parse(idStr.toStdString());
-    const auto remoteWsParsed = Uuid::parse(wsStr.toStdString());
-    if (!remoteIdParsed || !remoteWsParsed) {
+    if (!remoteIdParsed || remoteWorkspaceName.isEmpty()) {
         if (sync_debug_enabled()) {
-            qInfo() << "SYNC: Hello invalid id/ws id=" << idStr << "ws=" << wsStr;
+            qInfo() << "SYNC: Hello invalid id/ws id=" << idStr << "ws=" << remoteWorkspaceName;
         }
         return;
     }
 
     const auto remoteId = *remoteIdParsed;
-    const auto remoteWs = *remoteWsParsed;
 
     // Find current peer entry by connection pointer.
     const auto currentIt = std::find_if(peers_.begin(), peers_.end(),
@@ -845,7 +876,12 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     const auto helloPeerPort = port > 0 && port <= 65535 ? static_cast<uint16_t>(port) : conn.peerPort();
     const auto helloHostStr = conn.peerAddress().toString();
 
-    const auto decision = decide_hello(device_id_, workspace_id_, currentKey, allowRekey, remoteId, remoteWs);
+    const auto decision = decide_hello(device_id_,
+                                       workspace_name_,
+                                       currentKey,
+                                       allowRekey,
+                                       remoteId,
+                                       remoteWorkspaceName);
     switch (decision.kind) {
         case HelloDecisionKind::DisconnectSelf: {
             if (sync_debug_enabled()) {
@@ -875,13 +911,13 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         case HelloDecisionKind::DisconnectWorkspaceMismatch: {
             qInfo() << "SYNC: Hello workspace mismatch; disconnecting"
                     << "remote_id=" << QString::fromStdString(remoteId.to_string())
-                    << "remote_ws=" << QString::fromStdString(remoteWs.to_string())
-                    << "local_ws=" << QString::fromStdString(workspace_id_.to_string())
+                    << "remote_ws=" << remoteWorkspaceName
+                    << "local_ws=" << workspace_name_
                     << "remote_name=" << name
                     << "endpoint=" << helloHostStr
                     << "port=" << helloPeerPort;
-            QMetaObject::invokeMethod(this, [this, remoteId, remoteWs, localWs = workspace_id_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
-                emit peerWorkspaceMismatch(remoteId, remoteWs, localWs, name, hostStr, peerPort);
+            QMetaObject::invokeMethod(this, [this, remoteId, remoteWorkspaceName, localWorkspaceName = workspace_name_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+                emit peerWorkspaceMismatch(remoteId, remoteWorkspaceName, localWorkspaceName, name, hostStr, peerPort);
                 emit error(QStringLiteral("Peer workspace mismatch: device %1 is not in this workspace. Re-pair required.")
                                .arg(QString::fromStdString(remoteId.to_string())));
             }, Qt::QueuedConnection);
@@ -891,8 +927,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         case HelloDecisionKind::AcceptPairingBootstrap: {
             qInfo() << "SYNC: Hello workspace mismatch (pairing bootstrap allowed)"
                     << "remote_id=" << QString::fromStdString(remoteId.to_string())
-                    << "remote_ws=" << QString::fromStdString(remoteWs.to_string())
-                    << "local_ws=" << QString::fromStdString(workspace_id_.to_string())
+                    << "remote_ws=" << remoteWorkspaceName
+                    << "local_ws=" << workspace_name_
                     << "remote_name=" << name;
             break;
         }
@@ -993,8 +1029,24 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     }, Qt::QueuedConnection);
 
     // If we're not yet in the same workspace, treat this connection as pairing-only.
-    if (remoteWs != workspace_id_) {
+    if (normalize_workspace_name(remoteWorkspaceName) != normalize_workspace_name(workspace_name_)) {
         updatedPeer.approved = false;
+        return;
+    }
+
+    if (updatedPeer.pairing_only) {
+        updatedPeer.approved = false;
+        return;
+    }
+
+    if (!isTrustedPeer(remoteId)) {
+        qInfo() << "SYNC: peer approval required (untrusted peer)"
+                << "remote_id=" << QString::fromStdString(remoteId.to_string())
+                << "remote_name=" << name
+                << "endpoint=" << hostStr
+                << "port=" << peerPort;
+        updatedPeer.approved = false;
+        emit peerApprovalRequired(remoteId, name, hostStr, peerPort);
         return;
     }
 
@@ -1016,6 +1068,10 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     updatedPeer.approved = true;
     emit peerConnected(remoteId);
     emit peersChanged();
+}
+
+bool SyncManager::isTrustedPeer(const Uuid& device_id) const {
+    return trusted_peer_ids_.find(device_id) != trusted_peer_ids_.end();
 }
 
 void SyncManager::handleSyncRequest(const Uuid& peer_id, 

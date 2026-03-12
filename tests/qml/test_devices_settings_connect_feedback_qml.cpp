@@ -28,6 +28,12 @@ TEST_CASE("QML: Devices settings connect action reports reachability", "[qml][se
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function logConnectProbe(eventName, details)")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPageSnapshotReceived(")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPageSnapshotReceivedPages(")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("const paired = (function() {")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("root.syncController.connectToPeer(deviceId, host, port)")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("connectProbePending.mode !== \"pair\"")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairingResponseReceived(deviceId, accepted, reason, workspaceId)")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("root.manualDeviceAddRequested(host, port, deviceId, deviceName)")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("pending.mode === \"pair\" ? \"Pairing In Progress\" : \"Device Reachable\"")));
 }
 
 TEST_CASE("QML: Available devices prefer paired device names", "[qml][settings][devices]") {
@@ -36,5 +42,7 @@ TEST_CASE("QML: Available devices prefer paired device names", "[qml][settings][
     REQUIRE(!settingsDialogQml.isEmpty());
     REQUIRE(!devicesPageQml.isEmpty());
     REQUIRE(settingsDialogQml.contains(QStringLiteral("pairedDeviceName: pairedNames[d.deviceId] ? pairedNames[d.deviceId] : \"\"")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairedDevicesChanged()")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("refreshAvailableDevices()")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("if (pairedName && pairedName !== \"\") return pairedName")));
 }

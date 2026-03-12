@@ -55,6 +55,26 @@ SettingsPage {
     }
 
     SettingsSection {
+        title: "This Device"
+
+        SettingsRow {
+            label: "This device name"
+
+            TextField {
+                Layout.fillWidth: true
+                text: page.syncController ? page.syncController.deviceName : ""
+                placeholderText: "This Device"
+
+                onEditingFinished: {
+                    if (page.syncController && page.syncController.setDeviceName) {
+                        page.syncController.setDeviceName(text)
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsSection {
         title: "Available Devices"
 
         Text {

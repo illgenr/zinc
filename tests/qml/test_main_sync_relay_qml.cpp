@@ -85,3 +85,36 @@ TEST_CASE("QML: Main does not persist title cursor as block cursor", "[qml][sync
     REQUIRE(main.contains(QStringLiteral("if (blockIndex >= 0) {")));
     REQUIRE(main.contains(QStringLiteral("root.scheduleCursorPersist(pageId, blockIndex, cursorPos)")));
 }
+
+TEST_CASE("QML: Main refreshes paired device metadata from live peer announcements", "[qml][sync][devices]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("DataStore.setPairedDeviceName(deviceId, deviceName)")));
+}
+
+TEST_CASE("QML: Main approves pairing bootstrap after acceptance", "[qml][sync][devices]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("onManualDeviceAddRequested: function(host, port, deviceId, deviceName)")));
+    REQUIRE(main.contains(QStringLiteral("peerDeviceId: deviceId ? deviceId : \"\"")));
+    REQUIRE(main.contains(QStringLiteral("peerDeviceName: deviceName ? deviceName : \"\"")));
+    REQUIRE(main.contains(QStringLiteral("function onPairingResponseReceived(deviceId, accepted, reason, workspaceId)")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.approvePeer(deviceId, true)")));
+}
+
+TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][sync][devices]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property var repairRejectedByDeviceId: ({})")));
+    REQUIRE(main.contains(QStringLiteral("function rejectRepairUntilManual(deviceId)")));
+    REQUIRE(main.contains(QStringLiteral("function clearRepairRejection(deviceId)")));
+    REQUIRE(main.contains(QStringLiteral("if (isRepairRejected(deviceId))")));
+    REQUIRE(main.contains(QStringLiteral("if (isRepairRejected(id)) {")));
+    REQUIRE(main.contains(QStringLiteral("text: \"Reject\"")));
+    REQUIRE(main.contains(QStringLiteral("rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)")));
+}

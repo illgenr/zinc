@@ -19,7 +19,9 @@ namespace {
 QVariantMap makePage(const QString& pageId,
                      const QVariant& title,
                      const QString& updatedAt = QString(),
-                     const QString& contentMarkdown = QString()) {
+                     const QString& contentMarkdown = QString(),
+                     const QString& createdBy = QString(),
+                     const QString& lastUpdatedBy = QString()) {
     QVariantMap page;
     page.insert("pageId", pageId);
     page.insert("title", title);
@@ -31,6 +33,12 @@ QVariantMap makePage(const QString& pageId,
     }
     if (!contentMarkdown.isEmpty()) {
         page.insert("contentMarkdown", contentMarkdown);
+    }
+    if (!createdBy.isEmpty()) {
+        page.insert("createdBy", createdBy);
+    }
+    if (!lastUpdatedBy.isEmpty()) {
+        page.insert("lastUpdatedBy", lastUpdatedBy);
     }
     return page;
 }
@@ -422,7 +430,7 @@ TEST_CASE("DataStore: resolvePageConflict uses timestamp newer than both conflic
     }
     REQUIRE(localTime.isValid());
 
-    const auto remoteUpdated = localTime.addSecs(10).toUTC().toString("yyyy-MM-dd HH:mm:ss.zzz");
+    const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
     QVariantList incoming;
     incoming.append(makePage("p_monotonic", QStringLiteral("Page"), remoteUpdated, QStringLiteral("Remote edit")));
     store.applyPageUpdates(incoming);
@@ -696,4 +704,58 @@ TEST_CASE("DataStore: paired device name can be updated", "[qml][datastore]") {
     const auto device = devices[0].toMap();
     REQUIRE(device.value("deviceId").toString() == QStringLiteral("dev1"));
     REQUIRE(device.value("deviceName").toString() == QStringLiteral("Travel Phone"));
+}
+
+TEST_CASE("DataStore: page authorship tracks the local device name", "[qml][datastore]") {
+    QSettings settings;
+    settings.setValue(QStringLiteral("sync/device_name"), QStringLiteral("Desk Mac"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = store.createPage(QStringLiteral("Daily"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+
+    auto page = store.getPage(pageId);
+    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Desk Mac"));
+    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Desk Mac"));
+
+    settings.setValue(QStringLiteral("sync/device_name"), QStringLiteral("Travel Phone"));
+    store.renamePage(pageId, QStringLiteral("Daily Notes"));
+
+    page = store.getPage(pageId);
+    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Desk Mac"));
+    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Travel Phone"));
+}
+
+TEST_CASE("DataStore: page sync preserves remote authorship", "[qml][datastore]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantList incoming;
+    incoming.append(makePage(QStringLiteral("p-author"),
+                             QStringLiteral("Remote"),
+                             QStringLiteral("2026-01-12 00:00:00.000"),
+                             QStringLiteral("Body"),
+                             QStringLiteral("Alice"),
+                             QStringLiteral("Bob")));
+    store.applyPageUpdates(incoming);
+
+    const auto page = store.getPage(QStringLiteral("p-author"));
+    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Alice"));
+    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Bob"));
+
+    const auto syncPages = store.getPagesForSync();
+    bool found = false;
+    for (const auto& entry : syncPages) {
+        const auto row = entry.toMap();
+        if (row.value("pageId").toString() != QStringLiteral("p-author")) continue;
+        REQUIRE(row.value("createdBy").toString() == QStringLiteral("Alice"));
+        REQUIRE(row.value("lastUpdatedBy").toString() == QStringLiteral("Bob"));
+        found = true;
+        break;
+    }
+    REQUIRE(found);
 }

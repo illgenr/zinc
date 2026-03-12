@@ -24,6 +24,7 @@ class SyncController : public QObject {
     Q_PROPERTY(bool configured READ isConfigured NOTIFY configuredChanged)
     Q_PROPERTY(QString workspaceId READ workspaceId NOTIFY configuredChanged)
     Q_PROPERTY(QString workspaceName READ workspaceName NOTIFY workspaceNameChanged)
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceNameChanged)
     Q_PROPERTY(QVariantList discoveredPeers READ discoveredPeers NOTIFY discoveredPeersChanged)
     Q_PROPERTY(bool remoteAutoSyncEnabled READ remoteAutoSyncEnabled NOTIFY remotePresenceChanged)
     Q_PROPERTY(QString remoteCursorPageId READ remoteCursorPageId NOTIFY remotePresenceChanged)
@@ -40,6 +41,7 @@ public:
     [[nodiscard]] bool isConfigured() const;
     [[nodiscard]] QString workspaceId() const;
     [[nodiscard]] QString workspaceName() const;
+    [[nodiscard]] QString deviceName() const;
     [[nodiscard]] QVariantList discoveredPeers() const;
     [[nodiscard]] bool remoteAutoSyncEnabled() const;
     [[nodiscard]] QString remoteCursorPageId() const;
@@ -49,6 +51,7 @@ public:
     
     Q_INVOKABLE bool configure(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE void setWorkspaceName(const QString& workspaceName);
+    Q_INVOKABLE void setDeviceName(const QString& deviceName);
     Q_INVOKABLE bool tryAutoStart(const QString& defaultDeviceName);
     Q_INVOKABLE bool startSync();
     Q_INVOKABLE bool startPairingListener(const QString& defaultDeviceName);
@@ -79,6 +82,7 @@ signals:
     void peersChanged();
     void configuredChanged();
     void workspaceNameChanged();
+    void deviceNameChanged();
     void discoveredPeersChanged();
     void peerDiscovered(const QString& deviceId,
                         const QString& deviceName,
@@ -129,8 +133,8 @@ signals:
 private:
     std::unique_ptr<network::SyncManager> sync_manager_;
     bool configured_ = false;
-    QString workspace_id_;
     QString workspace_name_;
+    QString device_name_;
     QVariantList discovered_peers_;
     std::map<Uuid, SyncPresence> remote_presences_;
 

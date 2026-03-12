@@ -74,6 +74,7 @@ Dialog {
             discovered[deviceId] = {
                 deviceId: deviceId,
                 deviceName: deviceName,
+                workspaceName: workspaceId,
                 workspaceId: workspaceId,
                 host: host,
                 port: port
@@ -94,8 +95,8 @@ Dialog {
         function onPeerConnected(deviceId) {
             if (DataStore && discovered[deviceId]) {
                 var d = discovered[deviceId]
-                if (d.workspaceId && d.workspaceId !== "") {
-                    DataStore.savePairedDevice(d.deviceId, d.deviceName || "Paired device", d.workspaceId)
+                if (d.workspaceName && d.workspaceName !== "") {
+                    DataStore.savePairedDevice(d.deviceId, d.deviceName || "Paired device", d.workspaceName)
                     if (d.host && d.host !== "" && d.port && d.port > 0) {
                         DataStore.updatePairedDeviceEndpoint(d.deviceId, d.host, d.port)
                     }
@@ -300,17 +301,18 @@ Dialog {
         advanceCursorFrom(attachments, "attachmentsCursorAt", "attachmentsCursorId", "updatedAt", "attachmentId")
     }
 
-    function startSyncForWorkspace(wsId, wsName) {
-        if (!activeSyncController.configured || activeSyncController.workspaceId !== wsId) {
+    function startSyncForWorkspace(wsName) {
+        const resolvedWorkspaceName = trimText(wsName)
+        if (resolvedWorkspaceName === "") {
+            return false
+        }
+        if (!activeSyncController.configured || activeSyncController.workspaceId !== resolvedWorkspaceName) {
             if (activeSyncController.syncing) {
                 activeSyncController.stopSync()
             }
-            if (!activeSyncController.configure(wsId, deviceName)) {
+            if (!activeSyncController.configure(resolvedWorkspaceName, deviceName)) {
                 return false
             }
-        }
-        if (activeSyncController.setWorkspaceName) {
-            activeSyncController.setWorkspaceName(trimText(wsName))
         }
         return activeSyncController.startSync()
     }
@@ -325,8 +327,8 @@ Dialog {
         statusOverride = ""
         pairingController.configureLocalDevice(deviceName, "", 0)
         pairingController.startPairingAsInitiator("numeric")
-        workspaceId = pairingController.workspaceId
-        if (!startSyncForWorkspace(workspaceId, name)) {
+        workspaceId = name
+        if (!startSyncForWorkspace(name)) {
             statusOverride = "Failed to start sync"
         }
     }
@@ -337,11 +339,16 @@ Dialog {
             statusOverride = "Enter a 6-digit code"
             return
         }
+        const workspaceName = trimText(joinWorkspaceName)
+        if (workspaceName === "") {
+            statusOverride = "Workspace name is required. Enter the same workspace name on both devices or wait for it to autofill."
+            return
+        }
 
         statusOverride = ""
         pairingController.submitCode(code)
-        workspaceId = pairingController.workspaceId
-        if (!startSyncForWorkspace(workspaceId, joinWorkspaceName)) {
+        workspaceId = workspaceName
+        if (!startSyncForWorkspace(workspaceName)) {
             statusOverride = "Failed to start sync"
         }
     }
@@ -352,13 +359,18 @@ Dialog {
             statusOverride = "Passphrase must be at least 4 characters"
             return
         }
+        const workspaceName = trimText(joinWorkspaceName)
+        if (workspaceName === "") {
+            statusOverride = "Workspace name is required. Enter the same workspace name on both devices."
+            return
+        }
 
         statusOverride = ""
         pairingController.configureLocalDevice(deviceName, "", 0)
         pairingController.startPairingAsInitiator("passphrase")
         pairingController.submitCode(passphrase)
-        workspaceId = pairingController.workspaceId
-        if (!startSyncForWorkspace(workspaceId, joinWorkspaceName)) {
+        workspaceId = workspaceName
+        if (!startSyncForWorkspace(workspaceName)) {
             statusOverride = "Failed to start sync"
         }
     }

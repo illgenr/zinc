@@ -1,6 +1,7 @@
 #include "network/discovery_datagram.hpp"
 
 #include "crypto/keys.hpp"
+#include "network/hello_policy.hpp"
 
 #include <QDateTime>
 #include <QJsonDocument>
@@ -16,7 +17,8 @@ QJsonObject to_json(const ServiceInfo& info) {
     obj["t"] = QString::fromLatin1(kMsgType);
     obj["v"] = info.protocol_version;
     obj["id"] = QString::fromStdString(info.device_id.to_string());
-    obj["ws"] = QString::fromStdString(info.workspace_id.to_string());
+    obj["ws"] = normalize_workspace_name(info.workspace_name);
+    obj["wsDisplay"] = info.workspace_name.trimmed();
     obj["name"] = info.device_name;
     obj["port"] = static_cast<int>(info.port);
     obj["pk"] = QString::fromStdString(crypto::to_base64(info.public_key_fingerprint));
@@ -50,9 +52,11 @@ Result<PeerInfo, Error> decode_discovery_datagram(const QByteArray& datagram,
         return Result<PeerInfo, Error>::err(Error{"invalid device id"});
     }
 
-    auto ws = Uuid::parse(obj["ws"].toString().toStdString());
-    if (!ws) {
-        return Result<PeerInfo, Error>::err(Error{"invalid workspace id"});
+    const auto workspaceName = obj["wsDisplay"].toString().trimmed().isEmpty()
+        ? obj["ws"].toString().trimmed()
+        : obj["wsDisplay"].toString().trimmed();
+    if (workspaceName.isEmpty()) {
+        return Result<PeerInfo, Error>::err(Error{"invalid workspace name"});
     }
 
     const int port_int = obj["port"].toInt();
@@ -62,7 +66,7 @@ Result<PeerInfo, Error> decode_discovery_datagram(const QByteArray& datagram,
 
     PeerInfo peer;
     peer.device_id = *id;
-    peer.workspace_id = *ws;
+    peer.workspace_name = workspaceName;
     peer.device_name = obj["name"].toString();
     peer.host = sender;
     peer.port = static_cast<uint16_t>(port_int);
@@ -81,4 +85,3 @@ Result<PeerInfo, Error> decode_discovery_datagram(const QByteArray& datagram,
 }
 
 } // namespace zinc::network
-

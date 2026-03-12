@@ -1,4 +1,5 @@
 #include "network/discovery.hpp"
+#include "network/hello_policy.hpp"
 
 #ifdef Q_OS_ANDROID
 
@@ -66,8 +67,14 @@ public:
             "setAttribute",
             "(Ljava/lang/String;Ljava/lang/String;)V",
             QJniObject::fromString("ws").object(),
-            QJniObject::fromString(QString::fromStdString(
-                info.workspace_id.to_string())).object()
+            QJniObject::fromString(normalize_workspace_name(info.workspace_name)).object()
+        );
+
+        service_info.callMethod<void>(
+            "setAttribute",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            QJniObject::fromString("wsName").object(),
+            QJniObject::fromString(info.workspace_name).object()
         );
         
         service_info.callMethod<void>(

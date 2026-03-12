@@ -29,7 +29,7 @@ TEST_CASE("QML: startup sync recovery only infers a workspace when paired device
     const auto block = tryStartSyncBlock(main);
     REQUIRE(!block.isEmpty());
 
-    REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceIds")));
-    REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceIds.length === 1")));
+    REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceNames")));
+    REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceNames.length === 1")));
     REQUIRE_FALSE(block.contains(QStringLiteral("var wsId = devices[0].workspaceId")));
 }

@@ -5,6 +5,10 @@
 
 namespace zinc::network {
 
+[[nodiscard]] inline QString normalize_workspace_name(const QString& workspace_name) {
+    return workspace_name.simplified().toLower();
+}
+
 enum class HelloDecisionKind {
     Accept,
     AcceptPairingBootstrap,
@@ -19,11 +23,11 @@ struct HelloDecision {
 };
 
 [[nodiscard]] inline HelloDecision decide_hello(const Uuid& local_device_id,
-                                                const Uuid& local_workspace_id,
+                                                const QString& local_workspace_name,
                                                 const Uuid& expected_peer_id,
                                                 bool allow_rekey_on_hello,
                                                 const Uuid& remote_device_id,
-                                                const Uuid& remote_workspace_id) {
+                                                const QString& remote_workspace_name) {
     if (remote_device_id == local_device_id) {
         return {HelloDecisionKind::DisconnectSelf, QStringLiteral("Hello from self")};
     }
@@ -32,9 +36,11 @@ struct HelloDecision {
         return {HelloDecisionKind::DisconnectIdentityMismatch, QStringLiteral("Peer identity mismatch")};
     }
 
-    if (remote_workspace_id != local_workspace_id) {
+    const auto local_workspace_key = normalize_workspace_name(local_workspace_name);
+    const auto remote_workspace_key = normalize_workspace_name(remote_workspace_name);
+    if (remote_workspace_key != local_workspace_key) {
         const bool pairing_bootstrap =
-            allow_rekey_on_hello && (remote_workspace_id.is_nil() || local_workspace_id.is_nil());
+            allow_rekey_on_hello && (remote_workspace_key.isEmpty() || local_workspace_key.isEmpty());
         if (pairing_bootstrap) {
             return {HelloDecisionKind::AcceptPairingBootstrap, QStringLiteral("Pairing bootstrap allowed")};
         }
@@ -45,4 +51,3 @@ struct HelloDecision {
 }
 
 } // namespace zinc::network
-

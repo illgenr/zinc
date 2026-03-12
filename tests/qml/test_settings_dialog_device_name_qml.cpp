@@ -21,3 +21,10 @@ TEST_CASE("QML: SettingsDialog supports renaming paired devices", "[qml][setting
     REQUIRE(qml.contains(QStringLiteral("objectName: \"deviceNameEditDialog\"")));
     REQUIRE(qml.contains(QStringLiteral("DataStore.setPairedDeviceName(")));
 }
+
+TEST_CASE("QML: Devices settings expose the local device name", "[qml][settings]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
+    REQUIRE(!qml.isEmpty());
+    REQUIRE(qml.contains(QStringLiteral("label: \"This device name\"")));
+    REQUIRE(qml.contains(QStringLiteral("page.syncController.setDeviceName(text)")));
+}

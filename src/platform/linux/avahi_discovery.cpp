@@ -1,4 +1,5 @@
 #include "network/discovery.hpp"
+#include "network/hello_policy.hpp"
 
 #ifdef ZINC_HAS_AVAHI
 
@@ -52,7 +53,9 @@ public:
         txt = avahi_string_list_add_printf(txt, "id=%s", 
             info.device_id.to_string().c_str());
         txt = avahi_string_list_add_printf(txt, "ws=%s", 
-            info.workspace_id.to_string().c_str());
+            normalize_workspace_name(info.workspace_name).toUtf8().constData());
+        txt = avahi_string_list_add_printf(txt, "wsName=%s",
+            info.workspace_name.toUtf8().constData());
         
         // Add service
         int ret = avahi_entry_group_add_service_strlst(
@@ -277,9 +280,9 @@ private:
                             info.device_id = *id;
                         }
                     } else if (k == "ws") {
-                        if (auto id = Uuid::parse(v.toStdString())) {
-                            info.workspace_id = *id;
-                        }
+                        info.workspace_name = v.trimmed();
+                    } else if (k == "wsName") {
+                        info.workspace_name = v.trimmed();
                     } else if (k == "v") {
                         info.protocol_version = v.toInt();
                     }
@@ -306,4 +309,3 @@ std::unique_ptr<DiscoveryBackend> createAvahiBackend() {
 } // namespace zinc::network
 
 #endif // ZINC_HAS_AVAHI
-

@@ -47,7 +47,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Workspace ID"
+            label: "Workspace"
 
             TextField {
                 Layout.fillWidth: true

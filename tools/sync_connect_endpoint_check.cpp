@@ -38,12 +38,12 @@ int main(int argc, char **argv) {
     qInstallMessageHandler(messageHandler);
 
     auto identity = zinc::crypto::generate_keypair();
-    const auto workspaceId = zinc::Uuid::generate();
+    const auto workspaceName = QStringLiteral("Shared Notes");
     const auto localDeviceId = zinc::Uuid::generate();
     const auto remoteDeviceId = zinc::Uuid::generate();
 
     zinc::network::SyncManager manager;
-    manager.initialize(identity, workspaceId, QStringLiteral("test-device"), localDeviceId);
+    manager.initialize(identity, workspaceName, QStringLiteral("test-device"), localDeviceId);
 
     const auto host = QHostAddress::LocalHost;
     constexpr uint16_t port = 9; // Discard port; not expected to accept connections.

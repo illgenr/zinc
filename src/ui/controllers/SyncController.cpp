@@ -1,4 +1,5 @@
 #include "ui/controllers/SyncController.hpp"
+#include "ui/DataStore.hpp"
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
 #include "ui/controllers/sync_presence.hpp"
@@ -16,7 +17,6 @@ namespace zinc::ui {
 namespace {
 
 constexpr const char* kSettingsDeviceId = "sync/device_id";
-constexpr const char* kSettingsWorkspaceId = "sync/workspace_id";
 constexpr const char* kSettingsWorkspaceName = "sync/workspace_name";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
 
@@ -45,16 +45,44 @@ const SyncPresence* newest_presence(const std::map<Uuid, SyncPresence>& presence
     return it != presences.end() ? &it->second : nullptr;
 }
 
+std::set<Uuid> trusted_peer_ids_from_store(DataStore* store) {
+    std::set<Uuid> trusted_peer_ids;
+    if (!store) {
+        return trusted_peer_ids;
+    }
+
+    const auto paired_devices = store->getPairedDevices();
+    for (const auto& entry : paired_devices) {
+        const auto device = entry.toMap();
+        const auto device_id = device.value(QStringLiteral("deviceId")).toString();
+        const auto parsed = Uuid::parse(device_id.toStdString());
+        if (parsed) {
+            trusted_peer_ids.insert(*parsed);
+        }
+    }
+    return trusted_peer_ids;
+}
+
 } // namespace
 
 SyncController::SyncController(QObject* parent)
     : QObject(parent)
     , sync_manager_(std::make_unique<network::SyncManager>(this))
 {
+    auto* data_store = DataStore::create(nullptr, nullptr);
+    const auto refresh_trusted_peers = [this, data_store]() {
+        sync_manager_->setTrustedPeerIds(trusted_peer_ids_from_store(data_store));
+    };
+    refresh_trusted_peers();
+    if (data_store) {
+        connect(data_store, &DataStore::pairedDevicesChanged,
+                this, refresh_trusted_peers);
+    }
+
     const auto upsertDiscoveredPeer =
         [this](const QString& deviceId,
                const QString& deviceName,
-               const QString& workspaceId,
+               const QString& workspaceName,
                const QString& host,
                int port) {
             if (deviceId.isEmpty()) return;
@@ -62,7 +90,8 @@ SyncController::SyncController(QObject* parent)
             QVariantMap device;
             device["deviceId"] = deviceId;
             device["deviceName"] = deviceName;
-            device["workspaceId"] = workspaceId;
+            device["workspaceName"] = workspaceName;
+            device["workspaceId"] = workspaceName;
             device["host"] = host;
             device["port"] = port;
             device["lastSeen"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
@@ -109,14 +138,14 @@ SyncController::SyncController(QObject* parent)
                 emit peerDiscovered(
                     QString::fromStdString(peer.device_id.to_string()),
                     peer.device_name,
-                    QString::fromStdString(peer.workspace_id.to_string()),
+                    peer.workspace_name,
                     peer.host.toString(),
                     static_cast<int>(peer.port));
 
                 upsertDiscoveredPeer(
                     QString::fromStdString(peer.device_id.to_string()),
                     peer.device_name,
-                    QString::fromStdString(peer.workspace_id.to_string()),
+                    peer.workspace_name,
                     peer.host.toString(),
                     static_cast<int>(peer.port));
             });
@@ -129,21 +158,18 @@ SyncController::SyncController(QObject* parent)
                 upsertDiscoveredPeer(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
-                    workspace_id_,
+                    workspace_name_,
                     host,
                     static_cast<int>(port));
                 // If we're in the middle of a "pair to host" attempt and the remote isn't yet in our workspace,
                 // send an explicit pairing request.
-                if (pending_pair_to_host_.has_value() && !workspace_id_.isEmpty()) {
+                if (pending_pair_to_host_.has_value() && !workspace_name_.isEmpty()) {
                     const auto ageMs = QDateTime::currentDateTimeUtc().toMSecsSinceEpoch() - pending_pair_to_host_->started_ms;
                     if (ageMs >= 0 && ageMs < 30000) {
-                        const auto wsParsed = Uuid::parse(workspace_id_.toStdString());
-                        if (wsParsed) {
-                            qInfo() << "SYNC: pairToHost hello received; sending PairingRequest"
-                                    << "peer=" << QString::fromStdString(device_id.to_string())
-                                    << "ws=" << workspace_id_;
-                            sync_manager_->sendPairingRequest(device_id, *wsParsed);
-                        }
+                        qInfo() << "SYNC: pairToHost hello received; sending PairingRequest"
+                                << "peer=" << QString::fromStdString(device_id.to_string())
+                                << "ws=" << workspace_name_;
+                        sync_manager_->sendPairingRequest(device_id, workspace_name_);
                     }
                     pending_pair_to_host_.reset();
                 }
@@ -169,15 +195,15 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::peerWorkspaceMismatch,
             this, [this](const Uuid& device_id,
-                         const Uuid& remote_workspace_id,
-                         const Uuid& local_workspace_id,
+                         const QString& remote_workspace_name,
+                         const QString& local_workspace_name,
                          const QString& device_name,
                          const QString& host,
                          uint16_t port) {
                 emit peerWorkspaceMismatch(
                     QString::fromStdString(device_id.to_string()),
-                    QString::fromStdString(remote_workspace_id.to_string()),
-                    QString::fromStdString(local_workspace_id.to_string()),
+                    remote_workspace_name,
+                    local_workspace_name,
                     device_name,
                     host,
                     static_cast<int>(port));
@@ -190,7 +216,7 @@ SyncController::SyncController(QObject* parent)
                 upsertDiscoveredPeer(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
-                    workspace_id_,
+                    workspace_name_,
                     host,
                     static_cast<int>(port));
                 emit peerApprovalRequired(
@@ -204,24 +230,24 @@ SyncController::SyncController(QObject* parent)
                          const QString& device_name,
                          const QString& host,
                          uint16_t port,
-                         const Uuid& workspace_id) {
+                         const QString& workspace_name) {
                 emit pairingRequestReceived(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
                     host,
                     static_cast<int>(port),
-                    QString::fromStdString(workspace_id.to_string()));
+                    workspace_name);
             });
     connect(sync_manager_.get(), &network::SyncManager::pairingResponseReceived,
             this, [this](const Uuid& device_id,
                          bool accepted,
                          const QString& reason,
-                         const Uuid& workspace_id) {
+                         const QString& workspace_name) {
                 emit pairingResponseReceived(
                     QString::fromStdString(device_id.to_string()),
                     accepted,
                     reason,
-                    QString::fromStdString(workspace_id.to_string()));
+                    workspace_name);
             });
     connect(sync_manager_.get(), &network::SyncManager::pageSnapshotReceived,
             this, [this](const QByteArray& payload) {
@@ -320,11 +346,15 @@ bool SyncController::isConfigured() const {
 }
 
 QString SyncController::workspaceId() const {
-    return workspace_id_;
+    return workspace_name_;
 }
 
 QString SyncController::workspaceName() const {
     return workspace_name_;
+}
+
+QString SyncController::deviceName() const {
+    return device_name_;
 }
 
 QVariantList SyncController::discoveredPeers() const {
@@ -383,28 +413,30 @@ QVariantList SyncController::remoteCursors() const {
 }
 
 bool SyncController::configure(const QString& workspaceId, const QString& deviceName) {
-    auto parsed = Uuid::parse(workspaceId.toStdString());
-    if (!parsed) {
-        emit error("Invalid workspace ID");
+    const auto resolvedWorkspaceName = workspaceId.trimmed();
+    if (resolvedWorkspaceName.isEmpty()) {
+        emit error("Workspace name is required");
         return false;
     }
     
-    QString resolved_name = deviceName.isEmpty()
+    const QString resolved_name = deviceName.isEmpty()
         ? QStringLiteral("This Device")
-        : deviceName;
+        : deviceName.trimmed();
     auto keys = crypto::generate_keypair();
     QSettings settings;
     const auto device_id = get_or_create_device_id(settings);
-    workspace_name_ = settings.value(QString::fromLatin1(kSettingsWorkspaceName)).toString();
-    settings.setValue(QString::fromLatin1(kSettingsWorkspaceId), workspaceId);
+    workspace_name_ = resolvedWorkspaceName;
+    device_name_ = resolved_name;
+    settings.remove(QStringLiteral("sync/workspace_id"));
+    settings.setValue(QString::fromLatin1(kSettingsWorkspaceName), workspace_name_);
     settings.setValue(QString::fromLatin1(kSettingsDeviceName), resolved_name);
-    sync_manager_->initialize(keys, *parsed, resolved_name, device_id);
+    sync_manager_->initialize(keys, workspace_name_, resolved_name, device_id);
     configured_ = true;
-    workspace_id_ = workspaceId;
     discovered_peers_.clear();
     emit discoveredPeersChanged();
     emit configuredChanged();
     emit workspaceNameChanged();
+    emit deviceNameChanged();
     remote_presences_.clear();
     emit remotePresenceChanged();
     return true;
@@ -422,14 +454,28 @@ void SyncController::setWorkspaceName(const QString& workspaceName) {
     emit workspaceNameChanged();
 }
 
+void SyncController::setDeviceName(const QString& deviceName) {
+    const auto trimmed = deviceName.trimmed().isEmpty()
+        ? QStringLiteral("This Device")
+        : deviceName.trimmed();
+    if (device_name_ == trimmed) {
+        return;
+    }
+
+    device_name_ = trimmed;
+    QSettings settings;
+    settings.setValue(QString::fromLatin1(kSettingsDeviceName), device_name_);
+    emit deviceNameChanged();
+}
+
 bool SyncController::tryAutoStart(const QString& defaultDeviceName) {
     QSettings settings;
-    const auto workspaceId = settings.value(QString::fromLatin1(kSettingsWorkspaceId)).toString();
-    if (workspaceId.isEmpty()) {
+    const auto workspaceName = settings.value(QString::fromLatin1(kSettingsWorkspaceName)).toString();
+    if (workspaceName.isEmpty()) {
         return false;
     }
     const auto deviceName = settings.value(QString::fromLatin1(kSettingsDeviceName), defaultDeviceName).toString();
-    if (!configure(workspaceId, deviceName)) {
+    if (!configure(workspaceName, deviceName)) {
         return false;
     }
     return startSync();
@@ -454,8 +500,10 @@ bool SyncController::startPairingListener(const QString& defaultDeviceName) {
     auto keys = crypto::generate_keypair();
     QSettings settings;
     const auto device_id = get_or_create_device_id(settings);
-    // Unconfigured listener uses nil workspace id and does not advertise/browse.
-    sync_manager_->initialize(keys, Uuid{}, name, device_id);
+    device_name_ = name;
+    emit deviceNameChanged();
+    // Unconfigured listener uses an empty workspace name and does not advertise/browse.
+    sync_manager_->initialize(keys, QString{}, name, device_id);
     static constexpr uint16_t preferred_port = 47888;
     return sync_manager_->start(preferred_port);
 }
@@ -518,11 +566,12 @@ void SyncController::connectToHostWithPort(const QString& host, int port) {
     qInfo() << "SYNC: connectToHost host=" << trimmedHost << "port=" << port;
     sync_manager_->connectToEndpoint(Uuid::generate(), trimmedHost,
                                      static_cast<uint16_t>(port),
-                                     true);
+                                     true,
+                                     false);
 }
 
 void SyncController::pairToHostWithPort(const QString& host, int port) {
-    if (!configured_ || workspace_id_.isEmpty()) {
+    if (!configured_ || workspace_name_.isEmpty()) {
         emit error("Sync not configured. Pairing requires an existing workspace.");
         return;
     }
@@ -545,7 +594,7 @@ void SyncController::pairToHostWithPort(const QString& host, int port) {
         .started_ms = QDateTime::currentDateTimeUtc().toMSecsSinceEpoch(),
     };
     qInfo() << "SYNC: pairToHost connect host=" << trimmedHost << "port=" << port;
-    sync_manager_->connectToEndpoint(Uuid::generate(), trimmedHost, static_cast<uint16_t>(port), true);
+    sync_manager_->connectToEndpoint(Uuid::generate(), trimmedHost, static_cast<uint16_t>(port), true, true);
 }
 
 void SyncController::sendPairingResponse(const QString& deviceId,
@@ -553,12 +602,12 @@ void SyncController::sendPairingResponse(const QString& deviceId,
                                         const QString& reason,
                                         const QString& workspaceId) {
     auto parsedPeer = Uuid::parse(deviceId.toStdString());
-    auto parsedWs = Uuid::parse(workspaceId.toStdString());
-    if (!parsedPeer || !parsedWs) {
+    const auto workspaceName = workspaceId.trimmed();
+    if (!parsedPeer || workspaceName.isEmpty()) {
         emit error("Invalid pairing response parameters");
         return;
     }
-    sync_manager_->sendPairingResponse(*parsedPeer, accepted, reason, *parsedWs);
+    sync_manager_->sendPairingResponse(*parsedPeer, accepted, reason, workspaceName);
 }
 
 void SyncController::approvePeer(const QString& deviceId, bool approved) {

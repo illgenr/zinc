@@ -69,6 +69,7 @@ constexpr const char* kSettingsLastViewedCursorPos = "ui/last_viewed_cursor_pos"
 constexpr const char* kSettingsExportLastFolder = "ui/export_last_folder";
 constexpr const char* kSettingsPageTreeExpansionState = "ui/page_tree_expansion_state";
 constexpr const char* kSettingsDatabasePath = "storage/database_path";
+constexpr const char* kSettingsDeviceName = "sync/device_name";
 constexpr int kDefaultDeletedPagesRetention = 100;
 constexpr int kMaxDeletedPagesRetention = 10000;
 constexpr auto kDefaultPagesSeedTimestamp = "1900-01-01 00:00:00.000";
@@ -77,6 +78,12 @@ constexpr auto kDefaultNotebookName = "My Notebook";
 
 QString now_timestamp_utc() {
     return QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd HH:mm:ss.zzz");
+}
+
+QString current_device_name() {
+    QSettings settings;
+    const auto name = settings.value(QString::fromLatin1(kSettingsDeviceName)).toString().trimmed();
+    return name.isEmpty() ? QStringLiteral("This Device") : name;
 }
 
 int normalize_startup_mode(int mode) {
@@ -1401,6 +1408,8 @@ void DataStore::createTables() {
             last_synced_at TEXT DEFAULT '',
             last_synced_title TEXT DEFAULT '',
             last_synced_content_markdown TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL DEFAULT '',
+            last_updated_by TEXT NOT NULL DEFAULT '',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
@@ -1512,7 +1521,7 @@ QVariantList DataStore::getAllPages() {
     }
     
     QSqlQuery query(m_db);
-    query.exec("SELECT id, notebook_id, title, parent_id, depth, sort_order, created_at, updated_at FROM pages ORDER BY sort_order, created_at");
+    query.exec("SELECT id, notebook_id, title, parent_id, depth, sort_order, created_by, last_updated_by, created_at, updated_at FROM pages ORDER BY sort_order, created_at");
     
     while (query.next()) {
         QVariantMap page;
@@ -1522,8 +1531,10 @@ QVariantList DataStore::getAllPages() {
         page["parentId"] = query.value(3).toString();
         page["depth"] = query.value(4).toInt();
         page["sortOrder"] = query.value(5).toInt();
-        page["createdAt"] = query.value(6).toString();
-        page["updatedAt"] = query.value(7).toString();
+        page["createdBy"] = query.value(6).toString();
+        page["lastUpdatedBy"] = query.value(7).toString();
+        page["createdAt"] = query.value(8).toString();
+        page["updatedAt"] = query.value(9).toString();
         pages.append(page);
     }
     
@@ -1541,7 +1552,7 @@ QVariantList DataStore::getPagesForNotebook(const QString& notebookId) {
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        SELECT id, notebook_id, title, parent_id, depth, sort_order, created_at, updated_at
+        SELECT id, notebook_id, title, parent_id, depth, sort_order, created_by, last_updated_by, created_at, updated_at
         FROM pages
         WHERE notebook_id = ?
         ORDER BY sort_order, created_at
@@ -1557,8 +1568,10 @@ QVariantList DataStore::getPagesForNotebook(const QString& notebookId) {
         page["parentId"] = query.value(3).toString();
         page["depth"] = query.value(4).toInt();
         page["sortOrder"] = query.value(5).toInt();
-        page["createdAt"] = query.value(6).toString();
-        page["updatedAt"] = query.value(7).toString();
+        page["createdBy"] = query.value(6).toString();
+        page["lastUpdatedBy"] = query.value(7).toString();
+        page["createdAt"] = query.value(8).toString();
+        page["updatedAt"] = query.value(9).toString();
         pages.append(page);
     }
 
@@ -1709,7 +1722,7 @@ QVariantList DataStore::getPagesForSync() {
     }
 
     QSqlQuery query(m_db);
-    query.exec("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at FROM pages ORDER BY sort_order, created_at");
+    query.exec("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
         QVariantMap page;
@@ -1720,7 +1733,9 @@ QVariantList DataStore::getPagesForSync() {
         page["contentMarkdown"] = query.value(4).toString();
         page["depth"] = query.value(5).toInt();
         page["sortOrder"] = query.value(6).toInt();
-        page["updatedAt"] = query.value(7).toString();
+        page["createdBy"] = query.value(7).toString();
+        page["lastUpdatedBy"] = query.value(8).toString();
+        page["updatedAt"] = query.value(9).toString();
         pages.append(page);
     }
 
@@ -1742,7 +1757,7 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at
+        SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at
         FROM pages
         WHERE updated_at > ?
            OR (updated_at = ? AND id > ?)
@@ -1766,7 +1781,9 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
         page["contentMarkdown"] = query.value(4).toString();
         page["depth"] = query.value(5).toInt();
         page["sortOrder"] = query.value(6).toInt();
-        page["updatedAt"] = query.value(7).toString();
+        page["createdBy"] = query.value(7).toString();
+        page["lastUpdatedBy"] = query.value(8).toString();
+        page["updatedAt"] = query.value(9).toString();
         pages.append(page);
     }
 
@@ -2350,7 +2367,7 @@ QVariantMap DataStore::getPage(const QString& pageId) {
     if (!m_ready) return page;
     
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_at, updated_at FROM pages WHERE id = ?");
+    query.prepare("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, created_at, updated_at FROM pages WHERE id = ?");
     query.addBindValue(pageId);
     
     if (query.exec() && query.next()) {
@@ -2361,8 +2378,10 @@ QVariantMap DataStore::getPage(const QString& pageId) {
         page["contentMarkdown"] = query.value(4).toString();
         page["depth"] = query.value(5).toInt();
         page["sortOrder"] = query.value(6).toInt();
-        page["createdAt"] = query.value(7).toString();
-        page["updatedAt"] = query.value(8).toString();
+        page["createdBy"] = query.value(7).toString();
+        page["lastUpdatedBy"] = query.value(8).toString();
+        page["createdAt"] = query.value(9).toString();
+        page["updatedAt"] = query.value(10).toString();
     }
     
     return page;
@@ -2377,19 +2396,29 @@ QString DataStore::createPage(const QString& title,
 
     const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto updatedAt = now_timestamp_utc();
+    const auto deviceName = current_device_name();
+    const auto resolvedNotebookId =
+        notebookId.isEmpty()
+            ? (parentId.isEmpty() ? ensureDefaultNotebook() : QStringLiteral(""))
+            : notebookId;
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        INSERT INTO pages (id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO pages (
+            id, notebook_id, title, parent_id, content_markdown, depth, sort_order,
+            created_by, last_updated_by, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     )SQL");
     query.addBindValue(pageId);
-    query.addBindValue(notebookId);
+    query.addBindValue(resolvedNotebookId);
     query.addBindValue(normalize_title(title));
     query.addBindValue(normalize_parent_id(parentId));
     query.addBindValue(QStringLiteral(""));
     query.addBindValue(std::max(depth, 0));
     query.addBindValue(sortOrder);
+    query.addBindValue(deviceName);
+    query.addBindValue(deviceName);
     query.addBindValue(updatedAt);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to create page:" << query.lastError().text();
@@ -2448,9 +2477,11 @@ void DataStore::renamePage(const QString& pageId, const QString& title) {
     if (pageId.isEmpty()) return;
 
     const auto updatedAt = now_timestamp_utc();
+    const auto deviceName = current_device_name();
     QSqlQuery query(m_db);
-    query.prepare("UPDATE pages SET title = ?, updated_at = ? WHERE id = ?");
+    query.prepare("UPDATE pages SET title = ?, last_updated_by = ?, updated_at = ? WHERE id = ?");
     query.addBindValue(normalize_title(title));
+    query.addBindValue(deviceName);
     query.addBindValue(updatedAt);
     query.addBindValue(pageId);
     if (!query.exec()) {
@@ -2472,8 +2503,11 @@ void DataStore::savePage(const QVariantMap& page) {
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        INSERT INTO pages (id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO pages (
+            id, notebook_id, title, parent_id, content_markdown, depth, sort_order,
+            created_by, last_updated_by, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             notebook_id = excluded.notebook_id,
             title = excluded.title,
@@ -2481,10 +2515,13 @@ void DataStore::savePage(const QVariantMap& page) {
             content_markdown = excluded.content_markdown,
             depth = excluded.depth,
             sort_order = excluded.sort_order,
+            created_by = COALESCE(NULLIF(excluded.created_by, ''), pages.created_by),
+            last_updated_by = COALESCE(NULLIF(excluded.last_updated_by, ''), pages.last_updated_by),
             updated_at = excluded.updated_at;
     )SQL");
     
     const QString updatedAt = now_timestamp_utc();
+    const QString deviceName = current_device_name();
     query.addBindValue(page["pageId"].toString());
     query.addBindValue(notebookId);
     query.addBindValue(normalize_title(page.value("title")));
@@ -2492,6 +2529,12 @@ void DataStore::savePage(const QVariantMap& page) {
     query.addBindValue(page.value("contentMarkdown").toString());
     query.addBindValue(page["depth"].toInt());
     query.addBindValue(page["sortOrder"].toInt());
+    query.addBindValue(page.value(QStringLiteral("createdBy")).toString().trimmed().isEmpty()
+                           ? deviceName
+                           : page.value(QStringLiteral("createdBy")).toString().trimmed());
+    query.addBindValue(page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed().isEmpty()
+                           ? deviceName
+                           : page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed());
     query.addBindValue(updatedAt);
     
     if (!query.exec()) {
@@ -2882,6 +2925,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         SELECT updated_at,
                title,
                content_markdown,
+               COALESCE(created_by, ''),
+               COALESCE(last_updated_by, ''),
                COALESCE(last_synced_at, ''),
                COALESCE(last_synced_title, ''),
                COALESCE(last_synced_content_markdown, '')
@@ -2925,10 +2970,11 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     upsertQuery.prepare(R"SQL(
         INSERT INTO pages (
             id, notebook_id, title, parent_id, content_markdown, depth, sort_order,
+            created_by, last_updated_by,
             last_synced_at, last_synced_title, last_synced_content_markdown,
             updated_at
         )
-        VALUES (?, ?, ?, ?, COALESCE(?, ''), ?, ?, ?, ?, COALESCE(?, ''), ?)
+        VALUES (?, ?, ?, ?, COALESCE(?, ''), ?, ?, ?, ?, ?, ?, COALESCE(?, ''), ?)
         ON CONFLICT(id) DO UPDATE SET
             notebook_id = excluded.notebook_id,
             title = excluded.title,
@@ -2936,6 +2982,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             content_markdown = COALESCE(excluded.content_markdown, pages.content_markdown),
             depth = excluded.depth,
             sort_order = excluded.sort_order,
+            created_by = COALESCE(NULLIF(excluded.created_by, ''), pages.created_by),
+            last_updated_by = COALESCE(NULLIF(excluded.last_updated_by, ''), pages.last_updated_by),
             last_synced_at = excluded.last_synced_at,
             last_synced_title = excluded.last_synced_title,
             last_synced_content_markdown = COALESCE(excluded.last_synced_content_markdown, pages.last_synced_content_markdown),
@@ -2973,6 +3021,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString remoteTitle = normalize_title(page.value("title"));
         const bool hasRemoteContent = page.contains(QStringLiteral("contentMarkdown"));
         const QString remoteMd = hasRemoteContent ? page.value("contentMarkdown").toString() : QString();
+        const QString remoteCreatedBy = page.value(QStringLiteral("createdBy")).toString().trimmed();
+        const QString remoteLastUpdatedBy = page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed();
+        const QString fallbackDeviceName = current_device_name();
         if (sync_conflict_debug_enabled() && hasRemoteContent) {
             qInfo() << "DataStore: applyPageUpdates incoming page"
                     << "pageId=" << pageId
@@ -3003,6 +3054,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         QString localUpdated;
         QString localTitle;
         QString localMd;
+        QString localCreatedBy;
+        QString localLastUpdatedBy;
         QString baseUpdated;
         QString baseTitle;
         QString baseMd;
@@ -3010,9 +3063,11 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             localUpdated = selectQuery.value(0).toString();
             localTitle = selectQuery.value(1).toString();
             localMd = selectQuery.value(2).toString();
-            baseUpdated = selectQuery.value(3).toString();
-            baseTitle = selectQuery.value(4).toString();
-            baseMd = selectQuery.value(5).toString();
+            localCreatedBy = selectQuery.value(3).toString();
+            localLastUpdatedBy = selectQuery.value(4).toString();
+            baseUpdated = selectQuery.value(5).toString();
+            baseTitle = selectQuery.value(6).toString();
+            baseMd = selectQuery.value(7).toString();
         }
         selectQuery.finish();
 
@@ -3176,14 +3231,22 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         }
         upsertQuery.bindValue(5, page.value("depth").toInt());
         upsertQuery.bindValue(6, page.value("sortOrder").toInt());
-        upsertQuery.bindValue(7, remoteUpdated);
-        upsertQuery.bindValue(8, remoteTitle);
+        upsertQuery.bindValue(7,
+                              remoteCreatedBy.isEmpty()
+                                  ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
+                                  : remoteCreatedBy);
+        upsertQuery.bindValue(8,
+                              remoteLastUpdatedBy.isEmpty()
+                                  ? (localLastUpdatedBy.isEmpty() ? fallbackDeviceName : localLastUpdatedBy)
+                                  : remoteLastUpdatedBy);
+        upsertQuery.bindValue(9, remoteUpdated);
+        upsertQuery.bindValue(10, remoteTitle);
         if (hasRemoteContent) {
-            upsertQuery.bindValue(9, remoteMd);
+            upsertQuery.bindValue(11, remoteMd);
         } else {
-            upsertQuery.bindValue(9, QVariant());
+            upsertQuery.bindValue(11, QVariant());
         }
-        upsertQuery.bindValue(10, remoteUpdated);
+        upsertQuery.bindValue(12, remoteUpdated);
         if (!upsertQuery.exec()) {
             qWarning() << "DataStore: Failed to apply page update:" << upsertQuery.lastError().text();
         } else {
@@ -3245,18 +3308,25 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
     }
 
     const QString updatedAt = now_timestamp_utc();
+    const QString deviceName = current_device_name();
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        INSERT INTO pages (id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at)
+        INSERT INTO pages (
+            id, notebook_id, title, parent_id, content_markdown, depth, sort_order,
+            created_by, last_updated_by, updated_at
+        )
         VALUES (?, COALESCE((SELECT notebook_id FROM pages WHERE id = ?), ?),
                 COALESCE((SELECT title FROM pages WHERE id = ?), 'Untitled'),
                 COALESCE((SELECT parent_id FROM pages WHERE id = ?), ''),
                 ?, COALESCE((SELECT depth FROM pages WHERE id = ?), 0),
                 COALESCE((SELECT sort_order FROM pages WHERE id = ?), 0),
+                COALESCE(NULLIF((SELECT created_by FROM pages WHERE id = ?), ''), ?),
+                ?,
                 ?)
         ON CONFLICT(id) DO UPDATE SET
             content_markdown = excluded.content_markdown,
+            last_updated_by = excluded.last_updated_by,
             updated_at = excluded.updated_at;
     )SQL");
     query.addBindValue(pageId);
@@ -3267,6 +3337,9 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
     query.addBindValue(markdown);
     query.addBindValue(pageId);
     query.addBindValue(pageId);
+    query.addBindValue(pageId);
+    query.addBindValue(deviceName);
+    query.addBindValue(deviceName);
     query.addBindValue(updatedAt);
 
     if (!query.exec()) {
@@ -3734,6 +3807,7 @@ QVariantList DataStore::getPairedDevices() {
         QVariantMap device;
         device["deviceId"] = query.value(0).toString();
         device["deviceName"] = query.value(1).toString();
+        device["workspaceName"] = query.value(2).toString();
         device["workspaceId"] = query.value(2).toString();
         device["host"] = query.value(3).toString();
         device["port"] = query.value(4).toInt();
@@ -4959,6 +5033,50 @@ bool DataStore::runMigrations() {
         migration.exec("PRAGMA user_version = 11");
         m_db.commit();
         currentVersion = 11;
+    }
+
+    // Migration 12: page authorship metadata.
+    if (currentVersion < 12) {
+        qDebug() << "DataStore: Running migration to version 12";
+        m_db.transaction();
+
+        QSet<QString> columns;
+        QSqlQuery info(m_db);
+        if (info.exec("PRAGMA table_info(pages)")) {
+            while (info.next()) {
+                columns.insert(info.value(1).toString());
+            }
+        }
+        info.finish();
+
+        QSqlQuery migration(m_db);
+        if (!columns.contains(QStringLiteral("created_by"))) {
+            migration.exec("ALTER TABLE pages ADD COLUMN created_by TEXT NOT NULL DEFAULT ''");
+        }
+        if (!columns.contains(QStringLiteral("last_updated_by"))) {
+            migration.exec("ALTER TABLE pages ADD COLUMN last_updated_by TEXT NOT NULL DEFAULT ''");
+        }
+
+        const auto deviceName = current_device_name();
+        QSqlQuery backfill(m_db);
+        backfill.prepare(R"SQL(
+            UPDATE pages
+            SET created_by = CASE
+                    WHEN COALESCE(created_by, '') = '' THEN ?
+                    ELSE created_by
+                END,
+                last_updated_by = CASE
+                    WHEN COALESCE(last_updated_by, '') = '' THEN COALESCE(NULLIF(created_by, ''), ?)
+                    ELSE last_updated_by
+                END
+        )SQL");
+        backfill.addBindValue(deviceName);
+        backfill.addBindValue(deviceName);
+        backfill.exec();
+
+        migration.exec("PRAGMA user_version = 12");
+        m_db.commit();
+        currentVersion = 12;
     }
     
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;

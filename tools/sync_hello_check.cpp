@@ -12,15 +12,15 @@ int main(int argc, char **argv) {
     qputenv("ZINC_DEBUG_SYNC", "1");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
-    const auto workspaceId = zinc::Uuid::generate();
+    const auto workspaceName = QStringLiteral("Shared Notes");
     const auto deviceA = zinc::Uuid::generate();
     const auto deviceB = zinc::Uuid::generate();
 
     zinc::network::SyncManager a;
     zinc::network::SyncManager b;
 
-    a.initialize(zinc::crypto::generate_keypair(), workspaceId, QStringLiteral("A"), deviceA);
-    b.initialize(zinc::crypto::generate_keypair(), workspaceId, QStringLiteral("B"), deviceB);
+    a.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("A"), deviceA);
+    b.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("B"), deviceB);
 
     QObject::connect(&a, &zinc::network::SyncManager::error, &app, [&](const QString &msg) {
         qCritical().noquote() << "A error:" << msg;

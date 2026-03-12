@@ -1,4 +1,5 @@
 #include "network/udp_discovery_backend.hpp"
+#include "network/hello_policy.hpp"
 
 #include "network/discovery_datagram.hpp"
 
@@ -145,7 +146,8 @@ void UdpDiscoveryBackend::onReadyRead() {
             it->second.last_seen = now;
             bool changed = (it->second.info.host != info.host) ||
                            (it->second.info.port != info.port) ||
-                           (it->second.info.workspace_id != info.workspace_id) ||
+                           (normalize_workspace_name(it->second.info.workspace_name) !=
+                            normalize_workspace_name(info.workspace_name)) ||
                            (it->second.info.device_name != info.device_name);
             it->second.info = info;
             // Emit updates even when the endpoint hasn't changed, so consumers can

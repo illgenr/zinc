@@ -52,7 +52,7 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
-    const auto workspaceId = zinc::Uuid::generate();
+    const auto workspaceName = QStringLiteral("Shared Notes");
     const auto deviceA = zinc::Uuid::generate();
     const auto deviceB = zinc::Uuid::generate();
 
@@ -62,8 +62,8 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     zinc::network::SyncManager a;
     zinc::network::SyncManager b;
 
-    a.initialize(keysA, workspaceId, QStringLiteral("Device A"), deviceA);
-    b.initialize(keysB, workspaceId, QStringLiteral("Device B"), deviceB);
+    a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(keysB, workspaceName, QStringLiteral("Device B"), deviceB);
 
     if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
         SKIP("TCP listen/connect not permitted in this environment");
@@ -107,4 +107,149 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     b.approvePeer(requestedPeer, true);
     REQUIRE(spinUntil([&]() { return connectedAfterApproval; }, 5000));
     REQUIRE(b.connectedPeerCount() == 1);
+}
+
+TEST_CASE("SyncManager: pairing-only bootstrap does not auto-connect until approved", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    auto keysA = zinc::crypto::generate_keypair();
+    auto keysB = zinc::crypto::generate_keypair();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+
+    a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(keysB, workspaceName, QStringLiteral("Device B"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool helloSeen = false;
+    bool connectedBeforeApproval = false;
+    bool connectedAfterApproval = false;
+
+    QObject::connect(&a, &zinc::network::SyncManager::peerHelloReceived,
+                     &a, [&](const zinc::Uuid& peerId,
+                             const QString&,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         if (peerId == deviceB) {
+                             helloSeen = true;
+                         }
+                     });
+
+    QObject::connect(&a, &zinc::network::SyncManager::peerConnected,
+                     &a, [&](const zinc::Uuid& peerId) {
+                         if (peerId == deviceB) {
+                             if (!helloSeen) {
+                                 return;
+                             }
+                             connectedAfterApproval = true;
+                         }
+                     });
+
+    a.connectToEndpoint(zinc::Uuid::generate(),
+                        QStringLiteral("localhost"),
+                        b.listeningPort(),
+                        true,
+                        true);
+
+    REQUIRE(spinUntil([&]() { return helloSeen; }, 5000));
+    connectedBeforeApproval = a.connectedPeerCount() > 0;
+    REQUIRE_FALSE(connectedBeforeApproval);
+
+    a.approvePeer(deviceB, true);
+    REQUIRE(spinUntil([&]() { return connectedAfterApproval; }, 5000));
+    REQUIRE(a.connectedPeerCount() == 1);
+}
+
+TEST_CASE("SyncManager: untrusted same-workspace pairing request requires remote confirmation", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    auto keysA = zinc::crypto::generate_keypair();
+    auto keysB = zinc::crypto::generate_keypair();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+
+    a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(keysB, workspaceName, QStringLiteral("Device B"), deviceB);
+    a.setTrustedPeerIds({});
+    b.setTrustedPeerIds({});
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool helloSeen = false;
+    bool pairingRequestReceived = false;
+    bool pairingResponseReceived = false;
+    QString requestedWorkspace;
+    QString requestedDeviceName;
+
+    QObject::connect(&a, &zinc::network::SyncManager::peerHelloReceived,
+                     &a, [&](const zinc::Uuid& peerId,
+                             const QString&,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         if (peerId == deviceB) {
+                             helloSeen = true;
+                         }
+                     });
+
+    QObject::connect(&b, &zinc::network::SyncManager::pairingRequestReceived,
+                     &b, [&](const zinc::Uuid& peerId,
+                             const QString& deviceName,
+                             const QString&,
+                             uint16_t,
+                             const QString& workspaceId) {
+                         if (peerId == deviceA) {
+                             pairingRequestReceived = true;
+                             requestedWorkspace = workspaceId;
+                             requestedDeviceName = deviceName;
+                         }
+                     });
+
+    QObject::connect(&a, &zinc::network::SyncManager::pairingResponseReceived,
+                     &a, [&](const zinc::Uuid& peerId,
+                             bool,
+                             const QString&,
+                             const QString&) {
+                         if (peerId == deviceB) {
+                             pairingResponseReceived = true;
+                         }
+                     });
+
+    a.connectToEndpoint(zinc::Uuid::generate(),
+                        QStringLiteral("localhost"),
+                        b.listeningPort(),
+                        true,
+                        true);
+
+    REQUIRE(spinUntil([&]() { return helloSeen; }, 5000));
+
+    a.sendPairingRequest(deviceB, workspaceName);
+    REQUIRE(spinUntil([&]() { return pairingRequestReceived; }, 5000));
+    REQUIRE(requestedWorkspace == workspaceName);
+    REQUIRE(requestedDeviceName == QStringLiteral("Device A"));
+
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 300) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    }
+    REQUIRE_FALSE(pairingResponseReceived);
 }

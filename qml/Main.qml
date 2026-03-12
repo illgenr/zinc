@@ -1078,6 +1078,31 @@ ApplicationWindow {
     property var pendingSyncConflicts: []
     property var blockedReconnectUntilByDeviceId: ({})
     property var repairPromptedUntilByDeviceId: ({})
+    property var repairRejectedByDeviceId: ({})
+
+    function rejectRepairUntilManual(deviceId) {
+        const id = deviceId || ""
+        if (id === "") return
+        repairRejectedByDeviceId[id] = true
+        blockedReconnectUntilByDeviceId[id] = Number.MAX_SAFE_INTEGER
+        repairPromptedUntilByDeviceId[id] = Number.MAX_SAFE_INTEGER
+        if (appSyncController && appSyncController.approvePeer) {
+            appSyncController.approvePeer(id, false)
+        }
+    }
+
+    function clearRepairRejection(deviceId) {
+        const id = deviceId || ""
+        if (id === "") return
+        delete repairRejectedByDeviceId[id]
+        delete blockedReconnectUntilByDeviceId[id]
+        delete repairPromptedUntilByDeviceId[id]
+    }
+
+    function isRepairRejected(deviceId) {
+        const id = deviceId || ""
+        return id !== "" && !!repairRejectedByDeviceId[id]
+    }
 
     function hasPendingConflict(pageId) {
         if (!pageId || pageId === "") return false
@@ -1165,13 +1190,20 @@ ApplicationWindow {
             pairingDialog.open()
         }
 
-        onManualDeviceAddRequested: function(host, port) {
+        onManualDeviceAddRequested: function(host, port, deviceId, deviceName) {
             if (!appSyncController) return
             const h = host ? host.trim() : ""
             const p = port && port > 0 ? port : 47888
             if (h === "") return
+            clearRepairRejection(deviceId)
             console.log("SYNCUI: manual add requested host=", h, "port=", p)
-            pendingPairByHostname = { host: h, port: p, startedAt: Date.now() }
+            pendingPairByHostname = {
+                host: h,
+                port: p,
+                startedAt: Date.now(),
+                peerDeviceId: deviceId ? deviceId : "",
+                peerDeviceName: deviceName ? deviceName : ""
+            }
             if (appSyncController.pairToHostWithPort) {
                 appSyncController.pairToHostWithPort(h, p)
             } else {
@@ -1242,6 +1274,7 @@ ApplicationWindow {
                         text: "Remove Pairing"
                         visible: repairRequiredDialog.canRemovePairing && DataStore && repairRequiredDialog.pairedDeviceId !== ""
                         onClicked: {
+                            rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)
                             if (DataStore && repairRequiredDialog.pairedDeviceId !== "") {
                                 DataStore.removePairedDevice(repairRequiredDialog.pairedDeviceId)
                             }
@@ -1250,8 +1283,11 @@ ApplicationWindow {
                     }
 
                     Button {
-                        text: "Dismiss"
-                        onClicked: repairRequiredDialog.close()
+                        text: "Reject"
+                        onClicked: {
+                            rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)
+                            repairRequiredDialog.close()
+                        }
                     }
                 }
             }
@@ -1343,6 +1379,7 @@ ApplicationWindow {
                         }
                         onClicked: {
                             if (appSyncController && incomingPairDialog.deviceId !== "") {
+                                rejectRepairUntilManual(incomingPairDialog.deviceId)
                                 appSyncController.approvePeer(incomingPairDialog.deviceId, false)
                             }
                             incomingPairDialog.close()
@@ -1473,6 +1510,7 @@ ApplicationWindow {
                         onClicked: {
                             const id = incomingHostnamePairDialog.deviceId
                             const ws = incomingHostnamePairDialog.workspaceId
+                            rejectRepairUntilManual(id)
                             if (appSyncController && id !== "" && ws !== "" && appSyncController.sendPairingResponse) {
                                 appSyncController.sendPairingResponse(id, false, "Rejected", ws)
                             }
@@ -1499,6 +1537,9 @@ ApplicationWindow {
                                 if (incomingHostnamePairDialog.host && incomingHostnamePairDialog.host !== "" && incomingHostnamePairDialog.port > 0) {
                                     DataStore.updatePairedDeviceEndpoint(id, incomingHostnamePairDialog.host, incomingHostnamePairDialog.port)
                                 }
+                            }
+                            if (appSyncController && id !== "") {
+                                appSyncController.approvePeer(id, true)
                             }
 
                             if (appSyncController && ws !== "") {
@@ -1831,6 +1872,9 @@ ApplicationWindow {
         function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
             if (!DataStore) return
             if (!deviceId || !workspaceId) return
+            if (deviceName && deviceName !== "") {
+                DataStore.setPairedDeviceName(deviceId, deviceName)
+            }
             if (host && host !== "" && port && port > 0) {
                 DataStore.updatePairedDeviceEndpoint(deviceId, host, port)
             }
@@ -1838,6 +1882,12 @@ ApplicationWindow {
 
         function onPairingRequestReceived(deviceId, deviceName, host, port, workspaceId) {
             console.log("SYNCUI: pairingRequestReceived", deviceId, deviceName, host, port, workspaceId)
+            if (isRepairRejected(deviceId)) {
+                if (appSyncController && deviceId && workspaceId && appSyncController.sendPairingResponse) {
+                    appSyncController.sendPairingResponse(deviceId, false, "Repair was rejected on this device", workspaceId)
+                }
+                return
+            }
             incomingHostnamePairDialog.deviceId = deviceId || ""
             incomingHostnamePairDialog.deviceName = deviceName || "Unknown device"
             incomingHostnamePairDialog.host = host || ""
@@ -1871,11 +1921,15 @@ ApplicationWindow {
             } else {
                 DataStore.updatePairedDeviceEndpoint(deviceId, pending.host, pending.port)
             }
+            appSyncController.approvePeer(deviceId, true)
             pendingPairByHostname = null
         }
 
         function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
             console.log("SYNCUI: peerHelloReceived", deviceId, deviceName, workspaceName, host, port)
+            if (DataStore && deviceId && deviceId !== "" && deviceName && deviceName !== "") {
+                DataStore.setPairedDeviceName(deviceId, deviceName)
+            }
             if (DataStore && deviceId && deviceId !== "" && host && host !== "" && port && port > 0) {
                 DataStore.updatePairedDeviceEndpoint(deviceId, host, port)
             }
@@ -1896,6 +1950,7 @@ ApplicationWindow {
             console.log("SYNCUI: peerIdentityMismatch expected=", expectedDeviceId,
                         "actual=", actualDeviceId, deviceName, host, port)
             if (!expectedDeviceId || expectedDeviceId === "") return
+            if (isRepairRejected(expectedDeviceId)) return
             // Avoid hot-looping reconnect attempts when a device was reinstalled/reset (device_id changed).
             blockedReconnectUntilByDeviceId[expectedDeviceId] = Date.now() + 60000
 
@@ -1917,6 +1972,7 @@ ApplicationWindow {
         function onPeerWorkspaceMismatch(deviceId, remoteWorkspaceId, localWorkspaceId, deviceName, host, port) {
             console.log("SYNCUI: peerWorkspaceMismatch", deviceId, remoteWorkspaceId, localWorkspaceId, deviceName, host, port)
             if (!deviceId || deviceId === "") return
+            if (isRepairRejected(deviceId)) return
             blockedReconnectUntilByDeviceId[deviceId] = Date.now() + 60000
 
             const promptedUntil = repairPromptedUntilByDeviceId[deviceId]
@@ -1940,6 +1996,10 @@ ApplicationWindow {
             if (!appSyncController) return
             const id = deviceId || ""
             if (id === "") return
+            if (isRepairRejected(id)) {
+                appSyncController.approvePeer(id, false)
+                return
+            }
 
             function alreadyPaired() {
                 if (!DataStore) return false
@@ -2311,7 +2371,7 @@ ApplicationWindow {
         if (!appSyncController) return
         if (appSyncController.syncing) return
 
-        // Prefer persisted workspace id.
+        // Prefer persisted workspace name.
         if (appSyncController.tryAutoStart("Zinc Device")) {
             console.log("SYNC: auto-started from settings")
             return
@@ -2321,18 +2381,18 @@ ApplicationWindow {
         if (DataStore) {
             var devices = DataStore.getPairedDevices()
             if (devices && devices.length > 0) {
-                var uniqueWorkspaceIds = []
+                var uniqueWorkspaceNames = []
                 for (var i = 0; i < devices.length; i++) {
-                    var candidate = devices[i] && devices[i].workspaceId ? devices[i].workspaceId : ""
+                    var candidate = devices[i] && devices[i].workspaceName ? devices[i].workspaceName : ""
                     if (candidate === "") continue
-                    if (uniqueWorkspaceIds.indexOf(candidate) >= 0) continue
-                    uniqueWorkspaceIds.push(candidate)
+                    if (uniqueWorkspaceNames.indexOf(candidate) >= 0) continue
+                    uniqueWorkspaceNames.push(candidate)
                 }
-                if (uniqueWorkspaceIds.length === 1) {
-                    var wsId = uniqueWorkspaceIds[0]
-                    if (appSyncController.configure(wsId, "Zinc Device")) {
+                if (uniqueWorkspaceNames.length === 1) {
+                    var wsName = uniqueWorkspaceNames[0]
+                    if (appSyncController.configure(wsName, "Zinc Device")) {
                         appSyncController.startSync()
-                        console.log("SYNC: started from paired devices workspaceId", wsId)
+                        console.log("SYNC: started from paired devices workspaceName", wsName)
                     }
                 }
             }
@@ -2363,7 +2423,7 @@ ApplicationWindow {
                 if (!d) continue
                 if (!d.deviceId || !d.host || !d.port) continue
                 if (d.port <= 0) continue
-                if (d.workspaceId && d.workspaceId !== "" && d.workspaceId !== appSyncController.workspaceId) continue
+                if (d.workspaceName && d.workspaceName !== "" && d.workspaceName !== appSyncController.workspaceId) continue
                 if (appSyncController.isPeerConnected && appSyncController.isPeerConnected(d.deviceId)) continue
                 var blockedUntil = blockedReconnectUntilByDeviceId[d.deviceId]
                 if (blockedUntil && Date.now() < blockedUntil) continue
