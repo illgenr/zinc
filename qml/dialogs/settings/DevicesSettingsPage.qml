@@ -43,6 +43,12 @@ SettingsPage {
         return deviceId
     }
 
+    function commitDeviceName(value) {
+        if (page.syncController && page.syncController.setDeviceName) {
+            page.syncController.setDeviceName(value)
+        }
+    }
+
     Component.onCompleted: {
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
@@ -66,8 +72,16 @@ SettingsPage {
                 placeholderText: "This Device"
 
                 onEditingFinished: {
-                    if (page.syncController && page.syncController.setDeviceName) {
-                        page.syncController.setDeviceName(text)
+                    page.commitDeviceName(text)
+                }
+
+                onAccepted: {
+                    page.commitDeviceName(text)
+                }
+
+                onActiveFocusChanged: {
+                    if (!activeFocus) {
+                        page.commitDeviceName(text)
                     }
                 }
             }

@@ -20,6 +20,11 @@ constexpr const char* kSettingsDeviceId = "sync/device_id";
 constexpr const char* kSettingsWorkspaceName = "sync/workspace_name";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
 
+void persist_setting(QSettings& settings, const char* key, const QVariant& value) {
+    settings.setValue(QString::fromLatin1(key), value);
+    settings.sync();
+}
+
 Uuid get_or_create_device_id(QSettings& settings) {
     const QString device_id_key = QString::fromLatin1(kSettingsDeviceId);
     QString stored_id = settings.value(device_id_key).toString();
@@ -428,8 +433,8 @@ bool SyncController::configure(const QString& workspaceId, const QString& device
     workspace_name_ = resolvedWorkspaceName;
     device_name_ = resolved_name;
     settings.remove(QStringLiteral("sync/workspace_id"));
-    settings.setValue(QString::fromLatin1(kSettingsWorkspaceName), workspace_name_);
-    settings.setValue(QString::fromLatin1(kSettingsDeviceName), resolved_name);
+    persist_setting(settings, kSettingsWorkspaceName, workspace_name_);
+    persist_setting(settings, kSettingsDeviceName, resolved_name);
     sync_manager_->initialize(keys, workspace_name_, resolved_name, device_id);
     configured_ = true;
     discovered_peers_.clear();
@@ -450,7 +455,7 @@ void SyncController::setWorkspaceName(const QString& workspaceName) {
 
     workspace_name_ = trimmed;
     QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsWorkspaceName), workspace_name_);
+    persist_setting(settings, kSettingsWorkspaceName, workspace_name_);
     emit workspaceNameChanged();
 }
 
@@ -464,7 +469,7 @@ void SyncController::setDeviceName(const QString& deviceName) {
 
     device_name_ = trimmed;
     QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsDeviceName), device_name_);
+    persist_setting(settings, kSettingsDeviceName, device_name_);
     emit deviceNameChanged();
 }
 
