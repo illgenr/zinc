@@ -75,6 +75,10 @@ TEST_CASE("QML: PageTree context menu exposes expand and collapse all actions", 
     REQUIRE(!pageTreeQml.isEmpty());
     REQUIRE(pageTreeQml.contains(QStringLiteral("function collapseAll()")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("function expandAll()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function refreshExpansionActions()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("onAboutToShow: refreshExpansionActions()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("enabled: pageContextMenu.canCollapseAll")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("enabled: pageContextMenu.canExpandAll")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Collapse all\"")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Expand all\"")));
 }
@@ -90,6 +94,16 @@ TEST_CASE("QML: PageTree context menu exposes template creation actions", "[qml]
     REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Create a Subpage from Template\"")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("dialogTitle: \"Create a Subpage from Template\"")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("searchPlaceholderText: \"Search templates...\"")));
+}
+
+TEST_CASE("QML: PageTree notebook context menu does not reserve template action gap", "[qml][pagetree][menu][template][spacing]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+    REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Create Template from Page\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Create a Subpage from Template\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("visible: pageContextMenu.targetKind === \"page\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("height: visible ? implicitHeight : 0")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("MenuSeparator {\n                visible: pageContextMenu.targetKind === \"page\"\n                height: visible ? implicitHeight : 0")));
 }
 
 TEST_CASE("QML: PageTree supports shift/ctrl multi-select and bulk delete label", "[qml][pagetree][menu][selection]") {

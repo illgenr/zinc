@@ -268,3 +268,68 @@ TEST_CASE("QML: Hovering the page tree near the bottom does not snap the viewpor
     REQUIRE(finalContentY >= startContentY - 4.0);
     REQUIRE(std::abs(finalContentHeight - startContentHeight) <= 4.0);
 }
+
+TEST_CASE("QML: PageTree row hover is exclusive to a single row", "[qml][pagetree][hover][exclusive]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 700\n"
+        "    height: 500\n"
+        "    visible: true\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeHoverExclusiveHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    QQuickItem* row0 = nullptr;
+    QQuickItem* row1 = nullptr;
+    REQUIRE(waitUntil([&]() {
+        if (pageList) {
+            QMetaObject::invokeMethod(pageList, "positionViewAtBeginning");
+            QMetaObject::invokeMethod(pageList, "forceLayout");
+        }
+        const bool got0 = QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row0), Q_ARG(int, 0)) && row0;
+        const bool got1 = QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row1), Q_ARG(int, 1)) && row1;
+        return got0 && got1;
+    }));
+
+    const QPoint row0Hover = centerPointInWindow(row0);
+    QTest::mouseMove(window, row0Hover, 1);
+    REQUIRE(waitUntil([&]() { return row0->property("rowHovered").toBool(); }));
+    REQUIRE(waitUntil([&]() { return !row1->property("rowHovered").toBool(); }));
+
+    const QPoint row1Hover = centerPointInWindow(row1);
+    QTest::mouseMove(window, row1Hover, 1);
+    REQUIRE(waitUntil([&]() { return row1->property("rowHovered").toBool(); }));
+    REQUIRE(waitUntil([&]() { return !row0->property("rowHovered").toBool(); }));
+}

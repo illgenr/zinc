@@ -2474,13 +2474,17 @@ Item {
                 readonly property bool rowIsVisible: model.rowVisible === undefined ? root.rowVisible(index) : !!model.rowVisible
                 readonly property bool rowHasKids: model.hasChildren === undefined ? root.hasChildrenAtIndex(index) : !!model.hasChildren
                 readonly property bool rowIsCollapsedFolder: rowHasKids && !model.expanded
-                readonly property real hoverTopInRoot: delegateItem.mapToItem(root, 0, 0).y
-                readonly property real hoverBottomInRoot: hoverTopInRoot + delegateItem.height
+                readonly property point pointerInRow: delegateItem.mapFromItem(
+                    root,
+                    pageTreeHoverHandler.point.position.x,
+                    pageTreeHoverHandler.point.position.y
+                )
                 readonly property bool pointerWithinRow: pageTreeHoverHandler.hovered
-                    && pageTreeHoverHandler.point.position.x >= 0
-                    && pageTreeHoverHandler.point.position.x <= root.width
-                    && pageTreeHoverHandler.point.position.y >= hoverTopInRoot
-                    && pageTreeHoverHandler.point.position.y < hoverBottomInRoot
+                    && rowIsVisible
+                    && pointerInRow.x >= 0
+                    && pointerInRow.x < delegateItem.width
+                    && pointerInRow.y >= 0
+                    && pointerInRow.y < delegateItem.rowHeight
                 readonly property bool rowHovered: rowHoverHandler.hovered
                     || pointerWithinRow
                     || delegateMouseArea.containsMouse
@@ -2849,6 +2853,15 @@ Item {
             property string targetPageId: ""
             property string targetNotebookId: ""
             property string targetTitle: ""
+            property bool canCollapseAll: false
+            property bool canExpandAll: false
+
+            function refreshExpansionActions() {
+                canCollapseAll = root.hasAnyExpandableRowsWithState(true)
+                canExpandAll = root.hasAnyExpandableRowsWithState(false)
+            }
+
+            onAboutToShow: refreshExpansionActions()
 
             MenuItem {
                 text: "New notebook"
@@ -2859,13 +2872,13 @@ Item {
 
             MenuItem {
                 text: "Collapse all"
-                enabled: root.hasAnyExpandableRowsWithState(true)
+                enabled: pageContextMenu.canCollapseAll
                 onTriggered: root.collapseAll()
             }
 
             MenuItem {
                 text: "Expand all"
-                enabled: root.hasAnyExpandableRowsWithState(false)
+                enabled: pageContextMenu.canExpandAll
                 onTriggered: root.expandAll()
             }
 
@@ -2885,6 +2898,7 @@ Item {
             MenuItem {
                 text: "Create Template from Page"
                 visible: pageContextMenu.targetKind === "page"
+                height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.createTemplateFromPage(pageContextMenu.targetPageId)
             }
@@ -2892,11 +2906,15 @@ Item {
             MenuItem {
                 text: "Create a Subpage from Template"
                 visible: pageContextMenu.targetKind === "page"
+                height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.beginCreateSubpageFromTemplate(pageContextMenu.targetPageId)
             }
 
-            MenuSeparator {}
+            MenuSeparator {
+                visible: pageContextMenu.targetKind === "page"
+                height: visible ? implicitHeight : 0
+            }
 
             MenuItem {
                 text: "Rename"
