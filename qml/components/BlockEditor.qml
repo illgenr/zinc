@@ -116,6 +116,7 @@ FocusScope {
     
     property string pageTitle: ""
     property string pageId: ""
+    property int topRightReservedWidth: 0
     property double lastLocalEditMs: 0
     property bool pendingRemoteRefresh: false
     property bool renderBlocksWhenNotFocused: true
@@ -1467,10 +1468,20 @@ FocusScope {
 
 	        Item {
 	            id: formatBarContainer
-	            width: (AndroidUtils.isAndroid() || Qt.platform.os === "ios")
-	                ? (parent.width - ThemeManager.spacingSmall * 2)
-	                : Math.min(ThemeManager.editorMaxWidth, parent.width - ThemeManager.spacingXXLarge * 2)
+	            width: {
+	                if (AndroidUtils.isAndroid() || Qt.platform.os === "ios") {
+	                    return parent.width - ThemeManager.spacingSmall * 2
+	                }
+	                const available = Math.max(220, parent.width - ThemeManager.spacingXXLarge * 2)
+	                const base = Math.min(ThemeManager.editorMaxWidth, available)
+	                const natural = Math.min(available, Math.ceil(formatBar.implicitWidth || 0))
+	                const expanded = Math.max(base, natural)
+	                return formatBar.collapsed ? Math.min(expanded, 320) : expanded
+	            }
 	            anchors.horizontalCenter: parent.horizontalCenter
+	            anchors.horizontalCenterOffset: (AndroidUtils.isAndroid() || Qt.platform.os === "ios")
+	                ? 0
+	                : -Math.round(Math.max(0, root.topRightReservedWidth) / 2)
 	            anchors.top: parent.top
 	            anchors.topMargin: (AndroidUtils.isAndroid() || Qt.platform.os === "ios") ? ThemeManager.spacingSmall : ThemeManager.spacingMedium
 	            height: formatBar.implicitHeight

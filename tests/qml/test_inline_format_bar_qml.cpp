@@ -32,20 +32,39 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
 
     REQUIRE(qml.contains(QStringLiteral("id: mobileContent")));
     REQUIRE(qml.contains(QStringLiteral("sourceComponent: root._isMobile ? mobileContent : desktopContent")));
+    REQUIRE(qml.contains(QStringLiteral("anchors.horizontalCenter: root._isMobile ? undefined : parent.horizontalCenter")));
+    REQUIRE(qml.contains(QStringLiteral("width: root._isMobile")));
+    REQUIRE(qml.contains(QStringLiteral("implicitWidth: root._isMobile")));
+    REQUIRE(qml.contains(QStringLiteral("readonly property int expandedNaturalWidth")));
+    REQUIRE(qml.contains(QStringLiteral("implicitWidth: root.collapsed ? collapsedRow.implicitWidth : expandedNaturalWidth")));
+    REQUIRE(qml.contains(QStringLiteral("readonly property int _desktopPadding: 4")));
+    REQUIRE(qml.contains(QStringLiteral("anchors.margins: root._isMobile ? root._mobilePadding : root._desktopPadding")));
     REQUIRE(qml.contains(QStringLiteral("id: fontCombo")));
     REQUIRE(qml.contains(QStringLiteral("id: sizeCombo")));
 
     // Mobile layout should be multi-row, not purely horizontally scrolled.
-    REQUIRE(qml.contains(QStringLiteral("ColumnLayout {")));
+    REQUIRE(qml.contains(QStringLiteral("id: mobileContent")));
+    REQUIRE(qml.contains(QStringLiteral("Flow {")));
+    REQUIRE(qml.contains(QStringLiteral("width: parent.width")));
     REQUIRE(containsRegex(qml, QRegularExpression(QStringLiteral(R"(implicitHeight:\s*root\._isMobile)"))));
 
     const auto blockEditor = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
     REQUIRE(!blockEditor.isEmpty());
     REQUIRE(!blockEditor.contains(QStringLiteral("replaceAll(")));
     REQUIRE(blockEditor.contains(QStringLiteral("id: formatBarContainer")));
-    REQUIRE(containsRegex(blockEditor, QRegularExpression(QStringLiteral(R"(width:\s*\(AndroidUtils\.isAndroid\(\)\s*\|\|\s*Qt\.platform\.os\s*===\s*\"ios\"\))"))));
+    REQUIRE(blockEditor.contains(QStringLiteral("if (AndroidUtils.isAndroid() || Qt.platform.os === \"ios\")")));
+    REQUIRE(blockEditor.contains(QStringLiteral("property int topRightReservedWidth: 0")));
+    REQUIRE(blockEditor.contains(QStringLiteral("const natural = Math.min(available, Math.ceil(formatBar.implicitWidth || 0))")));
+    REQUIRE(blockEditor.contains(QStringLiteral("const expanded = Math.max(base, natural)")));
+    REQUIRE(blockEditor.contains(QStringLiteral("return formatBar.collapsed ? Math.min(expanded, 320) : expanded")));
+    REQUIRE(blockEditor.contains(QStringLiteral("anchors.horizontalCenterOffset: (AndroidUtils.isAndroid() || Qt.platform.os === \"ios\")")));
+    REQUIRE(blockEditor.contains(QStringLiteral(": -Math.round(Math.max(0, root.topRightReservedWidth) / 2)")));
 
     // Formatting changes coming from toolbar pickers should not steal focus back to the editor.
     REQUIRE(blockEditor.contains(QStringLiteral("focusTarget")));
     REQUIRE(blockEditor.contains(QStringLiteral("toolbar")));
+
+    const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!mainQml.isEmpty());
+    REQUIRE(mainQml.contains(QStringLiteral("topRightReservedWidth: editorHeaderActions.width + ThemeManager.spacingSmall * 3")));
 }

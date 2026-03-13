@@ -13,9 +13,11 @@ Item {
 
     readonly property int _mobileRowHeight: 44
     readonly property int _mobilePadding: 4
+    readonly property int _desktopPadding: 4
 
     // ToolBar's implicitHeight won't propagate through a custom Flickable contentItem unless we set it.
     implicitHeight: toolbar.implicitHeight
+    implicitWidth: toolbar.implicitWidth
 
     function _safeCall(fn, fallback) {
         try { return fn ? fn() : fallback } catch (e) { return fallback }
@@ -105,8 +107,20 @@ Item {
 
     ToolBar {
         id: toolbar
-        anchors.left: parent.left
-        anchors.right: parent.right
+        anchors.left: root._isMobile ? parent.left : undefined
+        anchors.right: root._isMobile ? parent.right : undefined
+        anchors.horizontalCenter: root._isMobile ? undefined : parent.horizontalCenter
+        width: root._isMobile
+            ? parent.width
+            : Math.min(parent.width,
+                       Math.max(400,
+                                (contentLoader.item ? Math.ceil(contentLoader.item.implicitWidth) : 220)
+                                + root._desktopPadding * 2))
+        implicitWidth: root._isMobile
+            ? parent.width
+            : Math.max(400,
+                       (contentLoader.item ? Math.ceil(contentLoader.item.implicitWidth) : 400)
+                       + root._desktopPadding * 2)
         implicitHeight: root._isMobile
             ? ((contentLoader.item ? contentLoader.item.implicitHeight : root._mobileRowHeight) + root._mobilePadding * 2)
             : (contentLoader.item ? contentLoader.item.implicitHeight : 32)
@@ -122,7 +136,7 @@ Item {
         contentItem: Loader {
             id: contentLoader
             anchors.fill: parent
-            anchors.margins: root._isMobile ? root._mobilePadding : 0
+            anchors.margins: root._isMobile ? root._mobilePadding : root._desktopPadding
             sourceComponent: root._isMobile ? mobileContent : desktopContent
         }
     }
@@ -131,6 +145,24 @@ Item {
         id: desktopContent
 
         Item {
+            readonly property int expandedNaturalWidth: {
+                const kids = fullFlow.children || []
+                let total = 0
+                let count = 0
+                for (let i = 0; i < kids.length; i++) {
+                    const child = kids[i]
+                    if (!child || child.visible === false) continue
+                    const w = (("implicitWidth" in child) && child.implicitWidth > 0)
+                        ? child.implicitWidth
+                        : (("width" in child) ? child.width : 0)
+                    if (w <= 0) continue
+                    total += Math.ceil(w)
+                    count++
+                }
+                if (count > 1) total += (count - 1) * ThemeManager.spacingSmall
+                return Math.max(400, total)
+            }
+            implicitWidth: root.collapsed ? collapsedRow.implicitWidth : expandedNaturalWidth
             implicitHeight: root.collapsed ? collapsedRow.implicitHeight : fullFlow.implicitHeight
 
             Row {
@@ -213,69 +245,53 @@ Item {
     Component {
         id: mobileContent
 
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: root._mobilePadding
+        Item {
+            implicitWidth: root.collapsed ? collapsedRow.implicitWidth : fullFlow.implicitWidth
+            implicitHeight: root.collapsed ? collapsedRow.implicitHeight : fullFlow.implicitHeight
 
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: root._mobileRowHeight
+            Row {
+                id: collapsedRow
+                visible: root.collapsed
                 spacing: root._mobilePadding
+                height: root._mobileRowHeight
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: root._mobilePadding
-                    visible: root.collapsed
-
-                    Label {
-                        Layout.fillWidth: true
-                        text: "Formatting"
-                        color: ThemeManager.text
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    ToolButton {
-                        text: "v"
-                        focusPolicy: Qt.NoFocus
-                        onClicked: root.collapsed = false
-                    }
+                Label {
+                    text: "Formatting"
+                    color: ThemeManager.text
+                    verticalAlignment: Text.AlignVCenter
+                    height: parent.height
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: root._mobilePadding
-                    visible: !root.collapsed
-
-                    ToolButton { text: "B"; font.bold: true; focusPolicy: Qt.NoFocus; onClicked: root.bold() }
-                    ToolButton { text: "I"; font.italic: true; focusPolicy: Qt.NoFocus; onClicked: root.italic() }
-                    ToolButton { text: "U"; focusPolicy: Qt.NoFocus; onClicked: root.underline() }
-                    ToolButton { text: "S"; focusPolicy: Qt.NoFocus; onClicked: root.strike() }
-
-                    ToolButton {
-                        text: "Color"
-                        focusPolicy: Qt.NoFocus
-                        onClicked: colorMenu.open()
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    ToolButton {
-                        text: "^"
-                        focusPolicy: Qt.NoFocus
-                        onClicked: root.collapsed = true
-                    }
+                ToolButton {
+                    text: "v"
+                    focusPolicy: Qt.NoFocus
+                    height: root._mobileRowHeight
+                    onClicked: root.collapsed = false
                 }
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: root._mobileRowHeight
-                spacing: root._mobilePadding
+            Flow {
+                id: fullFlow
                 visible: !root.collapsed
+                width: parent.width
+                spacing: root._mobilePadding
+                flow: Flow.LeftToRight
+
+                ToolButton { text: "B"; font.bold: true; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.bold() }
+                ToolButton { text: "I"; font.italic: true; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.italic() }
+                ToolButton { text: "U"; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.underline() }
+                ToolButton { text: "S"; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.strike() }
+
+                ToolButton {
+                    text: "Color"
+                    focusPolicy: Qt.NoFocus
+                    height: root._mobileRowHeight
+                    onClicked: colorMenu.open()
+                }
 
                 ComboBox {
                     id: fontCombo
-                    Layout.fillWidth: true
+                    width: 200
                     focusPolicy: Qt.NoFocus
                     implicitHeight: root._mobileRowHeight
                     popup.z: 20000
@@ -291,16 +307,21 @@ Item {
 
                 ComboBox {
                     id: sizeCombo
-                    Layout.preferredWidth: 120
+                    width: 120
                     focusPolicy: Qt.NoFocus
                     implicitHeight: root._mobileRowHeight
                     popup.z: 20000
                     model: [10, 12, 14, 16, 18, 20, 24, 32]
                     onActivated: root.fontSize(currentText)
                 }
-            }
 
-            implicitHeight: root._mobileRowHeight + (root.collapsed ? 0 : (root._mobilePadding + root._mobileRowHeight))
+                ToolButton {
+                    text: "^"
+                    focusPolicy: Qt.NoFocus
+                    height: root._mobileRowHeight
+                    onClicked: root.collapsed = true
+                }
+            }
         }
     }
 
