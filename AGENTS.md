@@ -9,6 +9,7 @@ This repository uses CMake + Ninja for native builds and CMake (Android toolchai
 - Ninja
 - Qt 6.10.1 installed under `~/Qt/6.10.1/`
 - Git (if contributing)
+- PowerShell (used to generate the Windows `.ico` from `src/assets/icon.png` at build time)
 - ImageMagick (`magick`) for regenerating Android launcher icons
 
 ### Android
@@ -93,6 +94,9 @@ $env:Path = "C:\\Qt\\Tools\\mingw1310_64\\bin;" + $env:Path
 cmake -S . -B ./build/build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\mingw_64\bin -DQt6_DIR=C:/Qt/6.10.1/mingw_64/lib/cmake/Qt6 -DZINC_BUILD_TESTS=OFF "-DQT_QMAKE_EXECUTABLE:FILEPATH=C:/Qt/6.10.1/mingw_64/bin/qmake.exe" "-DCMAKE_C_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/gcc.exe" "-DCMAKE_CXX_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/g++.exe"
 ```
 
+Build note:
+- The Windows executable icon is generated from `src/assets/icon.png` into a build-local `.ico` and embedded into `zinc.exe` automatically during the build.
+
 Build
 ```bash
 ninja -C ./build/build-debug
@@ -112,6 +116,13 @@ Notes
 If CMake cache gets into a bad state, delete ./build/build-debug/ and re-configure.
 
 If Qt is not found, verify CMAKE_PREFIX_PATH points to the Qt Desktop kit CMake directory.
+
+To verify the Windows icon wiring without a full Qt build:
+
+```bash
+cmake -S . -B ./build/build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\mingw_64\bin -DQt6_DIR=C:/Qt/6.10.1/mingw_64/lib/cmake/Qt6 -DZINC_BUILD_TESTS=OFF "-DQT_QMAKE_EXECUTABLE:FILEPATH=C:/Qt/6.10.1/mingw_64/bin/qmake.exe" "-DCMAKE_C_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/gcc.exe" "-DCMAKE_CXX_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/g++.exe"
+ninja -C ./build/build-debug zinc_windows_icon_check
+```
 
 Android Debug Build (arm64-v8a)
 

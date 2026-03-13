@@ -12,6 +12,7 @@ For a deeper system map, see `architecture.md`.
 - Ninja
 - Qt 6.10.1 installed under `~/Qt/6.10.1/`
 - Git (if contributing)
+- PowerShell (used to generate the Windows `.ico` from `src/assets/icon.png` at build time)
 - ImageMagick (`magick`) for regenerating Android launcher icons
 
 ### Android
@@ -189,4 +190,10 @@ Verify Android icon resources:
 
 ```bash
 ninja -C ./build/build-debug zinc_android_icon_check
+
+On Windows, the desktop executable icon is embedded from `src/assets/icon.png` automatically during the build. To validate that wiring:
+
+```bash
+ninja -C ./build/build-debug zinc_windows_icon_check
+```
 ```

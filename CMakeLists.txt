@@ -328,6 +328,33 @@ qt_add_executable(appzinc
     src/main.cpp
 )
 
+if(WIN32)
+    set(ZINC_WINDOWS_ICON_PNG "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/icon.png")
+    set(ZINC_WINDOWS_ICON_ICO "${CMAKE_CURRENT_BINARY_DIR}/zinc.ico")
+    set(ZINC_WINDOWS_ICON_RC "${CMAKE_CURRENT_BINARY_DIR}/zinc_app_icon.rc")
+
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows_app_icon.rc.in"
+        "${ZINC_WINDOWS_ICON_RC}"
+        @ONLY
+    )
+
+    add_custom_command(
+        OUTPUT "${ZINC_WINDOWS_ICON_ICO}"
+        COMMAND powershell -ExecutionPolicy Bypass -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_windows_icon.ps1" -InputPng "${ZINC_WINDOWS_ICON_PNG}" -OutputIco "${ZINC_WINDOWS_ICON_ICO}"
+        DEPENDS
+            "${ZINC_WINDOWS_ICON_PNG}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_windows_icon.ps1"
+        COMMENT "Generating Windows application icon"
+        VERBATIM
+    )
+
+    target_sources(appzinc PRIVATE
+        "${ZINC_WINDOWS_ICON_ICO}"
+        "${ZINC_WINDOWS_ICON_RC}"
+    )
+endif()
+
 set(ZINC_QML_FILES
     qml/Main.qml
     qml/sync/SyncPreferences.qml
@@ -552,6 +579,12 @@ add_custom_target(zinc_android_icon_check
 add_custom_target(zinc_ios_launchscreen_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_ios_launchscreen.cmake
     COMMENT "Checking iOS launch screen icon wiring"
+    VERBATIM
+)
+
+add_custom_target(zinc_windows_icon_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_windows_icon.cmake
+    COMMENT "Checking Windows executable icon wiring"
     VERBATIM
 )
 

@@ -1,0 +1,31 @@
+if(NOT DEFINED ZINC_SOURCE_DIR)
+    message(FATAL_ERROR "ZINC_SOURCE_DIR is required")
+endif()
+
+set(_cmakelists "${ZINC_SOURCE_DIR}/CMakeLists.txt")
+set(_icon_png "${ZINC_SOURCE_DIR}/src/assets/icon.png")
+set(_icon_generator "${ZINC_SOURCE_DIR}/scripts/generate_windows_icon.ps1")
+set(_icon_resource "${ZINC_SOURCE_DIR}/cmake/windows_app_icon.rc.in")
+
+function(assert_file_exists path)
+    if(NOT EXISTS "${path}")
+        message(FATAL_ERROR "Expected file to exist: ${path}")
+    endif()
+endfunction()
+
+function(assert_contains path pattern label)
+    file(READ "${path}" _contents)
+    string(FIND "${_contents}" "${pattern}" _index)
+    if(_index EQUAL -1)
+        message(FATAL_ERROR "Missing ${label}: ${pattern}")
+    endif()
+endfunction()
+
+assert_file_exists("${_icon_png}")
+assert_file_exists("${_icon_generator}")
+assert_file_exists("${_icon_resource}")
+assert_contains("${_cmakelists}" "scripts/generate_windows_icon.ps1" "Windows icon generator wiring")
+assert_contains("${_cmakelists}" "cmake/windows_app_icon.rc.in" "Windows icon resource wiring")
+assert_contains("${_cmakelists}" "target_sources(appzinc PRIVATE" "Windows app resource target_sources call")
+
+message(STATUS "Windows executable icon wiring looks consistent.")
