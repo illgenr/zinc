@@ -9,10 +9,10 @@
     <Licenses>
         <License name="GNU General Public License v3.0" file="GPL-3.0.txt" />
     </Licenses>
+    <Script>installscript.qs</Script>
     <!--<Dependencies>com.vendor.root.component1</Dependencies>
     <Virtual>false</Virtual>-->
-    <!--<Script>installscript.qs</Script>
-    <UserInterfaces>
+    <!--<UserInterfaces>
         <UserInterface>specialpage.ui</UserInterface>
         <UserInterface>errorpage.ui</UserInterface>
     </UserInterfaces>
