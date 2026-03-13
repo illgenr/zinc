@@ -300,6 +300,13 @@ Item {
                     onClicked: colorMenu.open()
                 }
 
+                ToolButton {
+                    text: "^"
+                    focusPolicy: Qt.NoFocus
+                    height: root._mobileRowHeight
+                    onClicked: root.collapsed = true
+                }
+
                 ComboBox {
                     id: fontCombo
                     width: 200
@@ -324,13 +331,6 @@ Item {
                     popup.z: 20000
                     model: [10, 12, 14, 16, 18, 20, 24, 32]
                     onActivated: root.fontSize(currentText)
-                }
-
-                ToolButton {
-                    text: "^"
-                    focusPolicy: Qt.NoFocus
-                    height: root._mobileRowHeight
-                    onClicked: root.collapsed = true
                 }
             }
         }
