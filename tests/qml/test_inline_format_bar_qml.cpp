@@ -35,10 +35,14 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(qml.contains(QStringLiteral("anchors.horizontalCenter: root._isMobile ? undefined : parent.horizontalCenter")));
     REQUIRE(qml.contains(QStringLiteral("width: root._isMobile")));
     REQUIRE(qml.contains(QStringLiteral("implicitWidth: root._isMobile")));
+    REQUIRE(qml.contains(QStringLiteral("readonly property int desktopMinWidth: root.collapsed ? 0 : 400")));
     REQUIRE(qml.contains(QStringLiteral("readonly property int expandedNaturalWidth")));
     REQUIRE(qml.contains(QStringLiteral("implicitWidth: root.collapsed ? collapsedRow.implicitWidth : expandedNaturalWidth")));
     REQUIRE(qml.contains(QStringLiteral("readonly property int _desktopPadding: 4")));
     REQUIRE(qml.contains(QStringLiteral("anchors.margins: root._isMobile ? root._mobilePadding : root._desktopPadding")));
+    REQUIRE(qml.contains(QStringLiteral("function controlNaturalWidth(child)")));
+    REQUIRE(qml.contains(QStringLiteral("return Math.max(implicit, explicit)")));
+    REQUIRE(qml.contains(QStringLiteral("anchors.verticalCenter: parent.verticalCenter")));
     REQUIRE(qml.contains(QStringLiteral("id: fontCombo")));
     REQUIRE(qml.contains(QStringLiteral("id: sizeCombo")));
 

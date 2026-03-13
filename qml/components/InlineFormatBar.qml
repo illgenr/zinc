@@ -107,30 +107,31 @@ Item {
 
     ToolBar {
         id: toolbar
+        readonly property int desktopMinWidth: root.collapsed ? 0 : 400
         anchors.left: root._isMobile ? parent.left : undefined
         anchors.right: root._isMobile ? parent.right : undefined
         anchors.horizontalCenter: root._isMobile ? undefined : parent.horizontalCenter
         width: root._isMobile
             ? parent.width
             : Math.min(parent.width,
-                       Math.max(400,
+                       Math.max(toolbar.desktopMinWidth,
                                 (contentLoader.item ? Math.ceil(contentLoader.item.implicitWidth) : 220)
                                 + root._desktopPadding * 2))
         implicitWidth: root._isMobile
             ? parent.width
-            : Math.max(400,
+            : Math.max(toolbar.desktopMinWidth,
                        (contentLoader.item ? Math.ceil(contentLoader.item.implicitWidth) : 400)
                        + root._desktopPadding * 2)
         implicitHeight: root._isMobile
             ? ((contentLoader.item ? contentLoader.item.implicitHeight : root._mobileRowHeight) + root._mobilePadding * 2)
-            : (contentLoader.item ? contentLoader.item.implicitHeight : 32)
+            : (contentLoader.item ? contentLoader.item.implicitHeight + root._desktopPadding * 2 : 32)
         focusPolicy: Qt.NoFocus
 
         background: Rectangle {
             color: ThemeManager.surface
             border.width: 1
             border.color: ThemeManager.border
-            radius: ThemeManager.radiusSmall
+            radius: ThemeManager.radiusSmall            
         }
 
         contentItem: Loader {
@@ -145,16 +146,24 @@ Item {
         id: desktopContent
 
         Item {
+            function controlNaturalWidth(child) {
+                if (!child || child.visible === false) return 0
+                const implicit = (("implicitWidth" in child) && child.implicitWidth > 0)
+                    ? child.implicitWidth
+                    : 0
+                const explicit = (("width" in child) && child.width > 0)
+                    ? child.width
+                    : 0
+                return Math.max(implicit, explicit)
+            }
+
             readonly property int expandedNaturalWidth: {
                 const kids = fullFlow.children || []
                 let total = 0
                 let count = 0
                 for (let i = 0; i < kids.length; i++) {
                     const child = kids[i]
-                    if (!child || child.visible === false) continue
-                    const w = (("implicitWidth" in child) && child.implicitWidth > 0)
-                        ? child.implicitWidth
-                        : (("width" in child) ? child.width : 0)
+                    const w = controlNaturalWidth(child)
                     if (w <= 0) continue
                     total += Math.ceil(w)
                     count++
@@ -167,6 +176,7 @@ Item {
 
             Row {
                 id: collapsedRow
+                anchors.verticalCenter: parent.verticalCenter
                 visible: root.collapsed
                 spacing: ThemeManager.spacingSmall
                 height: 32
@@ -188,6 +198,7 @@ Item {
 
             Flow {
                 id: fullFlow
+                anchors.verticalCenter: parent.verticalCenter
                 visible: !root.collapsed
                 width: parent.width
                 spacing: ThemeManager.spacingSmall
