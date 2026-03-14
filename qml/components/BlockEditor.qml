@@ -117,6 +117,7 @@ FocusScope {
     property string pageTitle: ""
     property string pageId: ""
     property int topRightReservedWidth: 0
+    property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || Qt.platform.os === "ios"
     property double lastLocalEditMs: 0
     property bool pendingRemoteRefresh: false
     property bool renderBlocksWhenNotFocused: true
@@ -1910,6 +1911,23 @@ FocusScope {
         }
     }
 
+    Item {
+        id: mobileRightMarginDismissZone
+        objectName: "mobileRightMarginDismissZone"
+        parent: root
+        x: flickable.x + contentColumn.x + contentColumn.width
+        y: flickable.y
+        width: Math.max(0, flickable.width - (contentColumn.x + contentColumn.width))
+        height: flickable.height
+        z: flickable.z + 1
+        visible: mobileKeyboardDismissEnabled && width > 0
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.dismissMobileKeyboardPreservingCursor()
+        }
+    }
+
     Shortcut {
         enabled: root.hasCrossBlockSelection
         sequences: [StandardKey.Copy]
@@ -2271,6 +2289,36 @@ FocusScope {
 
     function focusBlockAtEnd(idx) {
         focusBlockAt(idx, -1)
+    }
+
+    function activeCursorTargetState() {
+        if (titleInput.activeFocus && ("cursorPosition" in titleInput)) {
+            return { target: titleInput, cursorPosition: titleInput.cursorPosition }
+        }
+
+        for (let i = 0; i < blockRepeater.count; i++) {
+            const item = blockRepeater.itemAt(i)
+            const tc = item && item.textControl ? item.textControl : null
+            if (tc && tc.activeFocus && ("cursorPosition" in tc)) {
+                return { target: tc, cursorPosition: tc.cursorPosition }
+            }
+        }
+
+        return { target: null, cursorPosition: -1 }
+    }
+
+    function dismissMobileKeyboardPreservingCursor() {
+        if (!mobileKeyboardDismissEnabled) return
+
+        const state = activeCursorTargetState()
+        if (state.target && ("focus" in state.target)) {
+            state.target.focus = false
+        }
+        root.forceActiveFocus()
+        if (state.target && state.cursorPosition >= 0) {
+            state.target.cursorPosition = state.cursorPosition
+        }
+        Qt.inputMethod.hide()
     }
 
     function focusBlock(idx) {
