@@ -1030,10 +1030,12 @@ Item {
             id = generateUuid()
         }
 
+        const actualTitle = persisted && persisted.title ? persisted.title : requestedTitle
+
         const newPage = {
             pageId: id,
             notebookId: resolvedNotebookId,
-            title: requestedTitle,
+            title: actualTitle,
             parentId: parentId || "",
             depth: depth,
             sortOrder: insertIndex,
@@ -1048,7 +1050,7 @@ Item {
                 kind: "page",
                 pageId: id,
                 notebookId: resolvedNotebookId,
-                title: requestedTitle,
+                title: actualTitle,
                 parentId: parentId || "",
                 expanded: true,
                 depth: depth,
@@ -1060,7 +1062,7 @@ Item {
             })
         } else {
             insertIndex = existingIndex
-            pageModel.setProperty(existingIndex, "title", requestedTitle)
+            pageModel.setProperty(existingIndex, "title", actualTitle)
         }
         refreshTreeDerivedState()
 
@@ -1077,7 +1079,7 @@ Item {
                 setSingleSelectionAtIndex(createdIndex)
                 pageList.currentIndex = createdIndex
             }
-            pageSelected(id, requestedTitle)
+            pageSelected(id, actualTitle)
         }
         return id
     }

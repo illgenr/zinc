@@ -19,6 +19,7 @@ struct InlineAttrs {
     int fontPointSize = 0;
     QColor color;
     bool hasColor = false;
+    QString href;
     bool bold = false;
     bool italic = false;
     bool underline = false;
@@ -26,8 +27,8 @@ struct InlineAttrs {
 
     bool operator==(const InlineAttrs& o) const {
         return fontFamily == o.fontFamily && fontPointSize == o.fontPointSize && hasColor == o.hasColor &&
-               (!hasColor || color == o.color) && bold == o.bold && italic == o.italic && underline == o.underline &&
-               strike == o.strike;
+               (!hasColor || color == o.color) && href == o.href && bold == o.bold && italic == o.italic &&
+               underline == o.underline && strike == o.strike;
     }
 };
 
@@ -49,6 +50,7 @@ InlineAttrs attrsFromVariantMap(const QVariantMap& m) {
             a.hasColor = true;
         }
     }
+    a.href = m.value(QStringLiteral("href")).toString();
     a.bold = m.value(QStringLiteral("bold")).toBool();
     a.italic = m.value(QStringLiteral("italic")).toBool();
     a.underline = m.value(QStringLiteral("underline")).toBool();
@@ -77,10 +79,14 @@ QTextCharFormat toFormat(const InlineAttrs& a) {
     QTextCharFormat f;
     if (!a.fontFamily.isEmpty()) f.setFontFamilies({a.fontFamily});
     if (a.fontPointSize > 0) f.setFontPointSize(a.fontPointSize);
-    if (a.hasColor) f.setForeground(a.color);
+    if (a.hasColor) {
+        f.setForeground(a.color);
+    } else if (!a.href.isEmpty()) {
+        f.setForeground(QColor(QStringLiteral("#2f6fed")));
+    }
     if (a.bold) f.setFontWeight(QFont::Bold);
     if (a.italic) f.setFontItalic(true);
-    if (a.underline) f.setFontUnderline(true);
+    if (a.underline || !a.href.isEmpty()) f.setFontUnderline(true);
     if (a.strike) f.setFontStrikeOut(true);
     return f;
 }

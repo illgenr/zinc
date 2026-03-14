@@ -24,6 +24,16 @@ public:
 
     Q_INVOKABLE QVariantMap parse(const QString& markup) const;
     Q_INVOKABLE QString serialize(const QString& text, const QVariantList& runs) const;
+    Q_INVOKABLE QVariantMap linkAt(const QVariantList& runs, int pos) const;
+    Q_INVOKABLE QVariantMap insertLink(const QString& text,
+                                       const QVariantList& runs,
+                                       int start,
+                                       int end,
+                                       const QString& label,
+                                       const QString& href) const;
+    Q_INVOKABLE QVariantMap replaceLinkWithMarkdown(const QString& text,
+                                                    const QVariantList& runs,
+                                                    int pos) const;
 
     // Keeps run positions in sync with edits to plain text.
     // Expects a single contiguous edit, which matches typical TextEdit mutations.

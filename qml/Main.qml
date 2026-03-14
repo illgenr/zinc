@@ -598,7 +598,9 @@ ApplicationWindow {
                         initialTitle: title
                     })
                     if (!newId || newId === "") return
-                    mobileBlockEditor.setLinkAtIndex(blockIndex, newId, title)
+                    const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+                    const actualTitle = created && created.title ? created.title : title
+                    mobileBlockEditor.setLinkAtIndex(blockIndex, newId, actualTitle)
                     if (GeneralPreferences.jumpToNewPageOnCreate) {
                         pageTree.selectPage(newId)
                     }
@@ -611,8 +613,10 @@ ApplicationWindow {
                         initialTitle: title
                     })
                     if (!newId || newId === "") return
+                    const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+                    const actualTitle = created && created.title ? created.title : title
                     if (mobileBlockEditor && mobileBlockEditor.insertPageLinkAt) {
-                        mobileBlockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, title)
+                        mobileBlockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
                     }
                     if (GeneralPreferences.jumpToNewPageOnCreate) {
                         pageTree.selectPage(newId)
@@ -930,7 +934,9 @@ ApplicationWindow {
                                 initialTitle: title
                             })
                             if (!newId || newId === "") return
-                            blockEditor.setLinkAtIndex(blockIndex, newId, title)
+                            const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+                            const actualTitle = created && created.title ? created.title : title
+                            blockEditor.setLinkAtIndex(blockIndex, newId, actualTitle)
                             if (GeneralPreferences.jumpToNewPageOnCreate) {
                                 pageTree.selectPage(newId)
                             }
@@ -943,8 +949,10 @@ ApplicationWindow {
                                 initialTitle: title
                             })
                             if (!newId || newId === "") return
+                            const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+                            const actualTitle = created && created.title ? created.title : title
                             if (blockEditor && blockEditor.insertPageLinkAt) {
-                                blockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, title)
+                                blockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
                             }
                             if (GeneralPreferences.jumpToNewPageOnCreate) {
                                 pageTree.selectPage(newId)

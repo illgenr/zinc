@@ -864,6 +864,34 @@ QString unique_imported_page_title(const QString& desired, const QSet<QString>& 
     }
 }
 
+QString unique_sibling_page_title(QSqlDatabase& db,
+                                  const QString& desired,
+                                  const QString& parentId,
+                                  const QString& notebookId) {
+    const auto base = normalize_title(desired);
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral("SELECT title FROM pages WHERE notebook_id = ? AND parent_id = ?"));
+    query.addBindValue(notebookId);
+    query.addBindValue(normalize_parent_id(parentId));
+    if (!query.exec()) {
+        return base;
+    }
+
+    QSet<QString> siblingTitles;
+    while (query.next()) {
+        siblingTitles.insert(query.value(0).toString());
+    }
+    if (!siblingTitles.contains(base)) {
+        return base;
+    }
+    for (int i = 1;; ++i) {
+        const auto candidate = QStringLiteral("%1 (%2)").arg(base).arg(i);
+        if (!siblingTitles.contains(candidate)) {
+            return candidate;
+        }
+    }
+}
+
 bool is_probably_binary_payload(const QByteArray& bytes) {
     if (bytes.isEmpty()) return false;
 
@@ -2401,6 +2429,7 @@ QString DataStore::createPage(const QString& title,
         notebookId.isEmpty()
             ? (parentId.isEmpty() ? ensureDefaultNotebook() : QStringLiteral(""))
             : notebookId;
+    const auto resolvedTitle = unique_sibling_page_title(m_db, title, parentId, resolvedNotebookId);
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
@@ -2412,7 +2441,7 @@ QString DataStore::createPage(const QString& title,
     )SQL");
     query.addBindValue(pageId);
     query.addBindValue(resolvedNotebookId);
-    query.addBindValue(normalize_title(title));
+    query.addBindValue(resolvedTitle);
     query.addBindValue(normalize_parent_id(parentId));
     query.addBindValue(QStringLiteral(""));
     query.addBindValue(std::max(depth, 0));

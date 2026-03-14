@@ -22,6 +22,7 @@ Item {
     readonly property bool showRendered: root.editor && root.editor.renderBlocksWhenNotFocused && !textEdit.activeFocus
     property var inlineRuns: []
     property var typingAttrs: ({})
+    property string currentLinkHref: ""
 
     property string _lastAppliedMarkup: ""
     property string _lastPlainText: ""
@@ -46,6 +47,55 @@ Item {
         root._lastPlainText = plain
         if (textEdit.text !== plain) textEdit.text = plain
         root._syncingFromModel = false
+    }
+
+    function linkInfoAt(pos) {
+        return InlineRichText.linkAt(root.inlineRuns || [], pos)
+    }
+
+    function isExternalHttpLink(link) {
+        return link && (link.indexOf("http://") === 0 || link.indexOf("https://") === 0)
+    }
+
+    function activateLink(link) {
+        if (!root.editor || !link || !link.href) return false
+        if (link.href.indexOf("zinc://page/") === 0) {
+            root.editor.navigateToPage(link.href.substring("zinc://page/".length))
+            return true
+        }
+        if (isExternalHttpLink(link.href) && "externalLinkRequested" in root.editor) {
+            root.editor.externalLinkRequested(link.href)
+            return true
+        }
+        return false
+    }
+
+    function applyEditorState(result) {
+        if (!result || !("text" in result)) return false
+        const nextText = result.text || ""
+        const nextRuns = result.runs || []
+        root._syncingFromModel = true
+        textEdit.text = nextText
+        root.inlineRuns = nextRuns
+        root._lastPlainText = nextText
+        const markup = InlineRichText.serialize(nextText, nextRuns)
+        root._lastAppliedMarkup = markup
+        root._syncingFromModel = false
+        root.contentEdited(markup)
+        Qt.callLater(() => {
+            textEdit.forceActiveFocus()
+            if ("selectionStart" in result && "selectionEnd" in result) {
+                textEdit.select(result.selectionStart, result.selectionEnd)
+            }
+            if ("cursorPosition" in result) {
+                textEdit.cursorPosition = result.cursorPosition
+            }
+        })
+        return true
+    }
+
+    function editLinkAt(pos) {
+        return applyEditorState(InlineRichText.replaceLinkWithMarkdown(textEdit.text || "", root.inlineRuns || [], pos))
     }
 
     onContentChanged: _syncFromMarkup()
@@ -96,10 +146,6 @@ Item {
                 y: Math.max(0, Math.min(root.height - implicitHeight, renderedMouse.hoveredPoint.y + 18))
             }
 
-            function isExternalHttpLink(link) {
-                return link && (link.indexOf("http://") === 0 || link.indexOf("https://") === 0)
-            }
-
             function updateHover(mouse) {
                 const link = rendered.linkAt(mouse.x, mouse.y) || ""
                 const localPoint = rendered.mapToItem(root, mouse.x, mouse.y)
@@ -127,7 +173,7 @@ Item {
                         root.editor.navigateToPage(link.substring("zinc://page/".length))
                         return
                     }
-                    if (isExternalHttpLink(link) && "externalLinkRequested" in root.editor) {
+                    if (root.isExternalHttpLink(link) && "externalLinkRequested" in root.editor) {
                         root.editor.externalLinkRequested(link)
                         return
                     }
@@ -165,6 +211,21 @@ Item {
         InlineRichTextHighlighter {
             document: textEdit.textDocument
             runs: root.inlineRuns
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: function(eventPoint) {
+                const pos = textEdit.positionAt(eventPoint.position.x, eventPoint.position.y)
+                const link = root.linkInfoAt(pos)
+                if (!link || !link.href || link.href === "") return
+                textEdit.forceActiveFocus()
+                textEdit.cursorPosition = Math.max(link.start || 0, Math.min(pos, link.end || pos))
+                root.currentLinkHref = link.href || ""
+                linkContextMenu.x = eventPoint.position.x
+                linkContextMenu.y = eventPoint.position.y
+                linkContextMenu.open()
+            }
         }
         
         // Placeholder
@@ -216,6 +277,10 @@ Item {
         }
         
         Keys.onReturnPressed: function(event) {
+            if (event.modifiers & Qt.ControlModifier) {
+                event.accepted = root.activateLink(root.linkInfoAt(cursorPosition))
+                return
+            }
             if (event.modifiers & Qt.ShiftModifier) {
                 // Shift+Enter: insert newline
                 event.accepted = false
@@ -228,6 +293,15 @@ Item {
         Keys.onPressed: function(event) {
             if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
                 // Handled via Keys.onShortcutOverride to avoid duplicate handling.
+                return
+            }
+            if ((event.modifiers & Qt.ControlModifier) &&
+                (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                event.accepted = root.activateLink(root.linkInfoAt(cursorPosition))
+                return
+            }
+            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_E) {
+                event.accepted = root.editLinkAt(cursorPosition)
                 return
             }
             if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
@@ -278,6 +352,22 @@ Item {
     property int taskMarkerStartPos: -1
     property int taskMarkerKeystrokes: 0
     property bool taskMarkerConverting: false
+
+    Menu {
+        id: linkContextMenu
+
+        MenuItem {
+            text: "Follow link"
+            enabled: root.currentLinkHref !== ""
+            onTriggered: root.activateLink({ href: root.currentLinkHref })
+        }
+
+        MenuItem {
+            text: "Edit link"
+            enabled: root.currentLinkHref !== ""
+            onTriggered: root.editLinkAt(textEdit.cursorPosition)
+        }
+    }
 
     function maybeConvertTaskMarker() {
         if (taskMarkerConverting) return

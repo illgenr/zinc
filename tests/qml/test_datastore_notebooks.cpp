@@ -213,6 +213,32 @@ TEST_CASE("DataStore: createPage inserts a page incrementally", "[qml][datastore
     REQUIRE(pagesSpy.count() == 1);
 }
 
+TEST_CASE("DataStore: createPage allows duplicate child titles under different parents and suffixes siblings",
+          "[qml][datastore][notebooks][links]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto notebookId = store.createNotebook(QStringLiteral("Work"));
+    REQUIRE_FALSE(notebookId.isEmpty());
+
+    const auto parentA = store.createPage(QStringLiteral("Parent A"), QStringLiteral(""), notebookId, 1, 0);
+    const auto parentB = store.createPage(QStringLiteral("Parent B"), QStringLiteral(""), notebookId, 1, 1);
+    REQUIRE_FALSE(parentA.isEmpty());
+    REQUIRE_FALSE(parentB.isEmpty());
+
+    const auto childA1 = store.createPage(QStringLiteral("Child"), parentA, notebookId, 2, 2);
+    const auto childB1 = store.createPage(QStringLiteral("Child"), parentB, notebookId, 2, 3);
+    const auto childA2 = store.createPage(QStringLiteral("Child"), parentA, notebookId, 2, 4);
+    REQUIRE_FALSE(childA1.isEmpty());
+    REQUIRE_FALSE(childB1.isEmpty());
+    REQUIRE_FALSE(childA2.isEmpty());
+
+    REQUIRE(store.getPage(childA1).value(QStringLiteral("title")).toString() == QStringLiteral("Child"));
+    REQUIRE(store.getPage(childB1).value(QStringLiteral("title")).toString() == QStringLiteral("Child"));
+    REQUIRE(store.getPage(childA2).value(QStringLiteral("title")).toString() == QStringLiteral("Child (1)"));
+}
+
 TEST_CASE("DataStore: renamePage updates only the target page title", "[qml][datastore][notebooks]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());

@@ -26,6 +26,10 @@ QVariantMap formatFontFamily(const QString& family) {
     return m;
 }
 
+QString hrefFrom(const QVariantMap& run) {
+    return run.value(QStringLiteral("attrs")).toMap().value(QStringLiteral("href")).toString();
+}
+
 } // namespace
 
 TEST_CASE("InlineRichText: parse strips supported tags and returns runs", "[qml][formatting]") {
@@ -106,4 +110,68 @@ TEST_CASE("InlineRichText: applyFormat updates typing attrs without selection", 
 
     const auto typing = out.value(QStringLiteral("typingAttrs")).toMap();
     REQUIRE(typing.value(QStringLiteral("fontFamily")).toString() == QStringLiteral("DejaVu Sans"));
+}
+
+TEST_CASE("InlineRichText: serialize and parse preserve anchor href runs", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+
+    QVariantMap attrs;
+    attrs.insert(QStringLiteral("href"), QStringLiteral("zinc://page/page-1"));
+
+    QVariantMap run;
+    run.insert(QStringLiteral("start"), 0);
+    run.insert(QStringLiteral("end"), 5);
+    run.insert(QStringLiteral("attrs"), attrs);
+
+    QVariantList runs;
+    runs.append(run);
+
+    const auto markup = rt.serialize(QStringLiteral("Child"), runs);
+    REQUIRE(markup.contains(QStringLiteral("<a href='zinc://page/page-1'>")));
+
+    const auto parsed = rt.parse(markup);
+    REQUIRE(textFrom(parsed) == QStringLiteral("Child"));
+
+    const auto parsedRuns = runsFrom(parsed);
+    REQUIRE(parsedRuns.size() == 1);
+    REQUIRE(hrefFrom(parsedRuns[0].toMap()) == QStringLiteral("zinc://page/page-1"));
+}
+
+TEST_CASE("InlineRichText: insertLink returns label text with href run", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+
+    const auto out = rt.insertLink(QStringLiteral("Parent "), QVariantList{}, 7, 7,
+                                   QStringLiteral("Child"), QStringLiteral("zinc://page/page-2"));
+
+    REQUIRE(out.value(QStringLiteral("text")).toString() == QStringLiteral("Parent Child"));
+
+    const auto runs = out.value(QStringLiteral("runs")).toList();
+    REQUIRE(runs.size() >= 2);
+
+    bool foundLink = false;
+    for (const auto& entry : runs) {
+        const auto run = entry.toMap();
+        if (hrefFrom(run) == QStringLiteral("zinc://page/page-2")) {
+            REQUIRE(run.value(QStringLiteral("start")).toInt() == 7);
+            REQUIRE(run.value(QStringLiteral("end")).toInt() == 12);
+            foundLink = true;
+        }
+    }
+    REQUIRE(foundLink);
+}
+
+TEST_CASE("InlineRichText: replaceLinkWithMarkdown expands a live link back to markdown", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+
+    const auto linked = rt.insertLink(QStringLiteral("Parent "), QVariantList{}, 7, 7,
+                                      QStringLiteral("Child"), QStringLiteral("zinc://page/page-3"));
+    const auto out = rt.replaceLinkWithMarkdown(linked.value(QStringLiteral("text")).toString(),
+                                                linked.value(QStringLiteral("runs")).toList(),
+                                                9);
+
+    REQUIRE(out.value(QStringLiteral("text")).toString() ==
+            QStringLiteral("Parent [Child](zinc://page/page-3)"));
+
+    const auto link = rt.linkAt(out.value(QStringLiteral("runs")).toList(), 10);
+    REQUIRE(link.value(QStringLiteral("href")).toString().isEmpty());
 }

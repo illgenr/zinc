@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <optional>
 
 namespace zinc::ui {
 namespace {
@@ -15,6 +16,7 @@ struct InlineAttrs {
     int fontPointSize = 0;
     QColor color;
     bool hasColor = false;
+    QString href;
     bool bold = false;
     bool italic = false;
     bool underline = false;
@@ -22,8 +24,8 @@ struct InlineAttrs {
 
     bool operator==(const InlineAttrs& o) const {
         return fontFamily == o.fontFamily && fontPointSize == o.fontPointSize && hasColor == o.hasColor &&
-               (!hasColor || color == o.color) && bold == o.bold && italic == o.italic && underline == o.underline &&
-               strike == o.strike;
+               (!hasColor || color == o.color) && href == o.href && bold == o.bold && italic == o.italic &&
+               underline == o.underline && strike == o.strike;
     }
 };
 
@@ -45,6 +47,7 @@ InlineAttrs attrsFromVariantMap(const QVariantMap& m) {
             a.hasColor = true;
         }
     }
+    a.href = m.value(QStringLiteral("href")).toString();
     a.bold = m.value(QStringLiteral("bold")).toBool();
     a.italic = m.value(QStringLiteral("italic")).toBool();
     a.underline = m.value(QStringLiteral("underline")).toBool();
@@ -62,6 +65,9 @@ QVariantMap attrsToVariantMap(const InlineAttrs& a) {
     }
     if (a.hasColor) {
         m.insert(QStringLiteral("color"), a.color.name(QColor::HexRgb));
+    }
+    if (!a.href.isEmpty()) {
+        m.insert(QStringLiteral("href"), a.href);
     }
     if (a.bold) {
         m.insert(QStringLiteral("bold"), true);
@@ -293,11 +299,41 @@ InlineAttrs mergeAttrs(const InlineAttrs& base, const InlineAttrs& overlay) {
         out.color = overlay.color;
         out.hasColor = true;
     }
+    if (!overlay.href.isEmpty()) out.href = overlay.href;
     out.bold = base.bold || overlay.bold;
     out.italic = base.italic || overlay.italic;
     out.underline = base.underline || overlay.underline;
     out.strike = base.strike || overlay.strike;
     return out;
+}
+
+QString html_escape_attr(const QString& value) {
+    QString out = value;
+    out.replace('&', QStringLiteral("&amp;"));
+    out.replace('"', QStringLiteral("&quot;"));
+    out.replace('\'', QStringLiteral("&#39;"));
+    out.replace('<', QStringLiteral("&lt;"));
+    out.replace('>', QStringLiteral("&gt;"));
+    return out;
+}
+
+std::optional<Run> link_run_at(const std::vector<Run>& runs, int pos) {
+    const auto find_at = [&](int probe) -> std::optional<Run> {
+        for (const auto& run : runs) {
+            if (run.start <= probe && probe < run.end && !run.attrs.href.isEmpty()) {
+                return run;
+            }
+        }
+        return std::nullopt;
+    };
+
+    if (const auto exact = find_at(std::max(0, pos)); exact.has_value()) {
+        return exact;
+    }
+    if (pos > 0) {
+        return find_at(pos - 1);
+    }
+    return std::nullopt;
 }
 
 struct TagState {
@@ -427,6 +463,25 @@ QVariantMap InlineRichText::parse(const QString& markup) const {
             }
             consume();
             continue;
+        } else if (tagLower.startsWith(QStringLiteral("<a")) && tagLower.contains(QStringLiteral("href="))) {
+            const auto hrefAttrRe = QRegularExpression(QStringLiteral(R"(href\s*=\s*(['"])(.*?)\1)"),
+                                                       QRegularExpression::CaseInsensitiveOption);
+            const auto m = hrefAttrRe.match(tag);
+            if (m.hasMatch()) {
+                InlineAttrs overlay;
+                overlay.href = m.captured(2);
+                stack.push_back(TagState{overlay, current});
+                current = mergeAttrs(current, overlay);
+                consume();
+                continue;
+            }
+        } else if (tagLower == QStringLiteral("</a>")) {
+            if (!stack.empty()) {
+                current = stack.back().prev;
+                stack.pop_back();
+            }
+            consume();
+            continue;
         } else if (tagLower == QStringLiteral("<s>") || tagLower == QStringLiteral("<del>") ||
                    tagLower == QStringLiteral("<strike>")) {
             InlineAttrs overlay;
@@ -508,6 +563,11 @@ QString InlineRichText::serialize(const QString& text, const QVariantList& runsV
         const QString segment = text.mid(r.start, r.end - r.start);
         const auto style = styleStringFor(r.attrs);
 
+        if (!r.attrs.href.isEmpty()) {
+            out.append(QStringLiteral("<a href='"));
+            out.append(html_escape_attr(r.attrs.href));
+            out.append(QStringLiteral("'>"));
+        }
         if (r.attrs.bold) out.append(QStringLiteral("<b>"));
         if (r.attrs.italic) out.append(QStringLiteral("<i>"));
         if (r.attrs.underline) out.append(QStringLiteral("<u>"));
@@ -528,8 +588,85 @@ QString InlineRichText::serialize(const QString& text, const QVariantList& runsV
         if (r.attrs.underline) out.append(QStringLiteral("</u>"));
         if (r.attrs.italic) out.append(QStringLiteral("</i>"));
         if (r.attrs.bold) out.append(QStringLiteral("</b>"));
+        if (!r.attrs.href.isEmpty()) out.append(QStringLiteral("</a>"));
     }
 
+    return out;
+}
+
+QVariantMap InlineRichText::linkAt(const QVariantList& runsVar, int pos) const {
+    const auto runs = runsFromVariantList(runsVar);
+    const auto link = link_run_at(runs, pos);
+
+    QVariantMap out;
+    if (!link.has_value()) {
+        out.insert(QStringLiteral("start"), -1);
+        out.insert(QStringLiteral("end"), -1);
+        out.insert(QStringLiteral("href"), QStringLiteral(""));
+        return out;
+    }
+
+    out.insert(QStringLiteral("start"), link->start);
+    out.insert(QStringLiteral("end"), link->end);
+    out.insert(QStringLiteral("href"), link->attrs.href);
+    out.insert(QStringLiteral("attrs"), attrsToVariantMap(link->attrs));
+    return out;
+}
+
+QVariantMap InlineRichText::insertLink(const QString& text,
+                                       const QVariantList& runsVar,
+                                       int start,
+                                       int end,
+                                       const QString& label,
+                                       const QString& href) const {
+    const int a = std::max(0, std::min(start, end));
+    const int b = std::max(0, std::max(start, end));
+    const auto safeLabel = label.isEmpty() ? QStringLiteral("Untitled") : label;
+    const auto nextText = text.left(a) + safeLabel + text.mid(b);
+
+    InlineAttrs linkAttrs;
+    linkAttrs.href = href;
+
+    auto runs = normalizeRuns(runsFromVariantList(runsVar), text.size());
+    runs = applyDelta(std::move(runs), a, b - a, safeLabel.size(), linkAttrs, nextText.size());
+
+    QVariantMap out;
+    out.insert(QStringLiteral("text"), nextText);
+    out.insert(QStringLiteral("runs"), runsToVariantList(runs));
+    out.insert(QStringLiteral("selectionStart"), a + safeLabel.size());
+    out.insert(QStringLiteral("selectionEnd"), a + safeLabel.size());
+    out.insert(QStringLiteral("cursorPosition"), a + safeLabel.size());
+    return out;
+}
+
+QVariantMap InlineRichText::replaceLinkWithMarkdown(const QString& text,
+                                                    const QVariantList& runsVar,
+                                                    int pos) const {
+    const auto runs = normalizeRuns(runsFromVariantList(runsVar), text.size());
+    const auto link = link_run_at(runs, pos);
+
+    QVariantMap out;
+    if (!link.has_value()) {
+        out.insert(QStringLiteral("text"), text);
+        out.insert(QStringLiteral("runs"), runsVar);
+        out.insert(QStringLiteral("selectionStart"), pos);
+        out.insert(QStringLiteral("selectionEnd"), pos);
+        out.insert(QStringLiteral("cursorPosition"), pos);
+        return out;
+    }
+
+    const auto label = text.mid(link->start, link->end - link->start);
+    const auto markdown = QStringLiteral("[%1](%2)").arg(label, link->attrs.href);
+    const auto nextText = text.left(link->start) + markdown + text.mid(link->end);
+
+    InlineAttrs plainAttrs;
+    auto nextRuns = applyDelta(runs, link->start, link->end - link->start, markdown.size(), plainAttrs, nextText.size());
+
+    out.insert(QStringLiteral("text"), nextText);
+    out.insert(QStringLiteral("runs"), runsToVariantList(nextRuns));
+    out.insert(QStringLiteral("selectionStart"), link->start);
+    out.insert(QStringLiteral("selectionEnd"), link->start + markdown.size());
+    out.insert(QStringLiteral("cursorPosition"), link->start + markdown.size());
     return out;
 }
 

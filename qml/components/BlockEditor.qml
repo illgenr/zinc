@@ -224,10 +224,39 @@ FocusScope {
     }
 
     function insertPageLinkAt(blockIndex, start, end, pageId, pageTitle) {
-        const label = (pageTitle || "Untitled").replace(/]/g, "\\]")
         const href = "zinc://page/" + (pageId || "")
-        const md = "[" + label + "](" + href + ")"
-        replaceBlockContentRange(blockIndex, start, end, md)
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return
+        const item = blockRepeater.itemAt(blockIndex)
+        const tc = item && item.textControl ? item.textControl : null
+        const row = blockModel.get(blockIndex)
+        const modelText = row && ("content" in row) ? (row.content || "") : ""
+        const current = tc && ("text" in tc) ? (tc.text || "") : modelText
+        const next = InlineRichText.insertLink(current,
+                                               item && item.inlineRuns ? (item.inlineRuns || []) : [],
+                                               start,
+                                               end,
+                                               pageTitle || "Untitled",
+                                               href)
+        const nextText = next && ("text" in next) ? (next.text || "") : (pageTitle || "Untitled")
+        const nextRuns = next && ("runs" in next) ? (next.runs || []) : []
+        const markup = InlineRichText.serialize(nextText, nextRuns)
+
+        blockModel.beginUndoMacro("Insert")
+        blockModel.setProperty(blockIndex, "content", markup)
+        blockModel.endUndoMacro()
+        scheduleAutosave()
+
+        if (tc && ("text" in tc) && tc.text !== nextText) tc.text = nextText
+        if (tc) {
+            Qt.callLater(() => {
+                tc.forceActiveFocus()
+                if ("cursorPosition" in tc) {
+                    tc.cursorPosition = Math.max(0,
+                                                 Math.min(next.cursorPosition === undefined ? nextText.length : next.cursorPosition,
+                                                          (tc.text || "").length))
+                }
+            })
+        }
     }
 
     readonly property bool hasCrossBlockSelection: selectionAnchorBlockIndex >= 0 &&
@@ -2076,6 +2105,7 @@ FocusScope {
         parent: root
         z: 20000
         availablePages: root.availablePages || []
+        parentPageId: root.pageId || ""
 
         property int _blockIndex: -1
         property int _replaceStart: -1
@@ -2181,9 +2211,15 @@ FocusScope {
     function setLinkAtIndex(blockIndex, pageId, pageTitle) {
         if (blockIndex < 0 || blockIndex >= blockModel.count) return
         blockModel.setProperty(blockIndex, "blockType", "paragraph")
-        const label = (pageTitle || "Untitled").replace(/]/g, "\\]")
         const href = "zinc://page/" + (pageId || "")
-        blockModel.setProperty(blockIndex, "content", "[" + label + "](" + href + ")")
+        blockModel.setProperty(blockIndex,
+                               "content",
+                               InlineRichText.serialize(pageTitle || "Untitled",
+                                                        [{
+                                                            start: 0,
+                                                            end: (pageTitle || "Untitled").length,
+                                                            attrs: { href: href }
+                                                        }]))
         scheduleAutosave()
     }
     

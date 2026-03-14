@@ -8,6 +8,7 @@ Popup {
 
     property var availablePages: []
     property string queryText: ""
+    property string parentPageId: ""
 
     signal pageSelected(string pageId, string pageTitle)
     signal createPageRequested(string title)
@@ -37,6 +38,13 @@ Popup {
 
     function acceptCurrent() {
         const q = (queryText || "").trim()
+        const exactMatch = matches.length > 0 &&
+            ((matches[currentIndex] && (matches[currentIndex].title || "").trim().toLowerCase()) === q.toLowerCase())
+        if (q !== "" && exactMatch) {
+            createPageRequested(q)
+            close()
+            return
+        }
         if (matches.length > 0) {
             const m = matches[currentIndex]
             if (m && m.pageId) {
