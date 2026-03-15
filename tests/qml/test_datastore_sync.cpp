@@ -540,6 +540,79 @@ TEST_CASE("DataStore: applyDeletedPageUpdates removes pages", "[qml][datastore]"
     REQUIRE(deletedPagePresent(peer, "del3"));
 }
 
+TEST_CASE("DataStore: applyDeletedPageUpdates keeps newer local page edits", "[qml][datastore]") {
+    QSettings settings;
+    settings.remove(QStringLiteral("sync/deleted_pages_retention"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantList pages;
+    pages.append(makePage("keep_local", QStringLiteral("Page"),
+                          QStringLiteral("2026-01-11 00:00:10.000"),
+                          QStringLiteral("Older body")));
+    store.applyPageUpdates(pages);
+
+    store.savePageContentMarkdown(QStringLiteral("keep_local"), QStringLiteral("Newer local body"));
+    const auto localUpdatedAt = updatedAtForPage(store, QStringLiteral("keep_local"));
+    REQUIRE_FALSE(localUpdatedAt.isEmpty());
+
+    QVariantList deletedPages;
+    QVariantMap deleted;
+    deleted.insert(QStringLiteral("pageId"), QStringLiteral("keep_local"));
+    deleted.insert(QStringLiteral("deletedAt"), QStringLiteral("2026-01-11 00:00:20.000"));
+    deletedPages.append(deleted);
+
+    REQUIRE(localUpdatedAt > QStringLiteral("2026-01-11 00:00:20.000"));
+
+    store.applyDeletedPageUpdates(deletedPages);
+
+    REQUIRE(titleForPage(store, QStringLiteral("keep_local")) == QStringLiteral("Page"));
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("keep_local")) == QStringLiteral("Newer local body"));
+    REQUIRE_FALSE(deletedPagePresent(store, QStringLiteral("keep_local")));
+}
+
+TEST_CASE("DataStore: applyDeletedPageUpdates keeps subtree when descendant has newer local edit", "[qml][datastore]") {
+    QSettings settings;
+    settings.remove(QStringLiteral("sync/deleted_pages_retention"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantList pages;
+    QVariantMap parent = makePage("parent_keep", QStringLiteral("Parent"),
+                                  QStringLiteral("2026-01-11 00:00:10.000"),
+                                  QStringLiteral("Parent body"));
+    parent.insert(QStringLiteral("parentId"), QString());
+    pages.append(parent);
+
+    QVariantMap child = makePage("child_keep", QStringLiteral("Child"),
+                                 QStringLiteral("2026-01-11 00:00:10.000"),
+                                 QStringLiteral("Child body"));
+    child.insert(QStringLiteral("parentId"), QStringLiteral("parent_keep"));
+    child.insert(QStringLiteral("depth"), 1);
+    pages.append(child);
+    store.applyPageUpdates(pages);
+
+    store.savePageContentMarkdown(QStringLiteral("child_keep"), QStringLiteral("Child newer local body"));
+
+    QVariantList deletedPages;
+    QVariantMap deleted;
+    deleted.insert(QStringLiteral("pageId"), QStringLiteral("parent_keep"));
+    deleted.insert(QStringLiteral("deletedAt"), QStringLiteral("2026-01-11 00:00:20.000"));
+    deletedPages.append(deleted);
+
+    store.applyDeletedPageUpdates(deletedPages);
+
+    REQUIRE(titleForPage(store, QStringLiteral("parent_keep")) == QStringLiteral("Parent"));
+    REQUIRE(titleForPage(store, QStringLiteral("child_keep")) == QStringLiteral("Child"));
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("child_keep")) == QStringLiteral("Child newer local body"));
+    REQUIRE_FALSE(deletedPagePresent(store, QStringLiteral("parent_keep")));
+    REQUIRE_FALSE(deletedPagePresent(store, QStringLiteral("child_keep")));
+}
+
 TEST_CASE("DataStore: migration populates contentMarkdown from legacy blocks", "[qml][datastore]") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());

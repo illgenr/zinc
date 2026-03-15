@@ -170,6 +170,61 @@ TEST_CASE("SyncManager: pairing-only bootstrap does not auto-connect until appro
     REQUIRE(a.connectedPeerCount() == 1);
 }
 
+TEST_CASE("SyncManager: approving during approval callback emits peerConnected asynchronously", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    auto keysA = zinc::crypto::generate_keypair();
+    auto keysB = zinc::crypto::generate_keypair();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+
+    a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(keysB, workspaceName, QStringLiteral("Device B"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool inApprovalHandler = false;
+    bool peerConnectedDuringApproval = false;
+    bool connectedAfterApproval = false;
+    zinc::Uuid requestedPeer{};
+
+    QObject::connect(&b, &zinc::network::SyncManager::peerApprovalRequired,
+                     &b, [&](const zinc::Uuid& deviceId,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         inApprovalHandler = true;
+                         requestedPeer = deviceId;
+                         b.approvePeer(deviceId, true);
+                         inApprovalHandler = false;
+                     });
+
+    QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
+                     &b, [&](const zinc::Uuid& deviceId) {
+                         if (deviceId != requestedPeer) {
+                             return;
+                         }
+                         if (inApprovalHandler) {
+                             peerConnectedDuringApproval = true;
+                         }
+                         connectedAfterApproval = true;
+                     });
+
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+
+    REQUIRE(spinUntil([&]() { return connectedAfterApproval; }, 5000));
+    REQUIRE_FALSE(peerConnectedDuringApproval);
+    REQUIRE(b.connectedPeerCount() == 1);
+}
+
 TEST_CASE("SyncManager: untrusted same-workspace pairing request requires remote confirmation", "[qml][sync]") {
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");

@@ -13,7 +13,8 @@ Dialog {
     title: "Pair Device"
     anchors.centerIn: parent
     modal: true
-    standardButtons: Dialog.Cancel
+    closePolicy: Popup.NoAutoClose
+    standardButtons: Dialog.NoButton
 
     property bool isMobile: Qt.platform.os === "android" || parent.width < 600
     width: isMobile ? parent.width * 0.95 : Math.min(460, parent.width * 0.9)
@@ -26,7 +27,19 @@ Dialog {
     property string workspaceId: ""
     property string joinWorkspaceName: ""
     property string deviceName: "Zinc Device"
+    property string pairingWorkspaceName: ""
+    property string workspaceProposalName: ""
+    property string peerWorkspaceProposalName: ""
+    property string peerDeviceName: ""
+    property string initialWorkspaceSuggestion: ""
+    property string previousWorkspaceName: ""
+    property string previousDeviceName: ""
+    property bool awaitingWorkspaceChoice: false
+    property bool previousSyncingState: false
+    property bool pairingSucceeded: false
+    property bool workspaceDecisionLocked: false
     property bool suppressOutgoingSnapshots: false
+    property var pairingConnectAttempts: ({})
     property SyncController externalSyncController: null
     readonly property SyncController activeSyncController: externalSyncController ? externalSyncController : internalSyncController
     property string pagesCursorAt: ""
@@ -39,6 +52,102 @@ Dialog {
     property string deletedNotebooksCursorId: ""
     property string attachmentsCursorAt: ""
     property string attachmentsCursorId: ""
+    property int maxSnapshotPayloadBytes: 512 * 1024
+
+    function logPairing(eventName, details) {
+        console.log("PAIRUI:", eventName, details ? JSON.stringify(details) : "")
+    }
+
+    function isPairingModeActive() {
+        return mode === "code_show" || mode === "code_enter" || mode === "passphrase"
+    }
+
+    function isLocalDecisionMaker() {
+        return mode === "code_show" || mode === "passphrase"
+    }
+
+    function hasWorkspaceConflict() {
+        const localValue = trimText(workspaceProposalName)
+        const peerValue = trimText(peerWorkspaceProposalName)
+        return localValue !== "" && peerValue !== "" && localValue !== peerValue
+    }
+
+    function allowPairingBootstrap() {
+        return root.visible &&
+               !pairingSucceeded &&
+               isPairingModeActive() &&
+               pairingWorkspaceName !== "" &&
+               activeSyncController &&
+               activeSyncController.workspaceId === pairingWorkspaceName
+    }
+
+    function maybeConnectPairingPeer(deviceId, host, port, workspaceName, source) {
+        if (!allowPairingBootstrap()) return
+        if (!activeSyncController || !activeSyncController.connectToPeer) return
+        if (!deviceId || deviceId === "") return
+        if (!host || host === "" || !port || port <= 0) return
+        if (trimText(workspaceName) === "" || trimText(workspaceName) !== pairingWorkspaceName) return
+        if (pairingConnectAttempts[deviceId]) return
+        pairingConnectAttempts[deviceId] = true
+        root.logPairing("maybeConnectPairingPeer", {
+                            deviceId: deviceId,
+                            host: host,
+                            port: port,
+                            workspaceName: workspaceName,
+                            source: source
+                        })
+        activeSyncController.connectToPeer(deviceId, host, port)
+    }
+
+    function chooseWorkspaceProposal(workspaceName) {
+        const chosenWorkspace = trimText(workspaceName)
+        if (chosenWorkspace === "") return
+        workspaceProposalName = chosenWorkspace
+        workspaceDecisionLocked = true
+        awaitingWorkspaceChoice = false
+        statusOverride = "Applying workspace choice..."
+        root.logPairing("chooseWorkspaceProposal", {
+                            chosenWorkspace: chosenWorkspace,
+                            peerWorkspaceProposalName: peerWorkspaceProposalName,
+                            previousWorkspaceName: previousWorkspaceName
+                        })
+        sendLocalPagesSnapshot(true)
+        Qt.callLater(function() { root.finalizeWorkspaceSwitch() })
+    }
+
+    function evaluateWorkspaceChoice() {
+        if (!allowPairingBootstrap()) return
+        const localValue = trimText(workspaceProposalName)
+        const peerValue = trimText(peerWorkspaceProposalName)
+        root.logPairing("evaluateWorkspaceChoice", {
+                            localWorkspaceProposal: localValue,
+                            peerWorkspaceProposal: peerValue,
+                            workspaceDecisionLocked: workspaceDecisionLocked,
+                            peerCount: activeSyncController ? activeSyncController.peerCount : -1,
+                            localDecisionMaker: isLocalDecisionMaker()
+                        })
+        if (localValue === "") {
+            return
+        }
+        if (workspaceDecisionLocked) {
+            root.finalizeWorkspaceSwitch()
+            return
+        }
+        if (peerValue === "") {
+            return
+        }
+        if (localValue === peerValue) {
+            root.finalizeWorkspaceSwitch()
+            return
+        }
+        if (isLocalDecisionMaker()) {
+            awaitingWorkspaceChoice = true
+            statusOverride = "Choose which workspace to keep."
+            return
+        }
+        awaitingWorkspaceChoice = false
+        statusOverride = "Waiting for the other device to choose a workspace."
+    }
 
     PairingController {
         id: pairingController
@@ -63,14 +172,22 @@ Dialog {
         property var discovered: ({})
 
         function onPeerCountChanged() {
-            if (activeSyncController.peerCount > 0 &&
-                (mode === "code_show" || mode === "code_enter" || mode === "passphrase")) {
-                statusOverride = "Pairing complete!"
+            if (activeSyncController.peerCount > 0 && awaitingWorkspaceChoice) {
+                Qt.callLater(function() { root.openWorkspaceChooserIfNeeded() })
             }
         }
 
         function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
             if (!deviceId || deviceId === "") return
+            peerDeviceName = deviceName || peerDeviceName
+            root.logPairing("peerDiscovered", {
+                                deviceId: deviceId,
+                                deviceName: deviceName,
+                                workspaceId: workspaceId,
+                                host: host,
+                                port: port,
+                                pairingWorkspaceName: pairingWorkspaceName
+                            })
             discovered[deviceId] = {
                 deviceId: deviceId,
                 deviceName: deviceName,
@@ -79,42 +196,101 @@ Dialog {
                 host: host,
                 port: port
             }
+            root.maybeConnectPairingPeer(deviceId, host, port, workspaceId, "peerDiscovered")
         }
 
         function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
-            if (workspaceName && workspaceName !== "" &&
-                activeSyncController && activeSyncController.workspaceName === "" &&
-                activeSyncController.setWorkspaceName) {
+            peerDeviceName = deviceName || peerDeviceName
+            root.logPairing("peerHelloReceived", {
+                                deviceId: deviceId,
+                                deviceName: deviceName,
+                                workspaceName: workspaceName,
+                                host: host,
+                                port: port,
+                                pairingWorkspaceName: pairingWorkspaceName,
+                                workspaceProposalName: workspaceProposalName
+                            })
+            if (workspaceName && workspaceName !== "" && workspaceName !== pairingWorkspaceName) {
+                if (mode === "code_enter" || mode === "passphrase" || mode === "code_show") {
+                    joinWorkspaceName = workspaceName
+                }
+            } else if (workspaceName && workspaceName !== "" &&
+                       activeSyncController && activeSyncController.workspaceName === "" &&
+                       activeSyncController.setWorkspaceName) {
                 activeSyncController.setWorkspaceName(workspaceName)
                 if (mode === "code_enter" || mode === "passphrase") {
                     joinWorkspaceName = workspaceName
                 }
             }
+            root.maybeConnectPairingPeer(deviceId, host, port, workspaceName, "peerHelloReceived")
         }
 
-        function onPeerConnected(deviceId) {
-            if (DataStore && discovered[deviceId]) {
-                var d = discovered[deviceId]
-                if (d.workspaceName && d.workspaceName !== "") {
-                    DataStore.savePairedDevice(d.deviceId, d.deviceName || "Paired device", d.workspaceName)
-                    if (d.host && d.host !== "" && d.port && d.port > 0) {
-                        DataStore.updatePairedDeviceEndpoint(d.deviceId, d.host, d.port)
-                    }
+    function onPeerConnected(deviceId) {
+        if (!root.visible) return
+        root.logPairing("peerConnected", {
+                            deviceId: deviceId,
+                            mode: mode,
+                            awaitingWorkspaceChoice: awaitingWorkspaceChoice,
+                            workspaceProposalName: workspaceProposalName
+                        })
+        if (DataStore && discovered[deviceId]) {
+            var d = discovered[deviceId]
+            if (d.workspaceName && d.workspaceName !== "") {
+                DataStore.savePairedDevice(d.deviceId, d.deviceName || "Paired device", d.workspaceName)
+                if (d.host && d.host !== "" && d.port && d.port > 0) {
+                    DataStore.updatePairedDeviceEndpoint(d.deviceId, d.host, d.port)
                 }
             }
-
-            if (mode === "code_show" || mode === "code_enter" || mode === "passphrase") {
-                Qt.callLater(function() { root.close() })
-            }
-
-            pagesCursorAt = ""
-            pagesCursorId = ""
-            deletedPagesCursorAt = ""
-            deletedPagesCursorId = ""
-            attachmentsCursorAt = ""
-            attachmentsCursorId = ""
-            sendLocalPagesSnapshot(true)
         }
+
+        if (mode === "code_show" || mode === "code_enter" || mode === "passphrase") {
+            Qt.callLater(function() { root.evaluateWorkspaceChoice() })
+        }
+
+        pagesCursorAt = ""
+        pagesCursorId = ""
+        deletedPagesCursorAt = ""
+        deletedPagesCursorId = ""
+        attachmentsCursorAt = ""
+        attachmentsCursorId = ""
+        sendLocalPagesSnapshot(true)
+    }
+
+    function onPageSnapshotReceived(jsonPayload) {
+        if (!jsonPayload || jsonPayload === "") {
+            return
+        }
+        var payload
+        try {
+            payload = JSON.parse(jsonPayload)
+        } catch (e) {
+            return
+        }
+        const remoteProposal = root.trimText(payload.workspaceProposal || "")
+        const remoteDecisionLocked = payload.workspaceDecisionLocked === true
+        const remoteDeviceName = root.trimText(payload.deviceName || "")
+        root.logPairing("pageSnapshotReceived", {
+                            hasRemoteProposal: remoteProposal !== "",
+                            remoteProposal: remoteProposal,
+                            localProposal: workspaceProposalName,
+                            pairingWorkspaceName: pairingWorkspaceName,
+                            remoteDecisionLocked: remoteDecisionLocked,
+                            remoteDeviceName: remoteDeviceName
+                        })
+        if (remoteProposal === "") {
+            return
+        }
+        peerWorkspaceProposalName = remoteProposal
+        if (remoteDeviceName !== "") {
+            peerDeviceName = remoteDeviceName
+        }
+        if (remoteDecisionLocked) {
+            workspaceProposalName = remoteProposal
+            workspaceDecisionLocked = true
+            awaitingWorkspaceChoice = false
+        }
+        Qt.callLater(function() { root.evaluateWorkspaceChoice() })
+    }
 
         function onAttachmentSnapshotReceivedAttachments(attachments) {
             if (!attachments) return
@@ -145,12 +321,6 @@ Dialog {
         }
     }
 
-    onStatusMessageChanged: {
-        if (statusMessage === "Pairing complete!") {
-            Qt.callLater(function() { root.close() })
-        }
-    }
-
     Connections {
         target: DataStore
         enabled: root.visible
@@ -174,11 +344,26 @@ Dialog {
         }
     }
 
-    Timer {
-        id: outgoingSnapshotTimer
-        interval: 150
-        repeat: false
-        onTriggered: sendLocalPagesSnapshot(false)
+    Connections {
+        target: activeSyncController
+        enabled: root.visible
+
+        function onPeerApprovalRequired(deviceId, deviceName, host, port) {
+            root.logPairing("peerApprovalRequired", {
+                                deviceId: deviceId,
+                                deviceName: deviceName,
+                                host: host,
+                                port: port,
+                                pairingWorkspaceName: pairingWorkspaceName,
+                                mode: mode
+                            })
+            if (!root.allowPairingBootstrap()) return
+            if (!activeSyncController || !activeSyncController.approvePeer) return
+            activeSyncController.approvePeer(deviceId, true)
+            root.logPairing("peerApprovalAutoApproved", {
+                                deviceId: deviceId
+                            })
+        }
     }
 
     function trimText(value) {
@@ -193,7 +378,7 @@ Dialog {
     }
 
     function scheduleOutgoingSnapshot() {
-        outgoingSnapshotTimer.restart()
+        sendLocalPagesSnapshot(false)
     }
 
     function advanceCursorFrom(items, cursorAtKey, cursorIdKey, cursorAtField, idField) {
@@ -283,16 +468,78 @@ Dialog {
             return
         }
 
-        activeSyncController.sendPageSnapshot(JSON.stringify({
-            v: 3,
-            workspaceId: activeSyncController.workspaceId,
-            full: full === true,
-            pages: pages,
-            deletedPages: deletedPages,
-            notebooks: notebooks,
-            deletedNotebooks: deletedNotebooks,
-            attachments: attachments
-        }))
+        function payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
+            return {
+                v: 3,
+                workspaceId: activeSyncController.workspaceId,
+                workspaceProposal: workspaceProposalName,
+                workspaceDecisionLocked: workspaceDecisionLocked,
+                deviceName: deviceName,
+                full: chunkFull === true,
+                pages: chunkPages || [],
+                deletedPages: chunkDeletedPages || [],
+                notebooks: chunkNotebooks || [],
+                deletedNotebooks: chunkDeletedNotebooks || [],
+                attachments: chunkAttachments || []
+            }
+        }
+
+        function payloadSize(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
+            return JSON.stringify(
+                payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments)
+            ).length
+        }
+
+        function emitChunk(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
+            activeSyncController.sendPageSnapshot(JSON.stringify(
+                payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments)
+            ))
+        }
+
+        var chunkIndex = 0
+        function emitChunkedList(items, category) {
+            if (!items || items.length === 0) return
+            var current = []
+            for (var i = 0; i < items.length; i++) {
+                const next = current.concat([items[i]])
+                const chunkFull = full === true && chunkIndex === 0
+                const size = category === "pages"
+                    ? payloadSize(chunkFull, next, [], [], [], [])
+                    : category === "deletedPages"
+                        ? payloadSize(chunkFull, [], next, [], [], [])
+                        : category === "notebooks"
+                            ? payloadSize(chunkFull, [], [], next, [], [])
+                            : category === "deletedNotebooks"
+                                ? payloadSize(chunkFull, [], [], [], next, [])
+                                : payloadSize(chunkFull, [], [], [], [], next)
+                if (current.length > 0 && size > root.maxSnapshotPayloadBytes) {
+                    if (category === "pages") emitChunk(chunkFull, current, [], [], [], [])
+                    else if (category === "deletedPages") emitChunk(chunkFull, [], current, [], [], [])
+                    else if (category === "notebooks") emitChunk(chunkFull, [], [], current, [], [])
+                    else if (category === "deletedNotebooks") emitChunk(chunkFull, [], [], [], current, [])
+                    else emitChunk(chunkFull, [], [], [], [], current)
+                    chunkIndex += 1
+                    current = [items[i]]
+                    continue
+                }
+                current = next
+            }
+            if (current.length > 0) {
+                const chunkFull = full === true && chunkIndex === 0
+                if (category === "pages") emitChunk(chunkFull, current, [], [], [], [])
+                else if (category === "deletedPages") emitChunk(chunkFull, [], current, [], [], [])
+                else if (category === "notebooks") emitChunk(chunkFull, [], [], current, [], [])
+                else if (category === "deletedNotebooks") emitChunk(chunkFull, [], [], [], current, [])
+                else emitChunk(chunkFull, [], [], [], [], current)
+                chunkIndex += 1
+            }
+        }
+
+        emitChunkedList(pages, "pages")
+        emitChunkedList(deletedPages, "deletedPages")
+        emitChunkedList(notebooks, "notebooks")
+        emitChunkedList(deletedNotebooks, "deletedNotebooks")
+        emitChunkedList(attachments, "attachments")
 
         advanceCursorFrom(pages, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
         advanceCursorFrom(deletedPages, "deletedPagesCursorAt", "deletedPagesCursorId", "deletedAt", "pageId")
@@ -301,8 +548,109 @@ Dialog {
         advanceCursorFrom(attachments, "attachmentsCursorAt", "attachmentsCursorId", "updatedAt", "attachmentId")
     }
 
+    function openWorkspaceChooserIfNeeded() {
+        if (!awaitingWorkspaceChoice) return
+        root.logPairing("openWorkspaceChooserIfNeeded", {
+                            awaitingWorkspaceChoice: awaitingWorkspaceChoice,
+                            workspaceProposalName: workspaceProposalName,
+                            peerWorkspaceProposalName: peerWorkspaceProposalName
+                        })
+    }
+
+    function finalizeWorkspaceSwitch() {
+        const finalWorkspaceName = trimText(workspaceProposalName)
+        root.logPairing("finalizeWorkspaceSwitch:start", {
+                            finalWorkspaceName: finalWorkspaceName,
+                            pairingWorkspaceName: pairingWorkspaceName,
+                            peerCount: activeSyncController ? activeSyncController.peerCount : -1,
+                            mode: mode
+                        })
+        if (finalWorkspaceName === "" || finalWorkspaceName === pairingWorkspaceName) {
+            return
+        }
+
+        if ((mode === "code_show" || mode === "code_enter" || mode === "passphrase") &&
+            activeSyncController.peerCount <= 0) {
+            return
+        }
+        if (hasWorkspaceConflict() && !workspaceDecisionLocked) {
+            return
+        }
+
+        if (activeSyncController.workspaceId === finalWorkspaceName) {
+            awaitingWorkspaceChoice = false
+            pairingSucceeded = true
+            statusOverride = "Pairing complete!"
+            root.logPairing("finalizeWorkspaceSwitch:alreadyActive", {
+                                workspace: finalWorkspaceName
+                            })
+            Qt.callLater(function() { root.close() })
+            return
+        }
+        if (!activeSyncController.saveIdentity(finalWorkspaceName, deviceName)) {
+            statusOverride = "Failed to apply workspace name"
+            root.logPairing("finalizeWorkspaceSwitch:saveIdentityFailed", {
+                                workspace: finalWorkspaceName,
+                                deviceName: deviceName
+                            })
+            return
+        }
+        workspaceId = finalWorkspaceName
+        awaitingWorkspaceChoice = false
+        pairingSucceeded = true
+        pairingConnectAttempts = ({})
+        pairingWorkspaceName = ""
+        peerWorkspaceProposalName = ""
+        peerDeviceName = ""
+        workspaceDecisionLocked = false
+        mode = "select"
+        statusOverride = "Pairing complete!"
+        root.logPairing("finalizeWorkspaceSwitch:done", {
+                            workspace: finalWorkspaceName,
+                            deviceName: deviceName
+                        })
+        Qt.callLater(function() { root.close() })
+    }
+
+    function beginPairingSync() {
+        pairingWorkspaceName = trimText(pairingController.workspaceId)
+        if (pairingWorkspaceName === "") {
+            statusOverride = "Failed to prepare pairing workspace"
+            root.logPairing("beginPairingSync:noWorkspace", {})
+            return false
+        }
+        workspaceId = pairingWorkspaceName
+        workspaceProposalName = trimText(previousWorkspaceName)
+        peerWorkspaceProposalName = ""
+        peerDeviceName = ""
+        workspaceDecisionLocked = false
+        if (workspaceProposalName === "") {
+            workspaceProposalName = trimText(suggestedWorkspaceName())
+        }
+        awaitingWorkspaceChoice = false
+        root.logPairing("beginPairingSync", {
+                            pairingWorkspaceName: pairingWorkspaceName,
+                            workspaceProposalName: workspaceProposalName,
+                            previousWorkspaceName: previousWorkspaceName
+                        })
+        if (!startSyncForWorkspace(pairingWorkspaceName)) {
+            statusOverride = "Failed to start sync"
+            root.logPairing("beginPairingSync:startSyncFailed", {
+                                pairingWorkspaceName: pairingWorkspaceName
+                            })
+            return false
+        }
+        return true
+    }
+
     function startSyncForWorkspace(wsName) {
         const resolvedWorkspaceName = trimText(wsName)
+        root.logPairing("startSyncForWorkspace", {
+                            requestedWorkspace: wsName,
+                            resolvedWorkspaceName: resolvedWorkspaceName,
+                            currentWorkspaceId: activeSyncController ? activeSyncController.workspaceId : "",
+                            syncing: activeSyncController ? activeSyncController.syncing : false
+                        })
         if (resolvedWorkspaceName === "") {
             return false
         }
@@ -310,7 +658,7 @@ Dialog {
             if (activeSyncController.syncing) {
                 activeSyncController.stopSync()
             }
-            if (!activeSyncController.configure(resolvedWorkspaceName, deviceName)) {
+            if (!activeSyncController.configureTransient(resolvedWorkspaceName, deviceName)) {
                 return false
             }
         }
@@ -318,50 +666,46 @@ Dialog {
     }
 
     function beginNumericCodeSharing() {
-        const name = trimText(shareWorkspaceNameField.text)
-        if (name === "") {
-            statusOverride = "Workspace name is required"
-            return
-        }
-
         statusOverride = ""
+        root.logPairing("beginNumericCodeSharing:clicked", {
+                            previousWorkspaceName: previousWorkspaceName,
+                            deviceName: deviceName
+                        })
         pairingController.configureLocalDevice(deviceName, "", 0)
         pairingController.startPairingAsInitiator("numeric")
-        workspaceId = name
-        if (!startSyncForWorkspace(name)) {
-            statusOverride = "Failed to start sync"
-        }
+        root.logPairing("beginNumericCodeSharing:started", {
+                            verificationCode: verificationCode,
+                            pairingWorkspaceId: pairingController.workspaceId
+                        })
+        beginPairingSync()
     }
 
     function joinWithNumericCode() {
         const code = trimText(codeField.text)
+        root.logPairing("joinWithNumericCode:clicked", {
+                            codeLength: code.length,
+                            previousWorkspaceName: previousWorkspaceName
+                        })
         if (code.length !== 6) {
             statusOverride = "Enter a 6-digit code"
             return
         }
-        const workspaceName = trimText(joinWorkspaceName)
-        if (workspaceName === "") {
-            statusOverride = "Workspace name is required. Enter the same workspace name on both devices or wait for it to autofill."
-            return
-        }
-
         statusOverride = ""
         pairingController.submitCode(code)
-        workspaceId = workspaceName
-        if (!startSyncForWorkspace(workspaceName)) {
-            statusOverride = "Failed to start sync"
-        }
+        root.logPairing("joinWithNumericCode:submitted", {
+                            pairingWorkspaceId: pairingController.workspaceId
+                        })
+        beginPairingSync()
     }
 
     function joinWithPassphrase() {
         const passphrase = trimText(passphraseField.text)
+        root.logPairing("joinWithPassphrase:clicked", {
+                            passphraseLength: passphrase.length,
+                            previousWorkspaceName: previousWorkspaceName
+                        })
         if (passphrase.length < 4) {
             statusOverride = "Passphrase must be at least 4 characters"
-            return
-        }
-        const workspaceName = trimText(joinWorkspaceName)
-        if (workspaceName === "") {
-            statusOverride = "Workspace name is required. Enter the same workspace name on both devices."
             return
         }
 
@@ -369,26 +713,59 @@ Dialog {
         pairingController.configureLocalDevice(deviceName, "", 0)
         pairingController.startPairingAsInitiator("passphrase")
         pairingController.submitCode(passphrase)
-        workspaceId = workspaceName
-        if (!startSyncForWorkspace(workspaceName)) {
-            statusOverride = "Failed to start sync"
-        }
+        root.logPairing("joinWithPassphrase:submitted", {
+                            pairingWorkspaceId: pairingController.workspaceId
+                        })
+        beginPairingSync()
     }
 
     onOpened: {
         mode = "select"
         statusOverride = ""
         workspaceId = ""
+        pairingWorkspaceName = ""
+        workspaceProposalName = ""
+        peerWorkspaceProposalName = ""
+        peerDeviceName = ""
+        initialWorkspaceSuggestion = suggestedWorkspaceName()
+        previousWorkspaceName = activeSyncController ? activeSyncController.workspaceName : ""
+        previousDeviceName = activeSyncController ? activeSyncController.deviceName : deviceName
+        awaitingWorkspaceChoice = false
+        previousSyncingState = activeSyncController ? activeSyncController.syncing : false
+        pairingSucceeded = false
+        workspaceDecisionLocked = false
+        pairingConnectAttempts = ({})
         codeField.text = ""
         passphraseField.text = ""
-        shareWorkspaceNameField.text = suggestedWorkspaceName()
         joinWorkspaceName = ""
+        root.logPairing("dialogOpened", {
+                            previousWorkspaceName: previousWorkspaceName,
+                            previousDeviceName: previousDeviceName,
+                            previousSyncingState: previousSyncingState
+                        })
         pairingController.cancel()
+        if (activeSyncController && activeSyncController.syncing) {
+            activeSyncController.stopSync()
+        }
     }
 
     onClosed: {
         statusOverride = ""
         pairingController.cancel()
+        if (!pairingSucceeded &&
+            activeSyncController &&
+            previousSyncingState &&
+            previousWorkspaceName !== "") {
+            root.logPairing("dialogClosed:restorePreviousWorkspace", {
+                                previousWorkspaceName: previousWorkspaceName,
+                                previousDeviceName: previousDeviceName
+                            })
+            if (activeSyncController.workspaceId !== previousWorkspaceName) {
+                activeSyncController.configureTransient(previousWorkspaceName,
+                                                       previousDeviceName !== "" ? previousDeviceName : deviceName)
+            }
+            activeSyncController.startSync()
+        }
     }
 
     background: Rectangle {
@@ -407,9 +784,9 @@ Dialog {
             anchors.margins: ThemeManager.spacingMedium
 
             ToolButton {
-                visible: mode !== "select"
+                visible: true
                 contentItem: Text {
-                    text: "<"
+                    text: mode === "select" ? "✕" : "<"
                     color: ThemeManager.text
                     font.pixelSize: 20
                 }
@@ -418,6 +795,10 @@ Dialog {
                     radius: ThemeManager.radiusSmall
                 }
                 onClicked: {
+                    if (mode === "select") {
+                        root.close()
+                        return
+                    }
                     mode = "select"
                     statusOverride = ""
                     pairingController.cancel()
@@ -439,7 +820,7 @@ Dialog {
                 horizontalAlignment: mode === "select" ? Text.AlignHCenter : Text.AlignLeft
             }
 
-            Item { width: mode !== "select" ? 32 : 0 }
+            Item { width: 32 }
         }
 
         Rectangle {
@@ -472,7 +853,7 @@ Dialog {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Choose how the devices should agree on a workspace. Code and passphrase pairing let one device set the shared workspace name for both."
+                    text: "Choose how to pair the devices. Code and passphrase pairing will automatically keep one of the existing device workspaces."
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
@@ -486,11 +867,11 @@ Dialog {
                         width: Math.min(parent.width, 360)
                         icon: "🔢"
                         label: "Show Pairing Code"
-                        description: "Create a 6-digit code and choose the shared workspace name."
+                        description: "Create a 6-digit code and pair using an existing device workspace."
                         onClicked: {
                             statusOverride = ""
                             workspaceId = ""
-                            shareWorkspaceNameField.text = suggestedWorkspaceName()
+                            root.logPairing("modeSelected", { mode: "code_show" })
                             pairingController.cancel()
                             mode = "code_show"
                         }
@@ -500,12 +881,13 @@ Dialog {
                         width: Math.min(parent.width, 360)
                         icon: "⌨"
                         label: "Enter Pairing Code"
-                        description: "Join from a 6-digit code. Leave the workspace name blank to adopt the other device's name."
+                        description: "Enter a 6-digit code and pair using an existing device workspace."
                         onClicked: {
                             statusOverride = ""
                             workspaceId = ""
                             codeField.text = ""
                             joinWorkspaceName = ""
+                            root.logPairing("modeSelected", { mode: "code_enter" })
                             pairingController.configureLocalDevice(deviceName, "", 0)
                             pairingController.startPairingAsResponder()
                             mode = "code_enter"
@@ -516,12 +898,13 @@ Dialog {
                         width: Math.min(parent.width, 360)
                         icon: "🔐"
                         label: "Use Passphrase"
-                        description: "Both devices enter the same passphrase. One device can set the workspace name for both."
+                        description: "Both devices enter the same passphrase and pair using an existing device workspace."
                         onClicked: {
                             statusOverride = ""
                             workspaceId = ""
                             passphraseField.text = ""
                             joinWorkspaceName = ""
+                            root.logPairing("modeSelected", { mode: "passphrase" })
                             pairingController.cancel()
                             mode = "passphrase"
                         }
@@ -550,16 +933,10 @@ Dialog {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Choose the workspace name to send with this pairing. The other device will use it once the devices connect."
+                    text: "Generate a 6-digit code and enter it on the other device."
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
-                }
-
-                TextField {
-                    id: shareWorkspaceNameField
-                    Layout.fillWidth: true
-                    placeholderText: "Workspace name"
                 }
 
                 Button {
@@ -599,6 +976,64 @@ Dialog {
                         }
                     }
                 }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: awaitingWorkspaceChoice
+                    color: ThemeManager.background
+                    radius: ThemeManager.radiusSmall
+                    border.width: 1
+                    border.color: ThemeManager.border
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: ThemeManager.spacingMedium
+                        spacing: ThemeManager.spacingSmall
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Choose which workspace both devices should use."
+                            color: ThemeManager.text
+                            font.pixelSize: ThemeManager.fontSizeNormal
+                            font.weight: Font.Medium
+                            wrapMode: Text.Wrap
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "This device: " + (trimText(previousWorkspaceName) !== "" ? previousWorkspaceName : "Unnamed workspace")
+                            color: ThemeManager.textSecondary
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            wrapMode: Text.Wrap
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: (peerDeviceName !== "" ? peerDeviceName : "Peer device") + ": " +
+                                  (trimText(peerWorkspaceProposalName) !== "" ? peerWorkspaceProposalName : "Waiting for workspace name…")
+                            color: ThemeManager.textSecondary
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            wrapMode: Text.Wrap
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: ThemeManager.spacingSmall
+
+                            Button {
+                                text: "Use This Device's Workspace"
+                                enabled: trimText(previousWorkspaceName) !== ""
+                                onClicked: root.chooseWorkspaceProposal(previousWorkspaceName)
+                            }
+
+                            Button {
+                                text: "Use Peer's Workspace"
+                                enabled: trimText(peerWorkspaceProposalName) !== ""
+                                onClicked: root.chooseWorkspaceProposal(peerWorkspaceProposalName)
+                            }
+                        }
+                    }
+                }
             }
 
             ColumnLayout {
@@ -609,18 +1044,10 @@ Dialog {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Enter the code. Leave the workspace name empty if the other device should choose it for both devices."
+                    text: "Enter the 6-digit code from the other device."
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
-                }
-
-                TextField {
-                    id: joinWorkspaceNameField
-                    Layout.fillWidth: true
-                    text: joinWorkspaceName
-                    placeholderText: "Workspace name (optional)"
-                    onTextChanged: joinWorkspaceName = text
                 }
 
                 TextField {
@@ -640,9 +1067,34 @@ Dialog {
 
                 Button {
                     Layout.fillWidth: true
-                    text: "Join Workspace"
+                    text: "Pair"
                     enabled: codeField.text.length === 6
                     onClicked: joinWithNumericCode()
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: trimText(peerWorkspaceProposalName) !== ""
+                    color: ThemeManager.background
+                    radius: ThemeManager.radiusSmall
+                    border.width: 1
+                    border.color: ThemeManager.border
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: ThemeManager.spacingMedium
+                        spacing: ThemeManager.spacingSmall
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: hasWorkspaceConflict()
+                                ? "Waiting for the other device to choose a workspace."
+                                : "The other device proposed workspace: " + peerWorkspaceProposalName
+                            color: ThemeManager.textSecondary
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            wrapMode: Text.Wrap
+                        }
+                    }
                 }
             }
 
@@ -654,17 +1106,10 @@ Dialog {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Enter the same passphrase on both devices. One device can choose the workspace name and the other can leave it blank."
+                    text: "Enter the same passphrase on both devices."
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
-                }
-
-                TextField {
-                    Layout.fillWidth: true
-                    text: joinWorkspaceName
-                    placeholderText: "Workspace name (optional)"
-                    onTextChanged: joinWorkspaceName = text
                 }
 
                 TextField {
@@ -681,7 +1126,7 @@ Dialog {
 
                 Button {
                     Layout.fillWidth: true
-                    text: "Join Workspace"
+                    text: "Pair"
                     enabled: trimText(passphraseField.text).length >= 4
                     onClicked: joinWithPassphrase()
                 }
@@ -762,4 +1207,5 @@ Dialog {
             onClicked: pairingOption.clicked()
         }
     }
+
 }

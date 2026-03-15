@@ -6,6 +6,27 @@ import zinc
 SettingsPage {
     id: page
     property var syncController: null
+    property string pendingWorkspaceName: ""
+    property string statusMessage: ""
+
+    function syncFromController() {
+        pendingWorkspaceName = page.syncController ? page.syncController.workspaceName : ""
+    }
+
+    function saveIdentity() {
+        if (!page.syncController || !page.syncController.saveIdentity) {
+            statusMessage = "Sync controller unavailable"
+            return
+        }
+        if (!page.syncController.saveIdentity(pendingWorkspaceName, page.syncController.deviceName)) {
+            statusMessage = "Failed to save workspace"
+            return
+        }
+        page.syncFromController()
+        statusMessage = page.syncController.syncing
+                ? "Workspace saved and sync restarted."
+                : "Workspace saved."
+    }
 
     function focusFirstControl() {
         if (!syncEnabledSwitch || !syncEnabledSwitch.visible || !syncEnabledSwitch.enabled) {
@@ -17,6 +38,14 @@ SettingsPage {
         console.log("SyncSettingsPage focus: focusing syncEnabledSwitch")
         syncEnabledSwitch.forceActiveFocus()
         return true
+    }
+
+    Component.onCompleted: syncFromController()
+    onVisibleChanged: {
+        if (visible) {
+            syncFromController()
+            statusMessage = ""
+        }
     }
 
     SettingsSection {
@@ -34,28 +63,31 @@ SettingsPage {
             label: "Workspace name"
 
             TextField {
+                id: workspaceNameField
                 Layout.fillWidth: true
-                text: page.syncController ? page.syncController.workspaceName : ""
+                text: page.pendingWorkspaceName
                 placeholderText: "Unnamed workspace"
-
-                onEditingFinished: {
-                    if (page.syncController && page.syncController.setWorkspaceName) {
-                        page.syncController.setWorkspaceName(text)
-                    }
-                }
+                onTextChanged: page.pendingWorkspaceName = text
+                onAccepted: page.saveIdentity()
             }
         }
 
-        SettingsRow {
-            label: "Workspace"
+        Flow {
+            Layout.fillWidth: true
+            spacing: ThemeManager.spacingSmall
 
-            TextField {
-                Layout.fillWidth: true
-                readOnly: true
-                text: (page.syncController && page.syncController.workspaceId && page.syncController.workspaceId !== "")
-                    ? page.syncController.workspaceId
-                    : "Not configured"
-                selectByMouse: true
+            SettingsButton {
+                text: "Save Workspace"
+                enabled: page.pendingWorkspaceName.trim().length > 0
+                onClicked: page.saveIdentity()
+            }
+
+            Text {
+                visible: page.statusMessage !== ""
+                text: page.statusMessage
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                verticalAlignment: Text.AlignVCenter
             }
         }
 

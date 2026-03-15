@@ -72,6 +72,7 @@ constexpr const char* kSettingsDatabasePath = "storage/database_path";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
 constexpr int kDefaultDeletedPagesRetention = 100;
 constexpr int kMaxDeletedPagesRetention = 10000;
+constexpr qint64 kDeleteConflictSkewToleranceMs = 1000;
 constexpr auto kDefaultPagesSeedTimestamp = "1900-01-01 00:00:00.000";
 constexpr auto kDefaultNotebookId = "00000000-0000-0000-0000-000000000001";
 constexpr auto kDefaultNotebookName = "My Notebook";
@@ -3412,6 +3413,16 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
     QSqlQuery tombstoneSelect(m_db);
     tombstoneSelect.prepare("SELECT deleted_at FROM deleted_pages WHERE page_id = ?");
 
+    QSqlQuery pageStateSelect(m_db);
+    pageStateSelect.prepare(R"SQL(
+        SELECT updated_at
+        FROM pages
+        WHERE id = ?
+    )SQL");
+
+    QSqlQuery conflictSelect(m_db);
+    conflictSelect.prepare("SELECT 1 FROM page_conflicts WHERE page_id = ? LIMIT 1");
+
     QSqlQuery pageDelete(m_db);
     pageDelete.prepare("DELETE FROM pages WHERE id = ?");
 
@@ -3424,6 +3435,12 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
 
         const QString remoteDeletedAt = normalize_timestamp(deleted.value("deletedAt"));
         QDateTime remoteDeletedTime = parse_timestamp(remoteDeletedAt);
+        if (!remoteDeletedTime.isValid()) {
+            qInfo() << "DataStore: skip incoming delete with invalid timestamp"
+                    << "pageId=" << pageId
+                    << "deletedAt=" << remoteDeletedAt;
+            continue;
+        }
 
         tombstoneSelect.bindValue(0, pageId);
         QString localDeletedAt;
@@ -3441,6 +3458,47 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
         }
 
         const auto ids = subtreePageIds(pageId);
+        bool safeToDeleteSubtree = !ids.isEmpty();
+        for (const auto& id : ids) {
+            conflictSelect.bindValue(0, id);
+            const bool hasConflict = conflictSelect.exec() && conflictSelect.next();
+            conflictSelect.finish();
+            if (hasConflict) {
+                qInfo() << "DataStore: skip incoming delete because page has unresolved conflict"
+                        << "rootPageId=" << pageId
+                        << "conflictPageId=" << id
+                        << "deletedAt=" << remoteDeletedAt;
+                safeToDeleteSubtree = false;
+                break;
+            }
+
+            pageStateSelect.bindValue(0, id);
+            QString localUpdatedAt;
+            if (pageStateSelect.exec() && pageStateSelect.next()) {
+                localUpdatedAt = pageStateSelect.value(0).toString();
+            }
+            pageStateSelect.finish();
+
+            if (!localUpdatedAt.isEmpty()) {
+                const auto localUpdatedTime = parse_timestamp(localUpdatedAt);
+                const bool clearlyNewerLocalEdit =
+                    !localUpdatedTime.isValid() ||
+                    remoteDeletedTime.msecsTo(localUpdatedTime) > kDeleteConflictSkewToleranceMs;
+                if (clearlyNewerLocalEdit) {
+                    qInfo() << "DataStore: skip incoming delete because local page is newer"
+                            << "rootPageId=" << pageId
+                            << "pageId=" << id
+                            << "localUpdatedAt=" << localUpdatedAt
+                            << "deletedAt=" << remoteDeletedAt;
+                    safeToDeleteSubtree = false;
+                    break;
+                }
+            }
+        }
+        if (!safeToDeleteSubtree) {
+            continue;
+        }
+
         for (const auto& id : ids) {
             deleteBlocksForPage(id);
             pageDelete.bindValue(0, id);

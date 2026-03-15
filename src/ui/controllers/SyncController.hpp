@@ -50,6 +50,8 @@ public:
     [[nodiscard]] QVariantList remoteCursors() const;
     
     Q_INVOKABLE bool configure(const QString& workspaceId, const QString& deviceName);
+    Q_INVOKABLE bool configureTransient(const QString& workspaceId, const QString& deviceName);
+    Q_INVOKABLE bool saveIdentity(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE void setWorkspaceName(const QString& workspaceName);
     Q_INVOKABLE void setDeviceName(const QString& deviceName);
     Q_INVOKABLE bool tryAutoStart(const QString& defaultDeviceName);
@@ -131,6 +133,7 @@ signals:
     void error(const QString& message);
 
 private:
+    bool configureInternal(const QString& workspaceId, const QString& deviceName, bool persist_settings);
     std::unique_ptr<network::SyncManager> sync_manager_;
     bool configured_ = false;
     QString workspace_name_;

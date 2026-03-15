@@ -9,6 +9,22 @@ bool sync_debug_enabled() {
     return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC");
 }
 
+QString bytes_to_hex(const std::vector<uint8_t>& bytes) {
+    QByteArray raw;
+    raw.resize(static_cast<int>(bytes.size()));
+    for (int i = 0; i < raw.size(); ++i) {
+        raw[i] = static_cast<char>(bytes[static_cast<size_t>(i)]);
+    }
+    return QString::fromLatin1(raw.toHex());
+}
+
+QString endpoint_label(const QHostAddress& host, const QString& hostName, uint16_t port) {
+    const auto resolvedHost = !hostName.isEmpty()
+        ? hostName
+        : (host.isNull() ? QStringLiteral("<unknown>") : host.toString());
+    return QStringLiteral("%1:%2").arg(resolvedHost).arg(port);
+}
+
 QString state_name(Connection::State state) {
     switch (state) {
         case Connection::State::Disconnected: return QStringLiteral("Disconnected");
@@ -78,6 +94,7 @@ void Connection::connectToPeer(const QHostAddress& host, uint16_t port,
                                const crypto::KeyPair& local_keys) {
     local_keys_ = local_keys;
     noise_role_ = crypto::NoiseRole::Initiator;
+    read_buffer_.clear();
     noise_ = std::make_unique<crypto::NoiseSession>(
         crypto::NoiseRole::Initiator, local_keys_);
     connect_host_ = host;
@@ -86,7 +103,9 @@ void Connection::connectToPeer(const QHostAddress& host, uint16_t port,
     
     setState(State::Connecting);
     if (sync_debug_enabled()) {
-        qInfo() << "SYNC: socket connectToHost host=" << host.toString() << "port=" << port;
+        qInfo() << "SYNC: socket connectToHost(hostaddress)"
+                << "endpoint=" << endpoint_label(host, connect_host_name_, port)
+                << "local_has_static_key=" << true;
     }
     socket_->connectToHost(host, port);
 }
@@ -95,6 +114,7 @@ void Connection::connectToPeer(const QString& host, uint16_t port,
                                const crypto::KeyPair& local_keys) {
     local_keys_ = local_keys;
     noise_role_ = crypto::NoiseRole::Initiator;
+    read_buffer_.clear();
     noise_ = std::make_unique<crypto::NoiseSession>(
         crypto::NoiseRole::Initiator, local_keys_);
     connect_host_ = QHostAddress{};
@@ -103,7 +123,9 @@ void Connection::connectToPeer(const QString& host, uint16_t port,
 
     setState(State::Connecting);
     if (sync_debug_enabled()) {
-        qInfo() << "SYNC: socket connectToHost host=" << connect_host_name_ << "port=" << port;
+        qInfo() << "SYNC: socket connectToHost(hostname)"
+                << "endpoint=" << endpoint_label(connect_host_, connect_host_name_, port)
+                << "local_has_static_key=" << true;
     }
     socket_->connectToHost(connect_host_name_, port);
 }
@@ -112,6 +134,7 @@ void Connection::acceptConnection(QTcpSocket* socket,
                                   const crypto::KeyPair& local_keys) {
     local_keys_ = local_keys;
     noise_role_ = crypto::NoiseRole::Responder;
+    read_buffer_.clear();
     noise_ = std::make_unique<crypto::NoiseSession>(
         crypto::NoiseRole::Responder, local_keys_);
     
@@ -132,9 +155,12 @@ void Connection::acceptConnection(QTcpSocket* socket,
     
     setState(State::Handshaking);
     if (sync_debug_enabled()) {
-        qInfo() << "SYNC: socket accepted from"
-                << (socket_ ? socket_->peerAddress().toString() : QStringLiteral("<null>"))
-                << (socket_ ? socket_->peerPort() : 0);
+        qInfo() << "SYNC: socket accepted"
+                << "peer_endpoint=" << endpoint_label(connect_host_, connect_host_name_, connect_port_)
+                << "local_endpoint=" << endpoint_label(socket_ ? socket_->localAddress() : QHostAddress{},
+                                                      socket_ ? socket_->localAddress().toString() : QString{},
+                                                      socket_ ? static_cast<uint16_t>(socket_->localPort()) : 0)
+                << "role=Responder";
     }
     // Wait for initiator's message 1
 }
@@ -195,12 +221,21 @@ void Connection::setState(State state) {
 void Connection::onSocketConnected() {
     setState(State::Handshaking);
     if (sync_debug_enabled()) {
-        qInfo() << "SYNC: socket connected, starting handshake";
+        qInfo() << "SYNC: socket connected, starting handshake"
+                << "peer_endpoint=" << endpoint_label(socket_ ? socket_->peerAddress() : QHostAddress{},
+                                                     connect_host_name_,
+                                                     connect_port_ != 0 ? connect_port_ : static_cast<uint16_t>(socket_ ? socket_->peerPort() : 0))
+                << "local_endpoint=" << endpoint_label(socket_ ? socket_->localAddress() : QHostAddress{},
+                                                      socket_ ? socket_->localAddress().toString() : QString{},
+                                                      socket_ ? static_cast<uint16_t>(socket_->localPort()) : 0)
+                << "role=Initiator";
     }
     
     // Initiator sends message 1
     auto msg1_result = noise_->create_message1();
     if (msg1_result.is_err()) {
+        qWarning() << "SYNC: handshake create message1 failed"
+                   << QString::fromStdString(msg1_result.unwrap_err().message);
         emit error(QString::fromStdString(msg1_result.unwrap_err().message));
         setState(State::Failed);
         return;
@@ -212,11 +247,14 @@ void Connection::onSocketConnected() {
 
 void Connection::onSocketDisconnected() {
     if (sync_debug_enabled()) {
-        qInfo() << "SYNC: socket disconnected state=" << state_name(state_);
+        qInfo() << "SYNC: socket disconnected"
+                << "state=" << state_name(state_)
+                << "peer_endpoint=" << endpoint_label(connect_host_, connect_host_name_, connect_port_);
     }
     connect_host_ = QHostAddress{};
     connect_host_name_.clear();
     connect_port_ = 0;
+    read_buffer_.clear();
     setState(State::Disconnected);
     emit disconnected();
 }
@@ -240,7 +278,16 @@ void Connection::onSocketError(QAbstractSocket::SocketError err) {
 }
 
 void Connection::onReadyRead() {
-    read_buffer_.append(socket_->readAll());
+    const auto incoming = socket_->readAll();
+    read_buffer_.append(incoming);
+    if (sync_debug_enabled()) {
+        qInfo() << "SYNC: socket readyRead"
+                << "bytes=" << incoming.size()
+                << "buffered=" << read_buffer_.size()
+                << "state=" << state_name(state_)
+                << "peer_endpoint=" << endpoint_label(connect_host_, connect_host_name_,
+                                                      connect_port_ != 0 ? connect_port_ : static_cast<uint16_t>(socket_ ? socket_->peerPort() : 0));
+    }
 
     // Defensive: reject unreasonably large messages to avoid allocation spikes or integer overflows.
     static constexpr size_t kMaxMessagePayloadBytes = 10 * 1024 * 1024; // 10 MiB
@@ -264,7 +311,22 @@ void Connection::onReadyRead() {
         
         auto header = header_result.unwrap();
         const size_t payload_size = static_cast<size_t>(header.length);
+        if (sync_debug_enabled()) {
+            qInfo() << "SYNC: header rx"
+                    << "type=" << type_name(header.type)
+                    << "payload_bytes=" << payload_size
+                    << "buffered=" << read_buffer_.size()
+                    << "state=" << state_name(state_);
+        }
         if (payload_size > kMaxMessagePayloadBytes) {
+            qWarning() << "SYNC: oversized message header"
+                       << "type=" << type_name(header.type)
+                       << "payload_bytes=" << payload_size
+                       << "buffered=" << read_buffer_.size()
+                       << "state=" << state_name(state_)
+                       << "peer_endpoint=" << endpoint_label(connect_host_, connect_host_name_,
+                                                             connect_port_ != 0 ? connect_port_ : static_cast<uint16_t>(socket_ ? socket_->peerPort() : 0))
+                       << "header_hex=" << bytes_to_hex(header_data);
             emit error("Message too large");
             disconnect();
             return;
@@ -279,6 +341,12 @@ void Connection::onReadyRead() {
         const size_t available = static_cast<size_t>(read_buffer_.size());
         if (available < total_size) {
             // Need more data
+            if (sync_debug_enabled()) {
+                qInfo() << "SYNC: awaiting more bytes"
+                        << "type=" << type_name(header.type)
+                        << "need=" << total_size
+                        << "have=" << available;
+            }
             return;
         }
         
@@ -325,9 +393,20 @@ void Connection::processHandshake(MessageType type, const std::vector<uint8_t>& 
         return;
     }
 
+    if (sync_debug_enabled()) {
+        qInfo() << "SYNC: processHandshake"
+                << "role=" << (noise_role_ == crypto::NoiseRole::Initiator ? "Initiator" : "Responder")
+                << "type=" << type_name(type)
+                << "payload_bytes=" << payload.size()
+                << "peer_endpoint=" << endpoint_label(connect_host_, connect_host_name_,
+                                                      connect_port_ != 0 ? connect_port_ : static_cast<uint16_t>(socket_ ? socket_->peerPort() : 0));
+    }
+
     if (type == MessageType::NoiseMessage1 && noise_role_ == crypto::NoiseRole::Responder) {
         auto msg1 = crypto::deserialize_message1(payload);
         if (msg1.is_err()) {
+            qWarning() << "SYNC: handshake deserialize NoiseMessage1 failed"
+                       << QString::fromStdString(msg1.unwrap_err().message);
             emit error(QString::fromStdString(msg1.unwrap_err().message));
             setState(State::Failed);
             socket_->disconnectFromHost();
@@ -336,6 +415,8 @@ void Connection::processHandshake(MessageType type, const std::vector<uint8_t>& 
 
         auto msg2 = noise_->process_message1(msg1.unwrap(), {});
         if (msg2.is_err()) {
+            qWarning() << "SYNC: handshake process NoiseMessage1 failed"
+                       << QString::fromStdString(msg2.unwrap_err().message);
             emit error(QString::fromStdString(msg2.unwrap_err().message));
             setState(State::Failed);
             socket_->disconnectFromHost();
@@ -350,6 +431,8 @@ void Connection::processHandshake(MessageType type, const std::vector<uint8_t>& 
     if (type == MessageType::NoiseMessage2 && noise_role_ == crypto::NoiseRole::Initiator) {
         auto msg2 = crypto::deserialize_message2(payload);
         if (msg2.is_err()) {
+            qWarning() << "SYNC: handshake deserialize NoiseMessage2 failed"
+                       << QString::fromStdString(msg2.unwrap_err().message);
             emit error(QString::fromStdString(msg2.unwrap_err().message));
             setState(State::Failed);
             socket_->disconnectFromHost();
@@ -358,6 +441,8 @@ void Connection::processHandshake(MessageType type, const std::vector<uint8_t>& 
 
         auto msg3 = noise_->process_message2(msg2.unwrap(), {});
         if (msg3.is_err()) {
+            qWarning() << "SYNC: handshake process NoiseMessage2 failed"
+                       << QString::fromStdString(msg3.unwrap_err().message);
             emit error(QString::fromStdString(msg3.unwrap_err().message));
             setState(State::Failed);
             socket_->disconnectFromHost();
@@ -380,6 +465,8 @@ void Connection::processHandshake(MessageType type, const std::vector<uint8_t>& 
     if (type == MessageType::NoiseMessage3 && noise_role_ == crypto::NoiseRole::Responder) {
         auto msg3 = crypto::deserialize_message3(payload);
         if (msg3.is_err()) {
+            qWarning() << "SYNC: handshake deserialize NoiseMessage3 failed"
+                       << QString::fromStdString(msg3.unwrap_err().message);
             emit error(QString::fromStdString(msg3.unwrap_err().message));
             setState(State::Failed);
             socket_->disconnectFromHost();
@@ -388,6 +475,8 @@ void Connection::processHandshake(MessageType type, const std::vector<uint8_t>& 
 
         auto final_payload = noise_->process_message3(msg3.unwrap());
         if (final_payload.is_err()) {
+            qWarning() << "SYNC: handshake process NoiseMessage3 failed"
+                       << QString::fromStdString(final_payload.unwrap_err().message);
             emit error(QString::fromStdString(final_payload.unwrap_err().message));
             setState(State::Failed);
             socket_->disconnectFromHost();
@@ -412,11 +501,40 @@ Result<void, Error> Connection::sendRaw(MessageType type,
     header.length = static_cast<uint32_t>(data.size());
     
     auto header_bytes = serializeHeader(header);
-    
-    socket_->write(reinterpret_cast<const char*>(header_bytes.data()), 
-                   header_bytes.size());
-    socket_->write(reinterpret_cast<const char*>(data.data()), data.size());
+    std::vector<uint8_t> frame;
+    frame.reserve(header_bytes.size() + data.size());
+    frame.insert(frame.end(), header_bytes.begin(), header_bytes.end());
+    frame.insert(frame.end(), data.begin(), data.end());
+
+    const auto written = socket_->write(reinterpret_cast<const char*>(frame.data()),
+                                        static_cast<qint64>(frame.size()));
+    if (written != static_cast<qint64>(frame.size())) {
+        return Result<void, Error>::err(
+            Error{QStringLiteral("Short socket write (%1/%2)")
+                      .arg(written)
+                      .arg(frame.size())
+                      .toStdString()});
+    }
     socket_->flush();
+
+    if (type == MessageType::PagesSnapshot) {
+        qInfo() << "SYNC: tx frame"
+                << "type=" << type_name(type)
+                << "payload_bytes=" << data.size()
+                << "frame_bytes=" << frame.size()
+                << "header_hex=" << bytes_to_hex(header_bytes);
+    }
+
+    if (sync_debug_enabled()) {
+        qInfo() << "SYNC: tx"
+                << "type=" << type_name(type)
+                << "payload_bytes=" << data.size()
+                << "frame_bytes=" << frame.size()
+                << "state=" << state_name(state_)
+                << "peer_endpoint=" << endpoint_label(connect_host_, connect_host_name_,
+                                                      connect_port_ != 0 ? connect_port_ : static_cast<uint16_t>(socket_ ? socket_->peerPort() : 0))
+                << "bytes_to_write=" << socket_->bytesToWrite();
+    }
     
     return Result<void, Error>::ok();
 }

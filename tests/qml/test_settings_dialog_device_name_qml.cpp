@@ -26,9 +26,9 @@ TEST_CASE("QML: Devices settings expose the local device name", "[qml][settings]
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
     REQUIRE(!qml.isEmpty());
     REQUIRE(qml.contains(QStringLiteral("label: \"This device name\"")));
-    REQUIRE(qml.contains(QStringLiteral("function commitDeviceName(value)")));
-    REQUIRE(qml.contains(QStringLiteral("page.commitDeviceName(text)")));
-    REQUIRE(qml.contains(QStringLiteral("onEditingFinished:")));
-    REQUIRE(qml.contains(QStringLiteral("onAccepted:")));
-    REQUIRE(qml.contains(QStringLiteral("onActiveFocusChanged:")));
+    REQUIRE(qml.contains(QStringLiteral("function saveIdentity()")));
+    REQUIRE(qml.contains(QStringLiteral("id: deviceNameField")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Save Name\"")));
+    REQUIRE(qml.contains(QStringLiteral("statusMessage")));
+    REQUIRE(qml.contains(QStringLiteral("page.syncController.saveIdentity")));
 }

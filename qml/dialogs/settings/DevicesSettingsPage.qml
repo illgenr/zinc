@@ -16,6 +16,8 @@ SettingsPage {
     property var openEndpointEditor: null
     property var openRenameDeviceDialog: null
     property var connectToPeer: null
+    property string pendingDeviceName: ""
+    property string statusMessage: ""
 
     function focusFirstControl() {
         if (!pairNewDeviceButton || !pairNewDeviceButton.visible || !pairNewDeviceButton.enabled) {
@@ -43,19 +45,35 @@ SettingsPage {
         return deviceId
     }
 
-    function commitDeviceName(value) {
-        if (page.syncController && page.syncController.setDeviceName) {
-            page.syncController.setDeviceName(value)
+    function syncFromController() {
+        pendingDeviceName = page.syncController ? page.syncController.deviceName : ""
+    }
+
+    function saveIdentity() {
+        if (!page.syncController || !page.syncController.saveIdentity) {
+            statusMessage = "Sync controller unavailable"
+            return
         }
+        if (!page.syncController.saveIdentity(page.syncController.workspaceName, pendingDeviceName)) {
+            statusMessage = "Failed to save device name"
+            return
+        }
+        page.syncFromController()
+        statusMessage = page.syncController.syncing
+                ? "Device name saved and sync restarted."
+                : "Device name saved."
     }
 
     Component.onCompleted: {
+        page.syncFromController()
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
     }
 
     onVisibleChanged: {
         if (!visible) return
+        page.syncFromController()
+        page.statusMessage = ""
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
     }
@@ -67,23 +85,31 @@ SettingsPage {
             label: "This device name"
 
             TextField {
+                id: deviceNameField
                 Layout.fillWidth: true
-                text: page.syncController ? page.syncController.deviceName : ""
+                text: page.pendingDeviceName
                 placeholderText: "This Device"
+                onTextChanged: page.pendingDeviceName = text
+                onAccepted: page.saveIdentity()
+            }
+        }
 
-                onEditingFinished: {
-                    page.commitDeviceName(text)
-                }
+        Flow {
+            Layout.fillWidth: true
+            spacing: ThemeManager.spacingSmall
 
-                onAccepted: {
-                    page.commitDeviceName(text)
-                }
+            SettingsButton {
+                text: "Save Name"
+                enabled: page.pendingDeviceName.trim().length > 0
+                onClicked: page.saveIdentity()
+            }
 
-                onActiveFocusChanged: {
-                    if (!activeFocus) {
-                        page.commitDeviceName(text)
-                    }
-                }
+            Text {
+                visible: page.statusMessage !== ""
+                text: page.statusMessage
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                verticalAlignment: Text.AlignVCenter
             }
         }
     }

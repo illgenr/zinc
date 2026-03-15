@@ -45,6 +45,12 @@ QString debug_peer_name(const PeerConnection* peer) {
     }
     return QString::fromStdString(peer->device_id.to_string());
 }
+
+void emit_peer_connected_later(SyncManager* manager, const Uuid& device_id) {
+    QMetaObject::invokeMethod(manager, [manager, device_id]() {
+        emit manager->peerConnected(device_id);
+    }, Qt::QueuedConnection);
+}
 } // namespace
 
 SyncManager::SyncManager(QObject* parent)
@@ -309,7 +315,7 @@ void SyncManager::approvePeer(const Uuid& device_id, bool approved) {
             qInfo() << "SYNC: peer approved device_id=" << QString::fromStdString(device_id.to_string());
         }
         peer.approved = true;
-        emit peerConnected(device_id);
+        emit_peer_connected_later(this, device_id);
         emit peersChanged();
         return;
     }
@@ -596,6 +602,13 @@ void SyncManager::onConnectionDisconnected() {
 }
 
 void SyncManager::onConnectionStateChanged(Connection::State state) {
+    if (sync_debug_enabled()) {
+        auto* conn = qobject_cast<Connection*>(sender());
+        qInfo() << "SYNC: connection stateChanged"
+                << "state=" << static_cast<int>(state)
+                << "endpoint=" << (conn ? conn->peerAddress().toString() : QStringLiteral("<null>"))
+                << "port=" << (conn ? conn->peerPort() : 0);
+    }
     if (state != Connection::State::Failed) {
         return;
     }
@@ -611,6 +624,10 @@ void SyncManager::onConnectionStateChanged(Connection::State state) {
             const auto id = it->first;
             const auto endpoint = conn->peerAddress().toString();
             const auto port = conn->peerPort();
+            qWarning() << "SYNC: connection failed"
+                       << "peer_id=" << QString::fromStdString(id.to_string())
+                       << "endpoint=" << endpoint
+                       << "port=" << port;
             emit error(QStringLiteral("Failed to connect to %1:%2")
                            .arg(endpoint)
                            .arg(port));
@@ -1066,7 +1083,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     }
 
     updatedPeer.approved = true;
-    emit peerConnected(remoteId);
+    emit_peer_connected_later(this, remoteId);
     emit peersChanged();
 }
 

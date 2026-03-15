@@ -75,5 +75,17 @@ TEST_CASE("QML: PairingDialog exposes add via hostname option", "[qml]") {
     REQUIRE(contents.contains(QStringLiteral("Use Passphrase")));
     REQUIRE(contents.contains(QStringLiteral("Show Pairing Code")));
     REQUIRE(contents.contains(QStringLiteral("Enter Pairing Code")));
-    REQUIRE(contents.contains(QStringLiteral("Workspace name")));
+    REQUIRE(contents.contains(QStringLiteral("text: \"Pair\"")));
+    REQUIRE_FALSE(contents.contains(QStringLiteral("Workspace name (optional)")));
+    REQUIRE_FALSE(contents.contains(QStringLiteral("Choose Workspace")));
+    REQUIRE(contents.contains(QStringLiteral("configureTransient(")));
+    REQUIRE(contents.contains(QStringLiteral("saveIdentity(")));
+    REQUIRE(contents.contains(QStringLiteral("function logPairing(")));
+    REQUIRE(contents.contains(QStringLiteral("function maybeConnectPairingPeer(")));
+    REQUIRE(contents.contains(QStringLiteral("Use This Device's Workspace")));
+    REQUIRE(contents.contains(QStringLiteral("Use Peer's Workspace")));
+    REQUIRE(contents.contains(QStringLiteral("workspaceDecisionLocked")));
+    REQUIRE(contents.contains(QStringLiteral("peerWorkspaceProposalName")));
+    REQUIRE(contents.contains(QStringLiteral("peerApprovalAutoApproved")));
+    REQUIRE(contents.contains(QStringLiteral("PAIRUI:")));
 }

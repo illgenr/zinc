@@ -417,7 +417,9 @@ QVariantList SyncController::remoteCursors() const {
     return out;
 }
 
-bool SyncController::configure(const QString& workspaceId, const QString& deviceName) {
+bool SyncController::configureInternal(const QString& workspaceId,
+                                       const QString& deviceName,
+                                       bool persist_settings) {
     const auto resolvedWorkspaceName = workspaceId.trimmed();
     if (resolvedWorkspaceName.isEmpty()) {
         emit error("Workspace name is required");
@@ -430,11 +432,23 @@ bool SyncController::configure(const QString& workspaceId, const QString& device
     auto keys = crypto::generate_keypair();
     QSettings settings;
     const auto device_id = get_or_create_device_id(settings);
+    const auto previousWorkspaceName = workspace_name_;
     workspace_name_ = resolvedWorkspaceName;
     device_name_ = resolved_name;
-    settings.remove(QStringLiteral("sync/workspace_id"));
-    persist_setting(settings, kSettingsWorkspaceName, workspace_name_);
-    persist_setting(settings, kSettingsDeviceName, resolved_name);
+    if (previousWorkspaceName != workspace_name_) {
+        qInfo() << "SYNC: workspace name changed"
+                << "from=" << previousWorkspaceName
+                << "to=" << workspace_name_;
+    }
+    if (persist_settings) {
+        settings.remove(QStringLiteral("sync/workspace_id"));
+        persist_setting(settings, kSettingsWorkspaceName, workspace_name_);
+        persist_setting(settings, kSettingsDeviceName, resolved_name);
+    } else if (qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC")) {
+        qInfo() << "SYNC: configureInternal transient"
+                << "workspace=" << workspace_name_
+                << "device=" << resolved_name;
+    }
     sync_manager_->initialize(keys, workspace_name_, resolved_name, device_id);
     configured_ = true;
     discovered_peers_.clear();
@@ -447,13 +461,61 @@ bool SyncController::configure(const QString& workspaceId, const QString& device
     return true;
 }
 
+bool SyncController::configure(const QString& workspaceId, const QString& deviceName) {
+    return configureInternal(workspaceId, deviceName, true);
+}
+
+bool SyncController::configureTransient(const QString& workspaceId, const QString& deviceName) {
+    return configureInternal(workspaceId, deviceName, false);
+}
+
+bool SyncController::saveIdentity(const QString& workspaceId, const QString& deviceName) {
+    const auto resolvedWorkspaceName = workspaceId.trimmed();
+    const auto resolvedDeviceName = deviceName.trimmed().isEmpty()
+        ? QStringLiteral("This Device")
+        : deviceName.trimmed();
+    if (resolvedWorkspaceName.isEmpty()) {
+        emit error("Workspace name is required");
+        return false;
+    }
+
+    const auto wasSyncing = sync_manager_->isSyncing();
+    const auto workspaceChanged = workspace_name_ != resolvedWorkspaceName;
+    const auto deviceChanged = device_name_ != resolvedDeviceName;
+
+    qInfo() << "SYNC: saveIdentity"
+            << "workspace_changed=" << workspaceChanged
+            << "device_changed=" << deviceChanged
+            << "was_syncing=" << wasSyncing
+            << "workspace=" << resolvedWorkspaceName
+            << "device=" << resolvedDeviceName;
+
+    if (wasSyncing && (workspaceChanged || deviceChanged)) {
+        stopSync();
+    }
+
+    if (!configureInternal(resolvedWorkspaceName, resolvedDeviceName, true)) {
+        return false;
+    }
+
+    if (wasSyncing && !startSync()) {
+        return false;
+    }
+
+    return true;
+}
+
 void SyncController::setWorkspaceName(const QString& workspaceName) {
     const auto trimmed = workspaceName.trimmed();
     if (workspace_name_ == trimmed) {
         return;
     }
 
+    const auto previousWorkspaceName = workspace_name_;
     workspace_name_ = trimmed;
+    qInfo() << "SYNC: workspace name changed"
+            << "from=" << previousWorkspaceName
+            << "to=" << workspace_name_;
     QSettings settings;
     persist_setting(settings, kSettingsWorkspaceName, workspace_name_);
     emit workspaceNameChanged();

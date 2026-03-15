@@ -48,6 +48,7 @@ ApplicationWindow {
     property string deletedNotebooksCursorId: ""
     property string attachmentsCursorAt: ""
     property string attachmentsCursorId: ""
+    property int maxSnapshotPayloadBytes: 512 * 1024
 
     SyncController {
         id: appSyncController
@@ -2119,6 +2120,10 @@ ApplicationWindow {
 
         function onPairingRequestReceived(deviceId, deviceName, host, port, workspaceId) {
             console.log("SYNCUI: pairingRequestReceived", deviceId, deviceName, host, port, workspaceId)
+            if (pairingDialog && pairingDialog.visible) {
+                console.log("SYNCUI: pairingRequestReceived suppressed while pairing dialog is active")
+                return
+            }
             if (isRepairRejected(deviceId)) {
                 if (appSyncController && deviceId && workspaceId && appSyncController.sendPairingResponse) {
                     appSyncController.sendPairingResponse(deviceId, false, "Repair was rejected on this device", workspaceId)
@@ -2209,6 +2214,10 @@ ApplicationWindow {
 
         function onPeerWorkspaceMismatch(deviceId, remoteWorkspaceId, localWorkspaceId, deviceName, host, port) {
             console.log("SYNCUI: peerWorkspaceMismatch", deviceId, remoteWorkspaceId, localWorkspaceId, deviceName, host, port)
+            if (pairingDialog && pairingDialog.visible) {
+                console.log("SYNCUI: peerWorkspaceMismatch suppressed while pairing dialog is active")
+                return
+            }
             if (!deviceId || deviceId === "") return
             if (isRepairRejected(deviceId)) return
             blockedReconnectUntilByDeviceId[deviceId] = Date.now() + 60000
@@ -2232,6 +2241,10 @@ ApplicationWindow {
 
         function onPeerApprovalRequired(deviceId, deviceName, host, port) {
             console.log("SYNCUI: peerApprovalRequired", deviceId, deviceName, host, port)
+            if (pairingDialog && pairingDialog.visible) {
+                console.log("SYNCUI: peerApprovalRequired suppressed while pairing dialog is active")
+                return
+            }
             if (!appSyncController) return
             const id = deviceId || ""
             if (id === "") return
@@ -2584,19 +2597,87 @@ ApplicationWindow {
             return
         }
 
-        var payload = JSON.stringify({
-            v: 3,
-            workspaceId: appSyncController.workspaceId,
-            full: full === true,
-            pages: pages,
-            deletedPages: deletedPages,
-            notebooks: notebooks,
-            deletedNotebooks: deletedNotebooks,
-            attachments: attachments
-        })
-        console.log("SYNC: sending snapshot full=", full === true, "pages", pages.length, "deleted", deletedPages.length,
-                    "notebooks", notebooks.length, "deletedNotebooks", deletedNotebooks.length, "attachments", attachments.length)
-        appSyncController.sendPageSnapshot(payload)
+        function payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
+            return {
+                v: 3,
+                workspaceId: appSyncController.workspaceId,
+                full: chunkFull === true,
+                pages: chunkPages || [],
+                deletedPages: chunkDeletedPages || [],
+                notebooks: chunkNotebooks || [],
+                deletedNotebooks: chunkDeletedNotebooks || [],
+                attachments: chunkAttachments || []
+            }
+        }
+
+        function payloadSize(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
+            return JSON.stringify(
+                payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments)
+            ).length
+        }
+
+        var chunkIndex = 0
+        function emitChunk(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
+            const payload = JSON.stringify(
+                payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments)
+            )
+            console.log("SYNC: sending snapshot full=", chunkFull === true,
+                        "chunk=", chunkIndex,
+                        "bytes=", payload.length,
+                        "pages", chunkPages.length,
+                        "deleted", chunkDeletedPages.length,
+                        "notebooks", chunkNotebooks.length,
+                        "deletedNotebooks", chunkDeletedNotebooks.length,
+                        "attachments", chunkAttachments.length)
+            appSyncController.sendPageSnapshot(payload)
+            chunkIndex += 1
+        }
+
+        function emitChunkedList(items, category) {
+            if (!items || items.length === 0) return false
+            var sentFullFlag = false
+            var current = []
+            for (var i = 0; i < items.length; i++) {
+                const next = current.concat([items[i]])
+                const chunkFull = full === true && chunkIndex === 0
+                const size = category === "pages"
+                    ? payloadSize(chunkFull, next, [], [], [], [])
+                    : category === "deletedPages"
+                        ? payloadSize(chunkFull, [], next, [], [], [])
+                        : category === "notebooks"
+                            ? payloadSize(chunkFull, [], [], next, [], [])
+                            : category === "deletedNotebooks"
+                                ? payloadSize(chunkFull, [], [], [], next, [])
+                                : payloadSize(chunkFull, [], [], [], [], next)
+                if (current.length > 0 && size > root.maxSnapshotPayloadBytes) {
+                    if (category === "pages") emitChunk(chunkFull, current, [], [], [], [])
+                    else if (category === "deletedPages") emitChunk(chunkFull, [], current, [], [], [])
+                    else if (category === "notebooks") emitChunk(chunkFull, [], [], current, [], [])
+                    else if (category === "deletedNotebooks") emitChunk(chunkFull, [], [], [], current, [])
+                    else emitChunk(chunkFull, [], [], [], [], current)
+                    sentFullFlag = true
+                    current = [items[i]]
+                    continue
+                }
+                current = next
+            }
+            if (current.length > 0) {
+                const chunkFull = full === true && chunkIndex === 0
+                if (category === "pages") emitChunk(chunkFull, current, [], [], [], [])
+                else if (category === "deletedPages") emitChunk(chunkFull, [], current, [], [], [])
+                else if (category === "notebooks") emitChunk(chunkFull, [], [], current, [], [])
+                else if (category === "deletedNotebooks") emitChunk(chunkFull, [], [], [], current, [])
+                else emitChunk(chunkFull, [], [], [], [], current)
+                sentFullFlag = true
+            }
+            return sentFullFlag
+        }
+
+        emitChunkedList(pages, "pages")
+        emitChunkedList(deletedPages, "deletedPages")
+        emitChunkedList(notebooks, "notebooks")
+        emitChunkedList(deletedNotebooks, "deletedNotebooks")
+        emitChunkedList(attachments, "attachments")
 
         advanceCursorFrom(pages, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
         advanceCursorFrom(deletedPages, "deletedPagesCursorAt", "deletedPagesCursorId", "deletedAt", "pageId")
