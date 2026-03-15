@@ -50,6 +50,23 @@ ApplicationWindow {
     property string attachmentsCursorId: ""
     property int maxSnapshotPayloadBytes: 512 * 1024
 
+    function resetSyncSessionState() {
+        pagesCursorAt = ""
+        pagesCursorId = ""
+        deletedPagesCursorAt = ""
+        deletedPagesCursorId = ""
+        notebooksCursorAt = ""
+        notebooksCursorId = ""
+        deletedNotebooksCursorAt = ""
+        deletedNotebooksCursorId = ""
+        attachmentsCursorAt = ""
+        attachmentsCursorId = ""
+        fullSnapshotSentAtByDeviceId = ({})
+        blockedReconnectUntilByDeviceId = ({})
+        repairPromptedUntilByDeviceId = ({})
+        repairRejectedByDeviceId = ({})
+    }
+
     SyncController {
         id: appSyncController
 
@@ -2020,6 +2037,14 @@ ApplicationWindow {
 
     Connections {
         target: DataStore
+
+        function onDatabasePathChanged() {
+            root.resetSyncSessionState()
+        }
+
+        function onSchemaVersionChanged() {
+            root.resetSyncSessionState()
+        }
 
         function onPagesChanged() {
             root.pruneViewHistoryStacks()

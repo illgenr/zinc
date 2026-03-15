@@ -4508,6 +4508,8 @@ QString DataStore::databasePath() const {
 
 bool DataStore::resetDatabase() {
     qDebug() << "DataStore: Resetting database...";
+
+    const auto pairedDevices = getPairedDevices();
     
     if (m_db.isOpen()) {
         m_db.close();
@@ -4540,10 +4542,38 @@ bool DataStore::resetDatabase() {
         qWarning() << "DataStore: Failed to reinitialize database after reset";
         return false;
     }
+
+    for (const auto& entry : pairedDevices) {
+        const auto device = entry.toMap();
+        const auto deviceId = device.value(QStringLiteral("deviceId")).toString().trimmed();
+        const auto deviceName = device.value(QStringLiteral("deviceName")).toString().trimmed();
+        const auto workspaceName = device.value(QStringLiteral("workspaceName")).toString().trimmed();
+        if (deviceId.isEmpty() || workspaceName.isEmpty()) {
+            continue;
+        }
+
+        savePairedDevice(deviceId,
+                         deviceName.isEmpty() ? QStringLiteral("Paired device") : deviceName,
+                         workspaceName);
+
+        const auto preferredHost = device.value(QStringLiteral("host")).toString().trimmed();
+        const auto preferredPort = device.value(QStringLiteral("port")).toInt();
+        if (!preferredHost.isEmpty() && preferredPort > 0) {
+            setPairedDevicePreferredEndpoint(deviceId, preferredHost, preferredPort);
+            continue;
+        }
+
+        const auto lastSeenHost = device.value(QStringLiteral("lastSeenHost")).toString().trimmed();
+        const auto lastSeenPort = device.value(QStringLiteral("lastSeenPort")).toInt();
+        if (!lastSeenHost.isEmpty() && lastSeenPort > 0) {
+            updatePairedDeviceEndpoint(deviceId, lastSeenHost, lastSeenPort);
+        }
+    }
     
     qDebug() << "DataStore: Database reset complete";
     emit databasePathChanged();
     emit schemaVersionChanged();
+    emit pairedDevicesChanged();
     emit pagesChanged();
     return true;
 }

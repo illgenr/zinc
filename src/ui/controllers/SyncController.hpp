@@ -2,6 +2,7 @@
 
 #include "network/sync_manager.hpp"
 #include <QObject>
+#include <QThreadPool>
 #include <QQmlEngine>
 #include <QVariantList>
 #include <map>
@@ -10,6 +11,8 @@
 #include "ui/controllers/sync_presence.hpp"
 
 namespace zinc::ui {
+
+struct ParsedPageSnapshot;
 
 /**
  * SyncController - Controller for sync functionality.
@@ -34,6 +37,7 @@ class SyncController : public QObject {
     
 public:
     explicit SyncController(QObject* parent = nullptr);
+    ~SyncController() override;
     
     [[nodiscard]] bool isSyncing() const;
     [[nodiscard]] int peerCount() const;
@@ -133,8 +137,14 @@ signals:
     void error(const QString& message);
 
 private:
+    void dispatchParsedPageSnapshot(ParsedPageSnapshot result);
+private slots:
+    void handleIncomingPageSnapshot(const QByteArray& payload);
+
+private:
     bool configureInternal(const QString& workspaceId, const QString& deviceName, bool persist_settings);
     std::unique_ptr<network::SyncManager> sync_manager_;
+    QThreadPool snapshot_parse_pool_;
     bool configured_ = false;
     QString workspace_name_;
     QString device_name_;

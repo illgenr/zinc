@@ -170,8 +170,13 @@ void Connection::disconnect() {
         if (sync_debug_enabled()) {
             qInfo() << "SYNC: socket disconnect state=" << state_name(state_);
         }
-        // Try to send disconnect message
-        if (state_ == State::Connected) {
+        // Avoid growing the socket write buffer during teardown. A best-effort Disconnect
+        // frame is useful when the channel is otherwise idle, but not while large snapshot
+        // frames are still queued.
+        if (state_ == State::Connected &&
+            socket_ &&
+            socket_->state() == QAbstractSocket::ConnectedState &&
+            socket_->bytesToWrite() == 0) {
             send(MessageType::Disconnect, {});
         }
         

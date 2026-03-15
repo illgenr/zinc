@@ -1,8 +1,28 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QSignalSpy>
 #include <QSettings>
+#include <functional>
 
 #include "ui/controllers/SyncController.hpp"
+
+namespace {
+
+bool spinUntil(const std::function<bool()>& predicate, int timeoutMs) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!predicate()) {
+        if (timer.elapsed() > timeoutMs) {
+            return false;
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    }
+    return true;
+}
+
+} // namespace
 
 TEST_CASE("SyncController: configure persists workspace and name", "[qml][sync]") {
     QSettings settings;
@@ -71,4 +91,29 @@ TEST_CASE("SyncController: configureTransient does not persist workspace or devi
             QStringLiteral("Saved Workspace"));
     REQUIRE(settings.value(QStringLiteral("sync/device_name")).toString() ==
             QStringLiteral("Saved Device"));
+}
+
+TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    QSignalSpy pagesSpy(&controller, &zinc::ui::SyncController::pageSnapshotReceivedPages);
+
+    const QByteArray payload =
+        R"({"pages":[{"id":"page-1","title":"Hello"}],"attachments":[],"deletedPages":[],"notebooks":[],"deletedNotebooks":[]})";
+
+    const bool invoked = QMetaObject::invokeMethod(
+        &controller,
+        "handleIncomingPageSnapshot",
+        Qt::DirectConnection,
+        Q_ARG(QByteArray, payload));
+
+    REQUIRE(invoked);
+    REQUIRE(pagesSpy.count() == 0);
+    REQUIRE(spinUntil([&pagesSpy]() { return pagesSpy.count() == 1; }, 1000));
+
+    const auto arguments = pagesSpy.takeFirst();
+    REQUIRE(arguments.size() == 1);
+    const auto pages = arguments.constFirst().toList();
+    REQUIRE(pages.size() == 1);
+    REQUIRE(pages.constFirst().toMap().value(QStringLiteral("id")).toString() ==
+            QStringLiteral("page-1"));
 }

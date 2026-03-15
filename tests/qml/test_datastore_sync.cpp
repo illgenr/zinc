@@ -223,6 +223,30 @@ TEST_CASE("DataStore: applyPageUpdates allows equal updatedAt to overwrite", "[q
     REQUIRE(titleForPage(store, "p4") == QStringLiteral("He"));
 }
 
+TEST_CASE("DataStore: resetDatabase preserves paired device metadata", "[qml][datastore]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.savePairedDevice(QStringLiteral("device-1"),
+                           QStringLiteral("Tablet"),
+                           QStringLiteral("Workspace1"));
+    store.setPairedDevicePreferredEndpoint(QStringLiteral("device-1"),
+                                           QStringLiteral("192.168.1.10"),
+                                           47888);
+
+    REQUIRE(store.resetDatabase());
+
+    const auto devices = store.getPairedDevices();
+    REQUIRE(devices.size() == 1);
+    const auto device = devices.constFirst().toMap();
+    REQUIRE(device.value(QStringLiteral("deviceId")).toString() == QStringLiteral("device-1"));
+    REQUIRE(device.value(QStringLiteral("deviceName")).toString() == QStringLiteral("Tablet"));
+    REQUIRE(device.value(QStringLiteral("workspaceName")).toString() == QStringLiteral("Workspace1"));
+    REQUIRE(device.value(QStringLiteral("host")).toString() == QStringLiteral("192.168.1.10"));
+    REQUIRE(device.value(QStringLiteral("port")).toInt() == 47888);
+}
+
 TEST_CASE("DataStore: applyPageUpdates allows equal updatedAt to overwrite contentMarkdown", "[qml][datastore]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());

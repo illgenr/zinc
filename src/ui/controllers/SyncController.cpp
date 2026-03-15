@@ -7,12 +7,24 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QSettings>
 #include <QDateTime>
 #include <algorithm>
 #include <vector>
 
 namespace zinc::ui {
+
+struct ParsedPageSnapshot {
+    bool valid = false;
+    QString raw_payload;
+    QVariantList pages;
+    QVariantList blocks;
+    QVariantList deleted_pages;
+    QVariantList attachments;
+    QVariantList notebooks;
+    QVariantList deleted_notebooks;
+};
 
 namespace {
 
@@ -68,12 +80,60 @@ std::set<Uuid> trusted_peer_ids_from_store(DataStore* store) {
     return trusted_peer_ids;
 }
 
+ParsedPageSnapshot parse_page_snapshot_payload(const QByteArray& payload) {
+    ParsedPageSnapshot result;
+    const auto doc = QJsonDocument::fromJson(payload);
+    if (doc.isNull() || !doc.isObject()) {
+        result.raw_payload = QString::fromUtf8(payload);
+        return result;
+    }
+
+    const auto obj = doc.object();
+    const auto pagesValue = obj.value(QStringLiteral("pages"));
+    if (!pagesValue.isArray()) {
+        return result;
+    }
+
+    result.valid = true;
+    result.pages = pagesValue.toArray().toVariantList();
+
+    const auto attachmentsValue = obj.value(QStringLiteral("attachments"));
+    if (attachmentsValue.isArray()) {
+        result.attachments = attachmentsValue.toArray().toVariantList();
+    }
+
+    const auto blocksValue = obj.value(QStringLiteral("blocks"));
+    if (blocksValue.isArray()) {
+        result.blocks = blocksValue.toArray().toVariantList();
+    }
+
+    const auto deletedPagesValue = obj.value(QStringLiteral("deletedPages"));
+    if (deletedPagesValue.isArray()) {
+        result.deleted_pages = deletedPagesValue.toArray().toVariantList();
+    }
+
+    const auto notebooksValue = obj.value(QStringLiteral("notebooks"));
+    if (notebooksValue.isArray()) {
+        result.notebooks = notebooksValue.toArray().toVariantList();
+    }
+
+    const auto deletedNotebooksValue = obj.value(QStringLiteral("deletedNotebooks"));
+    if (deletedNotebooksValue.isArray()) {
+        result.deleted_notebooks = deletedNotebooksValue.toArray().toVariantList();
+    }
+
+    return result;
+}
+
 } // namespace
 
 SyncController::SyncController(QObject* parent)
     : QObject(parent)
     , sync_manager_(std::make_unique<network::SyncManager>(this))
 {
+    snapshot_parse_pool_.setMaxThreadCount(1);
+    snapshot_parse_pool_.setExpiryTimeout(-1);
+
     auto* data_store = DataStore::create(nullptr, nullptr);
     const auto refresh_trusted_peers = [this, data_store]() {
         sync_manager_->setTrustedPeerIds(trusted_peer_ids_from_store(data_store));
@@ -255,49 +315,7 @@ SyncController::SyncController(QObject* parent)
                     workspace_name);
             });
     connect(sync_manager_.get(), &network::SyncManager::pageSnapshotReceived,
-            this, [this](const QByteArray& payload) {
-                auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
-                qInfo() << "SYNC: received PagesSnapshot bytes=" << payload.size()
-                         << "hash=" << hash;
-                auto doc = QJsonDocument::fromJson(payload);
-                if (doc.isNull() || !doc.isObject()) {
-                    qWarning() << "SYNC: invalid PagesSnapshot JSON";
-                    emit pageSnapshotReceived(QString::fromUtf8(payload));
-                    return;
-                }
-                auto obj = doc.object();
-                auto pagesValue = obj.value("pages");
-                if (!pagesValue.isArray()) {
-                    qWarning() << "SYNC: PagesSnapshot missing pages array";
-                    return;
-                }
-                auto attachmentsValue = obj.value("attachments");
-                if (attachmentsValue.isArray()) {
-                    emit attachmentSnapshotReceivedAttachments(attachmentsValue.toArray().toVariantList());
-                }
-
-                emit pageSnapshotReceivedPages(pagesValue.toArray().toVariantList());
-
-                auto blocksValue = obj.value("blocks");
-                if (blocksValue.isArray()) {
-                    emit blockSnapshotReceivedBlocks(blocksValue.toArray().toVariantList());
-                }
-
-                auto deletedPagesValue = obj.value("deletedPages");
-                if (deletedPagesValue.isArray()) {
-                    emit deletedPageSnapshotReceivedPages(deletedPagesValue.toArray().toVariantList());
-                }
-
-                auto notebooksValue = obj.value("notebooks");
-                if (notebooksValue.isArray()) {
-                    emit notebookSnapshotReceivedNotebooks(notebooksValue.toArray().toVariantList());
-                }
-
-                auto deletedNotebooksValue = obj.value("deletedNotebooks");
-                if (deletedNotebooksValue.isArray()) {
-                    emit deletedNotebookSnapshotReceivedNotebooks(deletedNotebooksValue.toArray().toVariantList());
-                }
-            });
+            this, &SyncController::handleIncomingPageSnapshot);
     connect(sync_manager_.get(), &network::SyncManager::presenceReceived,
             this, [this](const Uuid& peer_id, const QByteArray& payload) {
                 const auto parsed = parseSyncPresence(payload);
@@ -330,6 +348,68 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::error,
             this, &SyncController::error);
+}
+
+SyncController::~SyncController() {
+    snapshot_parse_pool_.waitForDone();
+}
+
+void SyncController::handleIncomingPageSnapshot(const QByteArray& payload) {
+    const auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+    qInfo() << "SYNC: received PagesSnapshot bytes=" << payload.size()
+            << "hash=" << hash;
+
+    QPointer<SyncController> guard(this);
+    snapshot_parse_pool_.start([guard, payload]() {
+        auto result = parse_page_snapshot_payload(payload);
+        if (!guard) {
+            return;
+        }
+
+        QMetaObject::invokeMethod(
+            guard,
+            [guard, result = std::move(result)]() mutable {
+                if (!guard) {
+                    return;
+                }
+                guard->dispatchParsedPageSnapshot(std::move(result));
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
+    if (!result.valid) {
+        if (!result.raw_payload.isEmpty()) {
+            qWarning() << "SYNC: invalid PagesSnapshot JSON";
+            emit pageSnapshotReceived(result.raw_payload);
+        } else {
+            qWarning() << "SYNC: PagesSnapshot missing pages array";
+        }
+        return;
+    }
+
+    if (!result.attachments.isEmpty()) {
+        emit attachmentSnapshotReceivedAttachments(result.attachments);
+    }
+
+    emit pageSnapshotReceivedPages(result.pages);
+
+    if (!result.blocks.isEmpty()) {
+        emit blockSnapshotReceivedBlocks(result.blocks);
+    }
+
+    if (!result.deleted_pages.isEmpty()) {
+        emit deletedPageSnapshotReceivedPages(result.deleted_pages);
+    }
+
+    if (!result.notebooks.isEmpty()) {
+        emit notebookSnapshotReceivedNotebooks(result.notebooks);
+    }
+
+    if (!result.deleted_notebooks.isEmpty()) {
+        emit deletedNotebookSnapshotReceivedNotebooks(result.deleted_notebooks);
+    }
 }
 
 bool SyncController::isSyncing() const {

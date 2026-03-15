@@ -528,6 +528,21 @@ void SyncManager::onPeerLost(const Uuid& device_id) {
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: peerLost device_id=" << QString::fromStdString(device_id.to_string());
     }
+    const auto it = peers_.find(device_id);
+    if (it != peers_.end() && it->second && it->second->connection) {
+        const auto state = it->second->connection->state();
+        if (state == Connection::State::Connecting ||
+            state == Connection::State::Handshaking ||
+            state == Connection::State::Connected) {
+            if (sync_debug_enabled()) {
+                qInfo() << "SYNC: peerLost ignored for active connection"
+                        << "device_id=" << QString::fromStdString(device_id.to_string())
+                        << "state=" << static_cast<int>(state);
+            }
+            autoconnect_attempted_.erase(device_id);
+            return;
+        }
+    }
     disconnectFromPeer(device_id);
 }
 

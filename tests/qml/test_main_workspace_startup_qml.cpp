@@ -34,6 +34,17 @@ TEST_CASE("QML: startup sync recovery only infers a workspace when paired device
     REQUIRE_FALSE(block.contains(QStringLiteral("var wsId = devices[0].workspaceId")));
 }
 
+TEST_CASE("QML: Main resets sync cursors when the database is recreated", "[qml][sync]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("function resetSyncSessionState()")));
+    REQUIRE(main.contains(QStringLiteral("fullSnapshotSentAtByDeviceId = ({})")));
+    REQUIRE(main.contains(QStringLiteral("function onDatabasePathChanged()")));
+    REQUIRE(main.contains(QStringLiteral("function onSchemaVersionChanged()")));
+    REQUIRE(main.contains(QStringLiteral("root.resetSyncSessionState()")));
+}
+
 TEST_CASE("QML: Main defines view history navigation helpers", "[qml][history]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
