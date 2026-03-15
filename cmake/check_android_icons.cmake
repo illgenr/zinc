@@ -11,6 +11,15 @@ function(assert_file_exists path)
   endif()
 endfunction()
 
+function(assert_text_contains path expected_text)
+  assert_file_exists("${path}")
+  file(READ "${path}" _contents)
+  string(FIND "${_contents}" "${expected_text}" _pos)
+  if(_pos EQUAL -1)
+    message(FATAL_ERROR "Expected ${path} to contain: ${expected_text}")
+  endif()
+endfunction()
+
 function(png_get_dimensions png_path out_width out_height)
   assert_file_exists("${png_path}")
 
@@ -69,6 +78,39 @@ foreach(_spec IN LISTS _android_icon_specs)
       message(FATAL_ERROR "Unexpected dimensions for ${_png}: ${_w}x${_h} (expected ${_expected_px}x${_expected_px})")
     endif()
   endforeach()
+endforeach()
+
+set(_adaptive_icon_path "${ZINC_SOURCE_DIR}/android/res/mipmap-anydpi-v26/ic_launcher.xml")
+set(_adaptive_round_icon_path "${ZINC_SOURCE_DIR}/android/res/mipmap-anydpi-v26/ic_launcher_round.xml")
+set(_adaptive_background_path "${ZINC_SOURCE_DIR}/android/res/values/ic_launcher_background.xml")
+
+foreach(_adaptive_path IN ITEMS "${_adaptive_icon_path}" "${_adaptive_round_icon_path}")
+  assert_text_contains("${_adaptive_path}" "<adaptive-icon")
+  assert_text_contains("${_adaptive_path}" "@color/ic_launcher_background")
+  assert_text_contains("${_adaptive_path}" "@drawable/ic_launcher_foreground")
+endforeach()
+
+assert_text_contains("${_adaptive_background_path}" "<color name=\"ic_launcher_background\">#FFFFFF</color>")
+
+set(_android_adaptive_foreground_specs
+    "drawable-mdpi|108"
+    "drawable-hdpi|162"
+    "drawable-xhdpi|216"
+    "drawable-xxhdpi|324"
+    "drawable-xxxhdpi|432"
+)
+
+foreach(_spec IN LISTS _android_adaptive_foreground_specs)
+  string(REPLACE "|" ";" _spec_list "${_spec}")
+  list(GET _spec_list 0 _dir)
+  list(GET _spec_list 1 _expected_px)
+
+  set(_png "${ZINC_SOURCE_DIR}/android/res/${_dir}/ic_launcher_foreground.png")
+  png_get_dimensions("${_png}" _w _h)
+
+  if(NOT _w EQUAL _expected_px OR NOT _h EQUAL _expected_px)
+    message(FATAL_ERROR "Unexpected dimensions for ${_png}: ${_w}x${_h} (expected ${_expected_px}x${_expected_px})")
+  endif()
 endforeach()
 
 message(STATUS "Android launcher icons look consistent.")

@@ -177,8 +177,9 @@ If Android NDK mismatch errors appear, verify the toolchain file path and NDK ve
 
 Android Launcher Icon Assets
 
-- Canonical icon source (used for desktop + Android generation): `src/assets/icon.png`
-- To regenerate Android launcher icons (writes `android/res/mipmap-*/ic_launcher*.png`):
+- Desktop icon source: `src/assets/icon.png`
+- Android icon source: `src/assets/androidIcon.png`
+- To regenerate Android launcher icons (writes legacy fallback icons in `android/res/mipmap-*/ic_launcher*.png` and adaptive foreground assets in `android/res/drawable-*/ic_launcher_foreground.png`):
 
 ```bash
 bash scripts/regenerate_android_launcher_icons.sh
