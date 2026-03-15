@@ -129,9 +129,11 @@ Android Debug Build (arm64-v8a)
 From repo root:
 
 Configure (in build-android/)
+```bash
 cd build-android
 
 cmake \
+  -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_PREFIX_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" \
   -DCMAKE_FIND_ROOT_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" \
@@ -143,12 +145,23 @@ cmake \
   -DANDROID_ABI=arm64-v8a \
   -DANDROID_PLATFORM=android-24 \
   ..
+```
 
 Build
-cmake --build . --parallel
+```bash
+ninja
+```
 
 Install APK (Debug)
+```bash
 adb install -r ./android-build/build/outputs/apk/debug/android-build-debug.apk
+adb shell monkey -p com.zincnotes.zinc 1
+```
+
+Read app log
+```bash
+adb shell run-as com.zincnotes.zinc cat files/logs/zinc.log
+```
 
 Notes / Troubleshooting
 

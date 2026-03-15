@@ -12,6 +12,7 @@ At runtime:
 - QML talks to C++ via registered QML types/singletons (`src/ui/qml_types.cpp`).
 - The note “document” is stored per-page as a single markdown string in SQLite (`DataStore.savePageContentMarkdown`).
 - Sync is a snapshot-based JSON protocol over a secure TCP connection (`network::SyncManager`), orchestrated by QML (`qml/Main.qml`).
+- Large outbound sync snapshots are chunked in QML before they are handed to `SyncController`, so one logical full sync may produce several `PagesSnapshot` messages instead of one giant JSON blob.
 
 ## Build & Targets (CMake)
 
@@ -95,6 +96,9 @@ Persistence / state:
 Controllers:
 
 - `src/ui/controllers/SyncController.*`: QML-facing sync façade; wraps `network::SyncManager`, parses snapshots, emits QML-friendly signals; handles presence/cursor state.
+  - Sync identity is persisted in `QSettings` (`sync/workspace_name`, `sync/device_name`, `sync/device_id`), not in the notes database.
+  - `configureTransient(...)` applies a runtime-only workspace/device identity for pairing flows without overwriting persisted settings.
+  - `saveIdentity(...)` persists workspace/device changes immediately and restarts sync if required.
 - `src/ui/controllers/PairingController.*`: pairing logic (used by pairing dialogs).
 - `src/ui/controllers/EditorController.*`: editor-related helpers (where present).
 - `src/ui/controllers/sync_presence.*`: presence payload serialize/parse (cursor + auto-sync flag).
@@ -177,13 +181,15 @@ Notes on editor teardown safety:
 
 ### 2) Persisted Changes → Snapshot Sync Outbound
 
-The app currently syncs by sending “deltas since cursor” from the local DB:
+The app syncs by sending “deltas since cursor” from the local DB, but those deltas are batched into bounded JSON snapshots before transport:
 
 1. `BlockEditor` emits `contentSaved(pageId)` after a successful save.
 2. `qml/Main.qml` listens and calls `scheduleOutgoingSnapshot()`.
-3. On timer fire, `sendLocalSnapshot(full=false)` collects deltas via `DataStore.get*ForSyncSince(...)` and sends JSON to:
+3. On timer fire, `sendLocalSnapshot(full=false)` collects deltas via `DataStore.get*ForSyncSince(...)`.
+4. `sendLocalSnapshot(...)` splits large payloads into several `PagesSnapshot` JSON messages (pages, deleted pages, notebooks, deleted notebooks, attachments) capped by `maxSnapshotPayloadBytes` in `qml/Main.qml`.
+5. Each chunk is sent to:
    - `SyncController.sendPageSnapshot(payload)`
-4. `SyncController` forwards bytes into `network::SyncManager::sendPageSnapshot(...)`, broadcasting to connected peers.
+6. `SyncController` forwards bytes into `network::SyncManager::sendPageSnapshot(...)`, broadcasting to connected peers.
 
 Relevant files:
 
@@ -212,6 +218,11 @@ Relevant files:
 - `qml/Main.qml` (apply incoming)
 - `src/ui/DataStore.cpp` (apply updates)
 - `qml/components/BlockEditor.qml` (merge from storage)
+
+Notes:
+
+- A “full sync” is no longer guaranteed to be one wire message. Receivers must tolerate a sequence of `PagesSnapshot` messages that together represent one logical refresh.
+- Pairing-time snapshot exchange in `qml/dialogs/PairingDialog.qml` uses the same chunking strategy as normal sync.
 
 ### 4) Presence / Remote Cursor
 
@@ -263,6 +274,29 @@ Desktop/mobile guard note:
 
 - `Main.qml` must guard `mobilePageTree` references with `typeof mobilePageTree !== "undefined"` because the mobile component may not be instantiated on desktop.
 
+## Pairing & Workspace Selection
+
+Pairing now has a distinct temporary negotiation phase and a separate final identity-save phase.
+
+High-level flow:
+
+1. `qml/dialogs/PairingDialog.qml` creates a temporary pairing workspace via `PairingController`.
+2. The active sync session is switched into that workspace with `SyncController.configureTransient(...)`.
+3. Both devices exchange pairing snapshots that include:
+   - `workspaceProposal`
+   - `workspaceDecisionLocked`
+   - `deviceName`
+4. If the devices disagree on which existing workspace to keep, the pairing dialog presents an explicit choice:
+   - `Use This Device's Workspace`
+   - `Use Peer's Workspace`
+5. Once the choice is locked and the peer is connected, `finalizeWorkspaceSwitch()` calls `SyncController.saveIdentity(...)` to persist the chosen workspace/device name and restart sync in the final workspace.
+
+Important pairing invariants:
+
+- The temporary pairing workspace must never be persisted to `QSettings`.
+- Pairing-specific repair/approval UI in `Main.qml` is suppressed while `PairingDialog` is active, to avoid overlapping prompts from the normal sync flow.
+- Pairing snapshot exchange uses the same chunked snapshot transport as normal sync, so large workspaces do not produce oversized `PagesSnapshot` messages during initial pair.
+
 ## Settings & Preferences
 
 QML preference singletons:
@@ -273,6 +307,14 @@ QML preference singletons:
 Settings UI:
 
 - `qml/dialogs/SettingsDialog.qml`
+- `qml/dialogs/settings/SyncSettingsPage.qml`
+- `qml/dialogs/settings/DevicesSettingsPage.qml`
+
+Sync identity settings:
+
+- Workspace name and device name are edited in the settings pages and applied explicitly with save buttons.
+- Saving calls `SyncController.saveIdentity(...)`, which persists to `QSettings` immediately and restarts sync if the live identity changed.
+- This is intentionally different from transient pairing reconfiguration, which uses `configureTransient(...)` and should not write settings.
 
 If you’re adding settings:
 
@@ -314,8 +356,10 @@ Running QML tests:
 - **Editor behavior / cursor / focus:** `qml/components/BlockEditor.qml`, `qml/components/Block.qml`, `qml/components/blocks/*`
 - **Autosave timing / realtime writes:** `qml/components/BlockEditor.qml` (timers + `saveBlocks`), `src/ui/DataStore.cpp` (no-op save, timestamps)
 - **Sync payload contents / scheduling:** `qml/Main.qml` (`sendLocalSnapshot`, `scheduleOutgoingSnapshot`, suppression logic)
+- **Pairing workspace negotiation / final workspace choice:** `qml/dialogs/PairingDialog.qml`, `src/ui/controllers/SyncController.cpp`
 - **Sync transport/protocol:** `src/network/transport.hpp` (message types), `src/network/sync_manager.*`
 - **JSON snapshot parsing / signals:** `src/ui/controllers/SyncController.cpp`
+- **Persisted sync identity / immediate save behavior:** `src/ui/controllers/SyncController.cpp`, `qml/dialogs/settings/SyncSettingsPage.qml`, `qml/dialogs/settings/DevicesSettingsPage.qml`
 - **Conflict behavior:** `src/ui/DataStore.cpp` (conflict detection), `qml/dialogs/SyncConflictDialog.qml`
 - **Title preview vs commit-sort behavior:** `qml/Main.qml`, `qml/components/PageTree.qml`
 - **Settings UI:** `qml/dialogs/SettingsDialog.qml`, `qml/sync/SyncPreferences.qml`
