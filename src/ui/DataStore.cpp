@@ -4063,10 +4063,10 @@ bool DataStore::seedDefaultPages() {
     };
 
     static constexpr DefaultPage defaults[] = {
-        {"1", "Getting Started", "", "default_pages/My_Notebook/Getting_Started.md", 0, 0},
-        {"2", "Projects", "", "default_pages/My_Notebook/Projects.md", 0, 1},
-        {"3", "Work Project", "2", "default_pages/My_Notebook/Work_Project.md", 1, 2},
-        {"4", "Personal", "", "default_pages/My_Notebook/Personal.md", 0, 3},
+        {"default-getting-started", "Getting Started", "", "default_pages/My_Notebook/Getting_Started.md", 0, 0},
+        {"default-projects", "Projects", "", "default_pages/My_Notebook/Projects.md", 0, 1},
+        {"default-work-project", "Work Project", "default-projects", "default_pages/My_Notebook/Work_Project.md", 1, 2},
+        {"default-personal", "Personal", "", "default_pages/My_Notebook/Personal.md", 0, 3},
     };
 
     bool insertedAny = false;

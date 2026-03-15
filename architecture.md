@@ -92,6 +92,12 @@ Persistence / state:
 - `src/ui/DataStore.hpp`, `src/ui/DataStore.cpp`: the canonical app datastore (SQLite via `QSqlDatabase`).
   - Stores pages, notebooks, attachments, paired devices, and sync conflict state.
   - Exposes invokables/signals used by QML (e.g., `pagesChanged`, `pageContentChanged`, `applyPageUpdates`).
+  - Seeds the initial starter pages with reserved non-user ids:
+    - `default-getting-started`
+    - `default-projects`
+    - `default-work-project`
+    - `default-personal`
+  - Those ids must stay distinct from real synced/user page ids. Using simple numeric ids for seeded defaults causes fresh-database sync collisions where remote pages can overwrite the local starter-page identity and confuse selection/startup behavior.
 
 Controllers:
 
@@ -223,6 +229,7 @@ Notes:
 
 - A “full sync” is no longer guaranteed to be one wire message. Receivers must tolerate a sequence of `PagesSnapshot` messages that together represent one logical refresh.
 - Pairing-time snapshot exchange in `qml/dialogs/PairingDialog.qml` uses the same chunking strategy as normal sync.
+- Fresh-database startup depends on the seeded default pages not colliding with incoming remote page ids. If starter pages are changed, preserve the reserved-id scheme and update any tests that assume those ids.
 
 ### 4) Presence / Remote Cursor
 

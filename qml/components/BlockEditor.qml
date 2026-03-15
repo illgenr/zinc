@@ -971,8 +971,7 @@ FocusScope {
 
             const graceMs = root.realtimeSyncEnabled ? 350 : 1500
             const recentlyEdited = (now - lastLocalEditMs) < graceMs
-            const shouldDeferForFocus = !root.realtimeSyncEnabled && activeFocus
-            const shouldDefer = dirty || recentlyEdited || shouldDeferForFocus
+            const shouldDefer = dirty || recentlyEdited
 
             if (shouldDefer) {
                 pendingRemoteRefresh = true
@@ -980,7 +979,6 @@ FocusScope {
                     console.log("SYNCUI: BlockEditor defer remote refresh pageId=", pageId,
                                 "realtime=", realtimeSyncEnabled,
                                 "dirty=", dirty,
-                                "activeFocus=", activeFocus,
                                 "recentlyEdited=", recentlyEdited,
                                 "dt=", (now - lastLocalEditMs))
                 }

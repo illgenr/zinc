@@ -16,6 +16,11 @@
 
 namespace {
 
+constexpr auto kDefaultGettingStartedId = "default-getting-started";
+constexpr auto kDefaultProjectsId = "default-projects";
+constexpr auto kDefaultWorkProjectId = "default-work-project";
+constexpr auto kDefaultPersonalId = "default-personal";
+
 QVariantMap makePage(const QString& pageId,
                      const QVariant& title,
                      const QString& updatedAt = QString(),
@@ -122,20 +127,23 @@ TEST_CASE("DataStore: seedDefaultPages uses old timestamps", "[qml][datastore]")
     REQUIRE(store.resetDatabase());
 
     const auto seedTs = QStringLiteral("1900-01-01 00:00:00.000");
-    REQUIRE(titleForPage(store, "1") == QStringLiteral("Getting Started"));
-    REQUIRE(titleForPage(store, "2") == QStringLiteral("Projects"));
-    REQUIRE(titleForPage(store, "3") == QStringLiteral("Work Project"));
-    REQUIRE(titleForPage(store, "4") == QStringLiteral("Personal"));
+    REQUIRE(titleForPage(store, QString::fromLatin1(kDefaultGettingStartedId)) == QStringLiteral("Getting Started"));
+    REQUIRE(titleForPage(store, QString::fromLatin1(kDefaultProjectsId)) == QStringLiteral("Projects"));
+    REQUIRE(titleForPage(store, QString::fromLatin1(kDefaultWorkProjectId)) == QStringLiteral("Work Project"));
+    REQUIRE(titleForPage(store, QString::fromLatin1(kDefaultPersonalId)) == QStringLiteral("Personal"));
 
-    REQUIRE(updatedAtForPage(store, "1") == seedTs);
-    REQUIRE(updatedAtForPage(store, "2") == seedTs);
-    REQUIRE(updatedAtForPage(store, "3") == seedTs);
-    REQUIRE(updatedAtForPage(store, "4") == seedTs);
+    REQUIRE(updatedAtForPage(store, QString::fromLatin1(kDefaultGettingStartedId)) == seedTs);
+    REQUIRE(updatedAtForPage(store, QString::fromLatin1(kDefaultProjectsId)) == seedTs);
+    REQUIRE(updatedAtForPage(store, QString::fromLatin1(kDefaultWorkProjectId)) == seedTs);
+    REQUIRE(updatedAtForPage(store, QString::fromLatin1(kDefaultPersonalId)) == seedTs);
 
     QVariantList incoming;
-    incoming.append(makePage("1", QStringLiteral("Getting Started"), QStringLiteral("2026-01-01 00:00:00.000"), QStringLiteral("Hello")));
+    incoming.append(makePage(QString::fromLatin1(kDefaultGettingStartedId),
+                             QStringLiteral("Getting Started"),
+                             QStringLiteral("2026-01-01 00:00:00.000"),
+                             QStringLiteral("Hello")));
     store.applyPageUpdates(incoming);
-    REQUIRE(store.getPageContentMarkdown(QStringLiteral("1")) == QStringLiteral("Hello"));
+    REQUIRE(store.getPageContentMarkdown(QString::fromLatin1(kDefaultGettingStartedId)) == QStringLiteral("Hello"));
 }
 
 TEST_CASE("DataStore: saveAllPages coerces null title to Untitled", "[qml][datastore]") {

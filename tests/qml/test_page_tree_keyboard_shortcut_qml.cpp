@@ -14,6 +14,11 @@
 
 namespace {
 
+constexpr auto kDefaultGettingStartedId = "default-getting-started";
+constexpr auto kDefaultProjectsId = "default-projects";
+constexpr auto kDefaultWorkProjectId = "default-work-project";
+constexpr auto kDefaultPersonalId = "default-personal";
+
 void registerTypesOnce() {
     static bool registered = false;
     if (registered) {
@@ -80,7 +85,7 @@ TEST_CASE("QML: Enter on page triggers keyboard activation signal", "[qml][paget
         "        Component.onCompleted: {\n"
         "            if (DataStore) DataStore.resetDatabase()\n"
         "            resetToDefaults()\n"
-        "            selectPage(\"1\")\n"
+        "            selectPage(\"default-getting-started\")\n"
         "        }\n"
         "        onPageActivatedByKeyboard: (pageId, title) => activatedByKeyboard = true\n"
         "    }\n"
@@ -159,11 +164,11 @@ TEST_CASE("QML: Enter activates selected page even when single-tap activation is
     // since activateOnSingleTap is false.
     QTest::keyClick(window, Qt::Key_Down);
     QTest::qWait(20);
-    REQUIRE(root->property("activatedPageId").toString() == QStringLiteral("1"));
+    REQUIRE(root->property("activatedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
     // Enter should activate the selected page.
     QTest::keyClick(window, Qt::Key_Return);
-    REQUIRE(waitUntil([&]() { return root->property("activatedPageId").toString() == QStringLiteral("4"); }));
+    REQUIRE(waitUntil([&]() { return root->property("activatedPageId").toString() == QString::fromLatin1(kDefaultPersonalId); }));
 }
 
 TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml][pagetree][shortcuts]") {
@@ -194,7 +199,7 @@ TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml]
         "        Component.onCompleted: {\n"
         "            if (DataStore) DataStore.resetDatabase()\n"
         "            resetToDefaults()\n"
-        "            selectPage(\"1\")\n"
+        "            selectPage(\"default-getting-started\")\n"
         "        }\n"
         "    }\n"
         "}\n",
@@ -214,24 +219,26 @@ TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml]
 
     auto* pageTree = findOrNull(root.get(), "pageTree");
     REQUIRE(pageTree);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("1"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
 
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
 
     QTest::keyClick(window, Qt::Key_End);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("3"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultWorkProjectId); }));
 
     QTest::keyClick(window, Qt::Key_Home);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("1"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
 
     QTest::keyClick(window, Qt::Key_PageDown);
     REQUIRE(waitUntil([&]() {
         const auto id = pageTree->property("selectedPageId").toString();
-        return id == QStringLiteral("4") || id == QStringLiteral("2") || id == QStringLiteral("3");
+        return id == QString::fromLatin1(kDefaultPersonalId)
+            || id == QString::fromLatin1(kDefaultProjectsId)
+            || id == QString::fromLatin1(kDefaultWorkProjectId);
     }));
 
     QTest::keyClick(window, Qt::Key_PageUp);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("1"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
 }
 
 TEST_CASE("QML: PageTree Up/Down traverses notebook rows without toggling collapse", "[qml][pagetree][shortcuts]") {
@@ -262,7 +269,7 @@ TEST_CASE("QML: PageTree Up/Down traverses notebook rows without toggling collap
         "        Component.onCompleted: {\n"
         "            if (DataStore) DataStore.resetDatabase()\n"
         "            resetToDefaults()\n"
-        "            selectPage(\"1\")\n"
+        "            selectPage(\"default-getting-started\")\n"
         "        }\n"
         "    }\n"
         "}\n",
@@ -285,7 +292,7 @@ TEST_CASE("QML: PageTree Up/Down traverses notebook rows without toggling collap
     auto* pageList = findOrNull(pageTree, "pageTree_list");
     REQUIRE(pageList);
 
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("1"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
     REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == 1; }));
 
@@ -363,11 +370,11 @@ TEST_CASE("QML: PageTree sortMode alphabetical orders siblings by title", "[qml]
     const auto pages = requireAllPagesEventually(pageTree);
 
     // With defaults inside "My Notebook", the notebook's root pages should be alphabetical:
-    // Getting Started (1), Personal (4), Projects (2) with Work Project (3) under Projects.
-    REQUIRE(pages[0].toMap().value("pageId").toString() == QStringLiteral("1"));
-    REQUIRE(pages[1].toMap().value("pageId").toString() == QStringLiteral("4"));
-    REQUIRE(pages[2].toMap().value("pageId").toString() == QStringLiteral("2"));
-    REQUIRE(pages[3].toMap().value("pageId").toString() == QStringLiteral("3"));
+    // Getting Started, Personal, Projects with Work Project under Projects.
+    REQUIRE(pages[0].toMap().value("pageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
+    REQUIRE(pages[1].toMap().value("pageId").toString() == QString::fromLatin1(kDefaultPersonalId));
+    REQUIRE(pages[2].toMap().value("pageId").toString() == QString::fromLatin1(kDefaultProjectsId));
+    REQUIRE(pages[3].toMap().value("pageId").toString() == QString::fromLatin1(kDefaultWorkProjectId));
 }
 
 TEST_CASE("QML: PageTree live title preview updates text without re-sorting until commit", "[qml][pagetree][sort][title]") {
@@ -479,7 +486,7 @@ TEST_CASE("QML: PageTree sortMode updatedAt puts recently updated pages first", 
         "            Qt.callLater(() => {\n"
         "                const pages = DataStore ? DataStore.getAllPages() : []\n"
         "                for (let i = 0; i < pages.length; i++) {\n"
-        "                    if (pages[i].pageId === \"4\") pages[i].title = \"Personal (edited)\"\n"
+        "                    if (pages[i].pageId === \"default-personal\") pages[i].title = \"Personal (edited)\"\n"
         "                }\n"
         "                if (DataStore) DataStore.saveAllPages(pages)\n"
         "            })\n"
@@ -509,7 +516,7 @@ TEST_CASE("QML: PageTree sortMode updatedAt puts recently updated pages first", 
         }
         const auto pages = value.toList();
         if (pages.isEmpty()) return false;
-        return pages[0].toMap().value("pageId").toString() == QStringLiteral("4");
+        return pages[0].toMap().value("pageId").toString() == QString::fromLatin1(kDefaultPersonalId);
     }));
 }
 
@@ -777,7 +784,7 @@ TEST_CASE("QML: PageTree typeahead keeps continuous repeated chars as a sequence
         "        Component.onCompleted: {\n"
         "            if (DataStore) DataStore.resetDatabase()\n"
         "            resetToDefaults()\n"
-        "            selectPage(\"1\")\n"
+        "            selectPage(\"default-getting-started\")\n"
         "        }\n"
         "    }\n"
         "}\n",
@@ -796,18 +803,18 @@ TEST_CASE("QML: PageTree typeahead keeps continuous repeated chars as a sequence
 
     auto* pageTree = findOrNull(root.get(), "pageTree");
     REQUIRE(pageTree);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("1"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
 
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
 
     // Uppercase input still matches lowercase page titles by default.
     QTest::keyClick(window, Qt::Key_P, Qt::ShiftModifier);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("4"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultPersonalId); }));
 
     // No timeout: query becomes "pp", which should not cycle to the next "p..." page.
     QTest::keyClick(window, Qt::Key_P);
     QTest::qWait(20);
-    REQUIRE(pageTree->property("selectedPageId").toString() == QStringLiteral("4"));
+    REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultPersonalId));
 }
 
 TEST_CASE("QML: PageTree typeahead cycles same-letter matches after timeout", "[qml][pagetree][shortcuts][typeahead]") {
@@ -835,7 +842,7 @@ TEST_CASE("QML: PageTree typeahead cycles same-letter matches after timeout", "[
         "        Component.onCompleted: {\n"
         "            if (DataStore) DataStore.resetDatabase()\n"
         "            resetToDefaults()\n"
-        "            selectPage(\"1\")\n"
+        "            selectPage(\"default-getting-started\")\n"
         "        }\n"
         "    }\n"
         "}\n",
@@ -854,17 +861,17 @@ TEST_CASE("QML: PageTree typeahead cycles same-letter matches after timeout", "[
 
     auto* pageTree = findOrNull(root.get(), "pageTree");
     REQUIRE(pageTree);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("1"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
 
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
 
     QTest::keyClick(window, Qt::Key_P);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("4"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultPersonalId); }));
 
     // Wait beyond the typeahead timeout. A fresh "p" should cycle to the next match.
     QTest::qWait(800);
     QTest::keyClick(window, Qt::Key_P);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("2"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultProjectsId); }));
 }
 
 TEST_CASE("QML: PageTree typeahead honors case-sensitive matching when enabled", "[qml][pagetree][shortcuts][typeahead]") {
@@ -893,7 +900,7 @@ TEST_CASE("QML: PageTree typeahead honors case-sensitive matching when enabled",
         "        Component.onCompleted: {\n"
         "            if (DataStore) DataStore.resetDatabase()\n"
         "            resetToDefaults()\n"
-        "            selectPage(\"1\")\n"
+        "            selectPage(\"default-getting-started\")\n"
         "        }\n"
         "    }\n"
         "}\n",
@@ -912,7 +919,7 @@ TEST_CASE("QML: PageTree typeahead honors case-sensitive matching when enabled",
 
     auto* pageTree = findOrNull(root.get(), "pageTree");
     REQUIRE(pageTree);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QStringLiteral("1"); }));
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
 
     QVariant normalized;
     REQUIRE(QMetaObject::invokeMethod(

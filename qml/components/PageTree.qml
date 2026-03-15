@@ -2053,10 +2053,10 @@ Item {
             return
         }
         pageModel.clear()
-        pageModel.append({ kind: "page", pageId: "1", notebookId: "", title: "Getting Started", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "2", notebookId: "", title: "Projects", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "3", notebookId: "", title: "Work Project", parentId: "2", expanded: true, depth: 1, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "4", notebookId: "", title: "Personal", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-getting-started", notebookId: "", title: "Getting Started", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-projects", notebookId: "", title: "Projects", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-work-project", notebookId: "", title: "Work Project", parentId: "default-projects", expanded: true, depth: 1, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-personal", notebookId: "", title: "Personal", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
         refreshTreeDerivedState()
         savePagesToStorage()
     }

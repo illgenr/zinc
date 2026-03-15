@@ -7,6 +7,11 @@
 
 namespace {
 
+constexpr auto kDefaultGettingStartedId = "default-getting-started";
+constexpr auto kDefaultProjectsId = "default-projects";
+constexpr auto kDefaultWorkProjectId = "default-work-project";
+constexpr auto kDefaultPersonalId = "default-personal";
+
 QString readResourceText(const QString& path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -29,10 +34,10 @@ TEST_CASE("DataStore: seedDefaultPages loads markdown from default_pages resourc
     };
 
     static constexpr Expected expectedPages[] = {
-        {"1", ":/zinc/default_pages/My_Notebook/Getting_Started.md"},
-        {"2", ":/zinc/default_pages/My_Notebook/Projects.md"},
-        {"3", ":/zinc/default_pages/My_Notebook/Work_Project.md"},
-        {"4", ":/zinc/default_pages/My_Notebook/Personal.md"},
+        {kDefaultGettingStartedId, ":/zinc/default_pages/My_Notebook/Getting_Started.md"},
+        {kDefaultProjectsId, ":/zinc/default_pages/My_Notebook/Projects.md"},
+        {kDefaultWorkProjectId, ":/zinc/default_pages/My_Notebook/Work_Project.md"},
+        {kDefaultPersonalId, ":/zinc/default_pages/My_Notebook/Personal.md"},
     };
 
     for (const auto& expected : expectedPages) {
