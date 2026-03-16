@@ -2812,17 +2812,19 @@ Item {
                     }
                 }
                 
-	                // Reserve action width so hover does not reflow titles and perturb scroll geometry.
+	                // Only reserve width while actions are visible so titles can use full row width otherwise.
 	                RowLayout {
 	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed
 	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder ? 1 : 2
+	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
+	                    readonly property bool reserveActionsWidth: root.titleDisplayMode !== "truncate" || actionsShown
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.fillHeight: true
-	                    Layout.preferredWidth: actionsShown || !collapsed
-	                        ? Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
-	                        : 0
+	                    Layout.minimumWidth: 0
+	                    Layout.preferredWidth: reserveActionsWidth ? actionsWidth : 0
+	                    Layout.maximumWidth: reserveActionsWidth ? actionsWidth : 0
 	                    spacing: 2
-	                    visible: !collapsed
+	                    visible: !collapsed && reserveActionsWidth
 	                    opacity: actionsShown ? 1 : 0
 	                    
 	                    Rectangle {
