@@ -7,6 +7,7 @@
 #include "crypto/keys.hpp"
 #include <QObject>
 #include <QByteArray>
+#include <QJsonObject>
 #include <map>
 #include <memory>
 #include <set>
@@ -170,7 +171,7 @@ signals:
                                  bool accepted,
                                  const QString& reason,
                                  const QString& workspace_name);
-    void pageSnapshotReceived(const QByteArray& payload);
+    void pageSnapshotReceived(const QByteArray& payload, const QJsonObject& parsed);
     void presenceReceived(const Uuid& peer_id, const QByteArray& payload);
     void error(const QString& message);
 

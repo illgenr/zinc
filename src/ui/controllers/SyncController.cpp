@@ -5,6 +5,7 @@
 #include "ui/controllers/sync_presence.hpp"
 #include <array>
 #include <QCryptographicHash>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -81,7 +82,50 @@ std::set<Uuid> trusted_peer_ids_from_store(DataStore* store) {
     return trusted_peer_ids;
 }
 
+bool sync_profile_enabled() {
+    return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
+           qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
+}
+
+ParsedPageSnapshot parse_page_snapshot_from_object(const QJsonObject& obj, const QString& rawPayload) {
+    ParsedPageSnapshot result;
+    result.raw_payload = rawPayload;
+    const auto pagesValue = obj.value(QStringLiteral("pages"));
+    if (!pagesValue.isArray()) {
+        return result;
+    }
+    result.valid = true;
+    result.pages = pagesValue.toArray().toVariantList();
+
+    const auto attachmentsValue = obj.value(QStringLiteral("attachments"));
+    if (attachmentsValue.isArray()) {
+        result.attachments = attachmentsValue.toArray().toVariantList();
+    }
+    const auto blocksValue = obj.value(QStringLiteral("blocks"));
+    if (blocksValue.isArray()) {
+        result.blocks = blocksValue.toArray().toVariantList();
+    }
+    const auto deletedPagesValue = obj.value(QStringLiteral("deletedPages"));
+    if (deletedPagesValue.isArray()) {
+        result.deleted_pages = deletedPagesValue.toArray().toVariantList();
+    }
+    const auto notebooksValue = obj.value(QStringLiteral("notebooks"));
+    if (notebooksValue.isArray()) {
+        result.notebooks = notebooksValue.toArray().toVariantList();
+    }
+    const auto deletedNotebooksValue = obj.value(QStringLiteral("deletedNotebooks"));
+    if (deletedNotebooksValue.isArray()) {
+        result.deleted_notebooks = deletedNotebooksValue.toArray().toVariantList();
+    }
+    return result;
+}
+
 ParsedPageSnapshot parse_page_snapshot_payload(const QByteArray& payload) {
+    QElapsedTimer parseTimer;
+    if (sync_profile_enabled()) {
+        parseTimer.start();
+    }
+
     ParsedPageSnapshot result;
     result.raw_payload = QString::fromUtf8(payload);
     const auto doc = QJsonDocument::fromJson(payload);
@@ -121,6 +165,12 @@ ParsedPageSnapshot parse_page_snapshot_payload(const QByteArray& payload) {
     const auto deletedNotebooksValue = obj.value(QStringLiteral("deletedNotebooks"));
     if (deletedNotebooksValue.isArray()) {
         result.deleted_notebooks = deletedNotebooksValue.toArray().toVariantList();
+    }
+
+    if (sync_profile_enabled()) {
+        qInfo() << "[SYNC_PROFILE] SyncController::parse_page_snapshot_payload bytes=" << payload.size()
+                << "pages=" << result.pages.size()
+                << "elapsed_ms=" << parseTimer.elapsed();
     }
 
     return result;
@@ -355,23 +405,44 @@ SyncController::~SyncController() {
     snapshot_parse_pool_.waitForDone();
 }
 
-void SyncController::handleIncomingPageSnapshot(const QByteArray& payload) {
+void SyncController::handleIncomingPageSnapshot(const QByteArray& payload, const QJsonObject& parsed) {
     const auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
     qInfo() << "SYNC: received PagesSnapshot bytes=" << payload.size()
             << "hash=" << hash;
 
+    const QString rawPayload = QString::fromUtf8(payload);
+    const bool hasPreParsed = parsed.contains(QStringLiteral("pages"));
+
+    if (hasPreParsed) {
+        auto result = parse_page_snapshot_from_object(parsed, rawPayload);
+        if (sync_profile_enabled()) {
+            qInfo() << "[SYNC_PROFILE] SyncController::handleIncomingPageSnapshot used pre-parsed object, skipped worker parse";
+        }
+        dispatchParsedPageSnapshot(std::move(result));
+        return;
+    }
+
+    const qint64 receiveStartMs = sync_profile_enabled() ? QDateTime::currentMSecsSinceEpoch() : 0;
+
     QPointer<SyncController> guard(this);
-    snapshot_parse_pool_.start([guard, payload]() {
+    snapshot_parse_pool_.start([guard, payload, receiveStartMs]() {
         auto result = parse_page_snapshot_payload(payload);
         if (!guard) {
             return;
         }
 
+        const qint64 elapsedMs = sync_profile_enabled() && receiveStartMs > 0
+            ? (QDateTime::currentMSecsSinceEpoch() - receiveStartMs)
+            : 0;
+
         QMetaObject::invokeMethod(
             guard,
-            [guard, result = std::move(result)]() mutable {
+            [guard, result = std::move(result), elapsedMs]() mutable {
                 if (!guard) {
                     return;
+                }
+                if (sync_profile_enabled() && elapsedMs > 0) {
+                    qInfo() << "[SYNC_PROFILE] SyncController::handleIncomingPageSnapshot receive_to_dispatch_ms=" << elapsedMs;
                 }
                 guard->dispatchParsedPageSnapshot(std::move(result));
             },

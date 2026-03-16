@@ -2060,6 +2060,7 @@ ApplicationWindow {
         }
 
         function onPagesChanged() {
+            const t0 = root.debugSyncUi ? Date.now() : 0
             root.pruneViewHistoryStacks()
             if (root.currentPage && root.currentPage.id && root.currentPage.id !== "") {
                 const refreshed = DataStore ? DataStore.getPage(root.currentPage.id) : null
@@ -2087,8 +2088,15 @@ ApplicationWindow {
             }
             if (isMobile) {
                 Qt.callLater(function() {
+                    const t1 = root.debugSyncUi ? Date.now() : 0
                     root.mobilePagesList = DataStore.getAllPages()
+                    if (root.debugSyncUi && t1 > 0) {
+                        console.log("SYNC_PROFILE: onPagesChanged getAllPages_ms=", Date.now() - t1)
+                    }
                 })
+            }
+            if (root.debugSyncUi && t0 > 0) {
+                console.log("SYNC_PROFILE: onPagesChanged total_ms=", Date.now() - t0)
             }
             if (!root.shouldScheduleLiveSnapshot()) {
                 if (root.debugSyncUi) console.log("SYNCUI: onPagesChanged suppressed")
@@ -2380,11 +2388,15 @@ ApplicationWindow {
                 return
             }
             if (!DataStore || !pages) return
+            const t0 = root.debugSyncUi ? Date.now() : 0
             console.log("SYNC: received pages", pages.length)
             root.suppressOutgoingSnapshots++
             DataStore.applyPageUpdates(pages)
             root.suppressOutgoingSnapshots--
             root.scheduleOutgoingSnapshot()
+            if (root.debugSyncUi && t0 > 0) {
+                console.log("SYNC_PROFILE: onPageSnapshotReceivedPages applyPageUpdates_ms=", Date.now() - t0)
+            }
         }
 
         function onDeletedPageSnapshotReceivedPages(deletedPages) {

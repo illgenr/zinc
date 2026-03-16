@@ -140,7 +140,7 @@ signals:
 private:
     void dispatchParsedPageSnapshot(ParsedPageSnapshot result);
 private slots:
-    void handleIncomingPageSnapshot(const QByteArray& payload);
+    void handleIncomingPageSnapshot(const QByteArray& payload, const QJsonObject& parsed);
 
 private:
     bool configureInternal(const QString& workspaceId,

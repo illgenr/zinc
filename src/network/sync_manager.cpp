@@ -1,6 +1,7 @@
 #include "network/sync_manager.hpp"
 #include "network/hello_policy.hpp"
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -673,6 +674,13 @@ void SyncManager::onMessageReceived(MessageType type,
             handleHello(*conn, payload);
             break;
         case MessageType::PagesSnapshot: {
+            QElapsedTimer parseTimer;
+            const bool profile = qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
+                                qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
+            if (profile) {
+                parseTimer.start();
+            }
+
             if (sync_debug_enabled()) {
                 qInfo() << "SYNC: msg PagesSnapshot bytes=" << payload.size();
             }
@@ -737,7 +745,12 @@ void SyncManager::onMessageReceived(MessageType type,
                     emit pairingResponseReceived(peer_id, accepted, reason, workspaceName);
                 }
             }
-            emit pageSnapshotReceived(data);
+
+            if (profile) {
+                qInfo() << "[SYNC_PROFILE] SyncManager::onMessageReceived PagesSnapshot pairing_parse_ms=" << parseTimer.elapsed();
+            }
+            const QJsonObject parsed = objOpt ? *objOpt : QJsonObject();
+            emit pageSnapshotReceived(data, parsed);
             break;
         }
         case MessageType::PresenceUpdate: {

@@ -218,6 +218,18 @@ Item {
         onTriggered: root._viewportGuardActive = false
     }
 
+    Timer {
+        id: loadPagesDebounceTimer
+        interval: 80
+        repeat: false
+        onTriggered: {
+            if (DataStore && DataStore.schemaVersion >= 0) {
+                root.loadPagesFromStorage()
+                root.pagesChanged()
+            }
+        }
+    }
+
     HoverHandler {
         id: pageTreeHoverHandler
         acceptedDevices: PointerDevice.Mouse
@@ -806,16 +818,24 @@ Item {
                 pagesChanged()
                 return
             }
-            loadPagesFromStorage()
-            pagesChanged()
+            if (DataStore && DataStore.schemaVersion < 0) {
+                loadPagesFromStorage()
+                pagesChanged()
+                return
+            }
+            loadPagesDebounceTimer.restart()
         }
 
         function onNotebooksChanged() {
             if (!root.visible && root.objectName === "mobilePageTree") {
                 return
             }
-            loadPagesFromStorage()
-            pagesChanged()
+            if (DataStore && DataStore.schemaVersion < 0) {
+                loadPagesFromStorage()
+                pagesChanged()
+                return
+            }
+            loadPagesDebounceTimer.restart()
         }
     }
     
@@ -1772,12 +1792,19 @@ Item {
             return false
         }
         try {
+            const profile = root.debugSyncUi
+            const t0 = profile ? Date.now() : 0
             debugLogPageTreeViewport("load:start")
             const selectedPageId = root.selectedPageId || ""
             const preserveKeyboardCurrent = pageList && pageList.activeFocus
             let selectedIndex = -1
+            let t1 = 0
+            if (profile) t1 = Date.now()
             let pages = DataStore ? DataStore.getAllPages() : []
             let notebooks = (DataStore && DataStore.getAllNotebooks) ? DataStore.getAllNotebooks() : []
+            if (profile) {
+                console.log("SYNC_PROFILE: PageTree loadPagesFromStorage getAllPages+getAllNotebooks_ms=", Date.now() - t1)
+            }
             const includeSortTimestamps = preserveKeyboardCurrent && (root.sortMode === "updatedAt" || root.sortMode === "createdAt")
             const snapshotKey = root.treeSnapshotKey(pages || [], notebooks || [], includeSortTimestamps)
             if (snapshotKey !== root._lastTreeSnapshotKey) {
@@ -1804,9 +1831,15 @@ Item {
                 persistExpandedState(snapshotExpandedState())
                 restorePageListViewport(viewportSnapshot)
                 root._lastTreeSnapshotKey = snapshotKey
+                if (profile) {
+                    console.log("SYNC_PROFILE: PageTree loadPagesFromStorage rebuild_ms=", Date.now() - t0)
+                }
                 debugLogPageTreeViewport("load:rebuildDone", { snapshotY: viewportSnapshot.contentY })
             } else {
                 refreshTreeDerivedState()
+                if (profile) {
+                    console.log("SYNC_PROFILE: PageTree loadPagesFromStorage refreshOnly_ms=", Date.now() - t0)
+                }
                 debugLogPageTreeViewport("load:refreshOnly")
             }
 

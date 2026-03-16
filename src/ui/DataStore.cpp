@@ -1,6 +1,7 @@
 #include "ui/DataStore.hpp"
 #include "ui/MarkdownBlocks.hpp"
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QTimeZone>
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -1325,6 +1326,11 @@ bool sync_conflict_debug_enabled() {
            qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC_CONFLICTS");
 }
 
+bool sync_profile_enabled() {
+    return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
+           qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
+}
+
 QString monotonic_conflict_resolution_timestamp(const QVariantMap& conflict) {
     auto candidate = parse_timestamp(now_timestamp_utc());
     if (!candidate.isValid()) {
@@ -1534,6 +1540,7 @@ void DataStore::createTables() {
     query.exec("CREATE INDEX IF NOT EXISTS idx_blocks_page_id ON blocks(page_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_pages_parent_id ON pages(parent_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_pages_notebook_id ON pages(notebook_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_pages_updated_at_id ON pages(updated_at, id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_deleted_pages_deleted_at ON deleted_pages(deleted_at)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_deleted_notebooks_deleted_at ON deleted_notebooks(deleted_at)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_paired_devices_workspace_id ON paired_devices(workspace_id)");
@@ -1750,6 +1757,11 @@ QVariantList DataStore::getPagesForSync() {
         return pages;
     }
 
+    QElapsedTimer timer;
+    if (sync_profile_enabled()) {
+        timer.start();
+    }
+
     QSqlQuery query(m_db);
     query.exec("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at FROM pages ORDER BY sort_order, created_at");
 
@@ -1768,6 +1780,10 @@ QVariantList DataStore::getPagesForSync() {
         pages.append(page);
     }
 
+    if (sync_profile_enabled()) {
+        qInfo() << "[SYNC_PROFILE] DataStore::getPagesForSync count=" << pages.size()
+                << "elapsed_ms=" << timer.elapsed();
+    }
     qDebug() << "DataStore: getPagesForSync count=" << pages.size();
     return pages;
 }
@@ -1782,6 +1798,11 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
     if (!m_ready) {
         qWarning() << "DataStore: Not initialized";
         return pages;
+    }
+
+    QElapsedTimer timer;
+    if (sync_profile_enabled()) {
+        timer.start();
     }
 
     QSqlQuery query(m_db);
@@ -1816,6 +1837,11 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
         pages.append(page);
     }
 
+    if (sync_profile_enabled()) {
+        qInfo() << "[SYNC_PROFILE] DataStore::getPagesForSyncSince count=" << pages.size()
+                << "cursorAt=" << updatedAtCursor << "cursorId=" << pageIdCursor
+                << "elapsed_ms=" << timer.elapsed();
+    }
     qDebug() << "DataStore: getPagesForSyncSince count=" << pages.size()
              << "cursorAt=" << updatedAtCursor << "cursorId=" << pageIdCursor;
     return pages;
@@ -2938,31 +2964,19 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     if (!m_ready) return;
     qDebug() << "DataStore: applyPageUpdates incoming count=" << pages.size();
 
+    QElapsedTimer totalTimer;
+    if (sync_profile_enabled()) {
+        totalTimer.start();
+    }
+
     bool changed = false;
     QSet<QString> conflictPageIds;
     m_db.transaction();
 
     const auto defaultNotebookFallback = default_notebook_id_if_exists(m_db);
 
-    QSqlQuery tombstoneSelect(m_db);
-    tombstoneSelect.prepare("SELECT deleted_at FROM deleted_pages WHERE page_id = ?");
-
     QSqlQuery tombstoneDelete(m_db);
     tombstoneDelete.prepare("DELETE FROM deleted_pages WHERE page_id = ?");
-
-    QSqlQuery selectQuery(m_db);
-    selectQuery.prepare(R"SQL(
-        SELECT updated_at,
-               title,
-               content_markdown,
-               COALESCE(created_by, ''),
-               COALESCE(last_updated_by, ''),
-               COALESCE(last_synced_at, ''),
-               COALESCE(last_synced_title, ''),
-               COALESCE(last_synced_content_markdown, '')
-        FROM pages
-        WHERE id = ?
-    )SQL");
 
     QSqlQuery conflictUpsert(m_db);
     conflictUpsert.prepare(R"SQL(
@@ -2984,13 +2998,6 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             local_content_markdown = excluded.local_content_markdown,
             remote_content_markdown = excluded.remote_content_markdown,
             created_at = CURRENT_TIMESTAMP;
-    )SQL");
-
-    QSqlQuery conflictSelect(m_db);
-    conflictSelect.prepare(R"SQL(
-        SELECT local_updated_at, remote_updated_at, local_title, local_content_markdown
-        FROM page_conflicts
-        WHERE page_id = ?
     )SQL");
 
     QSqlQuery conflictDelete(m_db);
@@ -3023,6 +3030,109 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     QSet<QString> contentChangedPages;
     QSet<QString> resolvedConflictPageIds;
 
+    // Batch pre-fetch: collect page IDs and load pages, tombstones, conflicts in bulk.
+    QStringList pageIds;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        const QString id = page.value("pageId").toString();
+        if (!id.isEmpty()) {
+            pageIds.append(id);
+        }
+    }
+
+    struct PageRow {
+        QString localUpdated;
+        QString localTitle;
+        QString localMd;
+        QString localCreatedBy;
+        QString localLastUpdatedBy;
+        QString baseUpdated;
+        QString baseTitle;
+        QString baseMd;
+    };
+    QHash<QString, PageRow> localPageMap;
+    QHash<QString, QString> tombstoneMap;
+    struct ConflictRow {
+        QString conflictLocalUpdated;
+        QString conflictRemoteUpdated;
+        QString conflictLocalTitle;
+        QString conflictLocalMd;
+    };
+    QHash<QString, ConflictRow> conflictMap;
+
+    constexpr int kBatchLimit = 500;
+    for (int offset = 0; offset < pageIds.size(); offset += kBatchLimit) {
+        const int end = std::min(offset + kBatchLimit, static_cast<int>(pageIds.size()));
+        QStringList batch;
+        for (int i = offset; i < end; ++i) {
+            batch.append(pageIds[i]);
+        }
+        if (batch.isEmpty()) continue;
+
+        QString placeholders;
+        for (int i = 0; i < batch.size(); ++i) {
+            if (i > 0) placeholders += QLatin1String(",");
+            placeholders += QLatin1String("?");
+        }
+
+        QSqlQuery batchPages(m_db);
+        batchPages.prepare(QStringLiteral(
+            "SELECT id, updated_at, title, content_markdown, "
+            "COALESCE(created_by, ''), COALESCE(last_updated_by, ''), "
+            "COALESCE(last_synced_at, ''), COALESCE(last_synced_title, ''), "
+            "COALESCE(last_synced_content_markdown, '') "
+            "FROM pages WHERE id IN (%1)").arg(placeholders));
+        for (int i = 0; i < batch.size(); ++i) {
+            batchPages.addBindValue(batch[i]);
+        }
+        if (batchPages.exec()) {
+            while (batchPages.next()) {
+                const QString id = batchPages.value(0).toString();
+                PageRow row;
+                row.localUpdated = batchPages.value(1).toString();
+                row.localTitle = batchPages.value(2).toString();
+                row.localMd = batchPages.value(3).toString();
+                row.localCreatedBy = batchPages.value(4).toString();
+                row.localLastUpdatedBy = batchPages.value(5).toString();
+                row.baseUpdated = batchPages.value(6).toString();
+                row.baseTitle = batchPages.value(7).toString();
+                row.baseMd = batchPages.value(8).toString();
+                localPageMap.insert(id, row);
+            }
+        }
+
+        QSqlQuery batchTombstones(m_db);
+        batchTombstones.prepare(QStringLiteral(
+            "SELECT page_id, deleted_at FROM deleted_pages WHERE page_id IN (%1)").arg(placeholders));
+        for (int i = 0; i < batch.size(); ++i) {
+            batchTombstones.addBindValue(batch[i]);
+        }
+        if (batchTombstones.exec()) {
+            while (batchTombstones.next()) {
+                tombstoneMap.insert(batchTombstones.value(0).toString(),
+                                   batchTombstones.value(1).toString());
+            }
+        }
+
+        QSqlQuery batchConflicts(m_db);
+        batchConflicts.prepare(QStringLiteral(
+            "SELECT page_id, local_updated_at, remote_updated_at, local_title, local_content_markdown "
+            "FROM page_conflicts WHERE page_id IN (%1)").arg(placeholders));
+        for (int i = 0; i < batch.size(); ++i) {
+            batchConflicts.addBindValue(batch[i]);
+        }
+        if (batchConflicts.exec()) {
+            while (batchConflicts.next()) {
+                ConflictRow row;
+                row.conflictLocalUpdated = batchConflicts.value(1).toString();
+                row.conflictRemoteUpdated = batchConflicts.value(2).toString();
+                row.conflictLocalTitle = batchConflicts.value(3).toString();
+                row.conflictLocalMd = batchConflicts.value(4).toString();
+                conflictMap.insert(batchConflicts.value(0).toString(), row);
+            }
+        }
+    }
+
     // If a remote update matches our current local title+content but timestamps drifted (e.g. due to
     // autosave or platform clock granularity), advance the sync-base without overwriting local state.
     QSqlQuery markSynced(m_db);
@@ -3034,6 +3144,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         WHERE id = ?
           AND NOT EXISTS (SELECT 1 FROM page_conflicts WHERE page_id = ?)
     )SQL");
+
+    const QString fallbackDeviceName = current_device_name();
 
     for (const auto& entry : pages) {
         auto page = entry.toMap();
@@ -3053,7 +3165,6 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString remoteMd = hasRemoteContent ? page.value("contentMarkdown").toString() : QString();
         const QString remoteCreatedBy = page.value(QStringLiteral("createdBy")).toString().trimmed();
         const QString remoteLastUpdatedBy = page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed();
-        const QString fallbackDeviceName = current_device_name();
         if (sync_conflict_debug_enabled() && hasRemoteContent) {
             qInfo() << "DataStore: applyPageUpdates incoming page"
                     << "pageId=" << pageId
@@ -3061,13 +3172,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                     << "remoteBytes=" << remoteMd.toUtf8().size();
         }
 
-        tombstoneSelect.bindValue(0, pageId);
-        QString deletedAt;
-        if (tombstoneSelect.exec() && tombstoneSelect.next()) {
-            deletedAt = tombstoneSelect.value(0).toString();
-        }
-        tombstoneSelect.finish();
-
+        QString deletedAt = tombstoneMap.value(pageId);
         if (!deletedAt.isEmpty()) {
             QDateTime deletedTime = parse_timestamp(deletedAt);
             if (deletedTime.isValid() && remoteTime.isValid() && deletedTime > remoteTime) {
@@ -3080,47 +3185,26 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             }
         }
 
-        selectQuery.bindValue(0, pageId);
-        QString localUpdated;
-        QString localTitle;
-        QString localMd;
-        QString localCreatedBy;
-        QString localLastUpdatedBy;
-        QString baseUpdated;
-        QString baseTitle;
-        QString baseMd;
-        if (selectQuery.exec() && selectQuery.next()) {
-            localUpdated = selectQuery.value(0).toString();
-            localTitle = selectQuery.value(1).toString();
-            localMd = selectQuery.value(2).toString();
-            localCreatedBy = selectQuery.value(3).toString();
-            localLastUpdatedBy = selectQuery.value(4).toString();
-            baseUpdated = selectQuery.value(5).toString();
-            baseTitle = selectQuery.value(6).toString();
-            baseMd = selectQuery.value(7).toString();
-        }
-        selectQuery.finish();
+        const PageRow& localRow = localPageMap.value(pageId);
+        const QString localUpdated = localRow.localUpdated;
+        const QString localTitle = localRow.localTitle;
+        const QString localMd = localRow.localMd;
+        const QString localCreatedBy = localRow.localCreatedBy;
+        const QString localLastUpdatedBy = localRow.localLastUpdatedBy;
+        const QString baseUpdated = localRow.baseUpdated;
+        const QString baseTitle = localRow.baseTitle;
+        const QString baseMd = localRow.baseMd;
 
         QDateTime localTime;
         if (!localUpdated.isEmpty()) {
             localTime = parse_timestamp(localUpdated);
         }
 
-        // If we already have a conflict for this page, check whether this incoming update is a
-        // "resolved" version (newer than both sides at detection time). If so, clear the conflict
-        // and apply the update, but only if the user hasn't edited locally since the conflict.
-        conflictSelect.bindValue(0, pageId);
-        QString conflictLocalUpdated;
-        QString conflictRemoteUpdated;
-        QString conflictLocalTitle;
-        QString conflictLocalMd;
-        if (conflictSelect.exec() && conflictSelect.next()) {
-            conflictLocalUpdated = conflictSelect.value(0).toString();
-            conflictRemoteUpdated = conflictSelect.value(1).toString();
-            conflictLocalTitle = conflictSelect.value(2).toString();
-            conflictLocalMd = conflictSelect.value(3).toString();
-        }
-        conflictSelect.finish();
+        const ConflictRow& conflictRow = conflictMap.value(pageId);
+        const QString conflictLocalUpdated = conflictRow.conflictLocalUpdated;
+        const QString conflictRemoteUpdated = conflictRow.conflictRemoteUpdated;
+        const QString conflictLocalTitle = conflictRow.conflictLocalTitle;
+        const QString conflictLocalMd = conflictRow.conflictLocalMd;
 
         const auto tryResolveExistingConflict = [&]() -> bool {
             if (conflictLocalUpdated.isEmpty() || conflictRemoteUpdated.isEmpty()) return false;
@@ -3286,6 +3370,15 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     }
 
     m_db.commit();
+
+    if (sync_profile_enabled()) {
+        qInfo() << "[SYNC_PROFILE] DataStore::applyPageUpdates count=" << pages.size()
+                << "changed=" << changed
+                << "contentChanged=" << contentChangedPages.size()
+                << "conflicts=" << conflictPageIds.size()
+                << "elapsed_ms=" << totalTimer.elapsed();
+    }
+
     if (changed) {
         qDebug() << "DataStore: applyPageUpdates changed";
         emit pagesChanged();
@@ -5195,7 +5288,19 @@ bool DataStore::runMigrations() {
         m_db.commit();
         currentVersion = 12;
     }
-    
+
+    // Migration 13: Index for sync cursor queries (getPagesForSyncSince).
+    if (currentVersion < 13) {
+        qDebug() << "DataStore: Running migration to version 13 (idx_pages_updated_at_id)";
+        m_db.transaction();
+
+        QSqlQuery migration(m_db);
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_pages_updated_at_id ON pages(updated_at, id)");
+        migration.exec("PRAGMA user_version = 13");
+        m_db.commit();
+        currentVersion = 13;
+    }
+
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;
     emit schemaVersionChanged();
     return true;

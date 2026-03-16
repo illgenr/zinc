@@ -353,6 +353,7 @@ Environment variables:
 - `ZINC_ATTACHMENTS_DIR`: override attachment directory
 - `ZINC_SYNC_DISABLE_DISCOVERY`: disables discovery (sync server still starts)
 - `ZINC_DEBUG_SYNC`: enables verbose sync logs in C++
+- `ZINC_PROFILE_SYNC`: enables sync performance profiling (timing logs with `[SYNC_PROFILE]` prefix). Also enabled when `ZINC_DEBUG_SYNC` is set. Use with `--debug-sync-ui` for QML timing. Logs elapsed times for `DataStore::applyPageUpdates`, `getPagesForSyncSince`, `SyncController` parse/dispatch, `SyncManager` pairing parse, and `PageTree::loadPagesFromStorage`.
 
 ## Tests (Catch2 + QML)
 
