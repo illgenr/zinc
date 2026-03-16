@@ -52,7 +52,7 @@ struct PeerConnection {
  * Responsibilities:
  * - Discovery of peers via mDNS
  * - Connection management (connect, reconnect, disconnect)
- * - CRDT sync protocol coordination
+ * - Snapshot sync protocol coordination
  * - Change propagation
  */
 class SyncManager : public QObject {
@@ -129,17 +129,6 @@ public:
      */
     Q_INVOKABLE void disconnectFromPeer(const Uuid& device_id);
     
-    /**
-     * Broadcast a change to all connected peers.
-     */
-    void broadcastChange(const std::string& doc_id, 
-                        const std::vector<uint8_t>& change_bytes);
-    
-    /**
-     * Request full sync with a peer.
-     */
-    void requestSync(const Uuid& device_id, const std::string& doc_id);
-    
     [[nodiscard]] bool isSyncing() const { return syncing_; }
     [[nodiscard]] int connectedPeerCount() const;
     [[nodiscard]] bool isPeerConnected(const Uuid& device_id) const;
@@ -183,8 +172,6 @@ signals:
                                  const QString& workspace_name);
     void pageSnapshotReceived(const QByteArray& payload);
     void presenceReceived(const Uuid& peer_id, const QByteArray& payload);
-    void changeReceived(const QString& doc_id, const QByteArray& change_bytes);
-    void syncRequested(const Uuid& device_id, const QString& doc_id);
     void error(const QString& message);
 
 private slots:
@@ -217,9 +204,6 @@ private:
     void setupConnection(PeerConnection& peer);
     void sendHello(Connection& conn) const;
     void handleHello(Connection& conn, const std::vector<uint8_t>& payload);
-    void handleSyncRequest(const Uuid& peer_id, const std::vector<uint8_t>& payload);
-    void handleSyncResponse(const Uuid& peer_id, const std::vector<uint8_t>& payload);
-    void handleChangeNotify(const Uuid& peer_id, const std::vector<uint8_t>& payload);
     [[nodiscard]] bool isTrustedPeer(const Uuid& device_id) const;
 
 public:

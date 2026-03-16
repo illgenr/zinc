@@ -32,27 +32,21 @@ struct PairingInfo {
 };
 
 /**
- * PairingSession - Manages a device pairing session.
- * 
- * Supports manual pairing methods:
- * 1. Numeric Code: Display 6-digit code for manual entry
- * 2. Passphrase: User enters a shared passphrase
+ * PairingSession - Code/workspace derivation for pairing.
+ *
+ * Generates 6-digit codes and derives workspace IDs from codes/passphrases.
+ * Actual connection and workspace exchange happen via SyncController + PagesSnapshot.
  */
 class PairingSession : public QObject {
     Q_OBJECT
-    
+
     Q_PROPERTY(PairingState state READ state NOTIFY stateChanged)
     Q_PROPERTY(QString verificationCode READ verificationCode NOTIFY verificationCodeChanged)
-    
+
 public:
     enum class PairingState {
         Idle,
-        WaitingForPeer,    // Displaying code, waiting for peer to connect
-        Connecting,         // Connecting to peer
-        Verifying,          // Verifying codes match
-        Exchanging,         // Exchanging workspace keys
-        Complete,
-        Failed
+        WaitingForPeer
     };
     Q_ENUM(PairingState)
     
@@ -92,11 +86,6 @@ public:
      * Get the current state.
      */
     [[nodiscard]] PairingState state() const { return state_; }
-    
-    /**
-     * Get the paired device info (after successful pairing).
-     */
-    [[nodiscard]] const PairingInfo& pairedDevice() const { return paired_device_; }
 
     /**
      * Get the workspace id for this session.
@@ -106,8 +95,6 @@ public:
 signals:
     void stateChanged(PairingState state);
     void verificationCodeChanged();
-    void pairingComplete(const PairingInfo& device);
-    void pairingFailed(const QString& reason);
 
 private:
     void setState(PairingState state);
@@ -121,9 +108,7 @@ private:
     QString device_name_;
     
     QString verification_code_;
-    
-    PairingInfo paired_device_;
-    
+
     // Ephemeral keys for this pairing session
     crypto::KeyPair ephemeral_keys_;
 };

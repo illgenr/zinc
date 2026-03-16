@@ -3,6 +3,7 @@
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
 #include "ui/controllers/sync_presence.hpp"
+#include <array>
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -512,11 +513,23 @@ bool SyncController::configureInternal(const QString& workspaceId,
     const QString resolved_name = deviceName.isEmpty()
         ? QStringLiteral("This Device")
         : deviceName.trimmed();
-    auto keys = crypto::generate_keypair();
     QSettings settings;
     const auto device_id = use_persisted_device_id
         ? get_or_create_device_id(settings)
         : Uuid::generate();
+    crypto::KeyPair keys;
+    if (use_persisted_device_id) {
+        const auto uuid_bytes = device_id.bytes();
+        const std::vector<uint8_t> seed_input(uuid_bytes.begin(), uuid_bytes.end());
+        const auto hashed = crypto::hash(seed_input, crypto::SEED_SIZE);
+        crypto::Seed seed{};
+        for (size_t i = 0; i < seed.size() && i < hashed.size(); ++i) {
+            seed[i] = hashed[i];
+        }
+        keys = crypto::keypair_from_seed(seed);
+    } else {
+        keys = crypto::generate_keypair();
+    }
     const auto previousWorkspaceName = workspace_name_;
     workspace_name_ = resolvedWorkspaceName;
     device_name_ = resolved_name;
@@ -653,9 +666,16 @@ bool SyncController::startPairingListener(const QString& defaultDeviceName) {
     const auto name = defaultDeviceName.isEmpty()
         ? QStringLiteral("This Device")
         : defaultDeviceName;
-    auto keys = crypto::generate_keypair();
     QSettings settings;
     const auto device_id = get_or_create_device_id(settings);
+    const auto uuid_bytes = device_id.bytes();
+    const std::vector<uint8_t> seed_input(uuid_bytes.begin(), uuid_bytes.end());
+    const auto hashed = crypto::hash(seed_input, crypto::SEED_SIZE);
+    crypto::Seed seed{};
+    for (size_t i = 0; i < seed.size() && i < hashed.size(); ++i) {
+        seed[i] = hashed[i];
+    }
+    const auto keys = crypto::keypair_from_seed(seed);
     device_name_ = name;
     emit deviceNameChanged();
     // Unconfigured listener uses an empty workspace name and does not advertise/browse.

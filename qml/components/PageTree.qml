@@ -2351,7 +2351,7 @@ Item {
                     const dy = wheelPixels(wheel)
                     if (dy === 0) return
                     const maxY = root.maxPageListContentY()
-                    pageList.contentY = Math.max(0, Math.min(pageList.contentY - dy, maxY))
+                    pageList["contentY"] = Math.max(0, Math.min(pageList.contentY - dy, maxY))
                     wheel.accepted = true
                 }
             }

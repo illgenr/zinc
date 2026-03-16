@@ -1,6 +1,7 @@
 #include "network/sync_manager.hpp"
 #include "network/hello_policy.hpp"
 #include <QDebug>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
@@ -332,7 +333,7 @@ void SyncManager::approvePeer(const Uuid& device_id, bool approved) {
 }
 
 void SyncManager::sendPairingRequest(const Uuid& device_id,
-                                     const QString& workspace_name) {
+                                    const QString& workspace_name) {
     auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second || !it->second->connection || !it->second->connection->isConnected()) {
         emit error("Pairing failed: peer not connected");
@@ -340,44 +341,62 @@ void SyncManager::sendPairingRequest(const Uuid& device_id,
     }
 
     QJsonObject obj;
-    obj["v"] = 1;
-    obj["ws"] = workspace_name.trimmed();
-    obj["name"] = device_name_;
-    obj["id"] = QString::fromStdString(device_id_.to_string());
+    obj["v"] = 3;
+    obj["workspaceId"] = workspace_name.trimmed();
+    obj["workspaceProposal"] = workspace_name.trimmed();
+    obj["workspaceDecisionLocked"] = false;
+    obj["deviceName"] = device_name_;
+    obj["full"] = false;
+    obj["pages"] = QJsonArray();
+    obj["deletedPages"] = QJsonArray();
+    obj["notebooks"] = QJsonArray();
+    obj["deletedNotebooks"] = QJsonArray();
+    obj["attachments"] = QJsonArray();
 
     const auto bytes = to_bytes(obj);
     const std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     if (sync_debug_enabled()) {
-        qInfo() << "SYNC: send PairingRequest to" << QString::fromStdString(device_id.to_string())
+        qInfo() << "SYNC: send pairing request (PagesSnapshot) to" << QString::fromStdString(device_id.to_string())
                 << "ws=" << workspace_name.trimmed();
     }
-    it->second->connection->send(MessageType::PairingRequest, payload);
+    it->second->connection->send(MessageType::PagesSnapshot, payload);
 }
 
 void SyncManager::sendPairingResponse(const Uuid& device_id,
-                                      bool accepted,
-                                      const QString& reason,
-                                      const QString& workspace_name) {
+                                     bool accepted,
+                                     const QString& reason,
+                                     const QString& workspace_name) {
     auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second || !it->second->connection || !it->second->connection->isConnected()) {
         return;
     }
 
     QJsonObject obj;
-    obj["v"] = 1;
-    obj["ok"] = accepted;
-    obj["reason"] = reason;
-    obj["ws"] = workspace_name.trimmed();
+    obj["v"] = 3;
+    obj["workspaceId"] = workspace_name.trimmed();
+    obj["workspaceProposal"] = workspace_name.trimmed();
+    obj["workspaceDecisionLocked"] = accepted;
+    obj["deviceName"] = device_name_;
+    obj["full"] = false;
+    obj["pages"] = QJsonArray();
+    obj["deletedPages"] = QJsonArray();
+    obj["notebooks"] = QJsonArray();
+    obj["deletedNotebooks"] = QJsonArray();
+    obj["attachments"] = QJsonArray();
+    if (!accepted) {
+        obj["pairingRejected"] = true;
+        obj["pairingRejectReason"] = reason;
+    }
 
     const auto bytes = to_bytes(obj);
     const std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     if (sync_debug_enabled()) {
-        qInfo() << "SYNC: send PairingResponse to" << QString::fromStdString(device_id.to_string())
-                << "ok=" << accepted
+        qInfo() << "SYNC: send pairing response (PagesSnapshot) to" << QString::fromStdString(device_id.to_string())
+                << "accepted=" << accepted
                 << "ws=" << workspace_name.trimmed()
                 << "reason=" << reason;
     }
-    it->second->connection->send(MessageType::PairingResponse, payload);
+    it->second->connection->send(MessageType::PagesSnapshot, payload);
 }
 
 void SyncManager::disconnectFromPeer(const Uuid& device_id) {
@@ -432,44 +451,6 @@ void SyncManager::setTrustedPeerIds(const std::set<Uuid>& device_ids) {
             it = autoconnect_attempted_.erase(it);
         }
     }
-}
-
-void SyncManager::broadcastChange(const std::string& doc_id,
-                                  const std::vector<uint8_t>& change_bytes) {
-    // Create payload: doc_id length (4 bytes) + doc_id + change_bytes
-    std::vector<uint8_t> payload;
-    uint32_t doc_id_len = static_cast<uint32_t>(doc_id.size());
-    payload.push_back((doc_id_len >> 24) & 0xFF);
-    payload.push_back((doc_id_len >> 16) & 0xFF);
-    payload.push_back((doc_id_len >> 8) & 0xFF);
-    payload.push_back(doc_id_len & 0xFF);
-    payload.insert(payload.end(), doc_id.begin(), doc_id.end());
-    payload.insert(payload.end(), change_bytes.begin(), change_bytes.end());
-    
-    std::vector<QPointer<Connection>> targets;
-    targets.reserve(peers_.size());
-    for (const auto& [id, peer] : peers_) {
-        if (peer && peer->connection && peer->connection->isConnected()) {
-            targets.push_back(peer->connection.get());
-        }
-    }
-    for (const auto& conn : targets) {
-        if (conn && conn->isConnected()) {
-            conn->send(MessageType::ChangeNotify, payload);
-        }
-    }
-}
-
-void SyncManager::requestSync(const Uuid& device_id, const std::string& doc_id) {
-    auto it = peers_.find(device_id);
-    if (it == peers_.end() || !it->second->connection ||
-        !it->second->connection->isConnected()) {
-        return;
-    }
-    
-    std::vector<uint8_t> payload(doc_id.begin(), doc_id.end());
-    it->second->connection->send(MessageType::SyncRequest, payload);
-    it->second->sync_state = SyncState::Syncing;
 }
 
 int SyncManager::connectedPeerCount() const {
@@ -679,11 +660,11 @@ void SyncManager::onMessageReceived(MessageType type,
 
     if (peer_ptr && !peer_ptr->approved &&
         type != MessageType::Hello &&
-        type != MessageType::PairingRequest &&
-        type != MessageType::PairingResponse &&
         type != MessageType::PairingComplete &&
-        type != MessageType::PairingReject) {
+        type != MessageType::PairingReject &&
+        type != MessageType::PagesSnapshot) {
         // Ignore all non-Hello traffic until the user confirms the pairing.
+        // PagesSnapshot allowed for pairing workspace negotiation.
         return;
     }
     
@@ -691,100 +672,6 @@ void SyncManager::onMessageReceived(MessageType type,
         case MessageType::Hello:
             handleHello(*conn, payload);
             break;
-        case MessageType::PairingRequest: {
-            QJsonParseError err{};
-            const auto objOpt = parse_object(payload, &err);
-            if (!objOpt) {
-                if (sync_debug_enabled()) {
-                    qInfo() << "SYNC: PairingRequest parse failed:" << err.errorString();
-                }
-                return;
-            }
-            const auto obj = *objOpt;
-            const auto requestedWorkspaceName = obj.value("ws").toString().trimmed();
-            const auto name = obj.value("name").toString();
-            if (requestedWorkspaceName.isEmpty()) {
-                return;
-            }
-
-            // Find peer id by connection pointer.
-            Uuid pid;
-            PeerConnection* peer = nullptr;
-            for (auto& [id, p] : peers_) {
-                if (p && p->connection.get() == conn) {
-                    pid = id;
-                    peer = p.get();
-                    break;
-                }
-            }
-            if (peer == nullptr || pid.is_nil()) {
-                return;
-            }
-
-            const auto requestedWorkspaceKey = normalize_workspace_name(requestedWorkspaceName);
-            const auto localWorkspaceKey = normalize_workspace_name(workspace_name_);
-            if (!localWorkspaceKey.isEmpty() && requestedWorkspaceKey != localWorkspaceKey) {
-                qInfo() << "SYNC: PairingRequest rejected (already configured for different workspace)"
-                        << "remote_id=" << QString::fromStdString(pid.to_string())
-                        << "requested_ws=" << requestedWorkspaceName
-                        << "local_ws=" << workspace_name_;
-                sendPairingResponse(pid, false, QStringLiteral("Device is already paired to a different workspace"), requestedWorkspaceName);
-                return;
-            }
-            if (!localWorkspaceKey.isEmpty() && requestedWorkspaceKey == localWorkspaceKey &&
-                isTrustedPeer(pid)) {
-                if (sync_debug_enabled()) {
-                    qInfo() << "SYNC: PairingRequest no-op (already in requested workspace)"
-                            << "remote_id=" << QString::fromStdString(pid.to_string())
-                            << "requested_ws=" << requestedWorkspaceName;
-                }
-                sendPairingResponse(pid, true, QString{}, requestedWorkspaceName);
-                return;
-            }
-
-            qInfo() << "SYNC: PairingRequest received"
-                    << "remote_id=" << QString::fromStdString(pid.to_string())
-                    << "remote_name=" << name
-                    << "endpoint=" << peer->host.toString()
-                    << "port=" << peer->port
-                    << "requested_ws=" << requestedWorkspaceName;
-            emit pairingRequestReceived(pid, name, peer->host.toString(), peer->port, requestedWorkspaceName);
-            break;
-        }
-        case MessageType::PairingResponse: {
-            QJsonParseError err{};
-            const auto objOpt = parse_object(payload, &err);
-            if (!objOpt) {
-                if (sync_debug_enabled()) {
-                    qInfo() << "SYNC: PairingResponse parse failed:" << err.errorString();
-                }
-                return;
-            }
-            const auto obj = *objOpt;
-            const auto ok = obj.value("ok").toBool(false);
-            const auto reason = obj.value("reason").toString();
-            const auto workspaceName = obj.value("ws").toString().trimmed();
-            if (workspaceName.isEmpty()) {
-                return;
-            }
-
-            Uuid pid;
-            for (const auto& [id, p] : peers_) {
-                if (p && p->connection.get() == conn) {
-                    pid = id;
-                    break;
-                }
-            }
-            if (pid.is_nil()) return;
-
-            qInfo() << "SYNC: PairingResponse received"
-                    << "remote_id=" << QString::fromStdString(pid.to_string())
-                    << "ok=" << ok
-                    << "ws=" << workspaceName
-                    << "reason=" << reason;
-            emit pairingResponseReceived(pid, ok, reason, workspaceName);
-            break;
-        }
         case MessageType::PagesSnapshot: {
             if (sync_debug_enabled()) {
                 qInfo() << "SYNC: msg PagesSnapshot bytes=" << payload.size();
@@ -798,6 +685,58 @@ void SyncManager::onMessageReceived(MessageType type,
             QByteArray data(
                 reinterpret_cast<const char*>(payload.data()),
                 static_cast<int>(payload.size()));
+            const auto objOpt = parse_object(payload, nullptr);
+            if (objOpt) {
+                const auto obj = *objOpt;
+                const auto workspaceProposal = obj.value("workspaceProposal").toString().trimmed();
+                const auto workspaceDecisionLocked = obj.value("workspaceDecisionLocked").toBool(false);
+                const auto pairingRejected = obj.value("pairingRejected").toBool(false);
+                const auto pairingRejectReason = obj.value("pairingRejectReason").toString();
+                const auto deviceName = obj.value("deviceName").toString();
+                const auto pagesArr = obj.value("pages");
+                const bool metadataOnly = !pagesArr.isArray() || pagesArr.toArray().isEmpty();
+                if (!workspaceProposal.isEmpty() && metadataOnly && !workspaceDecisionLocked && !pairingRejected) {
+                    const auto requestedWorkspaceKey = normalize_workspace_name(workspaceProposal);
+                    const auto localWorkspaceKey = normalize_workspace_name(workspace_name_);
+                    if (!localWorkspaceKey.isEmpty() && requestedWorkspaceKey != localWorkspaceKey) {
+                        qInfo() << "SYNC: Pairing snapshot rejected (already configured for different workspace)"
+                                << "remote_id=" << QString::fromStdString(peer_id.to_string())
+                                << "requested_ws=" << workspaceProposal
+                                << "local_ws=" << workspace_name_;
+                        sendPairingResponse(peer_id, false, QStringLiteral("Device is already paired to a different workspace"), workspaceProposal);
+                        break;
+                    }
+                    if (!localWorkspaceKey.isEmpty() && requestedWorkspaceKey == localWorkspaceKey &&
+                        isTrustedPeer(peer_id)) {
+                        if (sync_debug_enabled()) {
+                            qInfo() << "SYNC: Pairing snapshot no-op (already in requested workspace)"
+                                    << "remote_id=" << QString::fromStdString(peer_id.to_string())
+                                    << "requested_ws=" << workspaceProposal;
+                        }
+                        sendPairingResponse(peer_id, true, QString{}, workspaceProposal);
+                        break;
+                    }
+                    qInfo() << "SYNC: Pairing request received (PagesSnapshot)"
+                            << "remote_id=" << QString::fromStdString(peer_id.to_string())
+                            << "remote_name=" << deviceName
+                            << "endpoint=" << peer_ptr->host.toString()
+                            << "port=" << peer_ptr->port
+                            << "requested_ws=" << workspaceProposal;
+                    emit pairingRequestReceived(peer_id, deviceName, peer_ptr->host.toString(), peer_ptr->port, workspaceProposal);
+                } else if ((workspaceDecisionLocked || pairingRejected) && metadataOnly) {
+                    const auto workspaceName = workspaceProposal.isEmpty()
+                        ? obj.value("workspaceId").toString().trimmed()
+                        : workspaceProposal;
+                    const auto accepted = !pairingRejected;
+                    const auto reason = pairingRejected ? pairingRejectReason : QString{};
+                    qInfo() << "SYNC: Pairing response received (PagesSnapshot)"
+                            << "remote_id=" << QString::fromStdString(peer_id.to_string())
+                            << "accepted=" << accepted
+                            << "ws=" << workspaceName
+                            << "reason=" << reason;
+                    emit pairingResponseReceived(peer_id, accepted, reason, workspaceName);
+                }
+            }
             emit pageSnapshotReceived(data);
             break;
         }
@@ -821,15 +760,6 @@ void SyncManager::onMessageReceived(MessageType type,
             emit presenceReceived(peer_id, data);
             break;
         }
-        case MessageType::SyncRequest:
-            handleSyncRequest(peer_id, payload);
-            break;
-        case MessageType::SyncResponse:
-            handleSyncResponse(peer_id, payload);
-            break;
-        case MessageType::ChangeNotify:
-            handleChangeNotify(peer_id, payload);
-            break;
         case MessageType::Ping:
             // Respond with pong
             if (auto it = peers_.find(peer_id); it != peers_.end()) {
@@ -1106,36 +1036,6 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
 
 bool SyncManager::isTrustedPeer(const Uuid& device_id) const {
     return trusted_peer_ids_.find(device_id) != trusted_peer_ids_.end();
-}
-
-void SyncManager::handleSyncRequest(const Uuid& peer_id, 
-                                    const std::vector<uint8_t>& payload) {
-    std::string doc_id(payload.begin(), payload.end());
-    emit syncRequested(peer_id, QString::fromStdString(doc_id));
-}
-
-void SyncManager::handleSyncResponse(const Uuid& peer_id,
-                                     const std::vector<uint8_t>& payload) {
-    // Parse and emit changes
-    if (payload.size() < 4) return;
-    
-    uint32_t doc_id_len = (payload[0] << 24) | (payload[1] << 16) | 
-                          (payload[2] << 8) | payload[3];
-    if (payload.size() < 4 + doc_id_len) return;
-    
-    std::string doc_id(payload.begin() + 4, payload.begin() + 4 + doc_id_len);
-    QByteArray changes(
-        reinterpret_cast<const char*>(payload.data() + 4 + doc_id_len),
-        static_cast<int>(payload.size() - 4 - doc_id_len)
-    );
-    
-    emit changeReceived(QString::fromStdString(doc_id), changes);
-}
-
-void SyncManager::handleChangeNotify(const Uuid& peer_id,
-                                     const std::vector<uint8_t>& payload) {
-    // Same format as sync response
-    handleSyncResponse(peer_id, payload);
 }
 
 void SyncManager::sendPageSnapshot(const std::vector<uint8_t>& payload) {

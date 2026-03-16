@@ -84,7 +84,7 @@ void PairingSession::submitCode(const QString& code) {
 }
 
 void PairingSession::cancel() {
-    if (state_ != PairingState::Idle && state_ != PairingState::Complete) {
+    if (state_ != PairingState::Idle) {
         setState(PairingState::Idle);
     }
 }

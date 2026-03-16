@@ -103,6 +103,7 @@ Controllers:
 
 - `src/ui/controllers/SyncController.*`: QML-facing sync façade; wraps `network::SyncManager`, parses snapshots, emits QML-friendly signals; handles presence/cursor state.
   - Sync identity is persisted in `QSettings` (`sync/workspace_name`, `sync/device_name`, `sync/device_id`), not in the notes database.
+  - Noise static keys are derived from `device_id` via `crypto::hash` + `keypair_from_seed` for stable identity across restarts; ephemeral configs use fresh keys.
   - `configureTransient(...)` applies a runtime-only workspace/device identity for pairing flows without overwriting persisted settings.
   - `saveIdentity(...)` persists workspace/device changes immediately and restarts sync if required.
 - `src/ui/controllers/PairingController.*`: pairing logic (used by pairing dialogs).

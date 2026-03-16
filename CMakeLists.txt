@@ -358,6 +358,7 @@ endif()
 set(ZINC_QML_FILES
     qml/Main.qml
     qml/sync/SyncPreferences.qml
+    qml/sync/SnapshotBuilder.js
     qml/editor/EditorPreferences.qml
     qml/preferences/GeneralPreferences.qml
     qml/preferences/ShortcutPreferences.qml

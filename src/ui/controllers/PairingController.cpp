@@ -13,20 +13,10 @@ PairingController::PairingController(QObject* parent)
             });
     connect(session_.get(), &network::PairingSession::verificationCodeChanged,
             this, &PairingController::verificationCodeChanged);
-    connect(session_.get(), &network::PairingSession::pairingComplete,
-            this, [this](const network::PairingInfo& info) {
-                updatePeerInfo(info);
-                emit pairingComplete(info.device_name);
-            });
-    connect(session_.get(), &network::PairingSession::pairingFailed,
-            this, &PairingController::pairingFailed);
 }
 
 bool PairingController::isPairing() const {
-    auto state = session_->state();
-    return state != network::PairingSession::PairingState::Idle &&
-           state != network::PairingSession::PairingState::Complete &&
-           state != network::PairingSession::PairingState::Failed;
+    return session_->state() == network::PairingSession::PairingState::WaitingForPeer;
 }
 
 QString PairingController::verificationCode() const {
@@ -39,16 +29,6 @@ QString PairingController::status() const {
             return "Ready";
         case network::PairingSession::PairingState::WaitingForPeer:
             return "Waiting for peer...";
-        case network::PairingSession::PairingState::Connecting:
-            return "Connecting...";
-        case network::PairingSession::PairingState::Verifying:
-            return "Verifying...";
-        case network::PairingSession::PairingState::Exchanging:
-            return "Exchanging keys...";
-        case network::PairingSession::PairingState::Complete:
-            return "Pairing complete!";
-        case network::PairingSession::PairingState::Failed:
-            return "Pairing failed";
     }
     return "";
 }
@@ -57,30 +37,12 @@ QString PairingController::workspaceId() const {
     return workspace_id_;
 }
 
-QString PairingController::peerDeviceId() const {
-    return QString::fromStdString(peer_info_.device_id.to_string());
-}
-
-QString PairingController::peerName() const {
-    return peer_info_.device_name;
-}
-
-QString PairingController::peerHost() const {
-    return peer_info_.address.toString();
-}
-
-int PairingController::peerPort() const {
-    return static_cast<int>(peer_info_.port);
-}
-
 void PairingController::configureLocalDevice(const QString& deviceName,
                                              const QString& workspaceId,
                                              int listenPort) {
     Q_UNUSED(listenPort)
     device_name_ = deviceName.isEmpty() ? QStringLiteral("This Device") : deviceName;
     workspace_id_ = workspaceId;
-    peer_info_ = {};
-    emit peerInfoChanged();
     emit workspaceIdChanged();
 }
 
@@ -118,11 +80,6 @@ void PairingController::submitCode(const QString& code) {
 
 void PairingController::cancel() {
     session_->cancel();
-}
-
-void PairingController::updatePeerInfo(const network::PairingInfo& info) {
-    peer_info_ = info;
-    emit peerInfoChanged();
 }
 
 } // namespace zinc::ui

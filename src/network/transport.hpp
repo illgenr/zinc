@@ -21,17 +21,10 @@ enum class MessageType : uint8_t {
     NoiseMessage3 = 0x03,
     Hello = 0x04,
     
-    // Pairing
-    PairingRequest = 0x10,
-    PairingResponse = 0x11,
+    // Pairing (workspace negotiation uses PagesSnapshot with workspaceProposal)
     PairingComplete = 0x12,
     PairingReject = 0x13,
-    
-    // Sync
-    SyncRequest = 0x20,
-    SyncResponse = 0x21,
-    ChangeNotify = 0x22,
-    ChangeAck = 0x23,
+    // PairingRequest 0x10 and PairingResponse 0x11 removed; use PagesSnapshot
     
     // Control
     Ping = 0x30,

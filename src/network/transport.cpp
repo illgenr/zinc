@@ -42,14 +42,8 @@ QString type_name(MessageType type) {
         case MessageType::NoiseMessage2: return QStringLiteral("NoiseMessage2");
         case MessageType::NoiseMessage3: return QStringLiteral("NoiseMessage3");
         case MessageType::Hello: return QStringLiteral("Hello");
-        case MessageType::PairingRequest: return QStringLiteral("PairingRequest");
-        case MessageType::PairingResponse: return QStringLiteral("PairingResponse");
         case MessageType::PairingComplete: return QStringLiteral("PairingComplete");
         case MessageType::PairingReject: return QStringLiteral("PairingReject");
-        case MessageType::SyncRequest: return QStringLiteral("SyncRequest");
-        case MessageType::SyncResponse: return QStringLiteral("SyncResponse");
-        case MessageType::ChangeNotify: return QStringLiteral("ChangeNotify");
-        case MessageType::ChangeAck: return QStringLiteral("ChangeAck");
         case MessageType::Ping: return QStringLiteral("Ping");
         case MessageType::Pong: return QStringLiteral("Pong");
         case MessageType::Disconnect: return QStringLiteral("Disconnect");

@@ -6,6 +6,7 @@ import zinc
 import Zinc 1.0
 import "components"
 import "dialogs"
+import "sync/SnapshotBuilder.js" as SnapshotBuilder
 
 ApplicationWindow {
     id: root
@@ -2089,10 +2090,7 @@ ApplicationWindow {
                     root.mobilePagesList = DataStore.getAllPages()
                 })
             }
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (root.suppressOutgoingSnapshots > 0) {
+            if (!root.shouldScheduleLiveSnapshot()) {
                 if (root.debugSyncUi) console.log("SYNCUI: onPagesChanged suppressed")
                 return
             }
@@ -2119,10 +2117,7 @@ ApplicationWindow {
         target: DataStore
 
         function onAttachmentsChanged() {
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (root.suppressOutgoingSnapshots > 0) {
+            if (!root.shouldScheduleLiveSnapshot()) {
                 if (root.debugSyncUi) console.log("SYNCUI: onAttachmentsChanged suppressed")
                 return
             }
@@ -2130,10 +2125,7 @@ ApplicationWindow {
         }
 
         function onNotebooksChanged() {
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (root.suppressOutgoingSnapshots > 0) {
+            if (!root.shouldScheduleLiveSnapshot()) {
                 if (root.debugSyncUi) console.log("SYNCUI: onNotebooksChanged suppressed")
                 return
             }
@@ -2511,8 +2503,16 @@ ApplicationWindow {
         }
     }
 
+    function shouldScheduleLiveSnapshot() {
+        return !root.pairingFlowActive && root.suppressOutgoingSnapshots <= 0
+    }
+
     function scheduleOutgoingSnapshot() {
         if (!SyncPreferences.autoSyncEnabled) return
+        if (!shouldScheduleLiveSnapshot()) {
+            if (root.debugSyncUi) console.log("SYNCUI: scheduleOutgoingSnapshot suppressed")
+            return
+        }
         if (root.debugSyncUi) console.log("SYNCUI: scheduleOutgoingSnapshot()")
         outgoingSnapshotTimer.restart()
     }
@@ -2567,57 +2567,9 @@ ApplicationWindow {
     }
 
     function advanceCursorFrom(items, cursorAtKey, cursorIdKey, cursorAtField, idField) {
-        var cursorAt = root[cursorAtKey]
-        var cursorId = root[cursorIdKey]
-        for (var i = 0; i < items.length; i++) {
-            var entry = items[i]
-            var updatedAt = entry[cursorAtField] || ""
-            var entryId = entry[idField] || ""
-            if (cursorAt === "" || updatedAt > cursorAt || (updatedAt === cursorAt && entryId > cursorId)) {
-                cursorAt = updatedAt
-                cursorId = entryId
-            }
-        }
-        root[cursorAtKey] = cursorAt
-        root[cursorIdKey] = cursorId
-    }
-
-    function collectAttachmentIdsFromPages(pages) {
-        var unique = {}
-        var out = []
-        if (!pages) return out
-        var re = new RegExp("image://attachments/([0-9a-fA-F-]{36})", "g")
-        for (var i = 0; i < pages.length; i++) {
-            var p = pages[i] || {}
-            var md = p.contentMarkdown || ""
-            var m
-            while ((m = re.exec(md)) !== null) {
-                var id = m[1] || ""
-                if (id !== "" && !unique[id]) {
-                    unique[id] = true
-                    out.push(id)
-                }
-            }
-        }
-        return out
-    }
-
-    function mergeAttachments(primaryList, extraList) {
-        var seen = {}
-        var out = []
-        function add(list) {
-            if (!list) return
-            for (var i = 0; i < list.length; i++) {
-                var entry = list[i] || {}
-                var id = entry.attachmentId || entry.id || ""
-                if (id === "" || seen[id]) continue
-                seen[id] = true
-                out.push(entry)
-            }
-        }
-        add(primaryList)
-        add(extraList)
-        return out
+        var r = SnapshotBuilder.advanceCursorFrom(items, root[cursorAtKey], root[cursorIdKey], cursorAtField, idField)
+        root[cursorAtKey] = r.cursorAt
+        root[cursorIdKey] = r.cursorId
     }
 
     function sendLocalSnapshot(full) {
@@ -2645,9 +2597,9 @@ ApplicationWindow {
         var attachments = full ? DataStore.getAttachmentsForSync()
                                : DataStore.getAttachmentsForSyncSince(attachmentsCursorAt, attachmentsCursorId)
         if (!full && DataStore.getAttachmentsByIds) {
-            var neededIds = collectAttachmentIdsFromPages(pages)
+            var neededIds = SnapshotBuilder.collectAttachmentIdsFromPages(pages)
             if (neededIds.length > 0) {
-                attachments = mergeAttachments(attachments, DataStore.getAttachmentsByIds(neededIds))
+                attachments = SnapshotBuilder.mergeAttachments(attachments, DataStore.getAttachmentsByIds(neededIds))
             }
         }
         if (!full && (!pages || pages.length === 0) &&
@@ -2659,87 +2611,27 @@ ApplicationWindow {
             return
         }
 
-        function payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
-            return {
-                v: 3,
-                workspaceId: appSyncController.workspaceId,
-                full: chunkFull === true,
-                pages: chunkPages || [],
-                deletedPages: chunkDeletedPages || [],
-                notebooks: chunkNotebooks || [],
-                deletedNotebooks: chunkDeletedNotebooks || [],
-                attachments: chunkAttachments || []
+        var basePayload = SnapshotBuilder.buildPayloadBase(appSyncController.workspaceId, { full: full })
+        var itemsByCategory = {
+            pages: pages,
+            deletedPages: deletedPages,
+            notebooks: notebooks,
+            deletedNotebooks: deletedNotebooks,
+            attachments: attachments
+        }
+        SnapshotBuilder.emitChunkedPayloads(basePayload, itemsByCategory, full, root.maxSnapshotPayloadBytes, function(payload) {
+            var json = JSON.stringify(payload)
+            if (root.debugSyncUi) {
+                console.log("SYNC: sending snapshot full=", payload.full,
+                            "bytes=", json.length,
+                            "pages", payload.pages.length,
+                            "deleted", payload.deletedPages.length,
+                            "notebooks", payload.notebooks.length,
+                            "deletedNotebooks", payload.deletedNotebooks.length,
+                            "attachments", payload.attachments.length)
             }
-        }
-
-        function payloadSize(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
-            return JSON.stringify(
-                payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments)
-            ).length
-        }
-
-        var chunkIndex = 0
-        function emitChunk(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments) {
-            const payload = JSON.stringify(
-                payloadFor(chunkFull, chunkPages, chunkDeletedPages, chunkNotebooks, chunkDeletedNotebooks, chunkAttachments)
-            )
-            console.log("SYNC: sending snapshot full=", chunkFull === true,
-                        "chunk=", chunkIndex,
-                        "bytes=", payload.length,
-                        "pages", chunkPages.length,
-                        "deleted", chunkDeletedPages.length,
-                        "notebooks", chunkNotebooks.length,
-                        "deletedNotebooks", chunkDeletedNotebooks.length,
-                        "attachments", chunkAttachments.length)
-            appSyncController.sendPageSnapshot(payload)
-            chunkIndex += 1
-        }
-
-        function emitChunkedList(items, category) {
-            if (!items || items.length === 0) return false
-            var sentFullFlag = false
-            var current = []
-            for (var i = 0; i < items.length; i++) {
-                const next = current.concat([items[i]])
-                const chunkFull = full === true && chunkIndex === 0
-                const size = category === "pages"
-                    ? payloadSize(chunkFull, next, [], [], [], [])
-                    : category === "deletedPages"
-                        ? payloadSize(chunkFull, [], next, [], [], [])
-                        : category === "notebooks"
-                            ? payloadSize(chunkFull, [], [], next, [], [])
-                            : category === "deletedNotebooks"
-                                ? payloadSize(chunkFull, [], [], [], next, [])
-                                : payloadSize(chunkFull, [], [], [], [], next)
-                if (current.length > 0 && size > root.maxSnapshotPayloadBytes) {
-                    if (category === "pages") emitChunk(chunkFull, current, [], [], [], [])
-                    else if (category === "deletedPages") emitChunk(chunkFull, [], current, [], [], [])
-                    else if (category === "notebooks") emitChunk(chunkFull, [], [], current, [], [])
-                    else if (category === "deletedNotebooks") emitChunk(chunkFull, [], [], [], current, [])
-                    else emitChunk(chunkFull, [], [], [], [], current)
-                    sentFullFlag = true
-                    current = [items[i]]
-                    continue
-                }
-                current = next
-            }
-            if (current.length > 0) {
-                const chunkFull = full === true && chunkIndex === 0
-                if (category === "pages") emitChunk(chunkFull, current, [], [], [], [])
-                else if (category === "deletedPages") emitChunk(chunkFull, [], current, [], [], [])
-                else if (category === "notebooks") emitChunk(chunkFull, [], [], current, [], [])
-                else if (category === "deletedNotebooks") emitChunk(chunkFull, [], [], [], current, [])
-                else emitChunk(chunkFull, [], [], [], [], current)
-                sentFullFlag = true
-            }
-            return sentFullFlag
-        }
-
-        emitChunkedList(pages, "pages")
-        emitChunkedList(deletedPages, "deletedPages")
-        emitChunkedList(notebooks, "notebooks")
-        emitChunkedList(deletedNotebooks, "deletedNotebooks")
-        emitChunkedList(attachments, "attachments")
+            appSyncController.sendPageSnapshot(json)
+        })
 
         advanceCursorFrom(pages, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
         advanceCursorFrom(deletedPages, "deletedPagesCursorAt", "deletedPagesCursorId", "deletedAt", "pageId")
