@@ -9,6 +9,7 @@ Item {
     property bool collapsed: false
     property string sortMode: "alphabetical" // "alphabetical" | "updatedAt" | "createdAt"
     property bool canCreate: true
+    property bool debugResizeLogging: false
 
     signal newPageRequested()
     signal findRequested()
@@ -17,40 +18,60 @@ Item {
 
     readonly property int _buttonHeight: 32
     readonly property int _buttonHorizontalPadding: ThemeManager.spacingSmall
+    readonly property int _iconToLabelSpacing: ThemeManager.spacingSmall
 
-    function _canShowButtonLabel(containerWidth, iconWidth, labelWidth) {
-        const availableWidth = Math.max(0, containerWidth - root._buttonHorizontalPadding * 2)
-        const requiredWidth = iconWidth + ThemeManager.spacingSmall + labelWidth
-        return availableWidth >= requiredWidth
+    function _labelMinButtonWidth(iconWidth, labelWidth) {
+        return root._buttonHorizontalPadding * 2
+            + iconWidth
+            + root._iconToLabelSpacing
+            + labelWidth
     }
 
-    TextMetrics {
-        id: newPageLabelMetrics
+    FontMetrics {
+        id: normalLabelMetrics
         font.pixelSize: ThemeManager.fontSizeNormal
-        text: "New Page"
     }
 
-    TextMetrics {
-        id: findLabelMetrics
+    FontMetrics {
+        id: smallLabelMetrics
         font.pixelSize: ThemeManager.fontSizeSmall
-        text: "Find"
     }
 
-    TextMetrics {
-        id: newNotebookLabelMetrics
-        font.pixelSize: ThemeManager.fontSizeNormal
-        text: "New Notebook"
-    }
+    readonly property real _newPageMinButtonWidth: root._labelMinButtonWidth(
+        newPageIcon.implicitWidth,
+        Math.ceil(normalLabelMetrics.advanceWidth("New Page")))
+    readonly property real _findMinButtonWidth: root._labelMinButtonWidth(
+        findIcon.implicitWidth,
+        Math.ceil(smallLabelMetrics.advanceWidth("Find")))
+    readonly property real _newNotebookMinButtonWidth: root._labelMinButtonWidth(
+        newNotebookIcon.implicitWidth,
+        Math.ceil(normalLabelMetrics.advanceWidth("New Notebook")))
+    readonly property real _sortMinButtonWidth: root._labelMinButtonWidth(
+        sortIcon.implicitWidth,
+        Math.ceil(normalLabelMetrics.advanceWidth("Sort")))
+    property double _lastResizeLogMs: 0
 
-    TextMetrics {
-        id: sortLabelMetrics
-        font.pixelSize: ThemeManager.fontSizeNormal
-        text: "Sort"
+    function _debugLogResizeState(source) {
+        if (!root.debugResizeLogging) return
+        const now = Date.now()
+        const deltaMs = root._lastResizeLogMs > 0 ? (now - root._lastResizeLogMs) : 0
+        root._lastResizeLogMs = now
+        console.log("SIDEBAR_RESIZE:",
+                    source,
+                    "dtMs=" + deltaMs,
+                    "newPage=", Math.round(newPageButton.width), "/", Math.round(root._newPageMinButtonWidth), "visible=", newPageLabel.visible,
+                    "find=", Math.round(findButton.width), "/", Math.round(root._findMinButtonWidth), "visible=", findLabel.visible,
+                    "newNotebook=", Math.round(newNotebookButton.width), "/", Math.round(root._newNotebookMinButtonWidth), "visible=", newNotebookLabel.visible,
+                    "sort=", Math.round(sortButton.width), "/", Math.round(root._sortMinButtonWidth), "visible=", sortLabel.visible)
     }
 
     implicitHeight: root.collapsed
         ? 0
         : (root._buttonHeight * 2 + ThemeManager.spacingSmall)
+
+    onWidthChanged: _debugLogResizeState("rootWidthChanged")
+    onCollapsedChanged: _debugLogResizeState("collapsedChanged")
+    Component.onCompleted: _debugLogResizeState("componentCompleted")
 
     ColumnLayout {
         id: desktopActionsColumn
@@ -67,6 +88,7 @@ Item {
             Rectangle {
                 id: newPageButton
                 objectName: "desktopNewPageButton"
+                onWidthChanged: root._debugLogResizeState("newPageWidthChanged")
                 Layout.fillWidth: true
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
@@ -91,7 +113,8 @@ Item {
                         text: "New Page"
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
-                        visible: root._canShowButtonLabel(newPageButton.width, newPageIcon.implicitWidth, newPageLabelMetrics.width)
+                        visible: newPageButton.width >= root._newPageMinButtonWidth
+                        onVisibleChanged: root._debugLogResizeState("newPageLabelVisibleChanged")
                     }
                 }
 
@@ -113,6 +136,7 @@ Item {
             Rectangle {
                 id: findButton
                 objectName: "desktopFindButton"
+                onWidthChanged: root._debugLogResizeState("findWidthChanged")
                 Layout.fillWidth: true
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
@@ -133,7 +157,8 @@ Item {
                         text: "Find"
                         color: ThemeManager.textMuted
                         font.pixelSize: ThemeManager.fontSizeSmall
-                        visible: root._canShowButtonLabel(findButton.width, findIcon.implicitWidth, findLabelMetrics.width)
+                        visible: findButton.width >= root._findMinButtonWidth
+                        onVisibleChanged: root._debugLogResizeState("findLabelVisibleChanged")
                     }
                 }
 
@@ -162,6 +187,7 @@ Item {
             Rectangle {
                 id: newNotebookButton
                 objectName: "desktopNewNotebookButton"
+                onWidthChanged: root._debugLogResizeState("newNotebookWidthChanged")
                 Layout.fillWidth: true
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
@@ -186,7 +212,8 @@ Item {
                         text: "New Notebook"
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
-                        visible: root._canShowButtonLabel(newNotebookButton.width, newNotebookIcon.implicitWidth, newNotebookLabelMetrics.width)
+                        visible: newNotebookButton.width >= root._newNotebookMinButtonWidth
+                        onVisibleChanged: root._debugLogResizeState("newNotebookLabelVisibleChanged")
                     }
                 }
 
@@ -217,6 +244,7 @@ Item {
                     Rectangle {
                         id: sortButton
                         objectName: "desktopSortButton"
+                        onWidthChanged: root._debugLogResizeState("sortWidthChanged")
                         Layout.fillWidth: true
                         Layout.preferredHeight: root._buttonHeight
                         radius: ThemeManager.radiusMedium
@@ -240,7 +268,8 @@ Item {
                                 text: "Sort"
                                 color: ThemeManager.text
                                 font.pixelSize: ThemeManager.fontSizeNormal
-                                visible: root._canShowButtonLabel(sortButton.width, sortIcon.implicitWidth, sortLabelMetrics.width)
+                                visible: sortButton.width >= root._sortMinButtonWidth
+                                onVisibleChanged: root._debugLogResizeState("sortLabelVisibleChanged")
                             }
                         }
 

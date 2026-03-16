@@ -22,6 +22,7 @@ ApplicationWindow {
     property var currentPage: null
     property bool sidebarCollapsed: false
     property bool sidebarActionsCollapsed: false
+    property bool debugSidebarResizeLogging: false
     property bool mobileSidebarActionsCollapsed: false
     property var mobilePagesList: []  // Reactive list for mobile
     property bool startupPageAppliedDesktop: false
@@ -118,6 +119,7 @@ ApplicationWindow {
     readonly property string windowPlatformPlugin: (Qt.platform && Qt.platform.pluginName) ? Qt.platform.pluginName : ""
     property bool windowGeometryPersistenceStarted: false
     property bool windowGeometryRestoreInProgress: false
+    readonly property int windowGeometryPersistDebounceMs: 120
 
     Settings {
         id: windowPositionSettings
@@ -231,10 +233,25 @@ ApplicationWindow {
         windowPositionSettings.setValue("height", root.height)
     }
 
-    onXChanged: root.persistWindowGeometry()
-    onYChanged: root.persistWindowGeometry()
-    onWidthChanged: root.persistWindowGeometry()
-    onHeightChanged: root.persistWindowGeometry()
+    function scheduleWindowGeometryPersist() {
+        if (!root.canPersistWindowGeometry()) return
+        if (!root.windowGeometryPersistenceStarted) return
+        if (root.windowGeometryRestoreInProgress) return
+        if (!root.visible) return
+        windowGeometryPersistTimer.restart()
+    }
+
+    onXChanged: root.scheduleWindowGeometryPersist()
+    onYChanged: root.scheduleWindowGeometryPersist()
+    onWidthChanged: root.scheduleWindowGeometryPersist()
+    onHeightChanged: root.scheduleWindowGeometryPersist()
+
+    Timer {
+        id: windowGeometryPersistTimer
+        interval: root.windowGeometryPersistDebounceMs
+        repeat: false
+        onTriggered: root.persistWindowGeometry()
+    }
 
     Timer {
         id: windowGeometryRestoreTimer
@@ -846,6 +863,7 @@ ApplicationWindow {
                     Layout.maximumHeight: Layout.preferredHeight
                     visible: !sidebarActionsCollapsed
                     collapsed: sidebarActionsCollapsed
+                    debugResizeLogging: root.debugSidebarResizeLogging
                     sortMode: pageTree.sortMode
                     canCreate: root.databaseActive
 
