@@ -30,6 +30,7 @@ Item {
     property int _cursorPageSetRevision: 0
     property string expansionStateScope: ""
     property string templatesNotebookName: "Templates"
+    property string titleDisplayMode: GeneralPreferences.pageTreeTitleDisplayMode
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
     property int typeaheadTimeoutMs: 700
@@ -2739,8 +2740,8 @@ Item {
                         }
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeSmall
-                        elide: Text.ElideNone
-                        wrapMode: Text.Wrap
+                        elide: root.titleDisplayMode === "truncate" ? Text.ElideRight : Text.ElideNone
+                        wrapMode: root.titleDisplayMode === "truncate" ? Text.NoWrap : Text.Wrap
                         verticalAlignment: lineCount > 1 ? Text.AlignTop : Text.AlignVCenter
                         visible: !parent.editingThisRow
                     }

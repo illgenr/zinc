@@ -14,6 +14,8 @@ Item {
     property bool rememberWindowPositionOnStartup: true
     // Future settings toggle: page-tree keyboard typeahead title matching mode.
     property bool pageTreeTypeaheadCaseSensitive: false
+    // "wrap" (default) or "truncate"
+    property string pageTreeTitleDisplayMode: "wrap"
     // If disabled, the application does not write diagnostic log messages.
     property bool loggingEnabled: true
     // Maximum retained log size in megabytes.
@@ -33,6 +35,7 @@ Item {
             property bool jumpToNewPageOnCreate: true
             property bool rememberWindowPositionOnStartup: true
             property bool pageTreeTypeaheadCaseSensitive: false
+            property string pageTreeTitleDisplayMode: "wrap"
             property bool loggingEnabled: true
             property int logSizeMb: 5
             property int viewHistoryDepth: 50
@@ -43,6 +46,7 @@ Item {
                 root.jumpToNewPageOnCreate = item.jumpToNewPageOnCreate
                 root.rememberWindowPositionOnStartup = item.rememberWindowPositionOnStartup
                 root.pageTreeTypeaheadCaseSensitive = item.pageTreeTypeaheadCaseSensitive
+                root.pageTreeTitleDisplayMode = item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
                 root.loggingEnabled = item.loggingEnabled
                 root.logSizeMb = item.logSizeMb
                 root.viewHistoryDepth = Math.max(1, item.viewHistoryDepth || 50)
@@ -69,6 +73,13 @@ Item {
         function onPageTreeTypeaheadCaseSensitiveChanged() {
             if (root.pageTreeTypeaheadCaseSensitive !== settingsLoader.item.pageTreeTypeaheadCaseSensitive) {
                 root.pageTreeTypeaheadCaseSensitive = settingsLoader.item.pageTreeTypeaheadCaseSensitive
+            }
+        }
+
+        function onPageTreeTitleDisplayModeChanged() {
+            const normalized = settingsLoader.item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
+            if (root.pageTreeTitleDisplayMode !== normalized) {
+                root.pageTreeTitleDisplayMode = normalized
             }
         }
 
@@ -113,6 +124,14 @@ Item {
             if (settingsLoader.item
                     && settingsLoader.item.pageTreeTypeaheadCaseSensitive !== root.pageTreeTypeaheadCaseSensitive) {
                 settingsLoader.item.pageTreeTypeaheadCaseSensitive = root.pageTreeTypeaheadCaseSensitive
+            }
+        }
+
+        function onPageTreeTitleDisplayModeChanged() {
+            if (!settingsLoader.item) return
+            const normalized = root.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
+            if (settingsLoader.item.pageTreeTitleDisplayMode !== normalized) {
+                settingsLoader.item.pageTreeTitleDisplayMode = normalized
             }
         }
 

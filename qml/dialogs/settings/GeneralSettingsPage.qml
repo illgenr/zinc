@@ -108,6 +108,21 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: "Page tree title display"
+
+            SettingsComboBox {
+                id: pageTreeTitleDisplayCombo
+                width: parent.width
+                model: ["Wrap", "Truncate with ellipses"]
+                currentIndex: GeneralPreferences.pageTreeTitleDisplayMode === "truncate" ? 1 : 0
+
+                onActivated: {
+                    GeneralPreferences.pageTreeTitleDisplayMode = currentIndex === 1 ? "truncate" : "wrap"
+                }
+            }
+        }
+
+        SettingsRow {
             label: "View history depth"
 
             SpinBox {
