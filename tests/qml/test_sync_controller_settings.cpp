@@ -96,9 +96,10 @@ TEST_CASE("SyncController: configureTransient does not persist workspace or devi
 TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][sync]") {
     zinc::ui::SyncController controller;
     QSignalSpy pagesSpy(&controller, &zinc::ui::SyncController::pageSnapshotReceivedPages);
+    QSignalSpy rawSpy(&controller, &zinc::ui::SyncController::pageSnapshotReceived);
 
     const QByteArray payload =
-        R"({"pages":[{"id":"page-1","title":"Hello"}],"attachments":[],"deletedPages":[],"notebooks":[],"deletedNotebooks":[]})";
+        R"({"workspaceProposal":"Workspace1","pages":[{"id":"page-1","title":"Hello"}],"attachments":[],"deletedPages":[],"notebooks":[],"deletedNotebooks":[]})";
 
     const bool invoked = QMetaObject::invokeMethod(
         &controller,
@@ -108,7 +109,9 @@ TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][syn
 
     REQUIRE(invoked);
     REQUIRE(pagesSpy.count() == 0);
+    REQUIRE(rawSpy.count() == 0);
     REQUIRE(spinUntil([&pagesSpy]() { return pagesSpy.count() == 1; }, 1000));
+    REQUIRE(spinUntil([&rawSpy]() { return rawSpy.count() == 1; }, 1000));
 
     const auto arguments = pagesSpy.takeFirst();
     REQUIRE(arguments.size() == 1);
@@ -116,4 +119,9 @@ TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][syn
     REQUIRE(pages.size() == 1);
     REQUIRE(pages.constFirst().toMap().value(QStringLiteral("id")).toString() ==
             QStringLiteral("page-1"));
+
+    const auto rawArguments = rawSpy.takeFirst();
+    REQUIRE(rawArguments.size() == 1);
+    const auto rawPayload = rawArguments.constFirst().toString();
+    REQUIRE(rawPayload.contains(QStringLiteral("\"workspaceProposal\":\"Workspace1\"")));
 }

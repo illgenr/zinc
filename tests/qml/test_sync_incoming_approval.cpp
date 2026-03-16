@@ -70,6 +70,7 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     }
 
     bool approvalRequested = false;
+    bool peerConnectedBeforeApproval = false;
     zinc::Uuid requestedPeer{};
     QString requestedName;
     QString requestedHost;
@@ -90,6 +91,9 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     bool connectedAfterApproval = false;
     QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
                      &b, [&](const zinc::Uuid& deviceId) {
+                         if (!approvalRequested) {
+                             peerConnectedBeforeApproval = true;
+                         }
                          if (deviceId == requestedPeer) {
                              connectedAfterApproval = true;
                          }
@@ -102,6 +106,7 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     REQUIRE(requestedName.isEmpty() == false);
     REQUIRE(requestedHost.isEmpty() == false);
     REQUIRE(requestedPort != 0);
+    REQUIRE_FALSE(peerConnectedBeforeApproval);
     REQUIRE(b.connectedPeerCount() == 0);
 
     b.approvePeer(requestedPeer, true);
@@ -223,6 +228,73 @@ TEST_CASE("SyncManager: approving during approval callback emits peerConnected a
     REQUIRE(spinUntil([&]() { return connectedAfterApproval; }, 5000));
     REQUIRE_FALSE(peerConnectedDuringApproval);
     REQUIRE(b.connectedPeerCount() == 1);
+}
+
+TEST_CASE("SyncManager: stop defers live connection teardown during active snapshot traffic", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    auto keysA = zinc::crypto::generate_keypair();
+    auto keysB = zinc::crypto::generate_keypair();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+
+    a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(keysB, workspaceName, QStringLiteral("Device B"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool connectedA = false;
+    bool connectedB = false;
+
+    QObject::connect(&a, &zinc::network::SyncManager::peerConnected,
+                     &a, [&](const zinc::Uuid& peerId) {
+                         if (peerId == deviceB) {
+                             connectedA = true;
+                         }
+                     });
+
+    QObject::connect(&b, &zinc::network::SyncManager::peerApprovalRequired,
+                     &b, [&](const zinc::Uuid& peerId,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         b.approvePeer(peerId, true);
+                     });
+
+    QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
+                     &b, [&](const zinc::Uuid& peerId) {
+                         if (peerId == deviceA) {
+                             connectedB = true;
+                         }
+                     });
+
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+
+    REQUIRE(spinUntil([&]() { return connectedA && connectedB; }, 5000));
+    REQUIRE(a.connectedPeerCount() == 1);
+    REQUIRE(b.connectedPeerCount() == 1);
+
+    const std::vector<uint8_t> payload(2 * 1024 * 1024, static_cast<uint8_t>('x'));
+    a.sendPageSnapshot(payload);
+
+    b.stop();
+
+    REQUIRE_FALSE(b.isSyncing());
+    REQUIRE(b.connectedPeerCount() == 0);
+
+    QElapsedTimer drainTimer;
+    drainTimer.start();
+    while (drainTimer.elapsed() < 200) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    }
 }
 
 TEST_CASE("SyncManager: untrusted same-workspace pairing request requires remote confirmation", "[qml][sync]") {

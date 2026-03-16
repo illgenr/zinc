@@ -29,6 +29,8 @@ TEST_CASE("QML: reconnect timer attempts missing peers even when one peer is con
     const auto block = syncReconnectTimerBlock(main);
     REQUIRE(!block.isEmpty());
 
+    REQUIRE(block.contains(QStringLiteral("if (root.pairingFlowActive)")));
+    REQUIRE(block.contains(QStringLiteral("syncReconnectTimer suppressed pairingFlowActive=true")));
     // Regression guard: don't stop reconnect attempts solely because at least one peer is connected.
     REQUIRE_FALSE(block.contains(QStringLiteral("if (appSyncController.peerCount > 0) return")));
     REQUIRE(block.contains(QStringLiteral("appSyncController.isPeerConnected")));

@@ -55,6 +55,7 @@ public:
     
     Q_INVOKABLE bool configure(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE bool configureTransient(const QString& workspaceId, const QString& deviceName);
+    Q_INVOKABLE bool configureTransientEphemeral(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE bool saveIdentity(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE void setWorkspaceName(const QString& workspaceName);
     Q_INVOKABLE void setDeviceName(const QString& deviceName);
@@ -142,7 +143,10 @@ private slots:
     void handleIncomingPageSnapshot(const QByteArray& payload);
 
 private:
-    bool configureInternal(const QString& workspaceId, const QString& deviceName, bool persist_settings);
+    bool configureInternal(const QString& workspaceId,
+                           const QString& deviceName,
+                           bool persist_settings,
+                           bool use_persisted_device_id);
     std::unique_ptr<network::SyncManager> sync_manager_;
     QThreadPool snapshot_parse_pool_;
     bool configured_ = false;

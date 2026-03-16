@@ -228,7 +228,7 @@ Relevant files:
 Notes:
 
 - A “full sync” is no longer guaranteed to be one wire message. Receivers must tolerate a sequence of `PagesSnapshot` messages that together represent one logical refresh.
-- Pairing-time snapshot exchange in `qml/dialogs/PairingDialog.qml` uses the same chunking strategy as normal sync.
+- Pairing-time snapshot exchange in `qml/dialogs/PairingDialog.qml` is metadata-only. It reuses the `PagesSnapshot` transport shape, but sends workspace negotiation fields with empty page/notebook/attachment arrays.
 - Fresh-database startup depends on the seeded default pages not colliding with incoming remote page ids. If starter pages are changed, preserve the reserved-id scheme and update any tests that assume those ids.
 
 ### 4) Presence / Remote Cursor
@@ -283,26 +283,35 @@ Desktop/mobile guard note:
 
 ## Pairing & Workspace Selection
 
-Pairing now has a distinct temporary negotiation phase and a separate final identity-save phase.
+Pairing now has a distinct temporary negotiation phase, a final identity-save phase, and a short post-pair promotion phase that reconnects the real live sync peers.
 
 High-level flow:
 
 1. `qml/dialogs/PairingDialog.qml` creates a temporary pairing workspace via `PairingController`.
-2. The active sync session is switched into that workspace with `SyncController.configureTransient(...)`.
-3. Both devices exchange pairing snapshots that include:
+2. `qml/dialogs/PairingDialog.qml` uses its internal `SyncController` with an ephemeral device identity for the temporary pairing workspace, so the app's main sync session stays on the user's current workspace during negotiation.
+3. Both devices exchange metadata-only pairing snapshots that include:
    - `workspaceProposal`
    - `workspaceDecisionLocked`
    - `deviceName`
-4. If the devices disagree on which existing workspace to keep, the pairing dialog presents an explicit choice:
+   - no note/notebook/attachment payloads
+4. While `PairingDialog` is visible, `Main.qml` suppresses normal live-sync autostart and reconnect timers so the temporary pairing controller is the only active bootstrap path.
+5. If the devices disagree on which existing workspace to keep, the pairing dialog presents an explicit choice on both devices:
    - `Use This Device's Workspace`
    - `Use Peer's Workspace`
-5. Once the choice is locked and the peer is connected, `finalizeWorkspaceSwitch()` calls `SyncController.saveIdentity(...)` to persist the chosen workspace/device name and restart sync in the final workspace.
+6. Once the choice is locked, `finalizeWorkspaceSwitch()` calls `SyncController.saveIdentity(...)` on the live app controller to persist the chosen workspace/device name. A locked choice is allowed to finish even if the temporary pairing transport drops before the dialog closes.
+7. After a successful close, `PairingDialog` restarts the real live sync controller if sync had been enabled before pairing.
+8. `PairingDialog` emits a success handoff with the chosen workspace and the last pairing peer endpoint. `Main.qml` uses that handoff to promote the first matching live discovery result into the real paired/trusted device identity:
+   - save the real device id into `DataStore`
+   - update its endpoint
+   - approve the peer on the live `SyncController`
+   - connect to it immediately
 
 Important pairing invariants:
 
-- The temporary pairing workspace must never be persisted to `QSettings`.
+- The temporary pairing workspace must never be persisted to `QSettings` and must not replace the live app sync controller during negotiation.
 - Pairing-specific repair/approval UI in `Main.qml` is suppressed while `PairingDialog` is active, to avoid overlapping prompts from the normal sync flow.
-- Pairing snapshot exchange uses the same chunked snapshot transport as normal sync, so large workspaces do not produce oversized `PagesSnapshot` messages during initial pair.
+- The temporary pairing controller must not sync real notes. Pairing bootstrap is only for workspace/device negotiation metadata.
+- The real long-lived peer id is not known until the live workspace comes up after pairing. The post-pair promotion step in `Main.qml` is responsible for turning the first matching live discovery result into a trusted paired device.
 
 ## Settings & Preferences
 

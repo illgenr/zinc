@@ -37,6 +37,7 @@ ApplicationWindow {
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
     property var viewBackHistory: []
     property var viewForwardHistory: []
+    readonly property bool pairingFlowActive: pairingDialog && pairingDialog.visible
 
     property string pagesCursorAt: ""
     property string pagesCursorId: ""
@@ -1131,6 +1132,16 @@ ApplicationWindow {
     PairingDialog {
         id: pairingDialog
         externalSyncController: appSyncController
+        onPairingSucceededApplied: function(workspaceName, peerHost, peerPort, peerDeviceName) {
+            pendingPostPairPromotion = {
+                workspaceName: workspaceName || "",
+                peerHost: peerHost || "",
+                peerPort: peerPort || 0,
+                peerDeviceName: peerDeviceName || "",
+                expiresAt: Date.now() + 15000
+            }
+            console.log("SYNCUI: pendingPostPairPromotion", JSON.stringify(pendingPostPairPromotion))
+        }
         onAddViaHostnameRequested: {
             settingsDialog.open()
             settingsDialog.openDevicesTab()
@@ -1139,6 +1150,7 @@ ApplicationWindow {
     }
 
     property var pendingPairByHostname: null
+    property var pendingPostPairPromotion: null
     property var pendingSyncConflicts: []
     property var blockedReconnectUntilByDeviceId: ({})
     property var repairPromptedUntilByDeviceId: ({})
@@ -2135,6 +2147,31 @@ ApplicationWindow {
         function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
             if (!DataStore) return
             if (!deviceId || !workspaceId) return
+            const pendingPromotion = pendingPostPairPromotion
+            if (pendingPromotion) {
+                if (pendingPromotion.expiresAt && Date.now() > pendingPromotion.expiresAt) {
+                    pendingPostPairPromotion = null
+                } else if (workspaceId === pendingPromotion.workspaceName &&
+                           host && host !== "" &&
+                           host === pendingPromotion.peerHost &&
+                           port && port > 0) {
+                    const resolvedName = deviceName && deviceName !== ""
+                        ? deviceName
+                        : (pendingPromotion.peerDeviceName && pendingPromotion.peerDeviceName !== ""
+                            ? pendingPromotion.peerDeviceName
+                            : "Paired device")
+                    DataStore.savePairedDevice(deviceId, resolvedName, workspaceId)
+                    DataStore.updatePairedDeviceEndpoint(deviceId, host, port)
+                    if (appSyncController && appSyncController.approvePeer) {
+                        appSyncController.approvePeer(deviceId, true)
+                    }
+                    if (appSyncController && appSyncController.connectToPeer) {
+                        appSyncController.connectToPeer(deviceId, host, port)
+                    }
+                    console.log("SYNCUI: promoted post-pair live peer", deviceId, resolvedName, workspaceId, host, port)
+                    pendingPostPairPromotion = null
+                }
+            }
             if (deviceName && deviceName !== "") {
                 DataStore.setPairedDeviceName(deviceId, deviceName)
             }
@@ -2715,6 +2752,14 @@ ApplicationWindow {
         if (root.syncDisabled) return
         if (!appSyncController) return
         if (appSyncController.syncing) return
+        if (root.pairingFlowActive) {
+            if (root.debugSyncUi) {
+                console.log("SYNCUI: tryStartSync suppressed pairingFlowActive=true mode=",
+                            pairingDialog ? pairingDialog.mode : "",
+                            "previousSyncingState=", pairingDialog ? pairingDialog.previousSyncingState : null)
+            }
+            return
+        }
 
         // Prefer persisted workspace name.
         if (appSyncController.tryAutoStart("Zinc Device")) {
@@ -2758,6 +2803,12 @@ ApplicationWindow {
         repeat: true
         running: !root.syncDisabled
         onTriggered: {
+            if (root.pairingFlowActive) {
+                if (root.debugSyncUi) {
+                    console.log("SYNCUI: syncReconnectTimer suppressed pairingFlowActive=true")
+                }
+                return
+            }
             tryStartSync()
             if (!DataStore || !appSyncController) return
             if (!appSyncController.syncing) return

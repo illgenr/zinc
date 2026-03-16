@@ -29,9 +29,21 @@ TEST_CASE("QML: startup sync recovery only infers a workspace when paired device
     const auto block = tryStartSyncBlock(main);
     REQUIRE(!block.isEmpty());
 
+    REQUIRE(block.contains(QStringLiteral("if (root.pairingFlowActive)")));
+    REQUIRE(block.contains(QStringLiteral("tryStartSync suppressed pairingFlowActive=true")));
     REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceNames")));
     REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceNames.length === 1")));
     REQUIRE_FALSE(block.contains(QStringLiteral("var wsId = devices[0].workspaceId")));
+}
+
+TEST_CASE("QML: Main promotes the first live peer after successful pairing", "[qml][sync]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property var pendingPostPairPromotion: null")));
+    REQUIRE(main.contains(QStringLiteral("onPairingSucceededApplied: function(workspaceName, peerHost, peerPort, peerDeviceName)")));
+    REQUIRE(main.contains(QStringLiteral("SYNCUI: pendingPostPairPromotion")));
+    REQUIRE(main.contains(QStringLiteral("SYNCUI: promoted post-pair live peer")));
 }
 
 TEST_CASE("QML: Main resets sync cursors when the database is recreated", "[qml][sync]") {

@@ -82,9 +82,9 @@ std::set<Uuid> trusted_peer_ids_from_store(DataStore* store) {
 
 ParsedPageSnapshot parse_page_snapshot_payload(const QByteArray& payload) {
     ParsedPageSnapshot result;
+    result.raw_payload = QString::fromUtf8(payload);
     const auto doc = QJsonDocument::fromJson(payload);
     if (doc.isNull() || !doc.isObject()) {
-        result.raw_payload = QString::fromUtf8(payload);
         return result;
     }
 
@@ -389,6 +389,8 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
         return;
     }
 
+    emit pageSnapshotReceived(result.raw_payload);
+
     if (!result.attachments.isEmpty()) {
         emit attachmentSnapshotReceivedAttachments(result.attachments);
     }
@@ -499,7 +501,8 @@ QVariantList SyncController::remoteCursors() const {
 
 bool SyncController::configureInternal(const QString& workspaceId,
                                        const QString& deviceName,
-                                       bool persist_settings) {
+                                       bool persist_settings,
+                                       bool use_persisted_device_id) {
     const auto resolvedWorkspaceName = workspaceId.trimmed();
     if (resolvedWorkspaceName.isEmpty()) {
         emit error("Workspace name is required");
@@ -511,7 +514,9 @@ bool SyncController::configureInternal(const QString& workspaceId,
         : deviceName.trimmed();
     auto keys = crypto::generate_keypair();
     QSettings settings;
-    const auto device_id = get_or_create_device_id(settings);
+    const auto device_id = use_persisted_device_id
+        ? get_or_create_device_id(settings)
+        : Uuid::generate();
     const auto previousWorkspaceName = workspace_name_;
     workspace_name_ = resolvedWorkspaceName;
     device_name_ = resolved_name;
@@ -542,11 +547,15 @@ bool SyncController::configureInternal(const QString& workspaceId,
 }
 
 bool SyncController::configure(const QString& workspaceId, const QString& deviceName) {
-    return configureInternal(workspaceId, deviceName, true);
+    return configureInternal(workspaceId, deviceName, true, true);
 }
 
 bool SyncController::configureTransient(const QString& workspaceId, const QString& deviceName) {
-    return configureInternal(workspaceId, deviceName, false);
+    return configureInternal(workspaceId, deviceName, false, true);
+}
+
+bool SyncController::configureTransientEphemeral(const QString& workspaceId, const QString& deviceName) {
+    return configureInternal(workspaceId, deviceName, false, false);
 }
 
 bool SyncController::saveIdentity(const QString& workspaceId, const QString& deviceName) {
@@ -574,7 +583,7 @@ bool SyncController::saveIdentity(const QString& workspaceId, const QString& dev
         stopSync();
     }
 
-    if (!configureInternal(resolvedWorkspaceName, resolvedDeviceName, true)) {
+    if (!configureInternal(resolvedWorkspaceName, resolvedDeviceName, true, true)) {
         return false;
     }
 

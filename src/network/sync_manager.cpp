@@ -149,11 +149,16 @@ void SyncManager::stop() {
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: stop";
     }
-    // Disconnect all peers
+
+    // Disconnect all peers, but defer Connection destruction until the event loop
+    // can finish delivering any in-flight socket signals triggered by disconnect().
     for (auto& [id, peer] : peers_) {
-        if (peer->connection) {
-            peer->connection->disconnect();
+        if (!peer->connection) {
+            continue;
         }
+        auto* raw = peer->connection.release();
+        raw->disconnect();
+        raw->deleteLater();
     }
     peers_.clear();
     autoconnect_attempted_.clear();
@@ -582,9 +587,6 @@ void SyncManager::onConnectionConnected() {
                     << "peer_name=" << debug_peer_name(peer.get())
                     << "endpoint=" << conn->peerAddress().toString()
                     << "port=" << conn->peerPort();
-            if (sync_debug_enabled()) {
-                qInfo() << "SYNC: connected peer_id=" << QString::fromStdString(id.to_string());
-            }
             break;
         }
     }
