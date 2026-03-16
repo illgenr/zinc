@@ -1485,6 +1485,8 @@ void DataStore::createTables() {
             base_title TEXT NOT NULL DEFAULT '',
             local_title TEXT NOT NULL DEFAULT '',
             remote_title TEXT NOT NULL DEFAULT '',
+            local_device_name TEXT NOT NULL DEFAULT '',
+            remote_device_name TEXT NOT NULL DEFAULT '',
             base_content_markdown TEXT NOT NULL DEFAULT '',
             local_content_markdown TEXT NOT NULL DEFAULT '',
             remote_content_markdown TEXT NOT NULL DEFAULT '',
@@ -1985,7 +1987,9 @@ QVariantList DataStore::getPageConflicts() {
 
     QSqlQuery q(m_db);
     q.exec(R"SQL(
-        SELECT page_id, local_title, remote_title, local_updated_at, remote_updated_at, created_at
+        SELECT page_id, local_title, remote_title,
+               local_device_name, remote_device_name,
+               local_updated_at, remote_updated_at, created_at
         FROM page_conflicts
         ORDER BY created_at DESC, page_id ASC
     )SQL");
@@ -1995,9 +1999,11 @@ QVariantList DataStore::getPageConflicts() {
         row["pageId"] = q.value(0).toString();
         row["localTitle"] = q.value(1).toString();
         row["remoteTitle"] = q.value(2).toString();
-        row["localUpdatedAt"] = q.value(3).toString();
-        row["remoteUpdatedAt"] = q.value(4).toString();
-        row["createdAt"] = q.value(5).toString();
+        row["localDeviceName"] = q.value(3).toString();
+        row["remoteDeviceName"] = q.value(4).toString();
+        row["localUpdatedAt"] = q.value(5).toString();
+        row["remoteUpdatedAt"] = q.value(6).toString();
+        row["createdAt"] = q.value(7).toString();
         out.append(row);
     }
     return out;
@@ -2012,6 +2018,7 @@ QVariantMap DataStore::getPageConflict(const QString& pageId) {
         SELECT page_id,
                base_updated_at, local_updated_at, remote_updated_at,
                base_title, local_title, remote_title,
+               local_device_name, remote_device_name,
                base_content_markdown, local_content_markdown, remote_content_markdown,
                created_at
         FROM page_conflicts
@@ -2029,10 +2036,12 @@ QVariantMap DataStore::getPageConflict(const QString& pageId) {
     out["baseTitle"] = q.value(4).toString();
     out["localTitle"] = q.value(5).toString();
     out["remoteTitle"] = q.value(6).toString();
-    out["baseContentMarkdown"] = q.value(7).toString();
-    out["localContentMarkdown"] = q.value(8).toString();
-    out["remoteContentMarkdown"] = q.value(9).toString();
-    out["createdAt"] = q.value(10).toString();
+    out["localDeviceName"] = q.value(7).toString();
+    out["remoteDeviceName"] = q.value(8).toString();
+    out["baseContentMarkdown"] = q.value(9).toString();
+    out["localContentMarkdown"] = q.value(10).toString();
+    out["remoteContentMarkdown"] = q.value(11).toString();
+    out["createdAt"] = q.value(12).toString();
     return out;
 }
 
@@ -3135,9 +3144,10 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             page_id,
             base_updated_at, local_updated_at, remote_updated_at,
             base_title, local_title, remote_title,
+            local_device_name, remote_device_name,
             base_content_markdown, local_content_markdown, remote_content_markdown
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(page_id) DO UPDATE SET
             base_updated_at = excluded.base_updated_at,
             local_updated_at = excluded.local_updated_at,
@@ -3145,6 +3155,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             base_title = excluded.base_title,
             local_title = excluded.local_title,
             remote_title = excluded.remote_title,
+            local_device_name = excluded.local_device_name,
+            remote_device_name = excluded.remote_device_name,
             base_content_markdown = excluded.base_content_markdown,
             local_content_markdown = excluded.local_content_markdown,
             remote_content_markdown = excluded.remote_content_markdown,
@@ -3208,6 +3220,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         QString conflictRemoteUpdated;
         QString conflictLocalTitle;
         QString conflictLocalMd;
+        QString conflictLocalDeviceName;
+        QString conflictRemoteDeviceName;
     };
     QHash<QString, ConflictRow> conflictMap;
 
@@ -3267,7 +3281,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
 
         QSqlQuery batchConflicts(m_db);
         batchConflicts.prepare(QStringLiteral(
-            "SELECT page_id, local_updated_at, remote_updated_at, local_title, local_content_markdown "
+            "SELECT page_id, local_updated_at, remote_updated_at, local_title, local_content_markdown, "
+            "COALESCE(local_device_name, ''), COALESCE(remote_device_name, '') "
             "FROM page_conflicts WHERE page_id IN (%1)").arg(placeholders));
         for (int i = 0; i < batch.size(); ++i) {
             batchConflicts.addBindValue(batch[i]);
@@ -3279,6 +3294,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                 row.conflictRemoteUpdated = batchConflicts.value(2).toString();
                 row.conflictLocalTitle = batchConflicts.value(3).toString();
                 row.conflictLocalMd = batchConflicts.value(4).toString();
+                row.conflictLocalDeviceName = batchConflicts.value(5).toString();
+                row.conflictRemoteDeviceName = batchConflicts.value(6).toString();
                 conflictMap.insert(batchConflicts.value(0).toString(), row);
             }
         }
@@ -3329,6 +3346,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         }
         const QString remoteCreatedBy = page.value(QStringLiteral("createdBy")).toString().trimmed();
         const QString remoteLastUpdatedBy = page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed();
+        const QString remoteDeviceNameFromSync = page.value(QStringLiteral("remoteDeviceName")).toString().trimmed();
         if (sync_conflict_debug_enabled() && hasRemoteContent) {
             qInfo() << "DataStore: applyPageUpdates incoming page"
                     << "pageId=" << pageId
@@ -3355,6 +3373,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString localMd = localRow.localMd;
         const QString localCreatedBy = localRow.localCreatedBy;
         const QString localLastUpdatedBy = localRow.localLastUpdatedBy;
+        const QString localDeviceName = localLastUpdatedBy.isEmpty()
+            ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
+            : localLastUpdatedBy;
         const QString baseUpdated = localRow.baseUpdated;
         const QString baseTitle = localRow.baseTitle;
         const QString baseMd = localRow.baseMd;
@@ -3369,6 +3390,14 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString conflictRemoteUpdated = conflictRow.conflictRemoteUpdated;
         const QString conflictLocalTitle = conflictRow.conflictLocalTitle;
         const QString conflictLocalMd = conflictRow.conflictLocalMd;
+        const QString conflictLocalDeviceName = conflictRow.conflictLocalDeviceName;
+        const QString conflictRemoteDeviceName = conflictRow.conflictRemoteDeviceName;
+
+        const QString remoteDeviceName = !remoteDeviceNameFromSync.isEmpty()
+            ? remoteDeviceNameFromSync
+            : remoteLastUpdatedBy.isEmpty()
+                ? (remoteCreatedBy.isEmpty() ? QStringLiteral("Other device") : remoteCreatedBy)
+                : remoteLastUpdatedBy;
 
         const auto tryResolveExistingConflict = [&]() -> bool {
             if (conflictLocalUpdated.isEmpty() || conflictRemoteUpdated.isEmpty()) return false;
@@ -3396,6 +3425,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                         << "pageId=" << pageId
                         << "conflictLocalUpdatedAt=" << conflictLocalUpdated
                         << "conflictRemoteUpdatedAt=" << conflictRemoteUpdated
+                        << "conflictLocalDeviceName=" << conflictLocalDeviceName
+                        << "conflictRemoteDeviceName=" << conflictRemoteDeviceName
                         << "incomingUpdatedAt=" << remoteUpdated
                         << "localBytes=" << localMd.toUtf8().size()
                         << "incomingBytes=" << remoteMd.toUtf8().size();
@@ -3465,9 +3496,11 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             conflictUpsert.bindValue(4, baseTitle);
             conflictUpsert.bindValue(5, localTitle);
             conflictUpsert.bindValue(6, remoteTitle);
-            conflictUpsert.bindValue(7, baseMd);
-            conflictUpsert.bindValue(8, localMd);
-            conflictUpsert.bindValue(9, remoteMd);
+            conflictUpsert.bindValue(7, localDeviceName);
+            conflictUpsert.bindValue(8, remoteDeviceName);
+            conflictUpsert.bindValue(9, baseMd);
+            conflictUpsert.bindValue(10, localMd);
+            conflictUpsert.bindValue(11, remoteMd);
             const bool ok = conflictUpsert.exec();
             conflictUpsert.finish();
             return ok;
@@ -5203,6 +5236,8 @@ bool DataStore::runMigrations() {
                 base_title TEXT NOT NULL DEFAULT '',
                 local_title TEXT NOT NULL DEFAULT '',
                 remote_title TEXT NOT NULL DEFAULT '',
+                local_device_name TEXT NOT NULL DEFAULT '',
+                remote_device_name TEXT NOT NULL DEFAULT '',
                 base_content_markdown TEXT NOT NULL DEFAULT '',
                 local_content_markdown TEXT NOT NULL DEFAULT '',
                 remote_content_markdown TEXT NOT NULL DEFAULT '',
@@ -5463,6 +5498,49 @@ bool DataStore::runMigrations() {
         migration.exec("PRAGMA user_version = 13");
         m_db.commit();
         currentVersion = 13;
+    }
+
+    // Migration 14: Store local/remote device names in page conflicts.
+    if (currentVersion < 14) {
+        qDebug() << "DataStore: Running migration to version 14";
+        m_db.transaction();
+
+        QSet<QString> columns;
+        QSqlQuery info(m_db);
+        if (info.exec("PRAGMA table_info(page_conflicts)")) {
+            while (info.next()) {
+                columns.insert(info.value(1).toString());
+            }
+        }
+        info.finish();
+
+        QSqlQuery migration(m_db);
+        if (!columns.contains(QStringLiteral("local_device_name"))) {
+            migration.exec("ALTER TABLE page_conflicts ADD COLUMN local_device_name TEXT NOT NULL DEFAULT ''");
+        }
+        if (!columns.contains(QStringLiteral("remote_device_name"))) {
+            migration.exec("ALTER TABLE page_conflicts ADD COLUMN remote_device_name TEXT NOT NULL DEFAULT ''");
+        }
+
+        QSqlQuery backfill(m_db);
+        backfill.prepare(R"SQL(
+            UPDATE page_conflicts
+            SET local_device_name = CASE
+                    WHEN COALESCE(local_device_name, '') = '' THEN ?
+                    ELSE local_device_name
+                END,
+                remote_device_name = CASE
+                    WHEN COALESCE(remote_device_name, '') = '' THEN 'Other device'
+                    ELSE remote_device_name
+                END
+            WHERE 1 = 1
+        )SQL");
+        backfill.addBindValue(current_device_name());
+        backfill.exec();
+
+        migration.exec("PRAGMA user_version = 14");
+        m_db.commit();
+        currentVersion = 14;
     }
 
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;

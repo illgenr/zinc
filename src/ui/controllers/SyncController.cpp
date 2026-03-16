@@ -20,6 +20,8 @@ namespace zinc::ui {
 struct ParsedPageSnapshot {
     bool valid = false;
     QString raw_payload;
+    QString remote_device_id;
+    QString remote_device_name;
     QVariantList pages;
     QVariantList blocks;
     QVariantList deleted_pages;
@@ -366,7 +368,8 @@ SyncController::SyncController(QObject* parent)
                     workspace_name);
             });
     connect(sync_manager_.get(), &network::SyncManager::pageSnapshotReceived,
-            this, &SyncController::handleIncomingPageSnapshot);
+            this, qOverload<const QByteArray&, const QJsonObject&, const Uuid&, const QString&>(
+                &SyncController::handleIncomingPageSnapshot));
     connect(sync_manager_.get(), &network::SyncManager::presenceReceived,
             this, [this](const Uuid& peer_id, const QByteArray& payload) {
                 const auto parsed = parseSyncPresence(payload);
@@ -406,11 +409,20 @@ SyncController::~SyncController() {
 }
 
 void SyncController::handleIncomingPageSnapshot(const QByteArray& payload, const QJsonObject& parsed) {
+    handleIncomingPageSnapshot(payload, parsed, Uuid{}, QString{});
+}
+
+void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
+                                                const QJsonObject& parsed,
+                                                const Uuid& peerId,
+                                                const QString& peerDeviceName) {
     const auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
     qInfo() << "SYNC: received PagesSnapshot bytes=" << payload.size()
             << "hash=" << hash;
 
     const QString rawPayload = QString::fromUtf8(payload);
+    const QString peerIdString = QString::fromStdString(peerId.to_string());
+    const QString peerNameTrimmed = peerDeviceName.trimmed();
 
     // Manifest-only snapshot: lightweight metadata exchange (no file I/O, no content).
     // We respond by sending only the items the peer is missing or has stale.
@@ -431,6 +443,8 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload, const
 
     if (hasPreParsed) {
         auto result = parse_page_snapshot_from_object(parsed, rawPayload);
+        result.remote_device_id = peerIdString;
+        result.remote_device_name = peerNameTrimmed;
         if (sync_profile_enabled()) {
             qInfo() << "[SYNC_PROFILE] SyncController::handleIncomingPageSnapshot used pre-parsed object, skipped worker parse";
         }
@@ -441,8 +455,10 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload, const
     const qint64 receiveStartMs = sync_profile_enabled() ? QDateTime::currentMSecsSinceEpoch() : 0;
 
     QPointer<SyncController> guard(this);
-    snapshot_parse_pool_.start([guard, payload, receiveStartMs]() {
+    snapshot_parse_pool_.start([guard, payload, receiveStartMs, peerIdString, peerNameTrimmed]() {
         auto result = parse_page_snapshot_payload(payload);
+        result.remote_device_id = peerIdString;
+        result.remote_device_name = peerNameTrimmed;
         if (!guard) {
             return;
         }
@@ -483,7 +499,23 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
         emit attachmentSnapshotReceivedAttachments(result.attachments);
     }
 
-    emit pageSnapshotReceivedPages(result.pages);
+    if (!result.pages.isEmpty()) {
+        QVariantList enrichedPages;
+        enrichedPages.reserve(result.pages.size());
+        for (const auto& entry : result.pages) {
+            auto page = entry.toMap();
+            if (!result.remote_device_name.isEmpty()) {
+                page.insert(QStringLiteral("remoteDeviceName"), result.remote_device_name);
+            }
+            if (!result.remote_device_id.isEmpty()) {
+                page.insert(QStringLiteral("remoteDeviceId"), result.remote_device_id);
+            }
+            enrichedPages.append(page);
+        }
+        emit pageSnapshotReceivedPages(enrichedPages);
+    } else {
+        emit pageSnapshotReceivedPages(result.pages);
+    }
 
     if (!result.blocks.isEmpty()) {
         emit blockSnapshotReceivedBlocks(result.blocks);

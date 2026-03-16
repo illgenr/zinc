@@ -341,6 +341,101 @@ TEST_CASE("DataStore: applyPageUpdates records a conflict when both sides change
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_conflict")) == QStringLiteral("Remote edit"));
 }
 
+TEST_CASE("DataStore: conflict payload includes local and remote device names", "[qml][datastore]") {
+    QSettings settings;
+    const auto key = QStringLiteral("sync/device_name");
+    const bool hadOriginal = settings.contains(key);
+    const auto originalName = settings.value(key).toString();
+    settings.setValue(key, QStringLiteral("Desk Mac"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto baseTs = QStringLiteral("2026-01-11 00:00:00.000");
+    QVariantList base;
+    base.append(makePage("p_device_conflict",
+                         QStringLiteral("Page"),
+                         baseTs,
+                         QStringLiteral("Base"),
+                         QStringLiteral("Desk Mac"),
+                         QStringLiteral("Desk Mac")));
+    store.applyPageUpdates(base);
+
+    store.savePageContentMarkdown(QStringLiteral("p_device_conflict"), QStringLiteral("Local edit"));
+    const auto localUpdated = updatedAtForPage(store, QStringLiteral("p_device_conflict"));
+    REQUIRE_FALSE(localUpdated.isEmpty());
+    auto localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss.zzz");
+    if (!localTime.isValid()) {
+        localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss");
+    }
+    REQUIRE(localTime.isValid());
+
+    const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
+    QVariantList incoming;
+    incoming.append(makePage("p_device_conflict",
+                             QStringLiteral("Page"),
+                             remoteUpdated,
+                             QStringLiteral("Remote edit"),
+                             QStringLiteral("Travel Phone"),
+                             QStringLiteral("Travel Phone")));
+    store.applyPageUpdates(incoming);
+
+    const auto conflict = store.getPageConflict(QStringLiteral("p_device_conflict"));
+    REQUIRE(!conflict.isEmpty());
+    REQUIRE(conflict.value(QStringLiteral("localDeviceName")).toString() == QStringLiteral("Desk Mac"));
+    REQUIRE(conflict.value(QStringLiteral("remoteDeviceName")).toString() == QStringLiteral("Travel Phone"));
+
+    if (hadOriginal) settings.setValue(key, originalName);
+    else settings.remove(key);
+}
+
+TEST_CASE("DataStore: conflict uses remoteDeviceName from sync snapshot metadata", "[qml][datastore]") {
+    QSettings settings;
+    const auto key = QStringLiteral("sync/device_name");
+    const bool hadOriginal = settings.contains(key);
+    const auto originalName = settings.value(key).toString();
+    settings.setValue(key, QStringLiteral("Desk Mac"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto baseTs = QStringLiteral("2026-01-11 00:00:00.000");
+    QVariantList base;
+    base.append(makePage("p_remote_name_conflict",
+                         QStringLiteral("Page"),
+                         baseTs,
+                         QStringLiteral("Base")));
+    store.applyPageUpdates(base);
+
+    store.savePageContentMarkdown(QStringLiteral("p_remote_name_conflict"), QStringLiteral("Local edit"));
+    const auto localUpdated = updatedAtForPage(store, QStringLiteral("p_remote_name_conflict"));
+    REQUIRE_FALSE(localUpdated.isEmpty());
+    auto localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss.zzz");
+    if (!localTime.isValid()) {
+        localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss");
+    }
+    REQUIRE(localTime.isValid());
+
+    QVariantMap remotePage = makePage("p_remote_name_conflict",
+                                      QStringLiteral("Page"),
+                                      localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"),
+                                      QStringLiteral("Remote edit"));
+    remotePage.insert(QStringLiteral("remoteDeviceName"), QStringLiteral("Travel Phone"));
+    QVariantList incoming;
+    incoming.append(remotePage);
+    store.applyPageUpdates(incoming);
+
+    const auto conflict = store.getPageConflict(QStringLiteral("p_remote_name_conflict"));
+    REQUIRE(!conflict.isEmpty());
+    REQUIRE(conflict.value(QStringLiteral("localDeviceName")).toString() == QStringLiteral("Desk Mac"));
+    REQUIRE(conflict.value(QStringLiteral("remoteDeviceName")).toString() == QStringLiteral("Travel Phone"));
+
+    if (hadOriginal) settings.setValue(key, originalName);
+    else settings.remove(key);
+}
+
 TEST_CASE("DataStore: resolvePageConflict merge applies merged markdown", "[qml][datastore]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());

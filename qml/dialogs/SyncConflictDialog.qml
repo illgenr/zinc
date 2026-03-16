@@ -10,6 +10,8 @@ Dialog {
     readonly property string pageId: (conflict && conflict.pageId) ? conflict.pageId : ""
     readonly property string localTitle: (conflict && conflict.localTitle) ? conflict.localTitle : "This device"
     readonly property string remoteTitle: (conflict && conflict.remoteTitle) ? conflict.remoteTitle : "Other device"
+    readonly property string localDeviceName: (conflict && conflict.localDeviceName) ? conflict.localDeviceName : "This device"
+    readonly property string remoteDeviceName: (conflict && conflict.remoteDeviceName) ? conflict.remoteDeviceName : "Other device"
 
     property var mergePreview: ({})
 
@@ -182,15 +184,15 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: ThemeManager.textSecondary
-            text: "This note was edited on both devices since the last sync. Choose which version to keep, or try an automatic merge."
+            text: "This note was edited on both devices since the last sync. The other device is " + remoteDeviceName + ". Choose which version to keep, or try an automatic merge."
         }
 
         TabBar {
             id: tabs
             Layout.fillWidth: true
 
-            TabButton { text: "This device" }
-            TabButton { text: "Other device" }
+            TabButton { text: localDeviceName }
+            TabButton { text: remoteDeviceName }
             TabButton { text: "Merge" }
         }
 
@@ -298,7 +300,7 @@ Dialog {
             Button {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                text: "Keep this device"
+                text: "Keep " + localDeviceName
                 contentItem: Text {
                     text: parent.text
                     color: ThemeManager.text
@@ -316,7 +318,7 @@ Dialog {
             Button {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                text: "Keep other device"
+                text: "Keep " + remoteDeviceName
                 contentItem: Text {
                     text: parent.text
                     color: ThemeManager.text

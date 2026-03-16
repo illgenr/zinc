@@ -145,6 +145,10 @@ private:
     void dispatchParsedPageSnapshot(ParsedPageSnapshot result);
 private slots:
     void handleIncomingPageSnapshot(const QByteArray& payload, const QJsonObject& parsed);
+    void handleIncomingPageSnapshot(const QByteArray& payload,
+                                    const QJsonObject& parsed,
+                                    const Uuid& peerId,
+                                    const QString& peerDeviceName);
 
 private:
     bool configureInternal(const QString& workspaceId,

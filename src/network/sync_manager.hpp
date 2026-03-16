@@ -171,7 +171,10 @@ signals:
                                  bool accepted,
                                  const QString& reason,
                                  const QString& workspace_name);
-    void pageSnapshotReceived(const QByteArray& payload, const QJsonObject& parsed);
+    void pageSnapshotReceived(const QByteArray& payload,
+                              const QJsonObject& parsed,
+                              const Uuid& peer_id,
+                              const QString& peer_device_name);
     void presenceReceived(const Uuid& peer_id, const QByteArray& payload);
     void error(const QString& message);
 

@@ -762,7 +762,8 @@ void SyncManager::onMessageReceived(MessageType type,
                 }
             }
             const QJsonObject parsed = objOpt ? *objOpt : QJsonObject();
-            emit pageSnapshotReceived(data, parsed);
+            const QString peerName = peer_ptr ? peer_ptr->device_name : QString{};
+            emit pageSnapshotReceived(data, parsed, peer_id, peerName);
             break;
         }
         case MessageType::PresenceUpdate: {
