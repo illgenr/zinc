@@ -82,6 +82,25 @@ function collectAttachmentIdsFromPages(pages) {
 }
 
 /**
+ * Filter attachments to only those not yet sent to peer (after cursor).
+ * Avoids re-sending the same image blobs on every page update.
+ */
+function filterAttachmentsNotYetSent(attachments, cursorAt, cursorId, cursorAtField, idField) {
+    if (!attachments || attachments.length === 0) return attachments
+    if (!cursorAt || cursorAt === "") return attachments
+    var out = []
+    for (var i = 0; i < attachments.length; i++) {
+        var entry = attachments[i] || {}
+        var updatedAt = entry[cursorAtField] || ""
+        var entryId = (entry.attachmentId || entry.id || "").toString()
+        if (updatedAt > cursorAt || (updatedAt === cursorAt && entryId > cursorId)) {
+            out.push(entry)
+        }
+    }
+    return out
+}
+
+/**
  * Merge two attachment lists, deduplicating by id.
  */
 function mergeAttachments(primaryList, extraList) {

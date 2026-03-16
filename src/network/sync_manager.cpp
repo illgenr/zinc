@@ -747,7 +747,19 @@ void SyncManager::onMessageReceived(MessageType type,
             }
 
             if (profile) {
-                qInfo() << "[SYNC_PROFILE] SyncManager::onMessageReceived PagesSnapshot pairing_parse_ms=" << parseTimer.elapsed();
+                qInfo() << "[SYNC_PROFILE] SyncManager::onMessageReceived PagesSnapshot pairing_parse_ms="
+                        << parseTimer.elapsed();
+                if (objOpt) {
+                    const auto pagesArr = objOpt->value(QStringLiteral("pages")).toArray();
+                    QStringList parts;
+                    for (const auto& v : pagesArr) {
+                        const auto page = v.toObject();
+                        parts.append(QString::number(
+                            page.value(QStringLiteral("contentMarkdown")).toString().size()));
+                    }
+                    qInfo() << "[SYNC_PROFILE] SyncManager::onMessageReceived rx_contentBytes="
+                            << parts.join(',');
+                }
             }
             const QJsonObject parsed = objOpt ? *objOpt : QJsonObject();
             emit pageSnapshotReceived(data, parsed);

@@ -132,6 +132,8 @@ add_library(zinc_core STATIC
     src/core/commands.cpp
     src/core/three_way_merge.hpp
     src/core/three_way_merge.cpp
+    src/core/text_diff.hpp
+    src/core/text_diff.cpp
     src/core/page.hpp
     src/core/page.cpp
     src/core/workspace.hpp
@@ -248,8 +250,8 @@ add_library(zinc_ui STATIC
     src/ui/FontUtils.cpp
     src/ui/Clipboard.hpp
     src/ui/Clipboard.cpp
-    src/ui/AttachmentImageProvider.hpp
-    src/ui/AttachmentImageProvider.cpp
+    src/ui/AttachmentAsyncImageProvider.hpp
+    src/ui/AttachmentAsyncImageProvider.cpp
     src/ui/Cmark.hpp
     src/ui/Cmark.cpp
     src/ui/DataStore.hpp
@@ -320,6 +322,8 @@ target_link_libraries(zinc_ui PUBLIC
 
 target_sources(zinc_ui PRIVATE
     src/ui/controllers/sync_presence.cpp
+    src/ui/TextDiff.hpp
+    src/ui/TextDiff.cpp
 )
 
 
@@ -664,6 +668,7 @@ if(ZINC_BUILD_TESTS)
         tests/unit/test_fractional_index.cpp
         tests/unit/test_commands.cpp
         tests/unit/test_three_way_merge.cpp
+        tests/unit/test_text_diff.cpp
         tests/unit/test_storage.cpp
     )
     

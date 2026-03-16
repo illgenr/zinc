@@ -411,6 +411,22 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload, const
             << "hash=" << hash;
 
     const QString rawPayload = QString::fromUtf8(payload);
+
+    // Manifest-only snapshot: lightweight metadata exchange (no file I/O, no content).
+    // We respond by sending only the items the peer is missing or has stale.
+    if (parsed.value(QStringLiteral("manifestOnly")).toBool(false)) {
+        QVariantMap manifestMap;
+        manifestMap[QStringLiteral("pageManifest")] =
+            parsed.value(QStringLiteral("pageManifest")).toArray().toVariantList();
+        manifestMap[QStringLiteral("attachmentManifest")] =
+            parsed.value(QStringLiteral("attachmentManifest")).toArray().toVariantList();
+        qInfo() << "SYNC: received peer manifest"
+                << "pages=" << manifestMap[QStringLiteral("pageManifest")].toList().size()
+                << "attachments=" << manifestMap[QStringLiteral("attachmentManifest")].toList().size();
+        emit peerManifestReceived(manifestMap);
+        return;
+    }
+
     const bool hasPreParsed = parsed.contains(QStringLiteral("pages"));
 
     if (hasPreParsed) {

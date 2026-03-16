@@ -120,6 +120,8 @@ FocusScope {
     property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || Qt.platform.os === "ios"
     property double lastLocalEditMs: 0
     property bool pendingRemoteRefresh: false
+    property bool _remoteMergeScheduled: false
+    property double _lastRemoteMergeMs: 0
     property bool renderBlocksWhenNotFocused: true
     property int blockSelectDelayMs: AndroidUtils.isAndroid() ? 250 : 0
     property bool realtimeSyncEnabled: false
@@ -880,7 +882,7 @@ FocusScope {
     // Auto-save timer
     Timer {
         id: saveTimer
-        interval: root.realtimeSyncEnabled ? 150 : 1000
+        interval: root.realtimeSyncEnabled ? 10 : 1000
         onTriggered: root.flushIfDirty()
     }
 
@@ -891,6 +893,19 @@ FocusScope {
         repeat: true
         running: root.dirty
         onTriggered: root.flushIfDirty()
+    }
+
+    // Coalesce rapid remote updates: merge at most once per burst to avoid rebuilding
+    // ImageBlocks and re-requesting images on every keystroke from the other device.
+    // First update in a burst merges immediately; subsequent ones coalesce.
+    Timer {
+        id: remoteMergeCoalesceTimer
+        interval: root.realtimeSyncEnabled ? 25 : 100
+        onTriggered: {
+            root._remoteMergeScheduled = false
+            root._lastRemoteMergeMs = Date.now()
+            root.mergeBlocksFromStorage()
+        }
     }
 
     function flushIfDirty() {
@@ -913,6 +928,7 @@ FocusScope {
 
     function mergeBlocksFromStorage(options) {
         if (!pageId || pageId === "") return
+        const mergeT0 = debugSyncUi ? Date.now() : 0
         try {
             const markdown = DataStore ? DataStore.getPageContentMarkdown(pageId) : ""
             if (!markdown) return
@@ -936,8 +952,19 @@ FocusScope {
                 const pos = restorePos
                 Qt.callLater(() => root.focusBlockAt(idx, pos))
             }
+            if (debugSyncUi && mergeT0 > 0) {
+                console.log("SYNC_PROFILE: BlockEditor mergeBlocksFromStorage merge_ms=", Date.now() - mergeT0,
+                            "markdownLen=", markdown.length)
+            }
         } catch (e) {
             console.log("Error merging markdown:", e)
+        }
+    }
+
+    onPageIdChanged: {
+        if (remoteMergeCoalesceTimer.running) {
+            remoteMergeCoalesceTimer.stop()
+            _remoteMergeScheduled = false
         }
     }
 
@@ -985,14 +1012,22 @@ FocusScope {
                 return
             }
 
+            const burstThresholdMs = root.realtimeSyncEnabled ? 200 : 500
+            const inBurst = root._lastRemoteMergeMs > 0 && (now - root._lastRemoteMergeMs) < burstThresholdMs
+
             if (debugSyncUi) {
                 console.log("SYNCUI: BlockEditor apply remote refresh pageId=", pageId,
-                            "realtime=", realtimeSyncEnabled,
-                            "activeFocus=", activeFocus,
-                            "dt=", (now - lastLocalEditMs))
+                            "realtime=", realtimeSyncEnabled, "inBurst=", inBurst,
+                            "activeFocus=", activeFocus, "dt=", (now - lastLocalEditMs))
             }
 
-            mergeBlocksFromStorage()
+            if (inBurst) {
+                root._remoteMergeScheduled = true
+                remoteMergeCoalesceTimer.restart()
+            } else {
+                root._lastRemoteMergeMs = Date.now()
+                mergeBlocksFromStorage()
+            }
         }
     }
     

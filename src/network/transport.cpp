@@ -516,7 +516,7 @@ Result<void, Error> Connection::sendRaw(MessageType type,
     }
     socket_->flush();
 
-    if (type == MessageType::PagesSnapshot) {
+    if (type == MessageType::PagesSnapshot && sync_debug_enabled()) {
         qInfo() << "SYNC: tx frame"
                 << "type=" << type_name(type)
                 << "payload_bytes=" << data.size()

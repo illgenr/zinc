@@ -23,13 +23,34 @@ Item {
     property bool enableContextMenu: true
     property var remoteCursors: []
     property int remoteCursorsRevision: 0
+    // Tracks only the set of page IDs that have at least one remote cursor.
+    // Updated separately from remoteCursorsRevision so title bindings only re-evaluate
+    // when a cursor moves to a different page — not on every cursor-position tick.
+    property var _cursorPageSet: ({})
+    property int _cursorPageSetRevision: 0
     property string expansionStateScope: ""
     property string templatesNotebookName: "Templates"
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
     property int typeaheadTimeoutMs: 700
 
-    onRemoteCursorsChanged: remoteCursorsRevision++
+    onRemoteCursorsChanged: {
+        remoteCursorsRevision++
+        // Rebuild the page-set and only bump its revision when the set actually changes.
+        // This prevents O(N_pages) title binding re-evaluation on every cursor-position tick.
+        const newSet = {}
+        const cursors = remoteCursors || []
+        for (let i = 0; i < cursors.length; i++) {
+            const c = cursors[i] || {}
+            if (c.pageId) newSet[c.pageId] = true
+        }
+        const oldKeys = Object.keys(root._cursorPageSet).sort().join(",")
+        const newKeys = Object.keys(newSet).sort().join(",")
+        if (oldKeys !== newKeys) {
+            root._cursorPageSet = newSet
+            root._cursorPageSetRevision++
+        }
+    }
     
     signal pageSelected(string pageId, string title)
     signal pagesChanged()
@@ -220,7 +241,7 @@ Item {
 
     Timer {
         id: loadPagesDebounceTimer
-        interval: 80
+        interval: 40
         repeat: false
         onTriggered: {
             if (DataStore && DataStore.schemaVersion >= 0) {
@@ -2707,8 +2728,14 @@ Item {
                         id: titleText
                         anchors.fill: parent
                         text: {
-                            const _presenceRevision = root.remoteCursorsRevision
-                            return root.titleWithCursorSuffix(model.pageId || "", model.title || "")
+                            // Depend only on _cursorPageSetRevision (changes when cursors move
+                            // between pages) rather than remoteCursorsRevision (changes on every
+                            // cursor-position tick), cutting re-evaluations from O(pages × ticks)
+                            // down to O(cursor-page-switches).
+                            const _rev = root._cursorPageSetRevision
+                            const pid = model.pageId || ""
+                            if (!root._cursorPageSet[pid]) return model.title || ""
+                            return root.titleWithCursorSuffix(pid, model.title || "")
                         }
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeSmall

@@ -51,6 +51,9 @@ ApplicationWindow {
     property string attachmentsCursorAt: ""
     property string attachmentsCursorId: ""
     property int maxSnapshotPayloadBytes: 512 * 1024
+    property var _lastSentByPageId: ({})
+    property var _lastLocalManifest: []
+    property var _lastLocalAttachmentManifest: []
 
     function resetSyncSessionState() {
         pagesCursorAt = ""
@@ -63,6 +66,7 @@ ApplicationWindow {
         deletedNotebooksCursorId = ""
         attachmentsCursorAt = ""
         attachmentsCursorId = ""
+        _lastSentByPageId = ({})
         fullSnapshotSentAtByDeviceId = ({})
         blockedReconnectUntilByDeviceId = ({})
         repairPromptedUntilByDeviceId = ({})
@@ -2349,26 +2353,39 @@ ApplicationWindow {
             const lastFullSnapshotAt = id !== "" && root.fullSnapshotSentAtByDeviceId[id]
                 ? root.fullSnapshotSentAtByDeviceId[id]
                 : 0
-            const shouldSendFullSnapshot = id === "" ||
-                (lastFullSnapshotAt <= 0 || (nowMs - lastFullSnapshotAt) >= root.fullSnapshotReconnectIntervalMs)
-            if (shouldSendFullSnapshot) {
-                if (id !== "") {
-                    root.fullSnapshotSentAtByDeviceId[id] = nowMs
-                }
-                pagesCursorAt = ""
-                pagesCursorId = ""
-                deletedPagesCursorAt = ""
-                deletedPagesCursorId = ""
-                notebooksCursorAt = ""
-                notebooksCursorId = ""
-                deletedNotebooksCursorAt = ""
-                deletedNotebooksCursorId = ""
-                attachmentsCursorAt = ""
-                attachmentsCursorId = ""
-                root.sendLocalSnapshot(true)
+            const withinDeltaWindow = id !== "" && lastFullSnapshotAt > 0 &&
+                (nowMs - lastFullSnapshotAt) < root.fullSnapshotReconnectIntervalMs
+            if (withinDeltaWindow) {
+                // Recent reconnect: send a delta (only pages changed since last sync).
+                root.sendLocalSnapshot(false)
                 return
             }
-            root.sendLocalSnapshot(false)
+            // First connect or reconnect after the delta window: use manifest exchange so we
+            // only send pages the peer is actually missing or has stale.
+            if (id !== "") {
+                root.fullSnapshotSentAtByDeviceId[id] = nowMs
+            }
+            pagesCursorAt = ""
+            pagesCursorId = ""
+            deletedPagesCursorAt = ""
+            deletedPagesCursorId = ""
+            notebooksCursorAt = ""
+            notebooksCursorId = ""
+            deletedNotebooksCursorAt = ""
+            deletedNotebooksCursorId = ""
+            attachmentsCursorAt = ""
+            attachmentsCursorId = ""
+            root.sendManifest()
+        }
+
+        function onPeerManifestReceived(manifest) {
+            if (pairingDialog && pairingDialog.visible) {
+                return
+            }
+            root.sendLocalSnapshotFiltered(
+                manifest.pageManifest || [],
+                manifest.attachmentManifest || []
+            )
         }
 
         function onAttachmentSnapshotReceivedAttachments(attachments) {
@@ -2389,6 +2406,13 @@ ApplicationWindow {
             }
             if (!DataStore || !pages) return
             const t0 = root.debugSyncUi ? Date.now() : 0
+            if (root.debugSyncUi) {
+                var contentBytes = (pages || []).map(function(p) {
+                    var md = (p && p.contentMarkdown) ? String(p.contentMarkdown) : ""
+                    return md.length
+                })
+                console.log("SYNC_PROFILE: onPageSnapshotReceivedPages qml_receive contentBytes=", JSON.stringify(contentBytes))
+            }
             console.log("SYNC: received pages", pages.length)
             root.suppressOutgoingSnapshots++
             DataStore.applyPageUpdates(pages)
@@ -2584,6 +2608,110 @@ ApplicationWindow {
         root[cursorIdKey] = r.cursorId
     }
 
+    function sendManifest() {
+        if (!DataStore || !appSyncController) return
+        if (!appSyncController.syncing || appSyncController.peerCount <= 0) return
+        const t0 = root.debugSyncUi ? Date.now() : 0
+        const pageManifest = DataStore.getPageManifest()
+        const attachmentManifest = DataStore.getAttachmentManifest()
+        root._lastLocalManifest = pageManifest
+        root._lastLocalAttachmentManifest = attachmentManifest
+        const payload = {
+            v: 3,
+            workspaceId: appSyncController.workspaceId,
+            manifestOnly: true,
+            pageManifest: pageManifest,
+            attachmentManifest: attachmentManifest,
+            pages: []
+        }
+        const json = JSON.stringify(payload)
+        if (root.debugSyncUi) {
+            console.log("SYNCUI: sendManifest pages=" + pageManifest.length
+                        + " attachments=" + attachmentManifest.length
+                        + " bytes=" + json.length
+                        + " build_ms=" + (Date.now() - t0))
+        }
+        appSyncController.sendPageSnapshot(json)
+    }
+
+    function sendLocalSnapshotFiltered(peerPageManifest, peerAttachmentManifest) {
+        if (!DataStore || !appSyncController) return
+        if (!appSyncController.syncing || appSyncController.peerCount <= 0) return
+        if (root.suppressOutgoingSnapshots > 0) return
+
+        const t0 = root.debugSyncUi ? Date.now() : 0
+
+        const pages = DataStore.getPagesForSyncFiltered(peerPageManifest || [])
+        const deletedPages = DataStore.getDeletedPagesForSync()
+        const notebooks = DataStore.getNotebooksForSync ? DataStore.getNotebooksForSync() : []
+        const deletedNotebooks = DataStore.getDeletedNotebooksForSync ? DataStore.getDeletedNotebooksForSync() : []
+        // Only send attachments the peer doesn't already have.
+        const attachments = DataStore.getAttachmentsForSyncFiltered(peerAttachmentManifest || [])
+
+        if (root.debugSyncUi) {
+            console.log("SYNCUI: sendLocalSnapshotFiltered"
+                        + " peer_pages=" + (peerPageManifest ? peerPageManifest.length : 0)
+                        + " peer_attachments=" + (peerAttachmentManifest ? peerAttachmentManifest.length : 0)
+                        + " pages_to_send=" + pages.length
+                        + " attachments_to_send=" + attachments.length
+                        + " query_ms=" + (Date.now() - t0))
+        }
+
+        const basePayload = SnapshotBuilder.buildPayloadBase(appSyncController.workspaceId, { full: true })
+        const itemsByCategory = {
+            pages: pages,
+            deletedPages: deletedPages,
+            notebooks: notebooks,
+            deletedNotebooks: deletedNotebooks,
+            attachments: attachments
+        }
+
+        root._lastSentByPageId = ({})
+        const contentByPageId = {}
+        for (let i = 0; i < pages.length; i++) {
+            const p = pages[i] || {}
+            const pid = p.pageId || ""
+            if (pid) contentByPageId[pid] = { content: String(p.contentMarkdown || ""), updatedAt: p.updatedAt || "" }
+        }
+
+        SnapshotBuilder.emitChunkedPayloads(basePayload, itemsByCategory, true, root.maxSnapshotPayloadBytes, function(payload) {
+            // Batch all _lastSentByPageId updates for this chunk in a single object copy.
+            const chunkPages = payload.pages || []
+            if (chunkPages.length > 0) {
+                const next = Object.assign({}, root._lastSentByPageId)
+                for (let i = 0; i < chunkPages.length; i++) {
+                    const p = chunkPages[i] || {}
+                    const pid = p.pageId || ""
+                    if (!pid) continue
+                    const info = contentByPageId[pid]
+                    if (info) next[pid] = { content: info.content, updatedAt: info.updatedAt }
+                }
+                root._lastSentByPageId = next
+            }
+            appSyncController.sendPageSnapshot(JSON.stringify(payload))
+        })
+
+        // Advance cursors to cover ALL local items (not just filtered ones), so the next
+        // delta sync only picks up changes made after this manifest exchange.
+        const fullPageManifest = root._lastLocalManifest
+        if (fullPageManifest && fullPageManifest.length > 0) {
+            advanceCursorFrom(fullPageManifest, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
+        }
+        advanceCursorFrom(deletedPages, "deletedPagesCursorAt", "deletedPagesCursorId", "deletedAt", "pageId")
+        advanceCursorFrom(notebooks, "notebooksCursorAt", "notebooksCursorId", "updatedAt", "notebookId")
+        advanceCursorFrom(deletedNotebooks, "deletedNotebooksCursorAt", "deletedNotebooksCursorId", "deletedAt", "notebookId")
+        const fullAttachmentManifest = root._lastLocalAttachmentManifest
+        if (fullAttachmentManifest && fullAttachmentManifest.length > 0) {
+            advanceCursorFrom(fullAttachmentManifest, "attachmentsCursorAt", "attachmentsCursorId", "updatedAt", "attachmentId")
+        } else {
+            advanceCursorFrom(attachments, "attachmentsCursorAt", "attachmentsCursorId", "updatedAt", "attachmentId")
+        }
+
+        if (root.debugSyncUi) {
+            console.log("SYNCUI: sendLocalSnapshotFiltered done total_ms=" + (Date.now() - t0))
+        }
+    }
+
     function sendLocalSnapshot(full) {
         if (!DataStore || !appSyncController) {
             if (root.debugSyncUi) console.log("SYNCUI: sendLocalSnapshot skip missing DataStore/appSyncController")
@@ -2598,6 +2726,7 @@ ApplicationWindow {
             return
         }
 
+        const _t0 = root.debugSyncUi ? Date.now() : 0
         var pages = full ? DataStore.getPagesForSync()
                          : DataStore.getPagesForSyncSince(pagesCursorAt, pagesCursorId)
         var deletedPages = full ? DataStore.getDeletedPagesForSync()
@@ -2611,9 +2740,21 @@ ApplicationWindow {
         if (!full && DataStore.getAttachmentsByIds) {
             var neededIds = SnapshotBuilder.collectAttachmentIdsFromPages(pages)
             if (neededIds.length > 0) {
-                attachments = SnapshotBuilder.mergeAttachments(attachments, DataStore.getAttachmentsByIds(neededIds))
+                var byIds = DataStore.getAttachmentsByIds(neededIds)
+                var notYetSent = SnapshotBuilder.filterAttachmentsNotYetSent(
+                    byIds, attachmentsCursorAt, attachmentsCursorId, "updatedAt", "attachmentId")
+                attachments = SnapshotBuilder.mergeAttachments(attachments, notYetSent)
             }
         }
+        if (root.debugSyncUi) {
+            console.log("SYNCUI: sendLocalSnapshot fetch_ms=" + (Date.now() - _t0)
+                        + " full=" + full
+                        + " pages=" + (pages ? pages.length : 0)
+                        + " deletedPages=" + (deletedPages ? deletedPages.length : 0)
+                        + " notebooks=" + (notebooks ? notebooks.length : 0)
+                        + " attachments=" + (attachments ? attachments.length : 0))
+        }
+
         if (!full && (!pages || pages.length === 0) &&
             (!deletedPages || deletedPages.length === 0) &&
             (!notebooks || notebooks.length === 0) &&
@@ -2623,33 +2764,96 @@ ApplicationWindow {
             return
         }
 
+        function maybePatchPages(pageList) {
+            if (!pageList || pageList.length === 0) return pageList
+            if (!TextDiff) return pageList
+            var out = []
+            for (var i = 0; i < pageList.length; i++) {
+                var p = pageList[i] || {}
+                var pageId = p.pageId || ""
+                var content = (p.contentMarkdown !== undefined) ? String(p.contentMarkdown) : ""
+                var updatedAt = p.updatedAt || ""
+                var lastSent = root._lastSentByPageId[pageId]
+                var usePatch = !full && lastSent && lastSent.content !== undefined && TextDiff.computeContentPatch
+                if (usePatch) {
+                    var patch = TextDiff.computeContentPatch(lastSent.content, content)
+                    if (patch && patch.length > 0 && patch.length < content.length) {
+                        var patched = {}
+                        for (var k in p) patched[k] = p[k]
+                        delete patched.contentMarkdown
+                        patched.contentPatch = patch
+                        patched.baseUpdatedAt = lastSent.updatedAt || ""
+                        out.push(patched)
+                        continue
+                    }
+                }
+                out.push(p)
+            }
+            return out
+        }
+
+        if (full) root._lastSentByPageId = ({})
+        var pagesToSend = full ? pages : maybePatchPages(pages)
+
         var basePayload = SnapshotBuilder.buildPayloadBase(appSyncController.workspaceId, { full: full })
         var itemsByCategory = {
-            pages: pages,
+            pages: pagesToSend,
             deletedPages: deletedPages,
             notebooks: notebooks,
             deletedNotebooks: deletedNotebooks,
             attachments: attachments
         }
+        var contentByPageId = {}
+        for (var i = 0; i < pages.length; i++) {
+            var p = pages[i] || {}
+            var id = p.pageId || ""
+            if (id) contentByPageId[id] = { content: String(p.contentMarkdown || ""), updatedAt: p.updatedAt || "" }
+        }
         SnapshotBuilder.emitChunkedPayloads(basePayload, itemsByCategory, full, root.maxSnapshotPayloadBytes, function(payload) {
+            // Batch all _lastSentByPageId updates for this chunk in a single object copy
+            // to avoid the O(P²) per-page copy that was here before.
+            var chunkPages = payload.pages || []
+            if (chunkPages.length > 0) {
+                var next = Object.assign({}, root._lastSentByPageId)
+                for (var i = 0; i < chunkPages.length; i++) {
+                    var p = chunkPages[i] || {}
+                    var pageId = p.pageId || ""
+                    if (!pageId) continue
+                    var info = contentByPageId[pageId]
+                    if (info) next[pageId] = { content: info.content, updatedAt: info.updatedAt }
+                }
+                root._lastSentByPageId = next
+            }
+            const _tStr = root.debugSyncUi ? Date.now() : 0
             var json = JSON.stringify(payload)
             if (root.debugSyncUi) {
-                console.log("SYNC: sending snapshot full=", payload.full,
+                const _strMs = Date.now() - _tStr
+                var contentBytes = (payload.pages || []).map(function(p) {
+                    var md = (p && p.contentMarkdown) ? String(p.contentMarkdown) : ""
+                    var patch = (p && p.contentPatch) ? String(p.contentPatch) : ""
+                    return md ? md.length : (patch ? "patch:" + patch.length : 0)
+                })
+                console.log("SYNCUI: sendLocalSnapshot chunk full=", payload.full,
                             "bytes=", json.length,
-                            "pages", payload.pages.length,
-                            "deleted", payload.deletedPages.length,
-                            "notebooks", payload.notebooks.length,
-                            "deletedNotebooks", payload.deletedNotebooks.length,
-                            "attachments", payload.attachments.length)
+                            "pages=", payload.pages.length,
+                            "contentBytes=", JSON.stringify(contentBytes),
+                            "deleted=", payload.deletedPages.length,
+                            "notebooks=", payload.notebooks.length,
+                            "attachments=", payload.attachments.length,
+                            "stringify_ms=", _strMs)
             }
             appSyncController.sendPageSnapshot(json)
         })
 
-        advanceCursorFrom(pages, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
+        advanceCursorFrom(pagesToSend, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
         advanceCursorFrom(deletedPages, "deletedPagesCursorAt", "deletedPagesCursorId", "deletedAt", "pageId")
         advanceCursorFrom(notebooks, "notebooksCursorAt", "notebooksCursorId", "updatedAt", "notebookId")
         advanceCursorFrom(deletedNotebooks, "deletedNotebooksCursorAt", "deletedNotebooksCursorId", "deletedAt", "notebookId")
         advanceCursorFrom(attachments, "attachmentsCursorAt", "attachmentsCursorId", "updatedAt", "attachmentId")
+
+        if (root.debugSyncUi) {
+            console.log("SYNCUI: sendLocalSnapshot done total_ms=" + (Date.now() - _t0))
+        }
     }
 
     function tryStartSync() {

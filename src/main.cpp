@@ -13,7 +13,7 @@
 
 #include "ui/logging.hpp"
 #include "ui/qml_types.hpp"
-#include "ui/AttachmentImageProvider.hpp"
+#include "ui/AttachmentAsyncImageProvider.hpp"
 #include "ui/DataStore.hpp"
 #include "ui/cli/list_tree.hpp"
 #include "ui/cli/note.hpp"
@@ -328,7 +328,8 @@ int main(int argc, char *argv[])
     
     // Set up QML engine
     QQmlApplicationEngine engine;
-    engine.addImageProvider(QStringLiteral("attachments"), new zinc::ui::AttachmentImageProvider());
+    engine.addImageProvider(QStringLiteral("attachments"),
+                        new zinc::ui::AttachmentAsyncImageProvider());
 
     QObject::connect(
         &engine,

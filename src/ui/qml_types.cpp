@@ -12,6 +12,7 @@
 #include "ui/models/SearchResultModel.hpp"
 #include "ui/controllers/EditorController.hpp"
 #include "ui/controllers/SyncController.hpp"
+#include "ui/TextDiff.hpp"
 #include "ui/controllers/PairingController.hpp"
 #include "platform/android/android_utils.hpp"
 
@@ -26,6 +27,7 @@ void registerQmlTypes() {
 
     // Data Store singleton (registered under "zinc" module to match QML imports)
     qmlRegisterSingletonType<DataStore>("zinc", 1, 0, "DataStore", DataStore::create);
+    qmlRegisterSingletonType<TextDiff>("zinc", 1, 0, "TextDiff", TextDiff::create);
     qmlRegisterSingletonType<Clipboard>("zinc", 1, 0, "Clipboard", Clipboard::create);
 	qmlRegisterSingletonType<MarkdownBlocks>("zinc", 1, 0, "MarkdownBlocks", MarkdownBlocks::create);
 	qmlRegisterSingletonType<Cmark>("zinc", 1, 0, "Cmark", Cmark::create);

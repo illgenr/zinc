@@ -31,6 +31,7 @@
 
 #include "core/three_way_merge.hpp"
 #include "ui/Cmark.hpp"
+#include "ui/TextDiff.hpp"
 
 namespace zinc::ui {
 
@@ -1847,6 +1848,103 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
     return pages;
 }
 
+namespace {
+// Hash title + content with MD5 — fast enough, collision resistance is not required here.
+QString page_content_hash(const QString& title, const QString& content) {
+    QCryptographicHash h(QCryptographicHash::Md5);
+    h.addData(title.toUtf8());
+    h.addData("\n");
+    h.addData(content.toUtf8());
+    return QString::fromLatin1(h.result().toHex());
+}
+} // namespace
+
+QVariantList DataStore::getPageManifest() const {
+    QVariantList manifest;
+    if (!m_ready) return manifest;
+
+    QElapsedTimer timer;
+    if (sync_profile_enabled()) timer.start();
+
+    QSqlQuery query(m_db);
+    query.exec("SELECT id, updated_at, title, content_markdown FROM pages ORDER BY sort_order, created_at");
+
+    while (query.next()) {
+        QVariantMap entry;
+        entry["pageId"]      = query.value(0).toString();
+        entry["updatedAt"]   = query.value(1).toString();
+        entry["contentHash"] = page_content_hash(query.value(2).toString(),
+                                                 query.value(3).toString());
+        manifest.append(entry);
+    }
+
+    if (sync_profile_enabled()) {
+        qInfo() << "[SYNC_PROFILE] DataStore::getPageManifest count=" << manifest.size()
+                << "elapsed_ms=" << timer.elapsed();
+    }
+    qDebug() << "DataStore: getPageManifest count=" << manifest.size();
+    return manifest;
+}
+
+QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest) const {
+    if (!m_ready) return {};
+
+    // Build peer hash map: pageId -> contentHash
+    QHash<QString, QString> peerHashes;
+    peerHashes.reserve(peerManifest.size());
+    for (const auto& v : peerManifest) {
+        const auto m = v.toMap();
+        const QString id   = m.value(QStringLiteral("pageId")).toString();
+        const QString hash = m.value(QStringLiteral("contentHash")).toString();
+        if (!id.isEmpty()) peerHashes.insert(id, hash);
+    }
+
+    QElapsedTimer timer;
+    if (sync_profile_enabled()) timer.start();
+
+    QVariantList pages;
+    QSqlQuery query(m_db);
+    query.exec("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, "
+               "created_by, last_updated_by, updated_at FROM pages ORDER BY sort_order, created_at");
+
+    while (query.next()) {
+        const QString id      = query.value(0).toString();
+        const QString title   = query.value(2).toString();
+        const QString content = query.value(4).toString();
+
+        const QString localHash = page_content_hash(title, content);
+        const auto it = peerHashes.constFind(id);
+        if (it != peerHashes.constEnd() && it.value() == localHash) {
+            continue; // peer already has this exact page
+        }
+
+        QVariantMap page;
+        page["pageId"]          = id;
+        page["notebookId"]      = query.value(1).toString();
+        page["title"]           = title;
+        page["parentId"]        = query.value(3).toString();
+        page["contentMarkdown"] = content;
+        page["depth"]           = query.value(5).toInt();
+        page["sortOrder"]       = query.value(6).toInt();
+        page["createdBy"]       = query.value(7).toString();
+        page["lastUpdatedBy"]   = query.value(8).toString();
+        page["updatedAt"]       = query.value(9).toString();
+        pages.append(page);
+    }
+
+    if (sync_profile_enabled()) {
+        qInfo() << "[SYNC_PROFILE] DataStore::getPagesForSyncFiltered"
+                << "peer_manifest=" << peerManifest.size()
+                << "filtered_out=" << (peerManifest.size() - (pages.size() < peerManifest.size()
+                                        ? static_cast<int>(peerManifest.size()) - pages.size() : 0))
+                << "sending=" << pages.size()
+                << "elapsed_ms=" << timer.elapsed();
+    }
+    qDebug() << "DataStore: getPagesForSyncFiltered peer_manifest=" << peerManifest.size()
+             << "sending=" << pages.size();
+    return pages;
+}
+
 void DataStore::markPagesAsSynced(const QVariantList& pagesOrIds) {
     if (!m_ready) return;
     if (pagesOrIds.isEmpty()) return;
@@ -2225,6 +2323,74 @@ QVariantList DataStore::getAttachmentsForSyncSince(const QString& updatedAtCurso
     return out;
 }
 
+QVariantList DataStore::getAttachmentManifest() const {
+    QVariantList manifest;
+    if (!m_ready) return manifest;
+
+    QElapsedTimer timer;
+    if (sync_profile_enabled()) timer.start();
+
+    QSqlQuery query(m_db);
+    query.exec("SELECT id, updated_at FROM attachments ORDER BY updated_at, id");
+    while (query.next()) {
+        QVariantMap entry;
+        entry["attachmentId"] = query.value(0).toString();
+        entry["updatedAt"]    = query.value(1).toString();
+        manifest.append(entry);
+    }
+
+    if (sync_profile_enabled()) {
+        qInfo() << "[SYNC_PROFILE] DataStore::getAttachmentManifest count=" << manifest.size()
+                << "elapsed_ms=" << timer.elapsed();
+    }
+    return manifest;
+}
+
+QVariantList DataStore::getAttachmentsForSyncFiltered(const QVariantList& peerManifest) const {
+    if (!m_ready) return {};
+
+    QSet<QString> peerIds;
+    peerIds.reserve(peerManifest.size());
+    for (const auto& v : peerManifest) {
+        const QString id = v.toMap().value(QStringLiteral("attachmentId")).toString();
+        if (!id.isEmpty()) peerIds.insert(id);
+    }
+
+    QElapsedTimer timer;
+    if (sync_profile_enabled()) timer.start();
+
+    QVariantList out;
+    QSqlQuery query(m_db);
+    query.exec("SELECT id, mime_type, file_name, updated_at FROM attachments ORDER BY updated_at, id");
+    while (query.next()) {
+        const QString id = query.value(0).toString();
+        if (peerIds.contains(id)) continue; // peer already has this attachment
+
+        const QString fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
+        const auto bytes = read_file_bytes(attachment_file_path_for_id(fileName));
+        if (!bytes || bytes->isEmpty()) {
+            qWarning() << "DataStore: Missing attachment file id=" << id;
+            continue;
+        }
+        QVariantMap entry;
+        entry["attachmentId"] = id;
+        entry["mimeType"]     = query.value(1).toString();
+        entry["dataBase64"]   = QString::fromLatin1(bytes->toBase64());
+        entry["updatedAt"]    = query.value(3).toString();
+        out.append(entry);
+    }
+
+    if (sync_profile_enabled()) {
+        qInfo() << "[SYNC_PROFILE] DataStore::getAttachmentsForSyncFiltered"
+                << "peer_manifest=" << peerManifest.size()
+                << "sending=" << out.size()
+                << "elapsed_ms=" << timer.elapsed();
+    }
+    qDebug() << "DataStore: getAttachmentsForSyncFiltered peer_manifest=" << peerManifest.size()
+             << "sending=" << out.size();
+    return out;
+}
+
 QVariantList DataStore::getAttachmentsByIds(const QVariantList& attachmentIds) {
     QVariantList out;
     if (!m_ready) return out;
@@ -2285,6 +2451,17 @@ void DataStore::applyAttachmentUpdates(const QVariantList& attachments) {
     const bool debugAttachments = qEnvironmentVariableIsSet("ZINC_DEBUG_ATTACHMENTS");
     const bool debugSync = qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC");
 
+    // Pre-fetch existing attachment IDs to avoid redundant file writes and DB upserts.
+    // Attachments are immutable once written — if we already have it, skip entirely.
+    QSet<QString> existingIds;
+    {
+        QSqlQuery existingQuery(m_db);
+        existingQuery.exec("SELECT id FROM attachments");
+        while (existingQuery.next()) {
+            existingIds.insert(existingQuery.value(0).toString());
+        }
+    }
+
     m_db.transaction();
 
     QSqlQuery upsert(m_db);
@@ -2297,6 +2474,7 @@ void DataStore::applyAttachmentUpdates(const QVariantList& attachments) {
             updated_at = excluded.updated_at;
     )SQL");
 
+    int newCount = 0;
     for (const auto& item : attachments) {
         const auto map = item.toMap();
         const auto id = map.value(QStringLiteral("attachmentId")).toString().isEmpty()
@@ -2315,10 +2493,14 @@ void DataStore::applyAttachmentUpdates(const QVariantList& attachments) {
             : map.value(QStringLiteral("updatedAt")).toString();
         if (id.isEmpty() || mime.isEmpty() || b64.isEmpty() || updatedAt.isEmpty()) continue;
 
-        const auto bytes = QByteArray::fromBase64(b64.toLatin1(), QByteArray::Base64Encoding);
-        if (bytes.isEmpty()) continue;
         const auto normalizedId = normalize_attachment_id(id);
         if (!is_safe_attachment_id(normalizedId)) continue;
+
+        // Skip if we already have this attachment — avoids disk I/O and the DB upsert.
+        if (existingIds.contains(normalizedId)) continue;
+
+        const auto bytes = QByteArray::fromBase64(b64.toLatin1(), QByteArray::Base64Encoding);
+        if (bytes.isEmpty()) continue;
         if (!write_bytes_atomic(attachment_file_path_for_id(normalizedId), bytes)) continue;
 
         upsert.bindValue(0, normalizedId);
@@ -2327,56 +2509,25 @@ void DataStore::applyAttachmentUpdates(const QVariantList& attachments) {
         upsert.bindValue(3, updatedAt);
         upsert.exec();
         upsert.finish();
+        ++newCount;
     }
 
     m_db.commit();
     if (debugAttachments || debugSync) {
-        int total = attachments.size();
-        int insertedOrUpdated = 0;
-        int skippedMissing = 0;
-        int skippedDecode = 0;
-
         QSqlQuery countQuery(m_db);
         countQuery.exec(QStringLiteral("SELECT COUNT(*) FROM attachments"));
         const int afterCount = countQuery.next() ? countQuery.value(0).toInt() : -1;
-
-        // Re-run the parsing logic cheaply for stats (no DB writes).
-        for (const auto& item : attachments) {
-            const auto map = item.toMap();
-            const auto id = map.value(QStringLiteral("attachmentId")).toString().isEmpty()
-                ? map.value(QStringLiteral("id")).toString()
-                : map.value(QStringLiteral("attachmentId")).toString();
-            const auto mime = map.value(QStringLiteral("mimeType")).toString().isEmpty()
-                ? map.value(QStringLiteral("mime_type")).toString()
-                : map.value(QStringLiteral("mimeType")).toString();
-            const auto b64 = map.value(QStringLiteral("dataBase64")).toString().isEmpty()
-                ? (map.value(QStringLiteral("data_base64")).toString().isEmpty()
-                    ? map.value(QStringLiteral("data")).toString()
-                    : map.value(QStringLiteral("data_base64")).toString())
-                : map.value(QStringLiteral("dataBase64")).toString();
-            const auto updatedAt = map.value(QStringLiteral("updatedAt")).toString().isEmpty()
-                ? map.value(QStringLiteral("updated_at")).toString()
-                : map.value(QStringLiteral("updatedAt")).toString();
-
-            if (id.isEmpty() || mime.isEmpty() || b64.isEmpty() || updatedAt.isEmpty()) {
-                skippedMissing++;
-                continue;
-            }
-            const auto bytes = QByteArray::fromBase64(b64.toLatin1(), QByteArray::Base64Encoding);
-            if (bytes.isEmpty()) {
-                skippedDecode++;
-                continue;
-            }
-            insertedOrUpdated++;
-        }
-
-        qInfo() << "DataStore: applyAttachmentUpdates total=" << total
-                << "ok=" << insertedOrUpdated
-                << "skippedMissing=" << skippedMissing
-                << "skippedDecode=" << skippedDecode
+        qInfo() << "DataStore: applyAttachmentUpdates total=" << attachments.size()
+                << "new=" << newCount
+                << "skippedExisting=" << (attachments.size() - newCount)
                 << "attachmentsCountAfter=" << afterCount;
     }
-    emit attachmentsChanged();
+    // Only notify listeners when at least one new attachment was actually written.
+    // Emitting unconditionally was causing an echo loop: received attachments →
+    // attachmentsChanged → scheduleOutgoingSnapshot → re-send the same attachments.
+    if (newCount > 0) {
+        emit attachmentsChanged();
+    }
 }
 
 QVariantList DataStore::getDeletedPagesForSyncSince(const QString& deletedAtCursor,
@@ -3161,8 +3312,21 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString remoteUpdated = normalize_timestamp(page.value("updatedAt"));
         QDateTime remoteTime = parse_timestamp(remoteUpdated);
         const QString remoteTitle = normalize_title(page.value("title"));
-        const bool hasRemoteContent = page.contains(QStringLiteral("contentMarkdown"));
-        const QString remoteMd = hasRemoteContent ? page.value("contentMarkdown").toString() : QString();
+        bool hasRemoteContent = page.contains(QStringLiteral("contentMarkdown"));
+        QString remoteMd = hasRemoteContent ? page.value("contentMarkdown").toString() : QString();
+
+        if (!hasRemoteContent && page.contains(QStringLiteral("contentPatch"))) {
+            const QString patchJson = page.value(QStringLiteral("contentPatch")).toString();
+            const PageRow& localRowForPatch = localPageMap.value(pageId);
+            const QString baseMd = localRowForPatch.localMd;
+            if (!patchJson.isEmpty() && !baseMd.isEmpty()) {
+                const QString applied = TextDiff::applyContentPatchStatic(baseMd, patchJson);
+                if (!applied.isEmpty()) {
+                    remoteMd = applied;
+                    hasRemoteContent = true;
+                }
+            }
+        }
         const QString remoteCreatedBy = page.value(QStringLiteral("createdBy")).toString().trimmed();
         const QString remoteLastUpdatedBy = page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed();
         if (sync_conflict_debug_enabled() && hasRemoteContent) {

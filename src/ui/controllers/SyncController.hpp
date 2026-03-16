@@ -128,6 +128,10 @@ signals:
                               const QString& host,
                               int port);
     void pageSnapshotReceived(const QString& jsonPayload);
+    // Emitted when a manifest-only snapshot is received. The map contains:
+    //   "pageManifest"       QVariantList of {pageId, updatedAt, contentHash}
+    //   "attachmentManifest" QVariantList of {attachmentId, updatedAt}
+    void peerManifestReceived(const QVariantMap& manifest);
     void pageSnapshotReceivedPages(const QVariantList& pages);
     void blockSnapshotReceivedBlocks(const QVariantList& blocks);
     void deletedPageSnapshotReceivedPages(const QVariantList& deletedPages);

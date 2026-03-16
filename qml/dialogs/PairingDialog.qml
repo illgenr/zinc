@@ -430,7 +430,10 @@ Dialog {
         if (!full && DataStore.getAttachmentsByIds) {
             var neededIds = SnapshotBuilder.collectAttachmentIdsFromPages(pages)
             if (neededIds.length > 0) {
-                attachments = SnapshotBuilder.mergeAttachments(attachments, DataStore.getAttachmentsByIds(neededIds))
+                var byIds = DataStore.getAttachmentsByIds(neededIds)
+                var notYetSent = SnapshotBuilder.filterAttachmentsNotYetSent(
+                    byIds, attachmentsCursorAt, attachmentsCursorId, "updatedAt", "attachmentId")
+                attachments = SnapshotBuilder.mergeAttachments(attachments, notYetSent)
             }
         }
 

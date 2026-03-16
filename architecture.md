@@ -123,7 +123,8 @@ Markdown helpers:
 
 Attachments:
 
-- `src/ui/AttachmentImageProvider.*`: `image://attachments/<id>` provider.
+- `src/ui/AttachmentAsyncImageProvider.*`: `image://attachments/<id>` provider (async; decodes in thread pool to avoid blocking UI during sync).
+- `src/core/text_diff.*`: line-based diff/patch for sync; `src/ui/TextDiff.*` exposes compute/apply to QML.
 
 ### Network & Sync (`src/network/`)
 
@@ -188,7 +189,7 @@ Notes on editor teardown safety:
 
 ### 2) Persisted Changes → Snapshot Sync Outbound
 
-The app syncs by sending “deltas since cursor” from the local DB, but those deltas are batched into bounded JSON snapshots before transport:
+The app syncs by sending “deltas since cursor” from the local DB, but those deltas are batched into bounded JSON snapshots before transport. **Content is diff-based when possible**: after the first send of a page, subsequent sends use `contentPatch` (line-based diff from last sent) instead of full `contentMarkdown` when the patch is smaller. One keystroke typically produces a small patch (~tens of bytes) rather than the full page.
 
 1. `BlockEditor` emits `contentSaved(pageId)` after a successful save.
 2. `qml/Main.qml` listens and calls `scheduleOutgoingSnapshot()`.
@@ -229,6 +230,7 @@ Relevant files:
 Notes:
 
 - A “full sync” is no longer guaranteed to be one wire message. Receivers must tolerate a sequence of `PagesSnapshot` messages that together represent one logical refresh.
+- **Real-time latency**: On the receiver, `pageContentChanged` triggers `BlockEditor.mergeBlocksFromStorage`, which rebuilds the block model. `ImageBlock` components then request `image://attachments/<id>` from `AttachmentAsyncImageProvider`. Decoding was previously synchronous and blocked the main thread (especially PNG on mobile, ~60 ms per image). The async provider decodes in `QThreadPool` so the UI stays responsive and the next snapshot can be processed promptly.
 - Pairing-time snapshot exchange in `qml/dialogs/PairingDialog.qml` is metadata-only. It reuses the `PagesSnapshot` transport shape, but sends workspace negotiation fields with empty page/notebook/attachment arrays.
 - Fresh-database startup depends on the seeded default pages not colliding with incoming remote page ids. If starter pages are changed, preserve the reserved-id scheme and update any tests that assume those ids.
 
@@ -353,7 +355,7 @@ Environment variables:
 - `ZINC_ATTACHMENTS_DIR`: override attachment directory
 - `ZINC_SYNC_DISABLE_DISCOVERY`: disables discovery (sync server still starts)
 - `ZINC_DEBUG_SYNC`: enables verbose sync logs in C++
-- `ZINC_PROFILE_SYNC`: enables sync performance profiling (timing logs with `[SYNC_PROFILE]` prefix). Also enabled when `ZINC_DEBUG_SYNC` is set. Use with `--debug-sync-ui` for QML timing. Logs elapsed times for `DataStore::applyPageUpdates`, `getPagesForSyncSince`, `SyncController` parse/dispatch, `SyncManager` pairing parse, and `PageTree::loadPagesFromStorage`.
+- `ZINC_PROFILE_SYNC`: enables sync performance profiling (timing logs with `[SYNC_PROFILE]` prefix). Also enabled when `ZINC_DEBUG_SYNC` is set. Use with `--debug-sync-ui` for QML timing. Logs elapsed times for `DataStore::applyPageUpdates`, `getPagesForSyncSince`, `SyncController` parse/dispatch, `SyncManager` pairing parse, `PageTree::loadPagesFromStorage`, and `BlockEditor::mergeBlocksFromStorage`. Also logs `contentBytes` (contentMarkdown length per page) on send and receive to confirm whole-page snapshots.
 
 ## Tests (Catch2 + QML)
 

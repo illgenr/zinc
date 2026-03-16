@@ -34,6 +34,16 @@ public:
     Q_INVOKABLE QVariantList getPagesForSync();
     Q_INVOKABLE QVariantList getPagesForSyncSince(const QString& updatedAtCursor,
                                                   const QString& pageIdCursor);
+    // Returns [{pageId, updatedAt, contentHash}] for all pages. contentHash is MD5 of title+content.
+    Q_INVOKABLE QVariantList getPageManifest() const;
+    // Like getPagesForSync() but skips pages whose local hash matches the peer's known hash.
+    // peerManifest is a list of {pageId, contentHash} from the remote peer.
+    Q_INVOKABLE QVariantList getPagesForSyncFiltered(const QVariantList& peerManifest) const;
+    // Returns [{attachmentId, updatedAt}] for all local attachments. No file I/O — metadata only.
+    Q_INVOKABLE QVariantList getAttachmentManifest() const;
+    // Like getAttachmentsForSync() but skips attachments whose ID is already in peerManifest.
+    // peerManifest is a list of {attachmentId} from the remote peer.
+    Q_INVOKABLE QVariantList getAttachmentsForSyncFiltered(const QVariantList& peerManifest) const;
     // Mark pages as "synced base" (used for conflict detection).
     // Accepts either a list of pageId strings or a list of {pageId: "..."} maps.
     Q_INVOKABLE void markPagesAsSynced(const QVariantList& pagesOrIds);
