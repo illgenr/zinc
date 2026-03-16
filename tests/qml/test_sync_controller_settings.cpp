@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QSettings>
 #include <functional>
@@ -105,7 +106,8 @@ TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][syn
         &controller,
         "handleIncomingPageSnapshot",
         Qt::DirectConnection,
-        Q_ARG(QByteArray, payload));
+        Q_ARG(QByteArray, payload),
+        Q_ARG(QJsonObject, QJsonObject{}));
 
     REQUIRE(invoked);
     REQUIRE(pagesSpy.count() == 0);

@@ -70,6 +70,16 @@ QString updatedAtForPage(zinc::ui::DataStore& store, const QString& pageId) {
     return {};
 }
 
+QVariantMap pairedDeviceById(const QVariantList& devices, const QString& deviceId) {
+    for (const auto& entry : devices) {
+        const auto device = entry.toMap();
+        if (device.value(QStringLiteral("deviceId")).toString() == deviceId) {
+            return device;
+        }
+    }
+    return {};
+}
+
 bool deletedPagePresent(zinc::ui::DataStore& store, const QString& pageId) {
     const auto deleted = store.getDeletedPagesForSync();
     for (const auto& entry : deleted) {
@@ -246,8 +256,8 @@ TEST_CASE("DataStore: resetDatabase preserves paired device metadata", "[qml][da
     REQUIRE(store.resetDatabase());
 
     const auto devices = store.getPairedDevices();
-    REQUIRE(devices.size() == 1);
-    const auto device = devices.constFirst().toMap();
+    const auto device = pairedDeviceById(devices, QStringLiteral("device-1"));
+    REQUIRE(!device.isEmpty());
     REQUIRE(device.value(QStringLiteral("deviceId")).toString() == QStringLiteral("device-1"));
     REQUIRE(device.value(QStringLiteral("deviceName")).toString() == QStringLiteral("Tablet"));
     REQUIRE(device.value(QStringLiteral("workspaceName")).toString() == QStringLiteral("Workspace1"));
@@ -646,6 +656,7 @@ TEST_CASE("DataStore: applyDeletedPageUpdates keeps subtree when descendant has 
 }
 
 TEST_CASE("DataStore: migration populates contentMarkdown from legacy blocks", "[qml][datastore]") {
+    EnvVarGuard pathGuard("ZINC_DB_PATH");
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     const auto dbPath = dir.filePath(QStringLiteral("zinc_migration.db"));
@@ -754,13 +765,14 @@ TEST_CASE("DataStore: paired device endpoint round-trip", "[qml][datastore]") {
     REQUIRE(store.initialize());
     REQUIRE(store.resetDatabase());
 
-    store.savePairedDevice("dev1", "Device 1", "ws1");
-    store.updatePairedDeviceEndpoint("dev1", "192.168.1.2", 4242);
+    const auto deviceId = QStringLiteral("endpoint-roundtrip-device");
+    store.savePairedDevice(deviceId, "Device 1", "ws1");
+    store.updatePairedDeviceEndpoint(deviceId, "192.168.1.2", 4242);
 
     const auto devices = store.getPairedDevices();
-    REQUIRE(devices.size() == 1);
-    const auto device = devices[0].toMap();
-    REQUIRE(device.value("deviceId").toString() == QStringLiteral("dev1"));
+    const auto device = pairedDeviceById(devices, deviceId);
+    REQUIRE(!device.isEmpty());
+    REQUIRE(device.value("deviceId").toString() == deviceId);
     REQUIRE(device.value("host").toString() == QStringLiteral("192.168.1.2"));
     REQUIRE(device.value("port").toInt() == 4242);
 }
@@ -770,14 +782,15 @@ TEST_CASE("DataStore: preferred device endpoint is stable across updates", "[qml
     REQUIRE(store.initialize());
     REQUIRE(store.resetDatabase());
 
-    store.savePairedDevice("dev1", "Device 1", "ws1");
-    store.setPairedDevicePreferredEndpoint("dev1", "do7", 47888);
-    store.updatePairedDeviceEndpoint("dev1", "192.168.1.12", 47888);
+    const auto deviceId = QStringLiteral("preferred-endpoint-device");
+    store.savePairedDevice(deviceId, "Device 1", "ws1");
+    store.setPairedDevicePreferredEndpoint(deviceId, "do7", 47888);
+    store.updatePairedDeviceEndpoint(deviceId, "192.168.1.12", 47888);
 
     const auto devices = store.getPairedDevices();
-    REQUIRE(devices.size() == 1);
-    const auto device = devices[0].toMap();
-    REQUIRE(device.value("deviceId").toString() == QStringLiteral("dev1"));
+    const auto device = pairedDeviceById(devices, deviceId);
+    REQUIRE(!device.isEmpty());
+    REQUIRE(device.value("deviceId").toString() == deviceId);
     REQUIRE(device.value("host").toString() == QStringLiteral("do7"));
     REQUIRE(device.value("port").toInt() == 47888);
     REQUIRE(device.value("lastSeenHost").toString() == QStringLiteral("192.168.1.12"));
@@ -793,7 +806,8 @@ TEST_CASE("DataStore: multiple paired devices may share the same name", "[qml][d
     store.savePairedDevice("dev2", "Zinc Device", "ws1");
 
     const auto devices = store.getPairedDevices();
-    REQUIRE(devices.size() == 2);
+    REQUIRE(!pairedDeviceById(devices, QStringLiteral("dev1")).isEmpty());
+    REQUIRE(!pairedDeviceById(devices, QStringLiteral("dev2")).isEmpty());
 }
 
 TEST_CASE("DataStore: paired device name can be updated", "[qml][datastore]") {
@@ -805,8 +819,8 @@ TEST_CASE("DataStore: paired device name can be updated", "[qml][datastore]") {
     store.setPairedDeviceName("dev1", "Travel Phone");
 
     const auto devices = store.getPairedDevices();
-    REQUIRE(devices.size() == 1);
-    const auto device = devices[0].toMap();
+    const auto device = pairedDeviceById(devices, QStringLiteral("dev1"));
+    REQUIRE(!device.isEmpty());
     REQUIRE(device.value("deviceId").toString() == QStringLiteral("dev1"));
     REQUIRE(device.value("deviceName").toString() == QStringLiteral("Travel Phone"));
 }

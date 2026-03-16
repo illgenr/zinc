@@ -220,7 +220,10 @@ TEST_CASE("QML: Search selection updates editor title state and uses left click"
     REQUIRE(!main.isEmpty());
     REQUIRE(main.contains(QStringLiteral("onResultSelected: function(pageId, blockId, blockIndex) {")));
     REQUIRE(main.contains(QStringLiteral("const page = DataStore ? DataStore.getPage(pageId) : null")));
-    REQUIRE(main.contains(QStringLiteral("root.currentPage = { id: pageId, title: title }")));
+    REQUIRE(main.contains(QStringLiteral("root.navigateToPage(pageId, {")));
+    REQUIRE(main.contains(QStringLiteral("recordHistory: true")));
+    REQUIRE(main.contains(QStringLiteral("syncSelection: true")));
+    REQUIRE(main.contains(QStringLiteral("openMobileEditor: true")));
     REQUIRE(main.contains(QStringLiteral("root.pendingSearchBlockId = blockId || \"\"")));
     REQUIRE(main.contains(QStringLiteral("blockEditor.focusSearchResult(blockId || \"\", blockIndex)")));
     REQUIRE(main.contains(QStringLiteral("markdownEditor.focusSearchResult(blockIndex)")));

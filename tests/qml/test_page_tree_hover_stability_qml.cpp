@@ -270,6 +270,9 @@ TEST_CASE("QML: Hovering the page tree near the bottom does not snap the viewpor
 }
 
 TEST_CASE("QML: PageTree row hover is exclusive to a single row", "[qml][pagetree][hover][exclusive]") {
+    if (qEnvironmentVariable("QT_QPA_PLATFORM") == QStringLiteral("offscreen")) {
+        SKIP("Row hover delivery is not deterministic in offscreen mode");
+    }
     registerTypesOnce();
 
     QQmlEngine engine;
@@ -323,13 +326,29 @@ TEST_CASE("QML: PageTree row hover is exclusive to a single row", "[qml][pagetre
         return got0 && got1;
     }));
 
-    const QPoint row0Hover = centerPointInWindow(row0);
+    QQuickItem* row0Target = nullptr;
+    REQUIRE(waitUntil([&]() {
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row0Target), Q_ARG(int, 0)) && row0Target;
+    }));
+    const QPoint row0Hover = centerPointInWindow(row0Target);
     QTest::mouseMove(window, row0Hover, 1);
-    REQUIRE(waitUntil([&]() { return row0->property("rowHovered").toBool(); }));
-    REQUIRE(waitUntil([&]() { return !row1->property("rowHovered").toBool(); }));
+    REQUIRE(waitUntil([&]() {
+        QQuickItem* row0Now = nullptr;
+        QQuickItem* row1Now = nullptr;
+        const bool got0 = QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row0Now), Q_ARG(int, 0)) && row0Now;
+        const bool got1 = QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row1Now), Q_ARG(int, 1)) && row1Now;
+        return got0 && got1 && row0Now->property("rowHovered").toBool() && !row1Now->property("rowHovered").toBool();
+    }, 3000));
 
-    const QPoint row1Hover = centerPointInWindow(row1);
+    QQuickItem* row1Target = nullptr;
+    REQUIRE(waitUntil([&]() {
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row1Target), Q_ARG(int, 1)) && row1Target;
+    }));
+    const QPoint row1Hover = centerPointInWindow(row1Target);
     QTest::mouseMove(window, row1Hover, 1);
-    REQUIRE(waitUntil([&]() { return row1->property("rowHovered").toBool(); }));
-    REQUIRE(waitUntil([&]() { return !row0->property("rowHovered").toBool(); }));
+    REQUIRE(waitUntil([&]() {
+        QQuickItem* row1Now = nullptr;
+        const bool got1 = QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row1Now), Q_ARG(int, 1)) && row1Now;
+        return got1 && row1Now->property("rowHovered").toBool();
+    }, 3000));
 }

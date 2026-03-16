@@ -2532,9 +2532,9 @@ Item {
                 readonly property bool rowHasKids: model.hasChildren === undefined ? root.hasChildrenAtIndex(index) : !!model.hasChildren
                 readonly property bool rowIsCollapsedFolder: rowHasKids && !model.expanded
                 readonly property point pointerInRow: delegateItem.mapFromItem(
-                    root,
-                    pageTreeHoverHandler.point.position.x,
-                    pageTreeHoverHandler.point.position.y
+                    null,
+                    pageTreeHoverHandler.point.scenePosition.x,
+                    pageTreeHoverHandler.point.scenePosition.y
                 )
                 readonly property bool pointerWithinRow: pageTreeHoverHandler.hovered
                     && rowIsVisible

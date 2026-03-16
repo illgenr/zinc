@@ -46,7 +46,7 @@ TEST_CASE("QML: peer reconnect throttles full snapshot resend", "[qml][sync]") {
     const auto handlerPos = main.indexOf(QStringLiteral("function onPeerConnected(deviceId)"));
     REQUIRE(handlerPos >= 0);
     const auto handlerBlock = main.mid(handlerPos, 1700);
-    REQUIRE(handlerBlock.contains(QStringLiteral("const shouldSendFullSnapshot")));
-    REQUIRE(handlerBlock.contains(QStringLiteral("root.sendLocalSnapshot(true)")));
-    REQUIRE(handlerBlock.contains(QStringLiteral("root.sendLocalSnapshot(false)")));
+    REQUIRE(handlerBlock.contains(QStringLiteral("const withinDeltaWindow")));
+    REQUIRE(handlerBlock.contains(QStringLiteral("root.sendLocalSnapshotCoalesced(false, \"peer-connected-delta\")")));
+    REQUIRE(handlerBlock.contains(QStringLiteral("root.sendManifest()")));
 }
