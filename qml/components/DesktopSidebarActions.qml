@@ -16,6 +16,37 @@ Item {
     signal sortModeRequested(string mode)
 
     readonly property int _buttonHeight: 32
+    readonly property int _buttonHorizontalPadding: ThemeManager.spacingSmall
+
+    function _canShowButtonLabel(containerWidth, iconWidth, labelWidth) {
+        const availableWidth = Math.max(0, containerWidth - root._buttonHorizontalPadding * 2)
+        const requiredWidth = iconWidth + ThemeManager.spacingSmall + labelWidth
+        return availableWidth >= requiredWidth
+    }
+
+    TextMetrics {
+        id: newPageLabelMetrics
+        font.pixelSize: ThemeManager.fontSizeNormal
+        text: "New Page"
+    }
+
+    TextMetrics {
+        id: findLabelMetrics
+        font.pixelSize: ThemeManager.fontSizeSmall
+        text: "Find"
+    }
+
+    TextMetrics {
+        id: newNotebookLabelMetrics
+        font.pixelSize: ThemeManager.fontSizeNormal
+        text: "New Notebook"
+    }
+
+    TextMetrics {
+        id: sortLabelMetrics
+        font.pixelSize: ThemeManager.fontSizeNormal
+        text: "Sort"
+    }
 
     implicitHeight: root.collapsed
         ? 0
@@ -34,6 +65,7 @@ Item {
             visible: !root.collapsed
 
             Rectangle {
+                id: newPageButton
                 objectName: "desktopNewPageButton"
                 Layout.fillWidth: true
                 Layout.preferredHeight: root._buttonHeight
@@ -43,12 +75,24 @@ Item {
                 border.color: ThemeManager.border
                 opacity: root.canCreate ? 1.0 : 0.45
 
-                Text {
+                RowLayout {
                     anchors.centerIn: parent
-                    text: "🗎 New Page"
-                    color: ThemeManager.text
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    elide: Text.ElideRight
+                    spacing: ThemeManager.spacingSmall
+
+                    Text {
+                        id: newPageIcon
+                        text: "🗎"
+                        color: ThemeManager.text
+                        font.pixelSize: ThemeManager.fontSizeNormal
+                    }
+
+                    Text {
+                        id: newPageLabel
+                        text: "New Page"
+                        color: ThemeManager.text
+                        font.pixelSize: ThemeManager.fontSizeNormal
+                        visible: root._canShowButtonLabel(newPageButton.width, newPageIcon.implicitWidth, newPageLabelMetrics.width)
+                    }
                 }
 
                 ToolTip.visible: newPageMouse.containsMouse
@@ -67,6 +111,7 @@ Item {
             }
 
             Rectangle {
+                id: findButton
                 objectName: "desktopFindButton"
                 Layout.fillWidth: true
                 Layout.preferredHeight: root._buttonHeight
@@ -78,15 +123,17 @@ Item {
                     spacing: ThemeManager.spacingSmall
 
                     Text {
+                        id: findIcon
                         text: "🔍"
                         font.pixelSize: ThemeManager.fontSizeSmall
                     }
 
                     Text {
+                        id: findLabel
                         text: "Find"
                         color: ThemeManager.textMuted
                         font.pixelSize: ThemeManager.fontSizeSmall
-                        elide: Text.ElideRight
+                        visible: root._canShowButtonLabel(findButton.width, findIcon.implicitWidth, findLabelMetrics.width)
                     }
                 }
 
@@ -113,6 +160,7 @@ Item {
             visible: !root.collapsed
 
             Rectangle {
+                id: newNotebookButton
                 objectName: "desktopNewNotebookButton"
                 Layout.fillWidth: true
                 Layout.preferredHeight: root._buttonHeight
@@ -127,16 +175,18 @@ Item {
                     spacing: ThemeManager.spacingSmall
 
                     Text {
+                        id: newNotebookIcon
                         text: "📁"
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                     }
 
                     Text {
+                        id: newNotebookLabel
                         text: "New Notebook"
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
-                        elide: Text.ElideRight
+                        visible: root._canShowButtonLabel(newNotebookButton.width, newNotebookIcon.implicitWidth, newNotebookLabelMetrics.width)
                     }
                 }
 
@@ -165,6 +215,7 @@ Item {
                     spacing: ThemeManager.spacingSmall
 
                     Rectangle {
+                        id: sortButton
                         objectName: "desktopSortButton"
                         Layout.fillWidth: true
                         Layout.preferredHeight: root._buttonHeight
@@ -178,16 +229,18 @@ Item {
                             spacing: ThemeManager.spacingSmall
 
                             Text {
+                                id: sortIcon
                                 text: "⇅"
                                 color: ThemeManager.text
                                 font.pixelSize: ThemeManager.fontSizeNormal
                             }
 
                             Text {
+                                id: sortLabel
                                 text: "Sort"
                                 color: ThemeManager.text
                                 font.pixelSize: ThemeManager.fontSizeNormal
-                                elide: Text.ElideRight
+                                visible: root._canShowButtonLabel(sortButton.width, sortIcon.implicitWidth, sortLabelMetrics.width)
                             }
                         }
 

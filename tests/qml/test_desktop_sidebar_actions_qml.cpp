@@ -30,6 +30,15 @@ TEST_CASE("QML: Desktop sidebar actions are grouped and responsive", "[qml][side
     REQUIRE(actions.contains(QStringLiteral("desktopNewNotebookButton")));
     REQUIRE(actions.contains(QStringLiteral("desktopSortButton")));
     REQUIRE(actions.contains(QStringLiteral("desktopSortCollapseGroup")));
+    REQUIRE(actions.contains(QStringLiteral("function _canShowButtonLabel")));
+    REQUIRE(actions.contains(QStringLiteral("newPageLabelMetrics")));
+    REQUIRE(actions.contains(QStringLiteral("findLabelMetrics")));
+    REQUIRE(actions.contains(QStringLiteral("newNotebookLabelMetrics")));
+    REQUIRE(actions.contains(QStringLiteral("sortLabelMetrics")));
+    REQUIRE(actions.contains(QStringLiteral("visible: root._canShowButtonLabel(newPageButton.width, newPageIcon.implicitWidth, newPageLabelMetrics.width)")));
+    REQUIRE(actions.contains(QStringLiteral("visible: root._canShowButtonLabel(findButton.width, findIcon.implicitWidth, findLabelMetrics.width)")));
+    REQUIRE(actions.contains(QStringLiteral("visible: root._canShowButtonLabel(newNotebookButton.width, newNotebookIcon.implicitWidth, newNotebookLabelMetrics.width)")));
+    REQUIRE(actions.contains(QStringLiteral("visible: root._canShowButtonLabel(sortButton.width, sortIcon.implicitWidth, sortLabelMetrics.width)")));
     REQUIRE(!actions.contains(QStringLiteral("desktopCollapseButton")));
     REQUIRE(!actions.contains(QStringLiteral("signal collapseRequested")));
 
