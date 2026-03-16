@@ -211,13 +211,13 @@ Relevant files:
 1. Remote `PagesSnapshot` arrives in `network::SyncManager`, emitted to `SyncController`.
 2. `SyncController` parses JSON and emits typed signals:
    - `pageSnapshotReceivedPages(...)`, `attachmentSnapshotReceivedAttachments(...)`, etc.
-3. `qml/Main.qml` receives those and applies to the DB:
-   - `DataStore.applyPageUpdates(pages)` etc.
-4. `DataStore` writes new rows, emits:
+3. `qml/Main.qml` buffers incoming arrays into `_pendingIncoming*` properties and starts `incomingSnapshotCoalesceTimer` (interval 0).
+4. On the next event-loop tick, `flushPendingIncomingSnapshots()` applies all buffered arrays to the DB in order (preserving `contentPatch` sequencing). Multiple snapshots that arrive during one render cycle are batched into a single flush, so `DataStore` signals fire back-to-back and `BlockEditor`'s burst detection coalesces most re-renders.
+5. `DataStore` writes new rows, emits:
    - `pagesChanged`
    - `pageContentChanged(pageId)` for content-bearing page updates
-5. `Main.qml` refreshes `currentPage.title` from `DataStore.getPage(currentPage.id)` on `pagesChanged` so incoming title-only sync updates are reflected in the active editor/title bar.
-6. `BlockEditor` listens to `pageContentChanged` and merges/reloads current page content from DB.
+6. `Main.qml` refreshes `currentPage.title` from `DataStore.getPage(currentPage.id)` on `pagesChanged` so incoming title-only sync updates are reflected in the active editor/title bar.
+7. `BlockEditor` listens to `pageContentChanged` and merges/reloads current page content from DB.
 
 Relevant files:
 
@@ -230,7 +230,7 @@ Relevant files:
 Notes:
 
 - A “full sync” is no longer guaranteed to be one wire message. Receivers must tolerate a sequence of `PagesSnapshot` messages that together represent one logical refresh.
-- **Real-time latency**: On the receiver, `pageContentChanged` triggers `BlockEditor.mergeBlocksFromStorage`, which rebuilds the block model. `ImageBlock` components then request `image://attachments/<id>` from `AttachmentAsyncImageProvider`. Decoding was previously synchronous and blocked the main thread (especially PNG on mobile, ~60 ms per image). The async provider decodes in `QThreadPool` so the UI stays responsive and the next snapshot can be processed promptly.
+- **Real-time latency**: Incoming snapshots are coalesced via `incomingSnapshotCoalesceTimer` (interval 0) so that multiple snapshots arriving during one QML render cycle are applied in a single `flushPendingIncomingSnapshots()` batch. This prevents the slow device from falling progressively behind the sender: N snapshots produce at most 2 `mergeBlocksFromStorage` calls (one immediate, the rest coalesced by `BlockEditor.remoteMergeCoalesceTimer`) instead of N full render cycles. On the receiver, `pageContentChanged` triggers `BlockEditor.mergeBlocksFromStorage`, which rebuilds the block model. `ImageBlock` components then request `image://attachments/<id>` from `AttachmentAsyncImageProvider`. The async provider decodes in `QThreadPool` so the UI stays responsive.
 - Pairing-time snapshot exchange in `qml/dialogs/PairingDialog.qml` is metadata-only. It reuses the `PagesSnapshot` transport shape, but sends workspace negotiation fields with empty page/notebook/attachment arrays.
 - Fresh-database startup depends on the seeded default pages not colliding with incoming remote page ids. If starter pages are changed, preserve the reserved-id scheme and update any tests that assume those ids.
 

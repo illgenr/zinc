@@ -14,16 +14,14 @@ QString readAllText(const QString& path) {
     return QString::fromUtf8(file.readAll());
 }
 
-bool handlerSchedulesRelay(const QString& qml, const QString& handlerName) {
+bool handlerBuffersIncoming(const QString& qml, const QString& handlerName,
+                            const QString& bufferProperty) {
     const auto marker = QStringLiteral("function ") + handlerName + QStringLiteral("(");
     const auto markerPos = qml.indexOf(marker);
-    if (markerPos < 0) {
-        return false;
-    }
-    const auto local = qml.mid(markerPos, 700);
-    const auto applyRe = QRegularExpression(QStringLiteral(R"(DataStore\.apply[A-Za-z]+Updates\()"));
-    const auto relayRe = QRegularExpression(QStringLiteral(R"(root\.scheduleOutgoingSnapshot\(\))"));
-    return applyRe.match(local).hasMatch() && relayRe.match(local).hasMatch();
+    if (markerPos < 0) return false;
+    const auto local = qml.mid(markerPos, 800);
+    return local.contains(QStringLiteral("root.") + bufferProperty + QStringLiteral(".push(")) &&
+           local.contains(QStringLiteral("incomingSnapshotCoalesceTimer.start()"));
 }
 
 } // namespace
@@ -32,12 +30,27 @@ TEST_CASE("QML: Main relays incoming snapshots after applying updates", "[qml][s
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(handlerSchedulesRelay(main, QStringLiteral("onAttachmentSnapshotReceivedAttachments")));
-    REQUIRE(handlerSchedulesRelay(main, QStringLiteral("onPageSnapshotReceivedPages")));
-    REQUIRE(handlerSchedulesRelay(main, QStringLiteral("onDeletedPageSnapshotReceivedPages")));
-    REQUIRE(handlerSchedulesRelay(main, QStringLiteral("onNotebookSnapshotReceivedNotebooks")));
-    REQUIRE(handlerSchedulesRelay(main, QStringLiteral("onDeletedNotebookSnapshotReceivedNotebooks")));
-    REQUIRE(handlerSchedulesRelay(main, QStringLiteral("onBlockSnapshotReceivedBlocks")));
+    REQUIRE(handlerBuffersIncoming(main, QStringLiteral("onAttachmentSnapshotReceivedAttachments"),
+                                   QStringLiteral("_pendingIncomingAttachments")));
+    REQUIRE(handlerBuffersIncoming(main, QStringLiteral("onPageSnapshotReceivedPages"),
+                                   QStringLiteral("_pendingIncomingPages")));
+    REQUIRE(handlerBuffersIncoming(main, QStringLiteral("onDeletedPageSnapshotReceivedPages"),
+                                   QStringLiteral("_pendingIncomingDeletedPages")));
+    REQUIRE(handlerBuffersIncoming(main, QStringLiteral("onNotebookSnapshotReceivedNotebooks"),
+                                   QStringLiteral("_pendingIncomingNotebooks")));
+    REQUIRE(handlerBuffersIncoming(main, QStringLiteral("onDeletedNotebookSnapshotReceivedNotebooks"),
+                                   QStringLiteral("_pendingIncomingDeletedNotebooks")));
+    REQUIRE(handlerBuffersIncoming(main, QStringLiteral("onBlockSnapshotReceivedBlocks"),
+                                   QStringLiteral("_pendingIncomingBlocks")));
+
+    const auto flushPos = main.indexOf(QStringLiteral("function flushPendingIncomingSnapshots()"));
+    REQUIRE(flushPos >= 0);
+    const auto flushBlock = main.mid(flushPos, 3000);
+    REQUIRE(flushBlock.contains(QStringLiteral("DataStore.applyPageUpdates(")));
+    REQUIRE(flushBlock.contains(QStringLiteral("DataStore.applyDeletedPageUpdates(")));
+    REQUIRE(flushBlock.contains(QStringLiteral("DataStore.applyAttachmentUpdates(")));
+    REQUIRE(flushBlock.contains(QStringLiteral("DataStore.applyBlockUpdates(")));
+    REQUIRE(flushBlock.contains(QStringLiteral("root.scheduleOutgoingSnapshot()")));
 }
 
 TEST_CASE("QML: Main title preview helper guards mobile tree on desktop", "[qml][sync][title]") {
@@ -121,4 +134,51 @@ TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][syn
     REQUIRE(main.contains(QStringLiteral("id: repairDetailsScroll")));
     REQUIRE(main.contains(QStringLiteral("rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)")));
     REQUIRE(main.contains(QStringLiteral("adoptPeerWorkspaceAndRepair(")));
+}
+
+TEST_CASE("QML: Main coalesces incoming snapshots before applying", "[qml][sync][performance]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property var _pendingIncomingPages: []")));
+    REQUIRE(main.contains(QStringLiteral("property var _pendingIncomingDeletedPages: []")));
+    REQUIRE(main.contains(QStringLiteral("property var _pendingIncomingNotebooks: []")));
+    REQUIRE(main.contains(QStringLiteral("property var _pendingIncomingDeletedNotebooks: []")));
+    REQUIRE(main.contains(QStringLiteral("property var _pendingIncomingAttachments: []")));
+    REQUIRE(main.contains(QStringLiteral("property var _pendingIncomingBlocks: []")));
+    REQUIRE(main.contains(QStringLiteral("id: incomingSnapshotCoalesceTimer")));
+    REQUIRE(main.contains(QStringLiteral("function flushPendingIncomingSnapshots()")));
+
+    const auto flushPos = main.indexOf(QStringLiteral("function flushPendingIncomingSnapshots()"));
+    REQUIRE(flushPos >= 0);
+    const auto flushBlock = main.mid(flushPos, 3000);
+    REQUIRE(flushBlock.contains(QStringLiteral("root.suppressOutgoingSnapshots++")));
+    REQUIRE(flushBlock.contains(QStringLiteral("root.suppressOutgoingSnapshots--")));
+    REQUIRE(flushBlock.contains(QStringLiteral("root.suppressOutgoingAfterRemoteApply(")));
+}
+
+TEST_CASE("QML: Main debounces realtime outgoing snapshots", "[qml][sync][performance]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property int realtimeSnapshotDebounceMs: 75")));
+    REQUIRE(main.contains(QStringLiteral("property int fallbackSnapshotDebounceMs: 200")));
+    REQUIRE(main.contains(QStringLiteral("interval: root.bothAutoSyncEnabled ? root.realtimeSnapshotDebounceMs : root.fallbackSnapshotDebounceMs")));
+}
+
+TEST_CASE("QML: Main coalesces in-flight outgoing snapshots", "[qml][sync][performance]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property bool outgoingSnapshotInFlight: false")));
+    REQUIRE(main.contains(QStringLiteral("property bool outgoingSnapshotPending: false")));
+    REQUIRE(main.contains(QStringLiteral("function sendLocalSnapshotCoalesced(full, reason)")));
+    REQUIRE(main.contains(QStringLiteral("root.sendLocalSnapshotCoalesced(false, \"timer\")")));
+    REQUIRE(main.contains(QStringLiteral("root.sendLocalSnapshotCoalesced(false, \"peer-connected-delta\")")));
+    REQUIRE(main.contains(QStringLiteral("property int remoteEchoSuppressMs: 900")));
+    REQUIRE(main.contains(QStringLiteral("function suppressOutgoingAfterRemoteApply(reason)")));
+    REQUIRE(main.contains(QStringLiteral("remoteEchoRemainMs=")));
+    REQUIRE(main.contains(QStringLiteral("property int realtimeSnapshotMinIntervalMs: 280")));
+    REQUIRE(main.contains(QStringLiteral("id: outgoingSnapshotRateLimitTimer")));
+    REQUIRE(main.contains(QStringLiteral("coalesce outgoing snapshot rate-limited")));
 }

@@ -51,9 +51,27 @@ ApplicationWindow {
     property string attachmentsCursorAt: ""
     property string attachmentsCursorId: ""
     property int maxSnapshotPayloadBytes: 512 * 1024
+    property int realtimeSnapshotDebounceMs: 75
+    property int fallbackSnapshotDebounceMs: 200
+    property int remoteEchoSuppressMs: 900
+    property int remoteEchoSuppressUntilMs: 0
+    property int realtimeSnapshotMinIntervalMs: 280
+    property int fallbackSnapshotMinIntervalMs: 400
+    property int lastOutgoingSnapshotSentAtMs: 0
+    property bool outgoingSnapshotInFlight: false
+    property bool outgoingSnapshotPending: false
+    property bool outgoingSnapshotPendingFull: false
+    property string outgoingSnapshotPendingReason: ""
     property var _lastSentByPageId: ({})
     property var _lastLocalManifest: []
     property var _lastLocalAttachmentManifest: []
+
+    property var _pendingIncomingPages: []
+    property var _pendingIncomingDeletedPages: []
+    property var _pendingIncomingNotebooks: []
+    property var _pendingIncomingDeletedNotebooks: []
+    property var _pendingIncomingAttachments: []
+    property var _pendingIncomingBlocks: []
 
     function resetSyncSessionState() {
         pagesCursorAt = ""
@@ -71,6 +89,13 @@ ApplicationWindow {
         blockedReconnectUntilByDeviceId = ({})
         repairPromptedUntilByDeviceId = ({})
         repairRejectedByDeviceId = ({})
+        _pendingIncomingPages = []
+        _pendingIncomingDeletedPages = []
+        _pendingIncomingNotebooks = []
+        _pendingIncomingDeletedNotebooks = []
+        _pendingIncomingAttachments = []
+        _pendingIncomingBlocks = []
+        incomingSnapshotCoalesceTimer.stop()
     }
 
     SyncController {
@@ -2357,7 +2382,7 @@ ApplicationWindow {
                 (nowMs - lastFullSnapshotAt) < root.fullSnapshotReconnectIntervalMs
             if (withinDeltaWindow) {
                 // Recent reconnect: send a delta (only pages changed since last sync).
-                root.sendLocalSnapshot(false)
+                root.sendLocalSnapshotCoalesced(false, "peer-connected-delta")
                 return
             }
             // First connect or reconnect after the delta window: use manifest exchange so we
@@ -2394,10 +2419,8 @@ ApplicationWindow {
             }
             if (!DataStore || !attachments) return
             console.log("SYNC: received attachments", attachments.length)
-            root.suppressOutgoingSnapshots++
-            DataStore.applyAttachmentUpdates(attachments)
-            root.suppressOutgoingSnapshots--
-            root.scheduleOutgoingSnapshot()
+            root._pendingIncomingAttachments.push(attachments)
+            incomingSnapshotCoalesceTimer.start()
         }
 
         function onPageSnapshotReceivedPages(pages) {
@@ -2405,7 +2428,6 @@ ApplicationWindow {
                 return
             }
             if (!DataStore || !pages) return
-            const t0 = root.debugSyncUi ? Date.now() : 0
             if (root.debugSyncUi) {
                 var contentBytes = (pages || []).map(function(p) {
                     var md = (p && p.contentMarkdown) ? String(p.contentMarkdown) : ""
@@ -2414,13 +2436,8 @@ ApplicationWindow {
                 console.log("SYNC_PROFILE: onPageSnapshotReceivedPages qml_receive contentBytes=", JSON.stringify(contentBytes))
             }
             console.log("SYNC: received pages", pages.length)
-            root.suppressOutgoingSnapshots++
-            DataStore.applyPageUpdates(pages)
-            root.suppressOutgoingSnapshots--
-            root.scheduleOutgoingSnapshot()
-            if (root.debugSyncUi && t0 > 0) {
-                console.log("SYNC_PROFILE: onPageSnapshotReceivedPages applyPageUpdates_ms=", Date.now() - t0)
-            }
+            root._pendingIncomingPages.push(pages)
+            incomingSnapshotCoalesceTimer.start()
         }
 
         function onDeletedPageSnapshotReceivedPages(deletedPages) {
@@ -2429,10 +2446,8 @@ ApplicationWindow {
             }
             if (!DataStore || !deletedPages) return
             console.log("SYNC: received deleted pages", deletedPages.length)
-            root.suppressOutgoingSnapshots++
-            DataStore.applyDeletedPageUpdates(deletedPages)
-            root.suppressOutgoingSnapshots--
-            root.scheduleOutgoingSnapshot()
+            root._pendingIncomingDeletedPages.push(deletedPages)
+            incomingSnapshotCoalesceTimer.start()
         }
 
         function onNotebookSnapshotReceivedNotebooks(notebooks) {
@@ -2441,12 +2456,8 @@ ApplicationWindow {
             }
             if (!DataStore || !notebooks) return
             console.log("SYNC: received notebooks", notebooks.length)
-            root.suppressOutgoingSnapshots++
-            if (DataStore.applyNotebookUpdates) {
-                DataStore.applyNotebookUpdates(notebooks)
-            }
-            root.suppressOutgoingSnapshots--
-            root.scheduleOutgoingSnapshot()
+            root._pendingIncomingNotebooks.push(notebooks)
+            incomingSnapshotCoalesceTimer.start()
         }
 
         function onDeletedNotebookSnapshotReceivedNotebooks(deletedNotebooks) {
@@ -2455,12 +2466,8 @@ ApplicationWindow {
             }
             if (!DataStore || !deletedNotebooks) return
             console.log("SYNC: received deleted notebooks", deletedNotebooks.length)
-            root.suppressOutgoingSnapshots++
-            if (DataStore.applyDeletedNotebookUpdates) {
-                DataStore.applyDeletedNotebookUpdates(deletedNotebooks)
-            }
-            root.suppressOutgoingSnapshots--
-            root.scheduleOutgoingSnapshot()
+            root._pendingIncomingDeletedNotebooks.push(deletedNotebooks)
+            incomingSnapshotCoalesceTimer.start()
         }
 
         function onBlockSnapshotReceivedBlocks(blocks) {
@@ -2469,14 +2476,87 @@ ApplicationWindow {
             }
             if (!DataStore || !blocks) return
             console.log("SYNC: received blocks", blocks.length)
-            DataStore.applyBlockUpdates(blocks)
-            root.scheduleOutgoingSnapshot()
+            root._pendingIncomingBlocks.push(blocks)
+            incomingSnapshotCoalesceTimer.start()
+        }
+    }
+
+    Timer {
+        id: incomingSnapshotCoalesceTimer
+        interval: 0
+        repeat: false
+        onTriggered: root.flushPendingIncomingSnapshots()
+    }
+
+    function flushPendingIncomingSnapshots() {
+        const t0 = root.debugSyncUi ? Date.now() : 0
+        const pendingPages = root._pendingIncomingPages
+        const pendingDeletedPages = root._pendingIncomingDeletedPages
+        const pendingNotebooks = root._pendingIncomingNotebooks
+        const pendingDeletedNotebooks = root._pendingIncomingDeletedNotebooks
+        const pendingAttachments = root._pendingIncomingAttachments
+        const pendingBlocks = root._pendingIncomingBlocks
+        root._pendingIncomingPages = []
+        root._pendingIncomingDeletedPages = []
+        root._pendingIncomingNotebooks = []
+        root._pendingIncomingDeletedNotebooks = []
+        root._pendingIncomingAttachments = []
+        root._pendingIncomingBlocks = []
+
+        const totalBatches = pendingPages.length + pendingDeletedPages.length +
+            pendingNotebooks.length + pendingDeletedNotebooks.length +
+            pendingAttachments.length + pendingBlocks.length
+        if (totalBatches === 0) return
+
+        if (root.debugSyncUi) {
+            console.log("SYNCUI: flushPendingIncomingSnapshots",
+                        "pages=", pendingPages.length,
+                        "deletedPages=", pendingDeletedPages.length,
+                        "notebooks=", pendingNotebooks.length,
+                        "deletedNotebooks=", pendingDeletedNotebooks.length,
+                        "attachments=", pendingAttachments.length,
+                        "blocks=", pendingBlocks.length)
+        }
+
+        root.suppressOutgoingSnapshots++
+
+        for (var i = 0; i < pendingAttachments.length; i++)
+            DataStore.applyAttachmentUpdates(pendingAttachments[i])
+
+        for (var p = 0; p < pendingPages.length; p++)
+            DataStore.applyPageUpdates(pendingPages[p])
+
+        for (var d = 0; d < pendingDeletedPages.length; d++)
+            DataStore.applyDeletedPageUpdates(pendingDeletedPages[d])
+
+        for (var n = 0; n < pendingNotebooks.length; n++) {
+            if (DataStore.applyNotebookUpdates)
+                DataStore.applyNotebookUpdates(pendingNotebooks[n])
+        }
+
+        for (var dn = 0; dn < pendingDeletedNotebooks.length; dn++) {
+            if (DataStore.applyDeletedNotebookUpdates)
+                DataStore.applyDeletedNotebookUpdates(pendingDeletedNotebooks[dn])
+        }
+
+        for (var b = 0; b < pendingBlocks.length; b++)
+            DataStore.applyBlockUpdates(pendingBlocks[b])
+
+        root.suppressOutgoingSnapshots--
+        root.suppressOutgoingAfterRemoteApply("incoming-batch")
+        root.scheduleOutgoingSnapshot()
+
+        if (root.debugSyncUi && t0 > 0) {
+            console.log("SYNC_PROFILE: flushPendingIncomingSnapshots elapsed_ms=", Date.now() - t0,
+                        "batches=", totalBatches)
         }
     }
 
     Timer {
         id: outgoingSnapshotTimer
-        interval: root.bothAutoSyncEnabled ? 0 : 200
+        // Avoid 0ms flood under active typing: tiny debounce improves end-to-end latency by
+        // reducing snapshot queue buildup on sender and receiver.
+        interval: root.bothAutoSyncEnabled ? root.realtimeSnapshotDebounceMs : root.fallbackSnapshotDebounceMs
         repeat: false
         onTriggered: {
             if (root.debugSyncUi) {
@@ -2484,7 +2564,22 @@ ApplicationWindow {
                             "syncing=", appSyncController ? appSyncController.syncing : null,
                             "peerCount=", appSyncController ? appSyncController.peerCount : null)
             }
-            root.sendLocalSnapshot(false)
+            root.sendLocalSnapshotCoalesced(false, "timer")
+        }
+    }
+
+    Timer {
+        id: outgoingSnapshotRateLimitTimer
+        interval: 1
+        repeat: false
+        onTriggered: {
+            if (!root.outgoingSnapshotPending) return
+            const nextFull = root.outgoingSnapshotPendingFull
+            const nextReason = root.outgoingSnapshotPendingReason
+            root.outgoingSnapshotPending = false
+            root.outgoingSnapshotPendingFull = false
+            root.outgoingSnapshotPendingReason = ""
+            root.sendLocalSnapshotCoalesced(nextFull, "rate-limit:" + nextReason)
         }
     }
 
@@ -2540,17 +2635,109 @@ ApplicationWindow {
     }
 
     function shouldScheduleLiveSnapshot() {
-        return !root.pairingFlowActive && root.suppressOutgoingSnapshots <= 0
+        const nowMs = Date.now()
+        return !root.pairingFlowActive &&
+                root.suppressOutgoingSnapshots <= 0 &&
+                nowMs >= root.remoteEchoSuppressUntilMs
+    }
+
+    function suppressOutgoingAfterRemoteApply(reason) {
+        const why = reason ? String(reason) : "remote-apply"
+        const nowMs = Date.now()
+        const untilMs = nowMs + root.remoteEchoSuppressMs
+        if (untilMs > root.remoteEchoSuppressUntilMs) {
+            root.remoteEchoSuppressUntilMs = untilMs
+        }
+        if (root.debugSyncUi) {
+            console.log("SYNCUI: suppress outgoing after remote apply reason=", why,
+                        "untilMs=", root.remoteEchoSuppressUntilMs, "nowMs=", nowMs)
+        }
     }
 
     function scheduleOutgoingSnapshot() {
         if (!SyncPreferences.autoSyncEnabled) return
         if (!shouldScheduleLiveSnapshot()) {
-            if (root.debugSyncUi) console.log("SYNCUI: scheduleOutgoingSnapshot suppressed")
+            if (root.debugSyncUi) {
+                const remainMs = Math.max(0, root.remoteEchoSuppressUntilMs - Date.now())
+                console.log("SYNCUI: scheduleOutgoingSnapshot suppressed",
+                            "pairingFlowActive=", root.pairingFlowActive,
+                            "suppressDepth=", root.suppressOutgoingSnapshots,
+                            "remoteEchoRemainMs=", remainMs)
+            }
             return
         }
         if (root.debugSyncUi) console.log("SYNCUI: scheduleOutgoingSnapshot()")
+        if (root.outgoingSnapshotInFlight) {
+            root.outgoingSnapshotPending = true
+            root.outgoingSnapshotPendingFull = root.outgoingSnapshotPendingFull || false
+            root.outgoingSnapshotPendingReason = "schedule"
+            if (root.debugSyncUi) {
+                console.log("SYNCUI: scheduleOutgoingSnapshot coalesced in-flight")
+            }
+            return
+        }
         outgoingSnapshotTimer.restart()
+    }
+
+    function sendLocalSnapshotCoalesced(full, reason) {
+        const wantFull = !!full
+        const why = reason ? String(reason) : "unknown"
+        if (root.outgoingSnapshotInFlight) {
+            root.outgoingSnapshotPending = true
+            root.outgoingSnapshotPendingFull = root.outgoingSnapshotPendingFull || wantFull
+            root.outgoingSnapshotPendingReason = why
+            if (root.debugSyncUi) {
+                console.log("SYNCUI: coalesce outgoing snapshot queued full=", wantFull, "reason=", why)
+            }
+            return
+        }
+
+        const nowMs = Date.now()
+        const minIntervalMs = root.bothAutoSyncEnabled
+            ? root.realtimeSnapshotMinIntervalMs
+            : root.fallbackSnapshotMinIntervalMs
+        const elapsedMs = root.lastOutgoingSnapshotSentAtMs > 0
+            ? (nowMs - root.lastOutgoingSnapshotSentAtMs)
+            : minIntervalMs
+        if (elapsedMs < minIntervalMs) {
+            root.outgoingSnapshotPending = true
+            root.outgoingSnapshotPendingFull = root.outgoingSnapshotPendingFull || wantFull
+            root.outgoingSnapshotPendingReason = why
+            const waitMs = Math.max(1, minIntervalMs - elapsedMs)
+            outgoingSnapshotRateLimitTimer.interval = waitMs
+            if (!outgoingSnapshotRateLimitTimer.running) {
+                outgoingSnapshotRateLimitTimer.start()
+            }
+            if (root.debugSyncUi) {
+                console.log("SYNCUI: coalesce outgoing snapshot rate-limited",
+                            "waitMs=", waitMs, "full=", wantFull, "reason=", why)
+            }
+            return
+        }
+
+        root.outgoingSnapshotInFlight = true
+        root.lastOutgoingSnapshotSentAtMs = nowMs
+        if (root.debugSyncUi) {
+            console.log("SYNCUI: coalesce outgoing snapshot start full=", wantFull, "reason=", why)
+        }
+        try {
+            root.sendLocalSnapshot(wantFull)
+        } finally {
+            root.outgoingSnapshotInFlight = false
+            if (root.outgoingSnapshotPending) {
+                const nextFull = root.outgoingSnapshotPendingFull
+                const nextReason = root.outgoingSnapshotPendingReason
+                root.outgoingSnapshotPending = false
+                root.outgoingSnapshotPendingFull = false
+                root.outgoingSnapshotPendingReason = ""
+                if (root.debugSyncUi) {
+                    console.log("SYNCUI: coalesce outgoing snapshot drain full=", nextFull, "reason=", nextReason)
+                }
+                Qt.callLater(function() {
+                    root.sendLocalSnapshotCoalesced(nextFull, "drain:" + nextReason)
+                })
+            }
+        }
     }
 
     function requestManualSync() {

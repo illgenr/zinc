@@ -9,6 +9,15 @@ bool sync_debug_enabled() {
     return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC");
 }
 
+void configure_low_latency_socket(QTcpSocket* socket) {
+    if (!socket) {
+        return;
+    }
+    // Reduce tiny-frame latency (presence/patches) and keep idle links warm.
+    socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+    socket->setSocketOption(QAbstractSocket::KeepAliveOption, 1);
+}
+
 QString bytes_to_hex(const std::vector<uint8_t>& bytes) {
     QByteArray raw;
     raw.resize(static_cast<int>(bytes.size()));
@@ -62,6 +71,7 @@ Connection::Connection(QObject* parent)
     : QObject(parent)
     , socket_(std::make_unique<QTcpSocket>(this))
 {
+    configure_low_latency_socket(socket_.get());
     connect(socket_.get(), &QTcpSocket::connected, 
             this, &Connection::onSocketConnected);
     connect(socket_.get(), &QTcpSocket::disconnected, 
@@ -94,6 +104,7 @@ void Connection::connectToPeer(const QHostAddress& host, uint16_t port,
     connect_host_ = host;
     connect_host_name_ = host.toString();
     connect_port_ = port;
+    configure_low_latency_socket(socket_.get());
     
     setState(State::Connecting);
     if (sync_debug_enabled()) {
@@ -114,6 +125,7 @@ void Connection::connectToPeer(const QString& host, uint16_t port,
     connect_host_ = QHostAddress{};
     connect_host_name_ = host.trimmed();
     connect_port_ = port;
+    configure_low_latency_socket(socket_.get());
 
     setState(State::Connecting);
     if (sync_debug_enabled()) {
@@ -135,6 +147,7 @@ void Connection::acceptConnection(QTcpSocket* socket,
     // Take ownership of socket
     socket->setParent(this);
     socket_.reset(socket);
+    configure_low_latency_socket(socket_.get());
     
     connect(socket_.get(), &QTcpSocket::disconnected, 
             this, &Connection::onSocketDisconnected);
@@ -218,6 +231,7 @@ void Connection::setState(State state) {
 }
 
 void Connection::onSocketConnected() {
+    configure_low_latency_socket(socket_.get());
     setState(State::Handshaking);
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: socket connected, starting handshake"
