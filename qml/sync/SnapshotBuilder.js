@@ -1,8 +1,8 @@
+.pragma library
 /**
  * SnapshotBuilder - Shared logic for building and chunking PagesSnapshot payloads.
  * Used by Main.qml (live sync) and PairingDialog.qml (pairing sync).
  */
-.pragma library
 
 /**
  * Build base payload object. Options may include:
