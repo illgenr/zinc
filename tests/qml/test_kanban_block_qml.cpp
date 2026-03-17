@@ -48,6 +48,39 @@ std::unique_ptr<QObject> createKanbanBlock(QQmlEngine& engine) {
         "    function doMoveCard() { moveCard(0, 0, 1, -1) }\n"
         "    function doMoveColumnAndDisableWrap() { moveColumn(1, 0); setWrapColumns(false) }\n"
         "    function doRemoveFirstColumn() { removeColumn(0) }\n"
+        "    function doCtrlSelectTwoCards() {\n"
+        "        selectCard(0, 0, false)\n"
+        "        selectCard(0, 1, true)\n"
+        "        return selectedCardCount()\n"
+        "    }\n"
+        "    function doMoveSelectedCardsToDone() {\n"
+        "        clearCardSelection()\n"
+        "        selectCard(0, 0, false)\n"
+        "        selectCard(0, 1, true)\n"
+        "        moveSelectedCards(1, -1)\n"
+        "    }\n"
+        "    function doNextCardFromTodoA() {\n"
+        "        const next = nextCardPosition(0, 0, false)\n"
+        "        return [next.columnIndex, next.cardIndex]\n"
+        "    }\n"
+        "    function doPrevCardFromDoneC() {\n"
+        "        const prev = nextCardPosition(1, 0, true)\n"
+        "        return [prev.columnIndex, prev.cardIndex]\n"
+        "    }\n"
+        "    function doRenameBoard() {\n"
+        "        updateBoardName(\"Sprint Board\")\n"
+        "        emitContent()\n"
+        "    }\n"
+        "    function doMoveSingleCardRight() {\n"
+        "        selectCard(0, 1, false)\n"
+        "        return moveCardToAdjacentColumn(0, 1, 1)\n"
+        "    }\n"
+        "    function doMoveSelectedCardsRight() {\n"
+        "        clearCardSelection()\n"
+        "        selectCard(0, 0, false)\n"
+        "        selectCard(0, 1, true)\n"
+        "        return moveCardToAdjacentColumn(0, 0, 1)\n"
+        "    }\n"
         "}\n",
         QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/KanbanBlockHost.qml")));
 
@@ -131,4 +164,132 @@ TEST_CASE("QML: KanbanBlock removeColumn deletes the selected group", "[qml][kan
     const auto cols = obj.value(QStringLiteral("columns")).toArray();
     REQUIRE(cols.size() == 1);
     REQUIRE(cols[0].toObject().value(QStringLiteral("title")).toString() == QStringLiteral("Done"));
+}
+
+TEST_CASE("QML: KanbanBlock Ctrl-select tracks multiple cards", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant selectedCount;
+    const bool invoked = QMetaObject::invokeMethod(
+        root.get(),
+        "doCtrlSelectTwoCards",
+        Q_RETURN_ARG(QVariant, selectedCount));
+    REQUIRE(invoked);
+    REQUIRE(selectedCount.toInt() == 2);
+}
+
+TEST_CASE("QML: KanbanBlock moveSelectedCards preserves selected order", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    const bool moved = QMetaObject::invokeMethod(root.get(), "doMoveSelectedCardsToDone");
+    REQUIRE(moved);
+
+    const auto obj = parseContent(root.get());
+    const auto cols = obj.value(QStringLiteral("columns")).toArray();
+    REQUIRE(cols.size() == 2);
+
+    const auto todoCards = cols[0].toObject().value(QStringLiteral("cards")).toArray();
+    const auto doneCards = cols[1].toObject().value(QStringLiteral("cards")).toArray();
+
+    REQUIRE(todoCards.size() == 0);
+    REQUIRE(doneCards.size() == 3);
+    REQUIRE(doneCards[0].toString() == QStringLiteral("C"));
+    REQUIRE(doneCards[1].toString() == QStringLiteral("A"));
+    REQUIRE(doneCards[2].toString() == QStringLiteral("B"));
+}
+
+TEST_CASE("QML: KanbanBlock nextCardPosition supports tab and reverse-tab traversal", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant nextPos;
+    const bool hasNext = QMetaObject::invokeMethod(
+        root.get(),
+        "doNextCardFromTodoA",
+        Q_RETURN_ARG(QVariant, nextPos));
+    REQUIRE(hasNext);
+    const auto nextList = nextPos.toList();
+    REQUIRE(nextList.size() == 2);
+    REQUIRE(nextList[0].toInt() == 0);
+    REQUIRE(nextList[1].toInt() == 1);
+
+    QVariant prevPos;
+    const bool hasPrev = QMetaObject::invokeMethod(
+        root.get(),
+        "doPrevCardFromDoneC",
+        Q_RETURN_ARG(QVariant, prevPos));
+    REQUIRE(hasPrev);
+    const auto prevList = prevPos.toList();
+    REQUIRE(prevList.size() == 2);
+    REQUIRE(prevList[0].toInt() == 0);
+    REQUIRE(prevList[1].toInt() == 1);
+}
+
+TEST_CASE("QML: KanbanBlock persists editable board name", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    const bool renamed = QMetaObject::invokeMethod(root.get(), "doRenameBoard");
+    REQUIRE(renamed);
+
+    const auto obj = parseContent(root.get());
+    REQUIRE(obj.value(QStringLiteral("name")).toString() == QStringLiteral("Sprint Board"));
+}
+
+TEST_CASE("QML: KanbanBlock moveCardToAdjacentColumn moves one card to the right", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    const bool moved = QMetaObject::invokeMethod(root.get(), "doMoveSingleCardRight");
+    REQUIRE(moved);
+
+    const auto obj = parseContent(root.get());
+    const auto cols = obj.value(QStringLiteral("columns")).toArray();
+    REQUIRE(cols.size() == 2);
+    const auto todoCards = cols[0].toObject().value(QStringLiteral("cards")).toArray();
+    const auto doneCards = cols[1].toObject().value(QStringLiteral("cards")).toArray();
+    REQUIRE(todoCards.size() == 1);
+    REQUIRE(todoCards[0].toString() == QStringLiteral("A"));
+    REQUIRE(doneCards.size() == 2);
+    REQUIRE(doneCards[0].toString() == QStringLiteral("C"));
+    REQUIRE(doneCards[1].toString() == QStringLiteral("B"));
+}
+
+TEST_CASE("QML: KanbanBlock moveCardToAdjacentColumn moves selected cards as a group", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    const bool moved = QMetaObject::invokeMethod(root.get(), "doMoveSelectedCardsRight");
+    REQUIRE(moved);
+
+    const auto obj = parseContent(root.get());
+    const auto cols = obj.value(QStringLiteral("columns")).toArray();
+    REQUIRE(cols.size() == 2);
+    const auto todoCards = cols[0].toObject().value(QStringLiteral("cards")).toArray();
+    const auto doneCards = cols[1].toObject().value(QStringLiteral("cards")).toArray();
+    REQUIRE(todoCards.size() == 0);
+    REQUIRE(doneCards.size() == 3);
+    REQUIRE(doneCards[0].toString() == QStringLiteral("C"));
+    REQUIRE(doneCards[1].toString() == QStringLiteral("A"));
+    REQUIRE(doneCards[2].toString() == QStringLiteral("B"));
 }

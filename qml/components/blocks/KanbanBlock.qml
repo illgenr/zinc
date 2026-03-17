@@ -19,6 +19,7 @@ Item {
     property var boardColumns: []
     property int columnCount: 0
     property bool wrapColumns: true
+    property string boardName: "Kanban"
     property int contextColumnIndex: -1
     property string lastSerializedContent: ""
     property bool debugKanban: Qt.application.arguments.indexOf("--debug-kanban") !== -1 ||
@@ -29,10 +30,13 @@ Item {
     property int dragFromCard: -1
     property int dragHoverColumn: -1
     property bool cardDropCommitted: false
+    property bool dragFromSelectedGroup: false
 
     property int dragFromGroup: -1
     property int dragHoverGroup: -1
     property bool groupDropCommitted: false
+    property var selectedCardKeys: ({})
+    property bool preserveSelectionOnNextFocus: false
     property real columnWidthEstimate: Math.max(220,
                                                 Math.min(root.width - ThemeManager.spacingLarge,
                                                          (root.width - ThemeManager.spacingSmall * 6) /
@@ -47,6 +51,154 @@ Item {
         })
     }
 
+    function cardKey(columnIndex, cardIndex) {
+        return String(columnIndex) + ":" + String(cardIndex)
+    }
+
+    function isCardSelected(columnIndex, cardIndex) {
+        return !!selectedCardKeys[cardKey(columnIndex, cardIndex)]
+    }
+
+    function clearCardSelection() {
+        selectedCardKeys = ({})
+    }
+
+    function selectedCardCount() {
+        return Object.keys(selectedCardKeys).length
+    }
+
+    function selectCard(columnIndex, cardIndex, additive) {
+        if (columnIndex < 0 || columnIndex >= boardColumns.length) return
+        const cards = (boardColumns[columnIndex] && boardColumns[columnIndex].cards) || []
+        if (cardIndex < 0 || cardIndex >= cards.length) return
+        const key = cardKey(columnIndex, cardIndex)
+        const next = {}
+        const includeExisting = !!additive
+        if (includeExisting) {
+            const existing = Object.keys(selectedCardKeys)
+            for (let i = 0; i < existing.length; i++) {
+                const current = existing[i]
+                if (current !== key) {
+                    next[current] = true
+                }
+            }
+            if (!selectedCardKeys[key]) {
+                next[key] = true
+            }
+        } else {
+            next[key] = true
+        }
+        selectedCardKeys = next
+    }
+
+    function selectedCardPositions() {
+        const selected = []
+        for (let c = 0; c < boardColumns.length; c++) {
+            const cards = (boardColumns[c] && boardColumns[c].cards) || []
+            for (let i = 0; i < cards.length; i++) {
+                if (isCardSelected(c, i)) {
+                    selected.push({ columnIndex: c, cardIndex: i })
+                }
+            }
+        }
+        return selected
+    }
+
+    function nextCardPosition(columnIndex, cardIndex, reverse) {
+        const flat = []
+        for (let c = 0; c < boardColumns.length; c++) {
+            const cards = (boardColumns[c] && boardColumns[c].cards) || []
+            for (let i = 0; i < cards.length; i++) {
+                flat.push({ columnIndex: c, cardIndex: i })
+            }
+        }
+        if (flat.length === 0) {
+            return { columnIndex: -1, cardIndex: -1 }
+        }
+        let current = -1
+        for (let i = 0; i < flat.length; i++) {
+            if (flat[i].columnIndex === columnIndex && flat[i].cardIndex === cardIndex) {
+                current = i
+                break
+            }
+        }
+        if (current < 0) {
+            return reverse ? flat[flat.length - 1] : flat[0]
+        }
+        if (reverse) {
+            return flat[(current - 1 + flat.length) % flat.length]
+        }
+        return flat[(current + 1) % flat.length]
+    }
+
+    function focusCard(columnIndex, cardIndex) {
+        const panel = columnRepeater.itemAt(columnIndex)
+        if (!panel || !panel.cardRepeaterRef) return false
+        const card = panel.cardRepeaterRef.itemAt(cardIndex)
+        if (!card || !card.focusEditor) return false
+        card.focusEditor()
+        return true
+    }
+
+    function moveSelectedCards(toColumn, toCard) {
+        if (toColumn < 0 || toColumn >= boardColumns.length) return
+        const positions = selectedCardPositions()
+        if (positions.length === 0) return
+
+        const cols = cloneColumns(boardColumns)
+        const removal = positions.slice().sort(function(a, b) {
+            if (a.columnIndex !== b.columnIndex) return b.columnIndex - a.columnIndex
+            return b.cardIndex - a.cardIndex
+        })
+        const moved = []
+        for (let i = 0; i < removal.length; i++) {
+            const pos = removal[i]
+            const cards = cols[pos.columnIndex].cards || []
+            if (pos.cardIndex < 0 || pos.cardIndex >= cards.length) continue
+            moved.unshift(cards[pos.cardIndex])
+            cards.splice(pos.cardIndex, 1)
+        }
+        const targetCards = cols[toColumn].cards || []
+        let insertAt = (toCard === undefined || toCard < 0) ? targetCards.length : toCard
+        insertAt = Math.max(0, Math.min(insertAt, targetCards.length))
+        const removedBefore = positions.filter(function(pos) {
+            return pos.columnIndex === toColumn && pos.cardIndex < insertAt
+        }).length
+        insertAt = Math.max(0, insertAt - removedBefore)
+
+        for (let i = 0; i < moved.length; i++) {
+            targetCards.splice(insertAt + i, 0, moved[i])
+        }
+        setBoard(cols)
+
+        const nextSelection = {}
+        for (let i = 0; i < moved.length; i++) {
+            nextSelection[cardKey(toColumn, insertAt + i)] = true
+        }
+        selectedCardKeys = nextSelection
+    }
+
+    function moveCardToAdjacentColumn(columnIndex, cardIndex, direction) {
+        const targetColumn = Math.max(0, Math.min(boardColumns.length - 1, columnIndex + direction))
+        if (targetColumn === columnIndex) {
+            return { columnIndex: columnIndex, cardIndex: cardIndex }
+        }
+        if (selectedCardCount() > 1 && isCardSelected(columnIndex, cardIndex)) {
+            moveSelectedCards(targetColumn, -1)
+            const nextSelection = selectedCardPositions()
+            if (nextSelection.length > 0) {
+                return nextSelection[0]
+            }
+            return { columnIndex: targetColumn, cardIndex: 0 }
+        }
+
+        moveCard(columnIndex, cardIndex, targetColumn, -1)
+        const targetCards = (boardColumns[targetColumn] && boardColumns[targetColumn].cards) || []
+        const nextCardIndex = Math.max(0, targetCards.length - 1)
+        selectCard(targetColumn, nextCardIndex, false)
+        return { columnIndex: targetColumn, cardIndex: nextCardIndex }
+    }
+
     function debugLog() {
         if (!debugKanban) return
         const args = Array.prototype.slice.call(arguments)
@@ -56,6 +208,7 @@ Item {
 
     function serializeBoard() {
         return JSON.stringify({
+            name: boardName,
             columns: cloneColumns(boardColumns),
             wrapColumns: wrapColumns
         })
@@ -69,6 +222,7 @@ Item {
             { title: "Done", cards: [] }
         ]
         return {
+            name: (parsed && typeof parsed.name === "string" && parsed.name.trim().length > 0) ? parsed.name.trim() : "Kanban",
             columns: cloneColumns(input),
             wrapColumns: parsedWrap === undefined ? true : !!parsedWrap
         }
@@ -82,15 +236,18 @@ Item {
         try {
             const parsed = JSON.parse(root.content || "")
             const normalized = normalizeBoard(parsed)
+            boardName = normalized.name
             boardColumns = normalized.columns
             wrapColumns = normalized.wrapColumns
         } catch (e) {
             const normalized = normalizeBoard(null)
+            boardName = normalized.name
             boardColumns = normalized.columns
             wrapColumns = normalized.wrapColumns
         }
         columnCount = boardColumns.length
         lastSerializedContent = serializeBoard()
+        clearCardSelection()
         debugLog("loadFromContent", "columns=", columnCount, "wrap=", wrapColumns)
         updatingFromModel = false
     }
@@ -122,6 +279,15 @@ Item {
         const col = boardColumns[columnIndex]
         if (!col) return
         col.title = String(title || "")
+        lastEditMs = Date.now()
+        scheduleEmitContent()
+    }
+
+    function updateBoardName(name) {
+        const next = String(name || "").trim()
+        const normalized = next.length > 0 ? next : "Kanban"
+        if (boardName === normalized) return
+        boardName = normalized
         lastEditMs = Date.now()
         scheduleEmitContent()
     }
@@ -205,9 +371,13 @@ Item {
     }
 
     function beginCardDrag(fromColumn, fromCard) {
+        if (!isCardSelected(fromColumn, fromCard)) {
+            selectCard(fromColumn, fromCard, false)
+        }
         dragFromColumn = fromColumn
         dragFromCard = fromCard
         dragHoverColumn = fromColumn
+        dragFromSelectedGroup = selectedCardCount() > 1 && isCardSelected(fromColumn, fromCard)
         cardDropCommitted = false
         debugLog("beginCardDrag", "fromColumn=", fromColumn, "fromCard=", fromCard)
     }
@@ -216,7 +386,12 @@ Item {
         if (cardDropCommitted) return
         if (dragFromColumn < 0 || dragFromCard < 0) return
         debugLog("commitCardDrop", "from=", dragFromColumn, dragFromCard, "to=", toColumn, toCard)
-        moveCard(dragFromColumn, dragFromCard, toColumn, toCard)
+        if (dragFromSelectedGroup) {
+            moveSelectedCards(toColumn, toCard)
+        } else {
+            moveCard(dragFromColumn, dragFromCard, toColumn, toCard)
+            clearCardSelection()
+        }
         cardDropCommitted = true
         dragHoverColumn = -1
         dragHoverGroup = -1
@@ -229,6 +404,7 @@ Item {
         dragFromCard = -1
         dragHoverColumn = -1
         dragHoverGroup = -1
+        dragFromSelectedGroup = false
         cardDropCommitted = false
         debugLog("endCardDrag")
     }
@@ -280,6 +456,15 @@ Item {
         return next
     }
 
+    function updateGroupHoverFromRootPoint(rootX, rootY, fallbackIndex) {
+        const next = columnIndexAtRootPoint(rootX, rootY, fallbackIndex)
+        if (next !== dragHoverGroup) {
+            dragHoverGroup = next
+            debugLog("groupHover resolved", "target=", next)
+        }
+        return next
+    }
+
     Component.onCompleted: loadFromContent()
     onContentChanged: loadFromContent()
 
@@ -309,22 +494,25 @@ Item {
             id: headerRow
             Layout.fillWidth: true
 
-            Text {
-                text: "Kanban"
-                color: ThemeManager.text
-                font.family: ThemeManager.fontFamily
-                font.pixelSize: ThemeManager.fontSizeSmall
+            TextField {
+                id: boardNameInput
+                text: root.boardName
+                placeholderText: "Kanban"
+                activeFocusOnTab: false
+                onTextEdited: root.updateBoardName(text)
             }
 
             Item { Layout.fillWidth: true }
 
             Button {
                 text: "+ Column"
+                activeFocusOnTab: false
                 onClicked: root.addColumn()
             }
 
             Button {
                 text: root.wrapColumns ? "Wrap" : "Horizontal"
+                activeFocusOnTab: false
                 onClicked: root.setWrapColumns(!root.wrapColumns)
             }
         }
@@ -362,6 +550,9 @@ Item {
                             required property int index
                             readonly property bool cardHover: root.dragFromCard >= 0 && root.dragHoverColumn === index
                             readonly property bool groupHover: root.dragFromGroup >= 0 && root.dragHoverGroup === index
+                            property var cardRepeaterRef: null
+                            property real dragStartX: 0
+                            property real dragStartY: 0
 
                             width: root.columnWidthEstimate
                             implicitHeight: columnBody.implicitHeight + ThemeManager.spacingMedium * 2
@@ -422,22 +613,42 @@ Item {
 
                                         DragHandler {
                                             id: groupDragHandler
-                                            target: null
+                                            target: columnPanel
                                             onActiveChanged: {
                                                 if (active) {
+                                                    columnPanel.dragStartX = columnPanel.x
+                                                    columnPanel.dragStartY = columnPanel.y
                                                     root.beginGroupDrag(columnPanel.index)
+                                                    const pressPosInRoot = parent.mapToItem(root,
+                                                        groupDragHandler.centroid.pressPosition.x,
+                                                        groupDragHandler.centroid.pressPosition.y)
+                                                    root.updateGroupHoverFromRootPoint(pressPosInRoot.x, pressPosInRoot.y, columnPanel.index)
                                                 } else {
-                                                    if (!root.groupDropCommitted && root.dragHoverGroup >= 0) {
-                                                        root.commitGroupDrop(root.dragHoverGroup)
+                                                    const releasePosInRoot = parent.mapToItem(root,
+                                                        groupDragHandler.centroid.position.x,
+                                                        groupDragHandler.centroid.position.y)
+                                                    const resolvedTarget = root.updateGroupHoverFromRootPoint(releasePosInRoot.x, releasePosInRoot.y, columnPanel.index)
+                                                    if (!root.groupDropCommitted && resolvedTarget >= 0) {
+                                                        root.commitGroupDrop(resolvedTarget)
                                                     }
+                                                    columnPanel.x = columnPanel.dragStartX
+                                                    columnPanel.y = columnPanel.dragStartY
                                                     root.endGroupDrag()
                                                 }
+                                            }
+                                            onTranslationChanged: {
+                                                if (!active) return
+                                                const movePosInRoot = parent.mapToItem(root,
+                                                    groupDragHandler.centroid.position.x,
+                                                    groupDragHandler.centroid.position.y)
+                                                root.updateGroupHoverFromRootPoint(movePosInRoot.x, movePosInRoot.y, columnPanel.index)
                                             }
                                         }
                                     }
 
                                     TextField {
                                         Layout.fillWidth: true
+                                        activeFocusOnTab: false
                                         text: ((root.boardColumns[columnPanel.index] && root.boardColumns[columnPanel.index].title) || "")
                                         placeholderText: "Column"
                                         onTextEdited: root.updateColumnTitle(index, text)
@@ -448,6 +659,7 @@ Item {
 
                                     Button {
                                         text: "+ Card"
+                                        activeFocusOnTab: false
                                         onClicked: root.addCard(index)
                                     }
 
@@ -501,6 +713,7 @@ Item {
                                         spacing: ThemeManager.spacingSmall
 
                                         Repeater {
+                                            Component.onCompleted: columnPanel.cardRepeaterRef = this
                                             model: ((root.boardColumns[columnPanel.index] && root.boardColumns[columnPanel.index].cards) || [])
 
                                             delegate: Rectangle {
@@ -508,15 +721,19 @@ Item {
                                                 required property int index
                                                 required property var modelData
                                                 readonly property int cardIndex: index
+                                                readonly property bool selected: root.isCardSelected(columnPanel.index, cardIndex)
                                                 property real dragStartX: 0
                                                 property real dragStartY: 0
+                                                function focusEditor() {
+                                                    cardEditor.forceActiveFocus()
+                                                }
 
                                                 width: cardsColumn.width
                                                 implicitHeight: cardEditor.implicitHeight + dragBar.height + ThemeManager.spacingSmall * 2
                                                 radius: ThemeManager.radiusSmall
                                                 color: ThemeManager.surface
-                                                border.width: 1
-                                                border.color: ThemeManager.border
+                                                border.width: selected ? 2 : 1
+                                                border.color: selected ? ThemeManager.accent : ThemeManager.border
                                                 z: cardDragHandler.active ? 100 : 0
                                                 opacity: cardDragHandler.active ? 0.92 : 1.0
 
@@ -525,6 +742,17 @@ Item {
                                                 Drag.hotSpot.x: width / 2
                                                 Drag.hotSpot.y: dragBar.height / 2
                                                 Drag.keys: ["kanban-card"]
+
+                                                TapHandler {
+                                                    acceptedButtons: Qt.LeftButton
+                                                    acceptedModifiers: Qt.ControlModifier | Qt.MetaModifier
+                                                    onTapped: function(eventPoint) {
+                                                        const additive = !!(eventPoint.modifiers & Qt.ControlModifier) ||
+                                                                         !!(eventPoint.modifiers & Qt.MetaModifier)
+                                                        root.selectCard(columnPanel.index, cardFrame.cardIndex, additive)
+                                                        root.preserveSelectionOnNextFocus = true
+                                                    }
+                                                }
 
                                                 Rectangle {
                                                     id: dragBar
@@ -589,6 +817,17 @@ Item {
                                                                 columnPanel.index)
                                                         }
                                                     }
+
+                                                    TapHandler {
+                                                        acceptedButtons: Qt.LeftButton
+                                                        onTapped: function(eventPoint) {
+                                                            const additive = !!(eventPoint.modifiers & Qt.ControlModifier) ||
+                                                                             !!(eventPoint.modifiers & Qt.MetaModifier)
+                                                            root.selectCard(columnPanel.index, cardFrame.cardIndex, additive)
+                                                            root.preserveSelectionOnNextFocus = additive
+                                                            cardEditor.forceActiveFocus()
+                                                        }
+                                                    }
                                                 }
 
                                                 TextEdit {
@@ -613,6 +852,11 @@ Item {
 
                                                     onActiveFocusChanged: {
                                                         if (activeFocus) {
+                                                            if (root.preserveSelectionOnNextFocus) {
+                                                                root.preserveSelectionOnNextFocus = false
+                                                            } else {
+                                                                root.selectCard(columnPanel.index, cardFrame.cardIndex, false)
+                                                            }
                                                             root.blockFocused()
                                                         }
                                                     }
@@ -627,6 +871,30 @@ Item {
                                                     }
 
                                                     Keys.onPressed: function(event) {
+                                                        const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
+                                                        if (ctrl && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+                                                            const direction = event.key === Qt.Key_Left ? -1 : 1
+                                                            event.accepted = true
+                                                            const next = root.moveCardToAdjacentColumn(columnPanel.index, cardFrame.cardIndex, direction)
+                                                            if (next.columnIndex >= 0 && next.cardIndex >= 0) {
+                                                                Qt.callLater(function() {
+                                                                    root.focusCard(next.columnIndex, next.cardIndex)
+                                                                })
+                                                            }
+                                                            return
+                                                        }
+                                                        if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.AltModifier)) {
+                                                            const reverse = !!(event.modifiers & Qt.ShiftModifier)
+                                                            const next = root.nextCardPosition(columnPanel.index, cardFrame.cardIndex, reverse)
+                                                            event.accepted = true
+                                                            if (next.columnIndex >= 0 && next.cardIndex >= 0) {
+                                                                Qt.callLater(function() {
+                                                                    root.selectCard(next.columnIndex, next.cardIndex, false)
+                                                                    root.focusCard(next.columnIndex, next.cardIndex)
+                                                                })
+                                                            }
+                                                            return
+                                                        }
                                                         if (event.key === Qt.Key_Backspace &&
                                                             text.length === 0 &&
                                                             (((root.boardColumns[columnPanel.index] && root.boardColumns[columnPanel.index].cards) || []).length === 1) &&
@@ -646,22 +914,6 @@ Item {
                 }
             }
 
-            TapHandler {
-                acceptedButtons: Qt.RightButton
-                onTapped: function(eventPoint) {
-                    boardMenu.x = eventPoint.position.x
-                    boardMenu.y = eventPoint.position.y
-                    boardMenu.open()
-                }
-            }
-        }
-    }
-
-    Menu {
-        id: boardMenu
-        MenuItem {
-            text: root.wrapColumns ? "Keep Adding Horizontally" : "Wrap Columns"
-            onTriggered: root.setWrapColumns(!root.wrapColumns)
         }
     }
 

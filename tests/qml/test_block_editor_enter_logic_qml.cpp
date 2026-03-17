@@ -125,3 +125,30 @@ TEST_CASE("QML: BlockEditorEnterLogic inserts next bulleted item", "[qml][blocke
     REQUIRE(root->property("initialContent").toString() == QStringLiteral("• "));
     REQUIRE(root->property("focusCursorPos").toInt() == 2);
 }
+
+TEST_CASE("QML: BlockEditorEnterLogic inserts below for kanban blocks", "[qml][blockeditor][logic]") {
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQml\n"
+        "import \"qrc:/qt/qml/zinc/qml/components/BlockEditorEnterLogic.js\" as Logic\n"
+        "QtObject {\n"
+        "  property var action: Logic.enterAction({ blockIndex: 3, cursorPos: 0, blockType: \"kanban\", content: \"{\\\"columns\\\":[]}\" })\n"
+        "  property string kind: action.kind\n"
+        "  property int insertIndex: action.insertIndex\n"
+        "  property string newBlockType: action.newBlockType\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorEnterLogicKanbanHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    REQUIRE(root->property("kind").toString() == QStringLiteral("insert"));
+    REQUIRE(root->property("insertIndex").toInt() == 4);
+    REQUIRE(root->property("newBlockType").toString() == QStringLiteral("paragraph"));
+}

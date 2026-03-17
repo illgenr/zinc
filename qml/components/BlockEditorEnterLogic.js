@@ -20,6 +20,16 @@ function enterAction(params) {
         return { kind: "convertBulletedToParagraph" }
     }
 
+    if (blockType === "kanban") {
+        return {
+            kind: "insert",
+            insertIndex: blockIndex + 1,
+            newBlockType: "paragraph",
+            initialContent: "",
+            focusCursorPos: 0,
+        }
+    }
+
     const insertAbove = cursorPos === 0 && content.length > 0
     const insertIndex = insertAbove ? blockIndex : (blockIndex + 1)
     const newBlockType = (blockType === "todo") ? "todo" : (blockType === "bulleted" ? "bulleted" : "paragraph")
