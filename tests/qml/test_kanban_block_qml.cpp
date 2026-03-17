@@ -81,6 +81,17 @@ std::unique_ptr<QObject> createKanbanBlock(QQmlEngine& engine) {
         "        selectCard(0, 1, true)\n"
         "        return moveCardToAdjacentColumn(0, 0, 1)\n"
         "    }\n"
+        "    function doMoveCardRightTwice() {\n"
+        "        setBoard([\n"
+        "            { title: \"Todo\", cards: [\"A\"] },\n"
+        "            { title: \"Doing\", cards: [] },\n"
+        "            { title: \"Done\", cards: [] }\n"
+        "        ])\n"
+        "        selectCard(0, 0, false)\n"
+        "        let next = moveCardToAdjacentColumn(0, 0, 1)\n"
+        "        next = moveCardToAdjacentColumn(next.columnIndex, next.cardIndex, 1)\n"
+        "        return [next.columnIndex, next.cardIndex]\n"
+        "    }\n"
         "}\n",
         QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/KanbanBlockHost.qml")));
 
@@ -292,4 +303,32 @@ TEST_CASE("QML: KanbanBlock moveCardToAdjacentColumn moves selected cards as a g
     REQUIRE(doneCards[0].toString() == QStringLiteral("C"));
     REQUIRE(doneCards[1].toString() == QStringLiteral("A"));
     REQUIRE(doneCards[2].toString() == QStringLiteral("B"));
+}
+
+TEST_CASE("QML: KanbanBlock moveCardToAdjacentColumn supports repeated right moves", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant pos;
+    const bool moved = QMetaObject::invokeMethod(
+        root.get(),
+        "doMoveCardRightTwice",
+        Q_RETURN_ARG(QVariant, pos));
+    REQUIRE(moved);
+    const auto p = pos.toList();
+    REQUIRE(p.size() == 2);
+    REQUIRE(p[0].toInt() == 2);
+    REQUIRE(p[1].toInt() == 0);
+
+    const auto obj = parseContent(root.get());
+    const auto cols = obj.value(QStringLiteral("columns")).toArray();
+    REQUIRE(cols.size() == 3);
+    REQUIRE(cols[0].toObject().value(QStringLiteral("cards")).toArray().size() == 0);
+    REQUIRE(cols[1].toObject().value(QStringLiteral("cards")).toArray().size() == 0);
+    const auto doneCards = cols[2].toObject().value(QStringLiteral("cards")).toArray();
+    REQUIRE(doneCards.size() == 1);
+    REQUIRE(doneCards[0].toString() == QStringLiteral("A"));
 }

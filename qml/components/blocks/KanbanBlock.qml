@@ -15,6 +15,22 @@ Item {
     signal backspaceOnEmpty()
     signal blockFocused()
 
+    Shortcut {
+        context: Qt.ApplicationShortcut
+        sequences: ["Ctrl+Left", "Meta+Left"]
+        onActivated: root.moveActiveCardByShortcut(-1)
+    }
+    Shortcut {
+        context: Qt.ApplicationShortcut
+        sequences: ["Ctrl+Right", "Meta+Right"]
+        onActivated: root.moveActiveCardByShortcut(1)
+    }
+    Shortcut {
+        context: Qt.ApplicationShortcut
+        sequences: ["Ctrl+Return", "Ctrl+Enter", "Meta+Return", "Meta+Enter"]
+        onActivated: root.addCardAtActiveColumn()
+    }
+
     property bool updatingFromModel: false
     property var boardColumns: []
     property int columnCount: 0
@@ -37,6 +53,17 @@ Item {
     property bool groupDropCommitted: false
     property var selectedCardKeys: ({})
     property bool preserveSelectionOnNextFocus: false
+    property int activeCardColumnIndex: -1
+    property int activeCardIndex: -1
+    property int pendingSlashCardColumn: -1
+    property int pendingSlashCardIndex: -1
+    property int pendingSlashReplaceStart: -1
+    property int pendingSlashReplaceEnd: -1
+    property bool pendingSlashDateIncludeTime: false
+    property int contextCardColumnIndex: -1
+    property int contextCardIndex: -1
+    property var cardHeadingLevels: ({})
+    property var cardTodoState: ({})
     property real columnWidthEstimate: Math.max(220,
                                                 Math.min(root.width - ThemeManager.spacingLarge,
                                                          (root.width - ThemeManager.spacingSmall * 6) /
@@ -53,6 +80,97 @@ Item {
 
     function cardKey(columnIndex, cardIndex) {
         return String(columnIndex) + ":" + String(cardIndex)
+    }
+
+    function focusInsideKanban() {
+        const w = root.window
+        if (!w || !w.activeFocusItem) return false
+        let p = w.activeFocusItem
+        while (p) {
+            if (p === root) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    function headingLevelForCard(columnIndex, cardIndex) {
+        const v = cardHeadingLevels[cardKey(columnIndex, cardIndex)]
+        return (v === undefined || v === null) ? 0 : v
+    }
+
+    function setHeadingLevelForCard(columnIndex, cardIndex, level) {
+        const key = cardKey(columnIndex, cardIndex)
+        const next = {}
+        const keys = Object.keys(cardHeadingLevels)
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            if (k !== key) next[k] = cardHeadingLevels[k]
+        }
+        if (level > 0) {
+            next[key] = level
+        }
+        cardHeadingLevels = next
+    }
+
+    function isTodoCard(columnIndex, cardIndex, text) {
+        const key = cardKey(columnIndex, cardIndex)
+        if (cardTodoState[key] && cardTodoState[key].todo === true) return true
+        const value = String(text || "")
+        return value.startsWith("☐ ") || value.startsWith("☑ ")
+    }
+
+    function isTodoCheckedCard(columnIndex, cardIndex, text) {
+        const key = cardKey(columnIndex, cardIndex)
+        if (cardTodoState[key] && cardTodoState[key].todo === true) return !!cardTodoState[key].checked
+        return String(text || "").startsWith("☑ ")
+    }
+
+    function setTodoCard(columnIndex, cardIndex, todo, checked) {
+        const key = cardKey(columnIndex, cardIndex)
+        const next = {}
+        const keys = Object.keys(cardTodoState)
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            if (k !== key) next[k] = cardTodoState[k]
+        }
+        if (todo) {
+            next[key] = { todo: true, checked: !!checked }
+        }
+        cardTodoState = next
+    }
+
+    function toggleTodoPrefix(columnIndex, cardIndex, checked) {
+        const cards = (boardColumns[columnIndex] && boardColumns[columnIndex].cards) || []
+        if (cardIndex < 0 || cardIndex >= cards.length) return
+        const current = String(cards[cardIndex] || "")
+        if (isTodoCard(columnIndex, cardIndex, current) && !current.startsWith("☐ ") && !current.startsWith("☑ ")) {
+            setTodoCard(columnIndex, cardIndex, true, checked)
+            return
+        }
+        let body = current
+        if (current.startsWith("☐ ") || current.startsWith("☑ ")) {
+            body = current.substring(2)
+        }
+        const next = (checked ? "☑ " : "☐ ") + body
+        updateCardText(columnIndex, cardIndex, next)
+    }
+
+    function removeCard(columnIndex, cardIndex) {
+        if (columnIndex < 0 || columnIndex >= boardColumns.length) return
+        const cards = (boardColumns[columnIndex] && boardColumns[columnIndex].cards) || []
+        if (cardIndex < 0 || cardIndex >= cards.length) return
+        const cols = cloneColumns(boardColumns)
+        cols[columnIndex].cards.splice(cardIndex, 1)
+        setBoard(cols)
+        if (cols[columnIndex].cards.length > 0) {
+            const nextIndex = Math.max(0, Math.min(cardIndex - 1, cols[columnIndex].cards.length - 1))
+            activeCardColumnIndex = columnIndex
+            activeCardIndex = nextIndex
+            focusCardDeferred(columnIndex, nextIndex, 10)
+        } else {
+            activeCardColumnIndex = -1
+            activeCardIndex = -1
+        }
     }
 
     function isCardSelected(columnIndex, cardIndex) {
@@ -140,6 +258,17 @@ Item {
         return true
     }
 
+    function focusCardDeferred(columnIndex, cardIndex, attemptsRemaining) {
+        const remaining = attemptsRemaining === undefined ? 8 : attemptsRemaining
+        if (focusCard(columnIndex, cardIndex)) return true
+        if (remaining <= 0) return false
+        const board = root
+        Qt.callLater(function() {
+            board.focusCardDeferred(columnIndex, cardIndex, remaining - 1)
+        })
+        return false
+    }
+
     function moveSelectedCards(toColumn, toCard) {
         if (toColumn < 0 || toColumn >= boardColumns.length) return
         const positions = selectedCardPositions()
@@ -197,6 +326,116 @@ Item {
         const nextCardIndex = Math.max(0, targetCards.length - 1)
         selectCard(targetColumn, nextCardIndex, false)
         return { columnIndex: targetColumn, cardIndex: nextCardIndex }
+    }
+
+    function resolveActiveCardPosition() {
+        const selected = selectedCardPositions()
+        if (selected.length > 0) return selected[0]
+        if (activeCardColumnIndex >= 0 && activeCardIndex >= 0) {
+            return { columnIndex: activeCardColumnIndex, cardIndex: activeCardIndex }
+        }
+        return { columnIndex: -1, cardIndex: -1 }
+    }
+
+    function moveActiveCardByShortcut(direction) {
+        const pos = resolveActiveCardPosition()
+        debugLog("shortcut move", "direction=", direction, "active=", activeCardColumnIndex, activeCardIndex, "resolved=", pos.columnIndex, pos.cardIndex)
+        if (pos.columnIndex < 0 || pos.cardIndex < 0) return
+        const next = moveCardToAdjacentColumn(pos.columnIndex, pos.cardIndex, direction)
+        debugLog("shortcut move result", "next=", next.columnIndex, next.cardIndex)
+        if (next.columnIndex >= 0 && next.cardIndex >= 0) {
+            activeCardColumnIndex = next.columnIndex
+            activeCardIndex = next.cardIndex
+            const board = root
+            Qt.callLater(function() {
+                board.focusCardDeferred(next.columnIndex, next.cardIndex, 10)
+            })
+        }
+    }
+
+    function addCardAtActiveColumn() {
+        const pos = resolveActiveCardPosition()
+        const columnIndex = pos.columnIndex >= 0 ? pos.columnIndex : 0
+        if (columnIndex < 0 || columnIndex >= boardColumns.length) return
+        const cards = ((boardColumns[columnIndex] && boardColumns[columnIndex].cards) || [])
+        const nextIndex = cards.length
+        debugLog("shortcut addCard", "column=", columnIndex, "nextIndex=", nextIndex)
+        addCard(columnIndex)
+        activeCardColumnIndex = columnIndex
+        activeCardIndex = nextIndex
+        const board = root
+        Qt.callLater(function() {
+            board.focusCardDeferred(columnIndex, nextIndex, 10)
+        })
+    }
+
+    function slashTokenAt(text, cursorPos) {
+        const s = text || ""
+        const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
+        const prefix = s.substring(0, pos)
+        const lastSpace = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\n"), prefix.lastIndexOf("\t"))
+        const tokenStart = lastSpace + 1
+        if (tokenStart < 0 || tokenStart >= prefix.length) return null
+        if (prefix[tokenStart] !== "/") return null
+        const filter = prefix.substring(tokenStart + 1)
+        return { start: tokenStart, end: pos, filter: filter }
+    }
+
+    function closeCardSlashMenu() {
+        pendingSlashCardColumn = -1
+        pendingSlashCardIndex = -1
+        pendingSlashReplaceStart = -1
+        pendingSlashReplaceEnd = -1
+        cardSlashMenu.close()
+    }
+
+    function replaceCardContentRange(columnIndex, cardIndex, start, end, replacement, cursorAfter) {
+        if (columnIndex < 0 || columnIndex >= boardColumns.length) return
+        const cards = (boardColumns[columnIndex] && boardColumns[columnIndex].cards) || []
+        if (cardIndex < 0 || cardIndex >= cards.length) return
+        const current = String(cards[cardIndex] || "")
+        const a = Math.max(0, Math.min(start, end))
+        const b = Math.max(0, Math.max(start, end))
+        const next = current.substring(0, a) + (replacement || "") + current.substring(b)
+        debugLog("slash replace", "column=", columnIndex, "card=", cardIndex, "start=", a, "end=", b, "replacement=", replacement)
+        const panel = columnRepeater.itemAt(columnIndex)
+        const card = panel && panel.cardRepeaterRef ? panel.cardRepeaterRef.itemAt(cardIndex) : null
+        const tc = card && card.cardEditorRef ? card.cardEditorRef : null
+        if (tc && ("text" in tc)) {
+            tc.text = next
+        }
+        updateCardText(columnIndex, cardIndex, next)
+        const nextCursor = cursorAfter === undefined ? (a + (replacement || "").length) : cursorAfter
+        const board = root
+        Qt.callLater(function() {
+            board.focusCardDeferred(columnIndex, cardIndex, 10)
+            const panelNow = board.columnRepeater.itemAt(columnIndex)
+            const cardNow = panelNow && panelNow.cardRepeaterRef ? panelNow.cardRepeaterRef.itemAt(cardIndex) : null
+            const tcNow = cardNow && cardNow.cardEditorRef ? cardNow.cardEditorRef : null
+            if (tcNow && ("cursorPosition" in tcNow)) {
+                tcNow.cursorPosition = Math.max(0, Math.min(nextCursor, (tcNow.text || "").length))
+            }
+        })
+    }
+
+    function slashReplacementFor(command) {
+        if (!command || !command.type) return ""
+        if (command.type === "kanban") return ""
+        if (command.type === "paragraph") return ""
+        if (command.type === "heading") return ""
+        if (command.type === "bulleted") return "• "
+        if (command.type === "todo") return ""
+        if (command.type === "date") return ""
+        if (command.type === "datetime") return ""
+        if (command.type === "now") return Qt.formatDateTime(new Date(), "yyyy-MM-dd hh:mm")
+        if (command.type === "image") return "Image "
+        if (command.type === "columns") return "Column "
+        if (command.type === "code") return "Code: "
+        if (command.type === "quote") return "Quote: "
+        if (command.type === "divider") return "────────"
+        if (command.type === "toggle") return "▸ "
+        if (command.type === "page") return ""
+        return ""
     }
 
     function debugLog() {
@@ -499,6 +738,18 @@ Item {
                 text: root.boardName
                 placeholderText: "Kanban"
                 activeFocusOnTab: false
+                color: ThemeManager.text
+                placeholderTextColor: ThemeManager.textMuted
+                font.family: ThemeManager.fontFamily
+                font.pixelSize: ThemeManager.fontSizeSmall
+                leftPadding: 0
+                rightPadding: 0
+                topPadding: 0
+                bottomPadding: 0
+                background: Rectangle {
+                    color: "transparent"
+                    border.width: 0
+                }
                 onTextEdited: root.updateBoardName(text)
             }
 
@@ -647,10 +898,20 @@ Item {
                                     }
 
                                     TextField {
+                                        id: columnTitleInput
                                         Layout.fillWidth: true
                                         activeFocusOnTab: false
+                                        hoverEnabled: true
                                         text: ((root.boardColumns[columnPanel.index] && root.boardColumns[columnPanel.index].title) || "")
                                         placeholderText: "Column"
+                                        color: ThemeManager.text
+                                        placeholderTextColor: ThemeManager.textMuted
+                                        background: Rectangle {
+                                            color: "transparent"
+                                            radius: ThemeManager.radiusSmall
+                                            border.width: (columnTitleInput.hovered && !columnTitleInput.activeFocus) ? 1 : 0
+                                            border.color: ThemeManager.border
+                                        }
                                         onTextEdited: root.updateColumnTitle(index, text)
                                         onActiveFocusChanged: {
                                             if (activeFocus) root.blockFocused()
@@ -699,14 +960,6 @@ Item {
                                         root.commitCardDrop(columnPanel.index, -1)
                                     }
 
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: ThemeManager.radiusSmall
-                                        color: "transparent"
-                                        border.width: columnPanel.cardHover ? 2 : 0
-                                        border.color: ThemeManager.accent
-                                    }
-
                                     Column {
                                         id: cardsColumn
                                         width: parent.width
@@ -722,8 +975,12 @@ Item {
                                                 required property var modelData
                                                 readonly property int cardIndex: index
                                                 readonly property bool selected: root.isCardSelected(columnPanel.index, cardIndex)
+                                                readonly property int headingLevel: root.headingLevelForCard(columnPanel.index, cardIndex)
+                                                readonly property bool todoMode: root.isTodoCard(columnPanel.index, cardIndex, cardEditor.text)
+                                                readonly property bool todoChecked: root.isTodoCheckedCard(columnPanel.index, cardIndex, cardEditor.text)
                                                 property real dragStartX: 0
                                                 property real dragStartY: 0
+                                                property var cardEditorRef: cardEditor
                                                 function focusEditor() {
                                                     cardEditor.forceActiveFocus()
                                                 }
@@ -751,6 +1008,20 @@ Item {
                                                                          !!(eventPoint.modifiers & Qt.MetaModifier)
                                                         root.selectCard(columnPanel.index, cardFrame.cardIndex, additive)
                                                         root.preserveSelectionOnNextFocus = true
+                                                        root.activeCardColumnIndex = columnPanel.index
+                                                        root.activeCardIndex = cardFrame.cardIndex
+                                                    }
+                                                }
+
+                                                TapHandler {
+                                                    acceptedButtons: Qt.RightButton
+                                                    onTapped: function(eventPoint) {
+                                                        root.contextCardColumnIndex = columnPanel.index
+                                                        root.contextCardIndex = cardFrame.cardIndex
+                                                        const p = cardFrame.mapToItem(root, eventPoint.position.x, eventPoint.position.y)
+                                                        cardMenu.x = p.x
+                                                        cardMenu.y = p.y
+                                                        cardMenu.open()
                                                     }
                                                 }
 
@@ -759,16 +1030,12 @@ Item {
                                                     anchors.left: parent.left
                                                     anchors.right: parent.right
                                                     anchors.top: parent.top
-                                                    height: 18
+                                                    anchors.leftMargin: 2
+                                                    anchors.rightMargin: 2
+                                                    anchors.topMargin: 2
+                                                    height: 14
                                                     radius: ThemeManager.radiusSmall
                                                     color: cardDragHandler.active ? ThemeManager.accentLight : ThemeManager.surfaceHover
-
-                                                    Text {
-                                                        anchors.centerIn: parent
-                                                        text: "drag"
-                                                        color: ThemeManager.textMuted
-                                                        font.pixelSize: ThemeManager.fontSizeSmall
-                                                    }
 
                                                     DragHandler {
                                                         id: cardDragHandler
@@ -825,6 +1092,36 @@ Item {
                                                                              !!(eventPoint.modifiers & Qt.MetaModifier)
                                                             root.selectCard(columnPanel.index, cardFrame.cardIndex, additive)
                                                             root.preserveSelectionOnNextFocus = additive
+                                                            root.activeCardColumnIndex = columnPanel.index
+                                                            root.activeCardIndex = cardFrame.cardIndex
+                                                            cardEditor.forceActiveFocus()
+                                                        }
+                                                    }
+                                                }
+
+                                                TextEdit {
+                                                    id: cardRendered
+                                                    anchors.left: todoToggle.visible ? todoToggle.right : parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: dragBar.bottom
+                                                    anchors.margins: ThemeManager.spacingSmall
+                                                    visible: !cardEditor.activeFocus && cardEditor.text.indexOf("](") >= 0
+                                                    textFormat: TextEdit.RichText
+                                                    text: Cmark.toHtml(cardEditor.text || "")
+                                                    color: ThemeManager.text
+                                                    wrapMode: TextEdit.Wrap
+                                                    readOnly: true
+                                                    selectByMouse: false
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        onClicked: function(mouse) {
+                                                            const link = cardRendered.linkAt(mouse.x, mouse.y)
+                                                            if (link && link.indexOf("zinc://page/") === 0 &&
+                                                                root.editor && ("navigateToPage" in root.editor)) {
+                                                                root.editor.navigateToPage(link.substring("zinc://page/".length))
+                                                                return
+                                                            }
                                                             cardEditor.forceActiveFocus()
                                                         }
                                                     }
@@ -832,7 +1129,7 @@ Item {
 
                                                 TextEdit {
                                                     id: cardEditor
-                                                    anchors.left: parent.left
+                                                    anchors.left: todoToggle.visible ? todoToggle.right : parent.left
                                                     anchors.right: parent.right
                                                     anchors.top: dragBar.bottom
                                                     anchors.margins: ThemeManager.spacingSmall
@@ -840,18 +1137,43 @@ Item {
                                                     text: cardFrame.modelData || ""
                                                     color: ThemeManager.text
                                                     font.family: ThemeManager.fontFamily
-                                                    font.pixelSize: ThemeManager.fontSizeNormal
+                                                    font.pixelSize: cardFrame.headingLevel === 1 ? ThemeManager.fontSizeH2 :
+                                                                    (cardFrame.headingLevel === 2 ? ThemeManager.fontSizeH3 : ThemeManager.fontSizeNormal)
+                                                    font.bold: cardFrame.headingLevel > 0
+                                                    font.strikeout: cardFrame.todoChecked
                                                     wrapMode: TextEdit.Wrap
                                                     selectByMouse: true
                                                     persistentSelection: true
+                                                    visible: !cardRendered.visible
 
                                                     onTextChanged: {
                                                         if (!activeFocus) return
                                                         root.updateCardText(columnPanel.index, cardFrame.cardIndex, text)
+                                                        const token = root.slashTokenAt(text, cursorPosition)
+                                                        const wantsSlash = token !== null && token.end >= token.start + 1
+                                                        if (wantsSlash) {
+                                                            root.debugLog("slash token", "column=", columnPanel.index, "card=", cardFrame.cardIndex, "filter=", token.filter)
+                                                            root.pendingSlashCardColumn = columnPanel.index
+                                                            root.pendingSlashCardIndex = cardFrame.cardIndex
+                                                            root.pendingSlashReplaceStart = token.start
+                                                            root.pendingSlashReplaceEnd = token.end
+                                                            cardSlashMenu.currentBlockIndex = 0
+                                                            cardSlashMenu.filterText = token.filter || ""
+                                                            const rect = cursorRectangle
+                                                            const p = cardEditor.mapToItem(root, rect.x, rect.y + rect.height)
+                                                            cardSlashMenu.desiredX = p.x
+                                                            cardSlashMenu.desiredY = p.y + ThemeManager.spacingSmall
+                                                            cardSlashMenu.open()
+                                                        } else if (root.pendingSlashCardColumn === columnPanel.index &&
+                                                                   root.pendingSlashCardIndex === cardFrame.cardIndex) {
+                                                            root.closeCardSlashMenu()
+                                                        }
                                                     }
 
                                                     onActiveFocusChanged: {
                                                         if (activeFocus) {
+                                                            root.activeCardColumnIndex = columnPanel.index
+                                                            root.activeCardIndex = cardFrame.cardIndex
                                                             if (root.preserveSelectionOnNextFocus) {
                                                                 root.preserveSelectionOnNextFocus = false
                                                             } else {
@@ -862,6 +1184,11 @@ Item {
                                                     }
 
                                                     Keys.onReturnPressed: function(event) {
+                                                        const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
+                                                        if (ctrl) {
+                                                            event.accepted = false
+                                                            return
+                                                        }
                                                         if (event.modifiers & Qt.ShiftModifier) {
                                                             event.accepted = false
                                                         } else {
@@ -872,14 +1199,22 @@ Item {
 
                                                     Keys.onPressed: function(event) {
                                                         const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
+                                                        if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                                                            event.accepted = true
+                                                            root.activeCardColumnIndex = columnPanel.index
+                                                            root.activeCardIndex = cardFrame.cardIndex
+                                                            root.addCardAtActiveColumn()
+                                                            return
+                                                        }
                                                         if (ctrl && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
                                                             const direction = event.key === Qt.Key_Left ? -1 : 1
                                                             event.accepted = true
                                                             const next = root.moveCardToAdjacentColumn(columnPanel.index, cardFrame.cardIndex, direction)
                                                             if (next.columnIndex >= 0 && next.cardIndex >= 0) {
-                                                                Qt.callLater(function() {
-                                                                    root.focusCard(next.columnIndex, next.cardIndex)
-                                                                })
+                                                                root.activeCardColumnIndex = next.columnIndex
+                                                                root.activeCardIndex = next.cardIndex
+                                                                root.debugLog("keys move", "from=", columnPanel.index, cardFrame.cardIndex, "to=", next.columnIndex, next.cardIndex)
+                                                                root.focusCardDeferred(next.columnIndex, next.cardIndex, 10)
                                                             }
                                                             return
                                                         }
@@ -888,20 +1223,70 @@ Item {
                                                             const next = root.nextCardPosition(columnPanel.index, cardFrame.cardIndex, reverse)
                                                             event.accepted = true
                                                             if (next.columnIndex >= 0 && next.cardIndex >= 0) {
+                                                                const board = root
                                                                 Qt.callLater(function() {
-                                                                    root.selectCard(next.columnIndex, next.cardIndex, false)
-                                                                    root.focusCard(next.columnIndex, next.cardIndex)
+                                                                    board.selectCard(next.columnIndex, next.cardIndex, false)
+                                                                    board.focusCard(next.columnIndex, next.cardIndex)
                                                                 })
                                                             }
                                                             return
                                                         }
                                                         if (event.key === Qt.Key_Backspace &&
-                                                            text.length === 0 &&
-                                                            (((root.boardColumns[columnPanel.index] && root.boardColumns[columnPanel.index].cards) || []).length === 1) &&
-                                                            root.boardColumns.length === 1) {
+                                                            text.length === 0) {
                                                             event.accepted = true
-                                                            root.backspaceOnEmpty()
+                                                            root.removeCard(columnPanel.index, cardFrame.cardIndex)
                                                         }
+                                                    }
+
+                                                    Keys.onShortcutOverride: function(event) {
+                                                        const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
+                                                        if (ctrl && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+                                                            event.accepted = true
+                                                            const direction = event.key === Qt.Key_Left ? -1 : 1
+                                                            root.debugLog("shortcut override move", "from=", columnPanel.index, cardFrame.cardIndex, "dir=", direction)
+                                                            const next = root.moveCardToAdjacentColumn(columnPanel.index, cardFrame.cardIndex, direction)
+                                                            if (next.columnIndex >= 0 && next.cardIndex >= 0) {
+                                                                root.activeCardColumnIndex = next.columnIndex
+                                                                root.activeCardIndex = next.cardIndex
+                                                                root.focusCardDeferred(next.columnIndex, next.cardIndex, 10)
+                                                            }
+                                                        }
+                                                        if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                                                            event.accepted = true
+                                                            root.activeCardColumnIndex = columnPanel.index
+                                                            root.activeCardIndex = cardFrame.cardIndex
+                                                            root.addCardAtActiveColumn()
+                                                        }
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    id: todoToggle
+                                                    visible: cardFrame.todoMode
+                                                    width: 18
+                                                    height: 18
+                                                    anchors.left: parent.left
+                                                    anchors.top: dragBar.bottom
+                                                    anchors.leftMargin: ThemeManager.spacingSmall
+                                                    anchors.topMargin: ThemeManager.spacingSmall
+                                                    radius: ThemeManager.radiusSmall
+                                                    color: cardFrame.todoChecked ? ThemeManager.accent : "transparent"
+                                                    border.width: cardFrame.todoChecked ? 0 : 2
+                                                    border.color: ThemeManager.border
+
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: "✓"
+                                                        color: "white"
+                                                        font.pixelSize: 12
+                                                        font.bold: true
+                                                        visible: cardFrame.todoChecked
+                                                    }
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: root.toggleTodoPrefix(columnPanel.index, cardFrame.cardIndex, !cardFrame.todoChecked)
                                                     }
                                                 }
                                             }
@@ -914,6 +1299,130 @@ Item {
                 }
             }
 
+        }
+    }
+
+    SlashMenu {
+        id: cardSlashMenu
+        property bool filteredKanban: false
+        onOpened: {
+            if (!filteredKanban && commands && commands.length > 0) {
+                commands = commands.filter(function(cmd) { return cmd.type !== "kanban" })
+                updateFilteredCommands()
+                filteredKanban = true
+            }
+        }
+        onCommandSelected: function(command) {
+            root.debugLog("slash command selected", command ? command.type : "none",
+                          "pending=", root.pendingSlashCardColumn, root.pendingSlashCardIndex,
+                          root.pendingSlashReplaceStart, root.pendingSlashReplaceEnd)
+            if (!command || command.type === "kanban") {
+                root.closeCardSlashMenu()
+                return
+            }
+            if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0 ||
+                root.pendingSlashReplaceStart < 0 || root.pendingSlashReplaceEnd < 0) {
+                root.closeCardSlashMenu()
+                return
+            }
+            if (command.type === "heading") {
+                root.setHeadingLevelForCard(root.pendingSlashCardColumn, root.pendingSlashCardIndex, command.level || 1)
+                root.replaceCardContentRange(
+                    root.pendingSlashCardColumn,
+                    root.pendingSlashCardIndex,
+                    root.pendingSlashReplaceStart,
+                    root.pendingSlashReplaceEnd,
+                    "")
+                root.closeCardSlashMenu()
+                return
+            }
+            if (command.type === "paragraph") {
+                root.setHeadingLevelForCard(root.pendingSlashCardColumn, root.pendingSlashCardIndex, 0)
+            }
+            if (command.type === "todo") {
+                root.setTodoCard(root.pendingSlashCardColumn, root.pendingSlashCardIndex, true, false)
+                root.replaceCardContentRange(
+                    root.pendingSlashCardColumn,
+                    root.pendingSlashCardIndex,
+                    root.pendingSlashReplaceStart,
+                    root.pendingSlashReplaceEnd,
+                    "")
+                root.closeCardSlashMenu()
+                return
+            }
+            if (command.type === "date" || command.type === "datetime") {
+                root.debugLog("slash date picker open", "includeTime=", command.type === "datetime")
+                root.pendingSlashDateIncludeTime = command.type === "datetime"
+                cardDatePicker.selectedDate = new Date()
+                cardDatePicker.includeTime = root.pendingSlashDateIncludeTime
+                cardDatePicker.open()
+                cardSlashMenu.close()
+                return
+            }
+            if (command.type === "page") {
+                root.debugLog("slash page picker open")
+                const available = (root.editor && ("availablePages" in root.editor)) ? (root.editor.availablePages || []) : []
+                cardPagePicker.availablePages = available
+                cardPagePicker.queryText = ""
+                cardPagePicker.openAt(cardSlashMenu.desiredX, cardSlashMenu.desiredY, "")
+                cardSlashMenu.close()
+                return
+            }
+            const replacement = root.slashReplacementFor(command)
+            root.replaceCardContentRange(
+                root.pendingSlashCardColumn,
+                root.pendingSlashCardIndex,
+                root.pendingSlashReplaceStart,
+                root.pendingSlashReplaceEnd,
+                replacement)
+            root.closeCardSlashMenu()
+        }
+    }
+
+    InlinePagePickerPopup {
+        id: cardPagePicker
+        parent: root
+        z: 20000
+        availablePages: (root.editor && ("availablePages" in root.editor)) ? (root.editor.availablePages || []) : []
+        parentPageId: (root.editor && ("pageId" in root.editor)) ? (root.editor.pageId || "") : ""
+        onPageSelected: function(pageId, pageTitle) {
+            if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0) return
+            const replacement = "[" + (pageTitle || "Untitled") + "](zinc://page/" + (pageId || "") + ")"
+            root.replaceCardContentRange(
+                root.pendingSlashCardColumn,
+                root.pendingSlashCardIndex,
+                root.pendingSlashReplaceStart,
+                root.pendingSlashReplaceEnd,
+                replacement)
+            root.closeCardSlashMenu()
+        }
+    }
+
+    DatePickerPopup {
+        id: cardDatePicker
+        parent: root
+        onAccepted: function(selectedDate) {
+            if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0) return
+            const replacement = root.pendingSlashDateIncludeTime
+                ? Qt.formatDateTime(selectedDate, "yyyy-MM-dd hh:mm")
+                : Qt.formatDate(selectedDate, "yyyy-MM-dd")
+            root.replaceCardContentRange(
+                root.pendingSlashCardColumn,
+                root.pendingSlashCardIndex,
+                root.pendingSlashReplaceStart,
+                root.pendingSlashReplaceEnd,
+                replacement)
+            root.closeCardSlashMenu()
+        }
+        onCanceled: root.closeCardSlashMenu()
+    }
+
+    Menu {
+        id: cardMenu
+        MenuItem {
+            text: "Delete Card"
+            enabled: root.contextCardColumnIndex >= 0 && root.contextCardIndex >= 0
+            onTriggered: root.removeCard(root.contextCardColumnIndex, root.contextCardIndex)
         }
     }
 
