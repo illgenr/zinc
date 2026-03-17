@@ -43,6 +43,7 @@ std::unique_ptr<QObject> createKanbanBlock(QQmlEngine& engine) {
         "    objectName: \"kanbanBlockRoot\"\n"
         "    width: 900\n"
         "    height: 420\n"
+        "    blockIndex: 4\n"
         "    content: '{\"columns\":[{\"title\":\"Todo\",\"cards\":[\"A\",\"B\"]},{\"title\":\"Done\",\"cards\":[\"C\"]}],\"wrapColumns\":true}'\n"
         "    onContentEdited: (newContent) => content = newContent\n"
         "    function doMoveCard() { moveCard(0, 0, 1, -1) }\n"
@@ -91,6 +92,59 @@ std::unique_ptr<QObject> createKanbanBlock(QQmlEngine& engine) {
         "        let next = moveCardToAdjacentColumn(0, 0, 1)\n"
         "        next = moveCardToAdjacentColumn(next.columnIndex, next.cardIndex, 1)\n"
         "        return [next.columnIndex, next.cardIndex]\n"
+        "    }\n"
+        "    function doInsertTodoLineInFirstCard() {\n"
+        "        setTodoCard(0, 0, true, false)\n"
+        "        updateCardText(0, 0, \"☐ A\")\n"
+        "        insertTodoLineInCard(0, 0, 3)\n"
+        "        emitContent()\n"
+        "        return (boardColumns[0] && boardColumns[0].cards && boardColumns[0].cards.length > 0)\n"
+        "            ? boardColumns[0].cards[0]\n"
+        "            : \"\"\n"
+        "    }\n"
+        "    function doRenderSinglePageLinkHtml() {\n"
+        "        return cardRenderHtml(\"[Page](zinc://page/abc)\")\n"
+        "    }\n"
+        "    function doFindLinkRange() {\n"
+        "        return findMarkdownLinkRangeAt(\"Go [Page](zinc://page/abc) now\", 10)\n"
+        "    }\n"
+        "    function doFocusEntryFromTop() {\n"
+        "        setBoard([\n"
+        "            { title: \"A\", cards: [] },\n"
+        "            { title: \"B\", cards: [\"B1\"] },\n"
+        "            { title: \"C\", cards: [\"C1\", \"C2\"] }\n"
+        "        ])\n"
+        "        focusEntry(false)\n"
+        "        return [activeCardColumnIndex, activeCardIndex]\n"
+        "    }\n"
+        "    function doFocusEntryFromBottom() {\n"
+        "        setBoard([\n"
+        "            { title: \"A\", cards: [] },\n"
+        "            { title: \"B\", cards: [\"B1\"] },\n"
+        "            { title: \"C\", cards: [\"C1\", \"C2\"] }\n"
+        "        ])\n"
+        "        focusEntry(true)\n"
+        "        return [activeCardColumnIndex, activeCardIndex]\n"
+        "    }\n"
+        "    function doLiveReorderAcrossColumns() {\n"
+        "        beginCardDrag(0, 0)\n"
+        "        maybeLiveReorderCard(1, 0)\n"
+        "        endCardDrag()\n"
+        "    }\n"
+        "    function doRequestInsertAboveFromTitleStart() {\n"
+        "        var requested = -1\n"
+        "        editor = ({ insertParagraphAboveBlock: function(idx) { requested = idx } })\n"
+        "        const handled = requestInsertParagraphAboveFromTitle(0)\n"
+        "        return [handled ? 1 : 0, requested]\n"
+        "    }\n"
+        "    function doHorizontalCardPositionRight() {\n"
+        "        setBoard([\n"
+        "            { title: \"Todo\", cards: [\"A\", \"B\"] },\n"
+        "            { title: \"Doing\", cards: [\"C\"] },\n"
+        "            { title: \"Done\", cards: [] }\n"
+        "        ])\n"
+        "        const p = horizontalCardPosition(0, 1, 1)\n"
+        "        return [p.columnIndex, p.cardIndex]\n"
         "    }\n"
         "}\n",
         QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/KanbanBlockHost.qml")));
@@ -331,4 +385,156 @@ TEST_CASE("QML: KanbanBlock moveCardToAdjacentColumn supports repeated right mov
     const auto doneCards = cols[2].toObject().value(QStringLiteral("cards")).toArray();
     REQUIRE(doneCards.size() == 1);
     REQUIRE(doneCards[0].toString() == QStringLiteral("A"));
+}
+
+TEST_CASE("QML: KanbanBlock Shift+Enter todo inserts unchecked line in same card", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant cardText;
+    const bool inserted = QMetaObject::invokeMethod(
+        root.get(),
+        "doInsertTodoLineInFirstCard",
+        Q_RETURN_ARG(QVariant, cardText));
+    REQUIRE(inserted);
+    REQUIRE(cardText.toString().contains(QStringLiteral("\n☐ ")));
+
+    const auto obj = parseContent(root.get());
+    const auto cols = obj.value(QStringLiteral("columns")).toArray();
+    REQUIRE(cols.size() == 2);
+    const auto todoCards = cols[0].toObject().value(QStringLiteral("cards")).toArray();
+    REQUIRE(todoCards.size() == 2);
+    REQUIRE(todoCards[0].toString().contains(QStringLiteral("\n☐ ")));
+    REQUIRE(todoCards[1].toString() == QStringLiteral("B"));
+}
+
+TEST_CASE("QML: KanbanBlock rendered single page link HTML strips paragraph wrapper", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant htmlOut;
+    const bool invoked = QMetaObject::invokeMethod(
+        root.get(),
+        "doRenderSinglePageLinkHtml",
+        Q_RETURN_ARG(QVariant, htmlOut));
+    REQUIRE(invoked);
+    const auto html = htmlOut.toString();
+    REQUIRE(html.contains(QStringLiteral("zinc://page/abc")));
+    REQUIRE_FALSE(html.contains(QStringLiteral("<p>")));
+    REQUIRE_FALSE(html.contains(QStringLiteral("</p>")));
+}
+
+TEST_CASE("QML: KanbanBlock link range detection targets markdown link under cursor", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant rangeOut;
+    const bool invoked = QMetaObject::invokeMethod(
+        root.get(),
+        "doFindLinkRange",
+        Q_RETURN_ARG(QVariant, rangeOut));
+    REQUIRE(invoked);
+
+    const auto range = rangeOut.toMap();
+    REQUIRE(range.value(QStringLiteral("start")).toInt() == 3);
+    REQUIRE(range.value(QStringLiteral("end")).toInt() == 26);
+}
+
+TEST_CASE("QML: KanbanBlock focusEntry selects first or last card by direction", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant topPos;
+    const bool topInvoked = QMetaObject::invokeMethod(
+        root.get(),
+        "doFocusEntryFromTop",
+        Q_RETURN_ARG(QVariant, topPos));
+    REQUIRE(topInvoked);
+    const auto top = topPos.toList();
+    REQUIRE(top.size() == 2);
+    REQUIRE(top[0].toInt() == 1);
+    REQUIRE(top[1].toInt() == 0);
+
+    QVariant bottomPos;
+    const bool bottomInvoked = QMetaObject::invokeMethod(
+        root.get(),
+        "doFocusEntryFromBottom",
+        Q_RETURN_ARG(QVariant, bottomPos));
+    REQUIRE(bottomInvoked);
+    const auto bottom = bottomPos.toList();
+    REQUIRE(bottom.size() == 2);
+    REQUIRE(bottom[0].toInt() == 2);
+    REQUIRE(bottom[1].toInt() == 1);
+}
+
+TEST_CASE("QML: KanbanBlock live reorder updates across columns", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    const bool moved = QMetaObject::invokeMethod(root.get(), "doLiveReorderAcrossColumns");
+    REQUIRE(moved);
+
+    const auto obj = parseContent(root.get());
+    const auto cols = obj.value(QStringLiteral("columns")).toArray();
+    REQUIRE(cols.size() == 2);
+    const auto todoCards = cols[0].toObject().value(QStringLiteral("cards")).toArray();
+    const auto doneCards = cols[1].toObject().value(QStringLiteral("cards")).toArray();
+    REQUIRE(todoCards.size() == 1);
+    REQUIRE(todoCards[0].toString() == QStringLiteral("B"));
+    REQUIRE(doneCards.size() == 2);
+    REQUIRE(doneCards[0].toString() == QStringLiteral("A"));
+    REQUIRE(doneCards[1].toString() == QStringLiteral("C"));
+}
+
+TEST_CASE("QML: KanbanBlock title-start Enter requests paragraph insertion above", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant res;
+    const bool invoked = QMetaObject::invokeMethod(
+        root.get(),
+        "doRequestInsertAboveFromTitleStart",
+        Q_RETURN_ARG(QVariant, res));
+    REQUIRE(invoked);
+    const auto out = res.toList();
+    REQUIRE(out.size() == 2);
+    REQUIRE(out[0].toInt() == 1);
+    REQUIRE(out[1].toInt() == 4);
+}
+
+TEST_CASE("QML: KanbanBlock horizontalCardPosition finds nearest card in adjacent columns", "[qml][kanban]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createKanbanBlock(engine);
+    REQUIRE(root);
+
+    QVariant pos;
+    const bool invoked = QMetaObject::invokeMethod(
+        root.get(),
+        "doHorizontalCardPositionRight",
+        Q_RETURN_ARG(QVariant, pos));
+    REQUIRE(invoked);
+    const auto p = pos.toList();
+    REQUIRE(p.size() == 2);
+    REQUIRE(p[0].toInt() == 1);
+    REQUIRE(p[1].toInt() == 0);
 }

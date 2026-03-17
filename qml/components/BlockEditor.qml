@@ -815,6 +815,31 @@ FocusScope {
             focusTimer.start()
         })
     }
+
+    function insertParagraphAboveBlock(blockIndex) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return
+        const row = blockModel.get(blockIndex)
+        const newBlock = {
+            blockId: generateUuid(),
+            blockType: "paragraph",
+            content: "",
+            depth: row ? (row.depth || 0) : 0,
+            checked: false,
+            collapsed: false,
+            language: "",
+            headingLevel: 0
+        }
+
+        const insertIndex = blockIndex
+        Qt.callLater(() => {
+            blockModel.insert(insertIndex, newBlock)
+            scheduleAutosave()
+            focusTimer.targetIndex = insertIndex
+            focusTimer.targetCursorPos = 0
+            focusTimer.attemptsRemaining = 10
+            focusTimer.start()
+        })
+    }
     
     function loadPage(id) {
         if (root.debugSearchUi) {
@@ -2303,6 +2328,12 @@ FocusScope {
         if (idx < 0 || idx >= blockRepeater.count) return
         const item = blockRepeater.itemAt(idx)
         if (!item) return
+        if (item.blockType === "kanban" &&
+            item.blockControl &&
+            ("focusEntry" in item.blockControl)) {
+            item.blockControl.focusEntry(cursorPos < 0)
+            return
+        }
         const target = item.textControl ? item.textControl : item
         target.forceActiveFocus()
         if ("cursorPosition" in target) {
@@ -2340,6 +2371,9 @@ FocusScope {
         if (key === Qt.Key_Up && idx > 0 && atTopLine) {
             const targetIndex = idx - 1
             const targetItem = blockRepeater.itemAt(targetIndex)
+            if (targetItem && targetItem.blockType === "kanban") {
+                return { handled: true, targetIndex: targetIndex, targetPos: -1 }
+            }
             const ttc = targetItem && targetItem.textControl ? targetItem.textControl : null
             if (!ttc || !("positionAt" in ttc) || !("mapFromItem" in ttc)) {
                 return { handled: true, targetIndex: targetIndex, targetPos: -1 }
@@ -2352,6 +2386,9 @@ FocusScope {
         if (key === Qt.Key_Down && idx < (count - 1) && atBottomLine) {
             const targetIndex = idx + 1
             const targetItem = blockRepeater.itemAt(targetIndex)
+            if (targetItem && targetItem.blockType === "kanban") {
+                return { handled: true, targetIndex: targetIndex, targetPos: 0 }
+            }
             const ttc = targetItem && targetItem.textControl ? targetItem.textControl : null
             if (!ttc || !("positionAt" in ttc) || !("mapFromItem" in ttc)) {
                 return { handled: true, targetIndex: targetIndex, targetPos: 0 }

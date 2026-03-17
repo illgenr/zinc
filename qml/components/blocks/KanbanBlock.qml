@@ -45,8 +45,11 @@ Item {
     property int dragFromColumn: -1
     property int dragFromCard: -1
     property int dragHoverColumn: -1
+    property int dragHoverCard: -1
     property bool cardDropCommitted: false
     property bool dragFromSelectedGroup: false
+    property int liveDragCardColumn: -1
+    property int liveDragCardIndex: -1
 
     property int dragFromGroup: -1
     property int dragHoverGroup: -1
@@ -68,6 +71,7 @@ Item {
                                                 Math.min(root.width - ThemeManager.spacingLarge,
                                                          (root.width - ThemeManager.spacingSmall * 6) /
                                                          Math.max(1, Math.min(root.boardColumns.length, 3))))
+    property double lastLiveReorderMs: 0
 
     function cloneColumns(cols) {
         return (cols || []).map(function(col) {
@@ -116,7 +120,7 @@ Item {
         const key = cardKey(columnIndex, cardIndex)
         if (cardTodoState[key] && cardTodoState[key].todo === true) return true
         const value = String(text || "")
-        return value.startsWith("☐ ") || value.startsWith("☑ ")
+        return /(^|\n)(☐ |☑ |- \[[ xX]\] )/.test(value)
     }
 
     function isTodoCheckedCard(columnIndex, cardIndex, text) {
@@ -249,6 +253,19 @@ Item {
         return flat[(current + 1) % flat.length]
     }
 
+    function horizontalCardPosition(columnIndex, cardIndex, direction) {
+        let targetColumn = columnIndex + direction
+        while (targetColumn >= 0 && targetColumn < boardColumns.length) {
+            const cards = (boardColumns[targetColumn] && boardColumns[targetColumn].cards) || []
+            if (cards.length > 0) {
+                const targetIndex = Math.max(0, Math.min(cardIndex, cards.length - 1))
+                return { columnIndex: targetColumn, cardIndex: targetIndex }
+            }
+            targetColumn += direction
+        }
+        return { columnIndex: -1, cardIndex: -1 }
+    }
+
     function focusCard(columnIndex, cardIndex) {
         const panel = columnRepeater.itemAt(columnIndex)
         if (!panel || !panel.cardRepeaterRef) return false
@@ -266,6 +283,146 @@ Item {
         Qt.callLater(function() {
             board.focusCardDeferred(columnIndex, cardIndex, remaining - 1)
         })
+        return false
+    }
+
+    function firstCardPosition() {
+        for (let c = 0; c < boardColumns.length; c++) {
+            const cards = (boardColumns[c] && boardColumns[c].cards) || []
+            if (cards.length > 0) return { columnIndex: c, cardIndex: 0 }
+        }
+        return { columnIndex: -1, cardIndex: -1 }
+    }
+
+    function lastCardPosition() {
+        for (let c = boardColumns.length - 1; c >= 0; c--) {
+            const cards = (boardColumns[c] && boardColumns[c].cards) || []
+            if (cards.length > 0) return { columnIndex: c, cardIndex: cards.length - 1 }
+        }
+        return { columnIndex: -1, cardIndex: -1 }
+    }
+
+    function focusEntry(fromBottom) {
+        const pos = fromBottom ? lastCardPosition() : firstCardPosition()
+        if (pos.columnIndex < 0 || pos.cardIndex < 0) {
+            keyCatcher.forceActiveFocus()
+            return
+        }
+        selectCard(pos.columnIndex, pos.cardIndex, false)
+        activeCardColumnIndex = pos.columnIndex
+        activeCardIndex = pos.cardIndex
+        focusCardDeferred(pos.columnIndex, pos.cardIndex, 10)
+    }
+
+    function cardEditorAt(columnIndex, cardIndex) {
+        const panel = columnRepeater.itemAt(columnIndex)
+        const card = panel && panel.cardRepeaterRef ? panel.cardRepeaterRef.itemAt(cardIndex) : null
+        return card && card.cardEditorRef ? card.cardEditorRef : null
+    }
+
+    function findMarkdownLinkRangeAt(text, cursorPos) {
+        const source = String(text || "")
+        const pos = Math.max(0, Math.min(cursorPos === undefined ? 0 : cursorPos, source.length))
+        const re = /\[([^\]]+)\]\(([^)\s]+)\)/g
+        let match = re.exec(source)
+        while (match) {
+            const start = match.index
+            const end = start + match[0].length
+            if (pos >= start && pos <= end) {
+                return { start: start, end: end, href: match[2] || "" }
+            }
+            match = re.exec(source)
+        }
+        return null
+    }
+
+    function findMarkdownLinkRangeByHref(text, href) {
+        const source = String(text || "")
+        const targetHref = String(href || "")
+        if (targetHref.length === 0) return null
+        const re = /\[([^\]]+)\]\(([^)\s]+)\)/g
+        let match = re.exec(source)
+        while (match) {
+            if ((match[2] || "") === targetHref) {
+                const start = match.index
+                return { start: start, end: start + match[0].length, href: targetHref }
+            }
+            match = re.exec(source)
+        }
+        return null
+    }
+
+    function editLinkInCard(columnIndex, cardIndex, cursorPos, preferredHref) {
+        const editor = cardEditorAt(columnIndex, cardIndex)
+        if (!editor || !("text" in editor)) return false
+        const source = String(editor.text || "")
+        let range = null
+        if (preferredHref !== undefined && preferredHref !== null && String(preferredHref).length > 0) {
+            range = findMarkdownLinkRangeByHref(source, String(preferredHref))
+        }
+        if (!range) {
+            range = findMarkdownLinkRangeAt(source, cursorPos)
+        }
+        if (!range) return false
+        editor.forceActiveFocus()
+        editor.select(range.start, range.end)
+        editor.cursorPosition = range.end
+        return true
+    }
+
+    function openCardContextMenu(columnIndex, cardIndex, rootX, rootY) {
+        contextCardColumnIndex = columnIndex
+        contextCardIndex = cardIndex
+        cardMenu.x = rootX
+        cardMenu.y = rootY
+        cardMenu.open()
+    }
+
+    function cardRenderHtml(text) {
+        const html = Cmark.toHtml(text || "")
+        const singleParagraph = /^<p>([\s\S]*)<\/p>\s*$/.exec(html)
+        if (singleParagraph && singleParagraph.length > 1) {
+            return singleParagraph[1]
+        }
+        return html
+    }
+
+    function isExternalHttpLink(link) {
+        const href = String(link || "")
+        return href.indexOf("http://") === 0 || href.indexOf("https://") === 0
+    }
+
+    function insertTodoLineInCard(columnIndex, cardIndex, cursorPos) {
+        if (columnIndex < 0 || columnIndex >= boardColumns.length) return
+        const cards = (boardColumns[columnIndex] && boardColumns[columnIndex].cards) || []
+        if (cardIndex < 0 || cardIndex >= cards.length) return
+        const current = String(cards[cardIndex] || "")
+        const pos = Math.max(0, Math.min(cursorPos === undefined ? current.length : cursorPos, current.length))
+        const insert = "\n☐ "
+        const next = current.substring(0, pos) + insert + current.substring(pos)
+        updateCardText(columnIndex, cardIndex, next)
+        setTodoCard(columnIndex, cardIndex, true, false)
+        activeCardColumnIndex = columnIndex
+        activeCardIndex = cardIndex
+        focusCardDeferred(columnIndex, cardIndex, 10)
+        const nextCursor = pos + insert.length
+        Qt.callLater(function() {
+            const editor = cardEditorAt(columnIndex, cardIndex)
+            if (!editor || !("cursorPosition" in editor)) return
+            editor.cursorPosition = Math.max(0, Math.min(nextCursor, (editor.text || "").length))
+        })
+    }
+
+    function requestInsertParagraphAboveFromTitle(cursorPos) {
+        if (cursorPos !== 0) return false
+        if (root.editor && ("insertParagraphAboveBlock" in root.editor)) {
+            root.editor.insertParagraphAboveBlock(root.blockIndex)
+            return true
+        }
+        if (root.editor && ("handleEnterPressedAt" in root.editor)) {
+            root.editor.handleEnterPressedAt(root.blockIndex)
+            return true
+        }
         return false
     }
 
@@ -389,7 +546,7 @@ Item {
         cardSlashMenu.close()
     }
 
-    function replaceCardContentRange(columnIndex, cardIndex, start, end, replacement, cursorAfter) {
+    function replaceCardContentRange(columnIndex, cardIndex, start, end, replacement, cursorAfter, keepFocus) {
         if (columnIndex < 0 || columnIndex >= boardColumns.length) return
         const cards = (boardColumns[columnIndex] && boardColumns[columnIndex].cards) || []
         if (cardIndex < 0 || cardIndex >= cards.length) return
@@ -408,6 +565,10 @@ Item {
         const nextCursor = cursorAfter === undefined ? (a + (replacement || "").length) : cursorAfter
         const board = root
         Qt.callLater(function() {
+            if (keepFocus === false) {
+                keyCatcher.forceActiveFocus()
+                return
+            }
             board.focusCardDeferred(columnIndex, cardIndex, 10)
             const panelNow = board.columnRepeater.itemAt(columnIndex)
             const cardNow = panelNow && panelNow.cardRepeaterRef ? panelNow.cardRepeaterRef.itemAt(cardIndex) : null
@@ -616,7 +777,10 @@ Item {
         dragFromColumn = fromColumn
         dragFromCard = fromCard
         dragHoverColumn = fromColumn
+        dragHoverCard = fromCard
         dragFromSelectedGroup = selectedCardCount() > 1 && isCardSelected(fromColumn, fromCard)
+        liveDragCardColumn = fromColumn
+        liveDragCardIndex = fromCard
         cardDropCommitted = false
         debugLog("beginCardDrag", "fromColumn=", fromColumn, "fromCard=", fromCard)
     }
@@ -633,17 +797,24 @@ Item {
         }
         cardDropCommitted = true
         dragHoverColumn = -1
+        dragHoverCard = -1
         dragHoverGroup = -1
         dragFromColumn = -1
         dragFromCard = -1
+        dragFromSelectedGroup = false
+        liveDragCardColumn = -1
+        liveDragCardIndex = -1
     }
 
     function endCardDrag() {
         dragFromColumn = -1
         dragFromCard = -1
         dragHoverColumn = -1
+        dragHoverCard = -1
         dragHoverGroup = -1
         dragFromSelectedGroup = false
+        liveDragCardColumn = -1
+        liveDragCardIndex = -1
         cardDropCommitted = false
         debugLog("endCardDrag")
     }
@@ -686,13 +857,66 @@ Item {
         return fallbackIndex
     }
 
-    function updateCardHoverFromRootPoint(rootX, rootY, fallbackIndex) {
-        const next = columnIndexAtRootPoint(rootX, rootY, fallbackIndex)
-        if (next !== dragHoverColumn) {
-            dragHoverColumn = next
-            debugLog("cardHover resolved", "target=", next)
+    function cardInsertIndexAtRootPoint(columnIndex, rootY) {
+        const panel = columnRepeater.itemAt(columnIndex)
+        if (!panel || !panel.cardRepeaterRef) return -1
+        const count = panel.cardRepeaterRef.count
+        if (count <= 0) return 0
+        for (let i = 0; i < count; i++) {
+            const card = panel.cardRepeaterRef.itemAt(i)
+            if (!card) continue
+            const p = card.mapToItem(root, 0, 0)
+            const middle = p.y + card.height / 2
+            if (rootY < middle) return i
         }
-        return next
+        return count
+    }
+
+    function resolvedDragCardIndexAfterMove(fromColumn, fromCard, toColumn, toCard) {
+        const targetCards = (boardColumns[toColumn] && boardColumns[toColumn].cards) || []
+        let insertAt = (toCard === undefined || toCard < 0) ? targetCards.length - 1 : toCard
+        if (fromColumn === toColumn && toCard > fromCard) {
+            insertAt = toCard - 1
+        }
+        if (targetCards.length <= 0) return 0
+        return Math.max(0, Math.min(insertAt, targetCards.length - 1))
+    }
+
+    function maybeLiveReorderCard(toColumn, toCard) {
+        if (dragFromSelectedGroup) return
+        if (liveDragCardColumn < 0 || liveDragCardIndex < 0) return
+        if (toColumn < 0 || toColumn >= boardColumns.length) return
+        const fromColumn = liveDragCardColumn
+        const fromCard = liveDragCardIndex
+        if (toCard < 0) return
+        if (toColumn === fromColumn && (toCard === fromCard || toCard === fromCard + 1)) return
+        const now = Date.now()
+        if (now - lastLiveReorderMs < 28) return
+        moveCard(fromColumn, fromCard, toColumn, toCard)
+        lastLiveReorderMs = now
+        const resolved = resolvedDragCardIndexAfterMove(fromColumn, fromCard, toColumn, toCard)
+        liveDragCardColumn = toColumn
+        liveDragCardIndex = resolved
+        dragFromColumn = toColumn
+        dragFromCard = resolved
+        selectCard(toColumn, resolved, false)
+        activeCardColumnIndex = toColumn
+        activeCardIndex = resolved
+    }
+
+    function updateCardHoverFromRootPoint(rootX, rootY, fallbackColumn, fallbackCard) {
+        const next = columnIndexAtRootPoint(rootX, rootY, fallbackColumn)
+        let nextCard = next >= 0 ? cardInsertIndexAtRootPoint(next, rootY) : -1
+        if (nextCard < 0 && next === fallbackColumn && fallbackCard !== undefined) {
+            nextCard = fallbackCard
+        }
+        if (next !== dragHoverColumn || nextCard !== dragHoverCard) {
+            dragHoverColumn = next
+            dragHoverCard = nextCard
+            debugLog("cardHover resolved", "target=", next, "card=", nextCard)
+        }
+        maybeLiveReorderCard(next, nextCard)
+        return { columnIndex: next, cardIndex: nextCard }
     }
 
     function updateGroupHoverFromRootPoint(rootX, rootY, fallbackIndex) {
@@ -741,7 +965,8 @@ Item {
                 color: ThemeManager.text
                 placeholderTextColor: ThemeManager.textMuted
                 font.family: ThemeManager.fontFamily
-                font.pixelSize: ThemeManager.fontSizeSmall
+                font.pixelSize: ThemeManager.fontSizeH3
+                font.bold: true
                 leftPadding: 0
                 rightPadding: 0
                 topPadding: 0
@@ -751,6 +976,14 @@ Item {
                     border.width: 0
                 }
                 onTextEdited: root.updateBoardName(text)
+                Keys.onPressed: function(event) {
+                    if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                    if (event.modifiers & Qt.ShiftModifier) return
+                    const handled = root.requestInsertParagraphAboveFromTitle(cursorPosition)
+                    if (handled) {
+                        event.accepted = true
+                    }
+                }
             }
 
             Item { Layout.fillWidth: true }
@@ -964,6 +1197,13 @@ Item {
                                         id: cardsColumn
                                         width: parent.width
                                         spacing: ThemeManager.spacingSmall
+                                        move: Transition {
+                                            NumberAnimation {
+                                                properties: "x,y"
+                                                duration: 120
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
 
                                         Repeater {
                                             Component.onCompleted: columnPanel.cardRepeaterRef = this
@@ -978,23 +1218,29 @@ Item {
                                                 readonly property int headingLevel: root.headingLevelForCard(columnPanel.index, cardIndex)
                                                 readonly property bool todoMode: root.isTodoCard(columnPanel.index, cardIndex, cardEditor.text)
                                                 readonly property bool todoChecked: root.isTodoCheckedCard(columnPanel.index, cardIndex, cardEditor.text)
+                                                readonly property bool draggingCard: cardDragHandler.active || mobileCardDragHandler.active
                                                 property real dragStartX: 0
                                                 property real dragStartY: 0
                                                 property var cardEditorRef: cardEditor
                                                 function focusEditor() {
                                                     cardEditor.forceActiveFocus()
                                                 }
+                                                function openCardMenuAtPoint(point) {
+                                                    const p = cardFrame.mapToItem(root, point.position.x, point.position.y)
+                                                    root.openCardContextMenu(columnPanel.index, cardFrame.cardIndex, p.x, p.y)
+                                                }
 
                                                 width: cardsColumn.width
-                                                implicitHeight: cardEditor.implicitHeight + dragBar.height + ThemeManager.spacingSmall * 2
+                                                implicitHeight: (cardRendered.visible ? cardRendered.implicitHeight : cardEditor.implicitHeight)
+                                                                + dragBar.height + ThemeManager.spacingSmall * 2
                                                 radius: ThemeManager.radiusSmall
                                                 color: ThemeManager.surface
                                                 border.width: selected ? 2 : 1
                                                 border.color: selected ? ThemeManager.accent : ThemeManager.border
-                                                z: cardDragHandler.active ? 100 : 0
-                                                opacity: cardDragHandler.active ? 0.92 : 1.0
+                                                z: cardFrame.draggingCard ? 100 : 0
+                                                opacity: cardFrame.draggingCard ? 0.92 : 1.0
 
-                                                Drag.active: cardDragHandler.active
+                                                Drag.active: cardFrame.draggingCard
                                                 Drag.source: cardFrame
                                                 Drag.hotSpot.x: width / 2
                                                 Drag.hotSpot.y: dragBar.height / 2
@@ -1016,12 +1262,25 @@ Item {
                                                 TapHandler {
                                                     acceptedButtons: Qt.RightButton
                                                     onTapped: function(eventPoint) {
-                                                        root.contextCardColumnIndex = columnPanel.index
-                                                        root.contextCardIndex = cardFrame.cardIndex
-                                                        const p = cardFrame.mapToItem(root, eventPoint.position.x, eventPoint.position.y)
-                                                        cardMenu.x = p.x
-                                                        cardMenu.y = p.y
-                                                        cardMenu.open()
+                                                        cardFrame.openCardMenuAtPoint(eventPoint)
+                                                    }
+                                                }
+
+                                                TapHandler {
+                                                    enabled: AndroidUtils.isAndroid()
+                                                    acceptedButtons: Qt.LeftButton
+                                                    longPressThreshold: 900
+                                                    onTapped: function(eventPoint) {
+                                                        root.selectCard(columnPanel.index, cardFrame.cardIndex, false)
+                                                        root.preserveSelectionOnNextFocus = false
+                                                        root.activeCardColumnIndex = columnPanel.index
+                                                        root.activeCardIndex = cardFrame.cardIndex
+                                                    }
+                                                    onLongPressed: function(eventPoint) {
+                                                        root.selectCard(columnPanel.index, cardFrame.cardIndex, false)
+                                                        root.activeCardColumnIndex = columnPanel.index
+                                                        root.activeCardIndex = cardFrame.cardIndex
+                                                        cardFrame.openCardMenuAtPoint(eventPoint)
                                                     }
                                                 }
 
@@ -1035,15 +1294,14 @@ Item {
                                                     anchors.topMargin: 2
                                                     height: 14
                                                     radius: ThemeManager.radiusSmall
-                                                    color: cardDragHandler.active ? ThemeManager.accentLight : ThemeManager.surfaceHover
+                                                    color: cardFrame.draggingCard ? ThemeManager.accentLight : ThemeManager.surfaceHover
 
                                                     DragHandler {
                                                         id: cardDragHandler
-                                                        target: cardFrame
+                                                        target: null
+                                                        enabled: !AndroidUtils.isAndroid()
                                                         onActiveChanged: {
                                                             if (active) {
-                                                                cardFrame.dragStartX = cardFrame.x
-                                                                cardFrame.dragStartY = cardFrame.y
                                                                 root.beginCardDrag(columnPanel.index, cardFrame.cardIndex)
                                                                 const pressPosInRoot = dragBar.mapToItem(root,
                                                                     cardDragHandler.centroid.pressPosition.x,
@@ -1051,7 +1309,8 @@ Item {
                                                                 root.updateCardHoverFromRootPoint(
                                                                     pressPosInRoot.x,
                                                                     pressPosInRoot.y,
-                                                                    columnPanel.index)
+                                                                    columnPanel.index,
+                                                                    cardFrame.cardIndex)
                                                             } else {
                                                                 const releasePosInRoot = dragBar.mapToItem(root,
                                                                     cardDragHandler.centroid.position.x,
@@ -1059,17 +1318,16 @@ Item {
                                                                 const resolvedTarget = root.updateCardHoverFromRootPoint(
                                                                     releasePosInRoot.x,
                                                                     releasePosInRoot.y,
-                                                                    columnPanel.index)
+                                                                    columnPanel.index,
+                                                                    cardFrame.cardIndex)
                                                                 root.debugLog("cardDrag release",
                                                                     "x=", Math.round(releasePosInRoot.x),
                                                                     "y=", Math.round(releasePosInRoot.y),
                                                                     "hover=", root.dragHoverColumn,
-                                                                    "resolved=", resolvedTarget)
-                                                                if (!root.cardDropCommitted && resolvedTarget >= 0) {
-                                                                    root.commitCardDrop(resolvedTarget, -1)
+                                                                    "resolved=", resolvedTarget.columnIndex, resolvedTarget.cardIndex)
+                                                                if (!root.cardDropCommitted && resolvedTarget.columnIndex >= 0) {
+                                                                    root.commitCardDrop(resolvedTarget.columnIndex, resolvedTarget.cardIndex)
                                                                 }
-                                                                cardFrame.x = cardFrame.dragStartX
-                                                                cardFrame.y = cardFrame.dragStartY
                                                                 root.endCardDrag()
                                                             }
                                                         }
@@ -1081,7 +1339,8 @@ Item {
                                                             root.updateCardHoverFromRootPoint(
                                                                 movePosInRoot.x,
                                                                 movePosInRoot.y,
-                                                                columnPanel.index)
+                                                                columnPanel.index,
+                                                                cardFrame.cardIndex)
                                                         }
                                                     }
 
@@ -1099,6 +1358,49 @@ Item {
                                                     }
                                                 }
 
+                                                DragHandler {
+                                                    id: mobileCardDragHandler
+                                                    target: null
+                                                    enabled: AndroidUtils.isAndroid() && !cardEditor.activeFocus
+                                                    onActiveChanged: {
+                                                        if (active) {
+                                                            root.beginCardDrag(columnPanel.index, cardFrame.cardIndex)
+                                                            const pressPosInRoot = cardFrame.mapToItem(root,
+                                                                mobileCardDragHandler.centroid.pressPosition.x,
+                                                                mobileCardDragHandler.centroid.pressPosition.y)
+                                                            root.updateCardHoverFromRootPoint(
+                                                                pressPosInRoot.x,
+                                                                pressPosInRoot.y,
+                                                                columnPanel.index,
+                                                                cardFrame.cardIndex)
+                                                        } else {
+                                                            const releasePosInRoot = cardFrame.mapToItem(root,
+                                                                mobileCardDragHandler.centroid.position.x,
+                                                                mobileCardDragHandler.centroid.position.y)
+                                                            const resolvedTarget = root.updateCardHoverFromRootPoint(
+                                                                releasePosInRoot.x,
+                                                                releasePosInRoot.y,
+                                                                columnPanel.index,
+                                                                cardFrame.cardIndex)
+                                                            if (!root.cardDropCommitted && resolvedTarget.columnIndex >= 0) {
+                                                                root.commitCardDrop(resolvedTarget.columnIndex, resolvedTarget.cardIndex)
+                                                            }
+                                                            root.endCardDrag()
+                                                        }
+                                                    }
+                                                    onTranslationChanged: {
+                                                        if (!active) return
+                                                        const movePosInRoot = cardFrame.mapToItem(root,
+                                                            mobileCardDragHandler.centroid.position.x,
+                                                            mobileCardDragHandler.centroid.position.y)
+                                                        root.updateCardHoverFromRootPoint(
+                                                            movePosInRoot.x,
+                                                            movePosInRoot.y,
+                                                            columnPanel.index,
+                                                            cardFrame.cardIndex)
+                                                    }
+                                                }
+
                                                 TextEdit {
                                                     id: cardRendered
                                                     anchors.left: todoToggle.visible ? todoToggle.right : parent.left
@@ -1107,7 +1409,7 @@ Item {
                                                     anchors.margins: ThemeManager.spacingSmall
                                                     visible: !cardEditor.activeFocus && cardEditor.text.indexOf("](") >= 0
                                                     textFormat: TextEdit.RichText
-                                                    text: Cmark.toHtml(cardEditor.text || "")
+                                                    text: root.cardRenderHtml(cardEditor.text || "")
                                                     color: ThemeManager.text
                                                     wrapMode: TextEdit.Wrap
                                                     readOnly: true
@@ -1117,9 +1419,15 @@ Item {
                                                         anchors.fill: parent
                                                         onClicked: function(mouse) {
                                                             const link = cardRendered.linkAt(mouse.x, mouse.y)
-                                                            if (link && link.indexOf("zinc://page/") === 0 &&
+                                                            const ctrl = !!(mouse.modifiers & Qt.ControlModifier) || !!(mouse.modifiers & Qt.MetaModifier)
+                                                            if (ctrl && link && link.indexOf("zinc://page/") === 0 &&
                                                                 root.editor && ("navigateToPage" in root.editor)) {
                                                                 root.editor.navigateToPage(link.substring("zinc://page/".length))
+                                                                return
+                                                            }
+                                                            if (ctrl && link && root.isExternalHttpLink(link) &&
+                                                                root.editor && ("externalLinkRequested" in root.editor)) {
+                                                                root.editor.externalLinkRequested(link)
                                                                 return
                                                             }
                                                             cardEditor.forceActiveFocus()
@@ -1185,20 +1493,74 @@ Item {
 
                                                     Keys.onReturnPressed: function(event) {
                                                         const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
-                                                        if (ctrl) {
+                                                        if (!ctrl) {
                                                             event.accepted = false
-                                                            return
-                                                        }
-                                                        if (event.modifiers & Qt.ShiftModifier) {
-                                                            event.accepted = false
-                                                        } else {
-                                                            event.accepted = true
-                                                            root.enterPressed()
                                                         }
                                                     }
 
                                                     Keys.onPressed: function(event) {
                                                         const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
+                                                        if (!ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                                                            if (event.modifiers & Qt.ShiftModifier) {
+                                                                if (cardFrame.todoMode) {
+                                                                    event.accepted = true
+                                                                    root.insertTodoLineInCard(columnPanel.index, cardFrame.cardIndex, cursorPosition)
+                                                                } else {
+                                                                    event.accepted = false
+                                                                }
+                                                            } else {
+                                                                event.accepted = true
+                                                                root.enterPressed()
+                                                            }
+                                                            return
+                                                        }
+                                                        if (!ctrl && !(event.modifiers & Qt.AltModifier)) {
+                                                            const atStart = cursorPosition <= 0
+                                                            const atEnd = cursorPosition >= (text || "").length
+                                                            const rect = ("positionToRectangle" in cardEditor)
+                                                                ? cardEditor.positionToRectangle(Math.max(0, cursorPosition))
+                                                                : cardEditor.cursorRectangle
+                                                            const contentH = ("contentHeight" in cardEditor) ? cardEditor.contentHeight : cardEditor.height
+                                                            const atTopLine = rect.y <= 0.5
+                                                            const atBottomLine = (rect.y + rect.height) >= (contentH - 0.5)
+
+                                                            if (event.key === Qt.Key_Up && atTopLine) {
+                                                                const prev = root.nextCardPosition(columnPanel.index, cardFrame.cardIndex, true)
+                                                                if (prev.columnIndex >= 0 && prev.cardIndex >= 0) {
+                                                                    event.accepted = true
+                                                                    root.selectCard(prev.columnIndex, prev.cardIndex, false)
+                                                                    root.focusCardDeferred(prev.columnIndex, prev.cardIndex, 10)
+                                                                    return
+                                                                }
+                                                            }
+                                                            if (event.key === Qt.Key_Down && atBottomLine) {
+                                                                const nextDown = root.nextCardPosition(columnPanel.index, cardFrame.cardIndex, false)
+                                                                if (nextDown.columnIndex >= 0 && nextDown.cardIndex >= 0) {
+                                                                    event.accepted = true
+                                                                    root.selectCard(nextDown.columnIndex, nextDown.cardIndex, false)
+                                                                    root.focusCardDeferred(nextDown.columnIndex, nextDown.cardIndex, 10)
+                                                                    return
+                                                                }
+                                                            }
+                                                            if (event.key === Qt.Key_Left && atStart) {
+                                                                const left = root.horizontalCardPosition(columnPanel.index, cardFrame.cardIndex, -1)
+                                                                if (left.columnIndex >= 0 && left.cardIndex >= 0) {
+                                                                    event.accepted = true
+                                                                    root.selectCard(left.columnIndex, left.cardIndex, false)
+                                                                    root.focusCardDeferred(left.columnIndex, left.cardIndex, 10)
+                                                                    return
+                                                                }
+                                                            }
+                                                            if (event.key === Qt.Key_Right && atEnd) {
+                                                                const right = root.horizontalCardPosition(columnPanel.index, cardFrame.cardIndex, 1)
+                                                                if (right.columnIndex >= 0 && right.cardIndex >= 0) {
+                                                                    event.accepted = true
+                                                                    root.selectCard(right.columnIndex, right.cardIndex, false)
+                                                                    root.focusCardDeferred(right.columnIndex, right.cardIndex, 10)
+                                                                    return
+                                                                }
+                                                            }
+                                                        }
                                                         if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                                                             event.accepted = true
                                                             root.activeCardColumnIndex = columnPanel.index
@@ -1218,8 +1580,17 @@ Item {
                                                             }
                                                             return
                                                         }
-                                                        if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.AltModifier)) {
-                                                            const reverse = !!(event.modifiers & Qt.ShiftModifier)
+                                                        if (ctrl && event.key === Qt.Key_E) {
+                                                            event.accepted = root.editLinkInCard(
+                                                                columnPanel.index,
+                                                                cardFrame.cardIndex,
+                                                                cursorPosition)
+                                                            return
+                                                        }
+                                                        if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) &&
+                                                            !(event.modifiers & Qt.ControlModifier) &&
+                                                            !(event.modifiers & Qt.AltModifier)) {
+                                                            const reverse = (event.key === Qt.Key_Backtab) || !!(event.modifiers & Qt.ShiftModifier)
                                                             const next = root.nextCardPosition(columnPanel.index, cardFrame.cardIndex, reverse)
                                                             event.accepted = true
                                                             if (next.columnIndex >= 0 && next.cardIndex >= 0) {
@@ -1240,22 +1611,15 @@ Item {
 
                                                     Keys.onShortcutOverride: function(event) {
                                                         const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
-                                                        if (ctrl && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+                                                        if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) &&
+                                                            !(event.modifiers & Qt.ControlModifier) &&
+                                                            !(event.modifiers & Qt.AltModifier)) {
                                                             event.accepted = true
-                                                            const direction = event.key === Qt.Key_Left ? -1 : 1
-                                                            root.debugLog("shortcut override move", "from=", columnPanel.index, cardFrame.cardIndex, "dir=", direction)
-                                                            const next = root.moveCardToAdjacentColumn(columnPanel.index, cardFrame.cardIndex, direction)
-                                                            if (next.columnIndex >= 0 && next.cardIndex >= 0) {
-                                                                root.activeCardColumnIndex = next.columnIndex
-                                                                root.activeCardIndex = next.cardIndex
-                                                                root.focusCardDeferred(next.columnIndex, next.cardIndex, 10)
-                                                            }
+                                                            return
                                                         }
-                                                        if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                                                        if (ctrl && (event.key === Qt.Key_Left || event.key === Qt.Key_Right ||
+                                                                     event.key === Qt.Key_E)) {
                                                             event.accepted = true
-                                                            root.activeCardColumnIndex = columnPanel.index
-                                                            root.activeCardIndex = cardFrame.cardIndex
-                                                            root.addCardAtActiveColumn()
                                                         }
                                                     }
                                                 }
@@ -1393,7 +1757,9 @@ Item {
                 root.pendingSlashCardIndex,
                 root.pendingSlashReplaceStart,
                 root.pendingSlashReplaceEnd,
-                replacement)
+                replacement,
+                undefined,
+                false)
             root.closeCardSlashMenu()
         }
     }
