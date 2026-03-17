@@ -41,6 +41,7 @@ Popup {
         { type: "image", label: "Image", description: "Upload an image", icon: "🖼" },
         { type: "columns", count: 2, label: "2 columns", description: "Side-by-side columns", icon: "▦" },
         { type: "columns", count: 3, label: "3 columns", description: "Three columns", icon: "▦" },
+        { type: "kanban", label: "Kanban", description: "Drag-and-drop board", icon: "🗂" },
         { type: "code", label: "Code", description: "Code block", icon: "💻" },
         { type: "quote", label: "Quote", description: "Block quote", icon: "❝" },
         { type: "divider", label: "Divider", description: "Horizontal line", icon: "—" },

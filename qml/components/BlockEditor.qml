@@ -82,6 +82,16 @@ FocusScope {
         return formatLocalDate(d) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
     }
 
+    function defaultKanbanContent() {
+        return JSON.stringify({
+            columns: [
+                { title: "To Do", cards: ["Plan project"] },
+                { title: "Doing", cards: [] },
+                { title: "Done", cards: [] }
+            ]
+        })
+    }
+
     function parseLocalDateOrDateTime(s) {
         const raw = (s || "").trim().replace("T", " ")
         const parts = raw.split(" ")
@@ -2106,6 +2116,11 @@ FocusScope {
                     if (!inline) {
                         blockModel.setProperty(idx, "blockType", "columns")
                         blockModel.setProperty(idx, "content", JSON.stringify({ cols: cols }))
+                    }
+                } else if (command.type === "kanban") {
+                    if (!inline) {
+                        blockModel.setProperty(idx, "blockType", "kanban")
+                        blockModel.setProperty(idx, "content", defaultKanbanContent())
                     }
                 } else {
                     // Transform current block

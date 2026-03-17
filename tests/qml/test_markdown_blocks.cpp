@@ -39,6 +39,7 @@ TEST_CASE("MarkdownBlocks: serialize/parse round-trip", "[qml][markdown]") {
     blocks.append(block("todo", "Task", 1, true));
     blocks.append(block("image", R"({"src":"file:///tmp/example.png","w":320,"h":240})"));
     blocks.append(block("columns", R"({"cols":["Left","Right"]})"));
+    blocks.append(block("kanban", R"({"columns":[{"title":"Todo","cards":["A"]},{"title":"Doing","cards":[]},{"title":"Done","cards":["B"]}]})"));
     blocks.append(block("quote", "A\nB"));
     blocks.append(block("code", "int main() {\n  return 0;\n}", 0, false, false, "cpp"));
     blocks.append(block("divider", ""));
@@ -68,6 +69,12 @@ TEST_CASE("MarkdownBlocks: serialize/parse round-trip", "[qml][markdown]") {
             REQUIRE(aDoc.isObject());
             REQUIRE(bDoc.isObject());
             REQUIRE(aDoc.object() == bDoc.object());
+        } else if (b.value("blockType").toString() == QStringLiteral("kanban")) {
+            const auto aDoc = QJsonDocument::fromJson(a.value("content").toString().toUtf8());
+            const auto bDoc = QJsonDocument::fromJson(b.value("content").toString().toUtf8());
+            REQUIRE(aDoc.isObject());
+            REQUIRE(bDoc.isObject());
+            REQUIRE(aDoc.object() == bDoc.object());
         } else {
             REQUIRE(b.value("content") == a.value("content"));
         }
@@ -89,6 +96,8 @@ TEST_CASE("MarkdownBlocks: parseWithSpans returns raw slices", "[qml][markdown]"
         "\n"
         "<!-- zinc-columns v1 {\"cols\":[\"A\",\"B\"]} -->\n"
         "\n"
+        "<!-- zinc-kanban v1 {\"columns\":[{\"title\":\"Todo\",\"cards\":[\"A\"]},{\"title\":\"Done\",\"cards\":[]}]} -->\n"
+        "\n"
         "![](/tmp/example.png)\n"
         "\n"
         "- item 1\n"
@@ -103,7 +112,7 @@ TEST_CASE("MarkdownBlocks: parseWithSpans returns raw slices", "[qml][markdown]"
         "\n");
 
     const auto spans = codec.parseWithSpans(md);
-    REQUIRE(spans.size() == 7);
+    REQUIRE(spans.size() == 8);
 
     REQUIRE(spans[0].toMap().value("blockType").toString() == QStringLiteral("heading"));
     REQUIRE(spans[0].toMap().value("raw").toString() == QStringLiteral("## Title\n"));
@@ -111,20 +120,23 @@ TEST_CASE("MarkdownBlocks: parseWithSpans returns raw slices", "[qml][markdown]"
     REQUIRE(spans[1].toMap().value("blockType").toString() == QStringLiteral("columns"));
     REQUIRE(spans[1].toMap().value("raw").toString().startsWith("<!-- zinc-columns"));
 
-    REQUIRE(spans[2].toMap().value("blockType").toString() == QStringLiteral("image"));
-    REQUIRE(spans[2].toMap().value("raw").toString() == QStringLiteral("![](/tmp/example.png)\n"));
+    REQUIRE(spans[2].toMap().value("blockType").toString() == QStringLiteral("kanban"));
+    REQUIRE(spans[2].toMap().value("raw").toString().startsWith("<!-- zinc-kanban"));
 
-    REQUIRE(spans[3].toMap().value("blockType").toString() == QStringLiteral("bulleted"));
-    REQUIRE(spans[3].toMap().value("raw").toString().startsWith("- item 1"));
+    REQUIRE(spans[3].toMap().value("blockType").toString() == QStringLiteral("image"));
+    REQUIRE(spans[3].toMap().value("raw").toString() == QStringLiteral("![](/tmp/example.png)\n"));
 
-    REQUIRE(spans[4].toMap().value("blockType").toString() == QStringLiteral("todo"));
-    REQUIRE(spans[4].toMap().value("raw").toString() == QStringLiteral("- [ ] Task\n"));
+    REQUIRE(spans[4].toMap().value("blockType").toString() == QStringLiteral("bulleted"));
+    REQUIRE(spans[4].toMap().value("raw").toString().startsWith("- item 1"));
 
-    REQUIRE(spans[5].toMap().value("blockType").toString() == QStringLiteral("divider"));
-    REQUIRE(spans[5].toMap().value("raw").toString() == QStringLiteral("---\n"));
+    REQUIRE(spans[5].toMap().value("blockType").toString() == QStringLiteral("todo"));
+    REQUIRE(spans[5].toMap().value("raw").toString() == QStringLiteral("- [ ] Task\n"));
 
-    REQUIRE(spans[6].toMap().value("blockType").toString() == QStringLiteral("paragraph"));
-    REQUIRE(spans[6].toMap().value("raw").toString().startsWith("[Example]("));
+    REQUIRE(spans[6].toMap().value("blockType").toString() == QStringLiteral("divider"));
+    REQUIRE(spans[6].toMap().value("raw").toString() == QStringLiteral("---\n"));
+
+    REQUIRE(spans[7].toMap().value("blockType").toString() == QStringLiteral("paragraph"));
+    REQUIRE(spans[7].toMap().value("raw").toString().startsWith("[Example]("));
 }
 
 TEST_CASE("MarkdownBlocks: standalone zinc page links remain paragraphs", "[qml][markdown]") {

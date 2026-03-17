@@ -382,6 +382,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/TodoBlock.qml
 	    qml/components/blocks/ImageBlock.qml
 	    qml/components/blocks/ColumnsBlock.qml
+	    qml/components/blocks/KanbanBlock.qml
 	    qml/components/blocks/CodeBlock.qml
 	    qml/components/blocks/QuoteBlock.qml
 	    qml/components/blocks/DividerBlock.qml
@@ -777,6 +778,7 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_search_dialog_qml.cpp
 		        tests/qml/test_markdown_editor_qml.cpp
 		        tests/qml/test_code_block_qml.cpp
+                    tests/qml/test_kanban_block_qml.cpp
 		        tests/qml/test_slash_menu_qml.cpp
 				        tests/qml/test_image_block_interactions.cpp
 				        tests/qml/test_page_tree_keyboard_shortcut_qml.cpp

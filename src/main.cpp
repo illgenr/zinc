@@ -123,6 +123,11 @@ int main(int argc, char *argv[])
         QStringLiteral("Enable window geometry debug logging (also sets ZINC_DEBUG_WINDOW_GEOMETRY=1)."));
     parser.addOption(debugWindowGeometryOption);
 
+    const QCommandLineOption debugKanbanOption(
+        QStringList{QStringLiteral("debug-kanban")},
+        QStringLiteral("Enable kanban block debug logging."));
+    parser.addOption(debugKanbanOption);
+
     parser.addPositionalArgument(QStringLiteral("command"),
                                  QStringLiteral("Command to run (e.g. 'list')."));
     parser.process(app);
@@ -136,6 +141,7 @@ int main(int argc, char *argv[])
     const bool debugSearchUi = parser.isSet(debugSearchUiOption);
     const bool debugSyncUi = parser.isSet(debugSyncUiOption);
     const bool debugWindowGeometry = parser.isSet(debugWindowGeometryOption);
+    const bool debugKanban = parser.isSet(debugKanbanOption);
 
     if (debugAttachments) {
         qputenv("ZINC_DEBUG_ATTACHMENTS", "1");
@@ -152,6 +158,9 @@ int main(int argc, char *argv[])
     }
     if (debugWindowGeometry) {
         qputenv("ZINC_DEBUG_WINDOW_GEOMETRY", "1");
+    }
+    if (debugKanban) {
+        qputenv("ZINC_DEBUG_KANBAN", "1");
     }
 
     const auto positional = parser.positionalArguments();
@@ -304,6 +313,9 @@ int main(int argc, char *argv[])
     }
     if (debugSearchUi) {
         qInfo() << "Zinc: search UI debug enabled";
+    }
+    if (debugKanban) {
+        qInfo() << "Zinc: kanban debug enabled";
     }
 
 // Qt Quick Controls' native styles can reject customization of certain controls (background/contentItem).
