@@ -1240,6 +1240,15 @@ Item {
                                                 z: cardFrame.draggingCard ? 100 : 0
                                                 opacity: cardFrame.draggingCard ? 0.92 : 1.0
 
+                                                Behavior on y {
+                                                    enabled: !cardFrame.draggingCard
+                                                    NumberAnimation {
+                                                        objectName: "kanbanCardDisplaceYAnimation"
+                                                        duration: 140
+                                                        easing.type: Easing.OutCubic
+                                                    }
+                                                }
+
                                                 Drag.active: cardFrame.draggingCard
                                                 Drag.source: cardFrame
                                                 Drag.hotSpot.x: width / 2

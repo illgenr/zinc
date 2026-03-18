@@ -3,6 +3,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QFile>
 #include <QStringList>
 #include <QUrl>
 #include <QJsonDocument>
@@ -161,6 +162,12 @@ QJsonObject parseContent(const QObject* root) {
     const auto doc = QJsonDocument::fromJson(content.toUtf8());
     REQUIRE(doc.isObject());
     return doc.object();
+}
+
+QString readAllText(const QString& path) {
+    QFile file(path);
+    REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    return QString::fromUtf8(file.readAll());
 }
 
 } // namespace
@@ -499,6 +506,13 @@ TEST_CASE("QML: KanbanBlock live reorder updates across columns", "[qml][kanban]
     REQUIRE(doneCards.size() == 2);
     REQUIRE(doneCards[0].toString() == QStringLiteral("A"));
     REQUIRE(doneCards[1].toString() == QStringLiteral("C"));
+}
+
+TEST_CASE("QML: KanbanBlock configures y-axis card displacement animation for reorder", "[qml][kanban]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/blocks/KanbanBlock.qml"));
+    REQUIRE(qml.contains(QStringLiteral("Behavior on y")));
+    REQUIRE(qml.contains(QStringLiteral("objectName: \"kanbanCardDisplaceYAnimation\"")));
+    REQUIRE(qml.contains(QStringLiteral("duration: 140")));
 }
 
 TEST_CASE("QML: KanbanBlock title-start Enter requests paragraph insertion above", "[qml][kanban]") {
