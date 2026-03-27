@@ -6,6 +6,11 @@ import zinc
 Item {
     id: root
 
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     readonly property bool databaseActive: DataStore && DataStore.schemaVersion >= 0
     enabled: databaseActive
     
@@ -31,6 +36,7 @@ Item {
     property string expansionStateScope: ""
     property string templatesNotebookName: "Templates"
     property string titleDisplayMode: GeneralPreferences.pageTreeTitleDisplayMode
+    readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
     property int typeaheadTimeoutMs: 700
@@ -89,12 +95,16 @@ Item {
     property int _lastLoggedVisibleRowCount: -1
     property int _selectionAnchorIndex: -1
     property int _suppressNextStoragePageReloads: 0
+    property bool _pagesChangedEmitting: false
+    property bool _pagesChangedPending: false
     property var _persistedExpandedStateByNodeKey: ({})
     onSortModeChanged: {
         if (!root._componentReady) return
+        logUiSortState("sortModeChanged:beforeLoad")
         root._lastTreeSnapshotKey = ""
         loadPagesFromStorage()
         pagesChanged()
+        logUiSortState("sortModeChanged:afterEmit")
     }
     onSelectedPageIdChanged: {
         if (!debugSyncUi) return
@@ -111,6 +121,9 @@ Item {
         loadPagesFromStorage()
         pagesChanged()
     }
+    onVisibleChanged: logUiSortState("rootVisibleChanged")
+    onEnabledChanged: logUiSortState("rootEnabledChanged")
+    onDatabaseActiveChanged: logUiSortState("databaseActiveChanged")
 
     function beginNewNotebook() {
         if (!root.databaseActive) return
@@ -119,7 +132,7 @@ Item {
         root._inlinePageId = ""
         root._inlineNotebookId = ""
         root._inlineText = ""
-        Qt.callLater(() => {
+        scheduleLater(() => {
             if (newNotebookField) newNotebookField.forceActiveFocus()
         })
     }
@@ -131,7 +144,7 @@ Item {
         root._inlinePageId = pageId
         root._inlineNotebookId = ""
         root._inlineText = title || ""
-        Qt.callLater(() => {
+        scheduleLater(() => {
             if (root._activeRenameField) {
                 root._activeRenameField.forceActiveFocus()
                 root._activeRenameField.selectAll()
@@ -146,7 +159,7 @@ Item {
         root._inlinePageId = ""
         root._inlineNotebookId = notebookId
         root._inlineText = title || ""
-        Qt.callLater(() => {
+        scheduleLater(() => {
             if (root._activeRenameField) {
                 root._activeRenameField.forceActiveFocus()
                 root._activeRenameField.selectAll()
@@ -179,7 +192,7 @@ Item {
             }
             cancelInlineEdit()
             loadPagesFromStorage()
-            pagesChanged()
+            emitPagesChangedSafe()
             return
         }
         if (root._inlineMode === "rename" && root._inlineKind === "page") {
@@ -203,10 +216,62 @@ Item {
             }
             cancelInlineEdit()
             loadPagesFromStorage()
-            pagesChanged()
+            emitPagesChangedSafe()
             return
         }
         cancelInlineEdit()
+    }
+
+    function emitPagesChangedSafe() {
+        if (root._pagesChangedEmitting) {
+            root._pagesChangedPending = true
+            return
+        }
+
+        root._pagesChangedEmitting = true
+        root.pagesChanged()
+        root._pagesChangedEmitting = false
+
+        if (root._pagesChangedPending) {
+            root._pagesChangedPending = false
+            scheduleLater(() => root.emitPagesChangedSafe())
+        }
+    }
+
+    function uiTreeName() {
+        return root.objectName && root.objectName !== "" ? root.objectName : "<unnamed>"
+    }
+
+    function uiDebugPageTree(label, extra) {
+        if (!root.debugUi) return
+        let extraText = ""
+        const payload = extra || {}
+        for (const key in payload) {
+            extraText += " " + key + "=" + payload[key]
+        }
+        console.log("DEBUG_UI: PageTree", label,
+                    "tree=", uiTreeName(),
+                    "sortMode=", root.sortMode,
+                    "rootVisible=", root.visible,
+                    "rootEnabled=", root.enabled,
+                    "databaseActive=", root.databaseActive,
+                    "modelCount=", pageModel ? pageModel.count : -1,
+                    "visibleRows=", debugVisibleRowCount(),
+                    "listVisible=", pageList ? pageList.visible : false,
+                    "listCount=", pageList && pageList.count !== undefined ? pageList.count : -1,
+                    "contentHeight=", pageList ? pageList.contentHeight : -1,
+                    "height=", pageList ? pageList.height : -1,
+                    "contentY=", pageList ? pageList.contentY : -1,
+                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "selectedPageId=", root.selectedPageId || "",
+                    extraText)
+    }
+
+    function logUiSortState(label) {
+        uiDebugPageTree(label, {
+            snapshotKeyLength: (root._lastTreeSnapshotKey || "").length,
+            pendingViewportY: root._pendingViewportContentY
+        })
     }
 
     Timer {
@@ -245,9 +310,10 @@ Item {
         interval: 40
         repeat: false
         onTriggered: {
+            uiDebugPageTree("loadPagesDebounceTimer:triggered")
             if (DataStore && DataStore.schemaVersion >= 0) {
                 root.loadPagesFromStorage()
-                root.pagesChanged()
+                root.emitPagesChangedSafe()
             }
         }
     }
@@ -386,7 +452,7 @@ Item {
         if (!imported || imported.length === 0) return
 
         loadPagesFromStorage()
-        pagesChanged()
+        emitPagesChangedSafe()
 
         const firstImported = imported[0] || ""
         if (firstImported && firstImported !== "") {
@@ -823,7 +889,7 @@ Item {
         if (!loadPagesFromStorage()) {
             createDefaultPages()
         }
-        pagesChanged()
+        emitPagesChangedSafe()
         root._componentReady = true
     }
 
@@ -831,30 +897,32 @@ Item {
         target: DataStore
 
         function onPagesChanged() {
+            uiDebugPageTree("DataStore.onPagesChanged")
             if (!root.visible && root.objectName === "mobilePageTree") {
                 return
             }
             if (root._suppressNextStoragePageReloads > 0) {
                 root._suppressNextStoragePageReloads--
                 refreshTreeDerivedState()
-                pagesChanged()
+                emitPagesChangedSafe()
                 return
             }
             if (DataStore && DataStore.schemaVersion < 0) {
                 loadPagesFromStorage()
-                pagesChanged()
+                emitPagesChangedSafe()
                 return
             }
             loadPagesDebounceTimer.restart()
         }
 
         function onNotebooksChanged() {
+            uiDebugPageTree("DataStore.onNotebooksChanged")
             if (!root.visible && root.objectName === "mobilePageTree") {
                 return
             }
             if (DataStore && DataStore.schemaVersion < 0) {
                 loadPagesFromStorage()
-                pagesChanged()
+                emitPagesChangedSafe()
                 return
             }
             loadPagesDebounceTimer.restart()
@@ -895,7 +963,7 @@ Item {
         const notebookId = DataStore.createNotebook(name)
         if (notebookId && notebookId !== "") {
             loadPagesFromStorage()
-            pagesChanged()
+            emitPagesChangedSafe()
         }
         return notebookId || ""
     }
@@ -1112,7 +1180,7 @@ Item {
         if (!(DataStore && DataStore.createPage)) {
             savePagesToStorage({ preserveViewport: !selectAfterCreate })
         }
-        pagesChanged()
+        emitPagesChangedSafe()
 
         if (selectAfterCreate) {
             root.selectedPageId = id
@@ -1167,7 +1235,7 @@ Item {
                         viewportSnapshot: viewportSnapshot
                     })
                 }
-                pagesChanged()
+                emitPagesChangedSafe()
                 break
             }
         }
@@ -1289,7 +1357,7 @@ Item {
             viewportSnapshot: viewportSnapshot
         })
         debugLogPageTreeViewport("delete:afterSave", { pageId: pageId })
-        pagesChanged()
+        emitPagesChangedSafe()
     }
     
     // Storage functions - using SQLite via DataStore
@@ -1627,7 +1695,7 @@ Item {
             })
         }
         pageList.forceLayout()
-        Qt.callLater(() => {
+        scheduleLater(() => {
             if (pageList && pageList.forceLayout) pageList.forceLayout()
         })
     }
@@ -1802,6 +1870,7 @@ Item {
     }
     
     function loadPagesFromStorage() {
+        uiDebugPageTree("loadPagesFromStorage:start")
         if (!DataStore || DataStore.schemaVersion < 0) {
             cancelInlineEdit()
             root.selectedPageId = ""
@@ -1811,6 +1880,7 @@ Item {
             root._pendingViewportContentY = -1
             clearPendingViewportRestore()
             pageModel.clear()
+            uiDebugPageTree("loadPagesFromStorage:inactiveDatabase")
             return false
         }
         try {
@@ -1894,6 +1964,10 @@ Item {
                 }
                 setSelectionKeys(filtered)
             }
+            uiDebugPageTree("loadPagesFromStorage:end", {
+                hasAny: hasAny,
+                selectedIndex: selectedIndex
+            })
             return hasAny
         } catch (e) {
             console.log("Error loading pages:", e)
@@ -1904,6 +1978,7 @@ Item {
             root._pendingViewportContentY = -1
             clearPendingViewportRestore()
             pageModel.clear()
+            uiDebugPageTree("loadPagesFromStorage:error")
         }
         return false
     }
@@ -2373,12 +2448,18 @@ Item {
             cacheBuffer: Math.max(height * 4, 2400)
             boundsBehavior: Flickable.StopAtBounds
             onContentYChanged: root.rememberStableViewportMetrics()
+            onVisibleChanged: root.uiDebugPageTree("pageList.visibleChanged")
+            onCountChanged: root.uiDebugPageTree("pageList.countChanged")
             onContentHeightChanged: {
                 root.logSignificantContentHeightChange()
                 root.handleSuspectContentHeightCollapse()
                 root.schedulePageListViewportClamp()
+                root.uiDebugPageTree("pageList.contentHeightChanged")
             }
-            onHeightChanged: root.schedulePageListViewportClamp()
+            onHeightChanged: {
+                root.schedulePageListViewportClamp()
+                root.uiDebugPageTree("pageList.heightChanged")
+            }
             onCurrentIndexChanged: root.logCurrentIndexChange()
 
             ScrollBar.vertical: ScrollBar {
@@ -3108,7 +3189,7 @@ Item {
                         if (DataStore && DataStore.deleteNotebook) {
                             DataStore.deleteNotebook(root._pendingDeleteNotebookId, deleteNotebookDeletePages.checked)
                             loadPagesFromStorage()
-                            pagesChanged()
+                            emitPagesChangedSafe()
                         }
                         deleteNotebookDialog.close()
                     }

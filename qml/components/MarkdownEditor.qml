@@ -5,6 +5,11 @@ import zinc
 
 Item {
     id: root
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
 
@@ -130,7 +135,7 @@ Item {
             return
         }
         parseTimer.restart()
-        Qt.callLater(function() {
+        scheduleLater(function() {
             const spans = blockSpans || []
             if (spans.length === 0) {
                 focusContentAt(0)
@@ -331,7 +336,7 @@ Item {
                 Keys.onPressed: function(event) {
                     if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         event.accepted = true
-                        Qt.callLater(() => root.focusContent())
+                        scheduleLater(() => root.focusContent())
                         return
                     }
                 }
@@ -450,7 +455,7 @@ Item {
                         }
 
                         if (event.text && event.text.length > 0) {
-                            Qt.callLater(function() {
+                            scheduleLater(function() {
                                 slashTimer.restart()
                             })
                         }

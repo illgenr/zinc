@@ -6,6 +6,11 @@ import zinc
 Popup {
     id: root
 
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     property var availablePages: []
     property string queryText: ""
     property string parentPageId: ""
@@ -33,7 +38,7 @@ Popup {
         root.x = Math.max(0, Math.min((parent ? parent.width : 10000) - width, x))
         root.y = Math.max(0, Math.min((parent ? parent.height : 10000) - height, y))
         open()
-        Qt.callLater(() => query.forceActiveFocus())
+        scheduleLater(() => query.forceActiveFocus())
     }
 
     function acceptCurrent() {

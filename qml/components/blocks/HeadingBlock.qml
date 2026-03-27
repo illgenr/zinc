@@ -5,6 +5,11 @@ import zinc
 Item {
     id: root
     
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     property int level: 1
     property string content: ""
     property var editor: null
@@ -81,7 +86,7 @@ Item {
         root._lastAppliedMarkup = markup
         root._syncingFromModel = false
         root.contentEdited(markup)
-        Qt.callLater(() => {
+        scheduleLater(() => {
             textEdit.forceActiveFocus()
             if ("selectionStart" in result && "selectionEnd" in result) {
                 textEdit.select(result.selectionStart, result.selectionEnd)

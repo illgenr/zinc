@@ -6,6 +6,11 @@ import zinc
 Item {
     id: root
 
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     property string content: ""
     property var editor: null
     property int blockIndex: -1
@@ -280,7 +285,7 @@ Item {
         if (focusCard(columnIndex, cardIndex)) return true
         if (remaining <= 0) return false
         const board = root
-        Qt.callLater(function() {
+        scheduleLater(function() {
             board.focusCardDeferred(columnIndex, cardIndex, remaining - 1)
         })
         return false
@@ -406,7 +411,7 @@ Item {
         activeCardIndex = cardIndex
         focusCardDeferred(columnIndex, cardIndex, 10)
         const nextCursor = pos + insert.length
-        Qt.callLater(function() {
+        scheduleLater(function() {
             const editor = cardEditorAt(columnIndex, cardIndex)
             if (!editor || !("cursorPosition" in editor)) return
             editor.cursorPosition = Math.max(0, Math.min(nextCursor, (editor.text || "").length))
@@ -504,7 +509,7 @@ Item {
             activeCardColumnIndex = next.columnIndex
             activeCardIndex = next.cardIndex
             const board = root
-            Qt.callLater(function() {
+            scheduleLater(function() {
                 board.focusCardDeferred(next.columnIndex, next.cardIndex, 10)
             })
         }
@@ -521,7 +526,7 @@ Item {
         activeCardColumnIndex = columnIndex
         activeCardIndex = nextIndex
         const board = root
-        Qt.callLater(function() {
+        scheduleLater(function() {
             board.focusCardDeferred(columnIndex, nextIndex, 10)
         })
     }
@@ -564,7 +569,7 @@ Item {
         updateCardText(columnIndex, cardIndex, next)
         const nextCursor = cursorAfter === undefined ? (a + (replacement || "").length) : cursorAfter
         const board = root
-        Qt.callLater(function() {
+        scheduleLater(function() {
             if (keepFocus === false) {
                 keyCatcher.forceActiveFocus()
                 return
@@ -1604,7 +1609,7 @@ Item {
                                                             event.accepted = true
                                                             if (next.columnIndex >= 0 && next.cardIndex >= 0) {
                                                                 const board = root
-                                                                Qt.callLater(function() {
+                                                                scheduleLater(function() {
                                                                     board.selectCard(next.columnIndex, next.cardIndex, false)
                                                                     board.focusCard(next.columnIndex, next.cardIndex)
                                                                 })

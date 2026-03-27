@@ -9,6 +9,11 @@ import "../sync/SnapshotBuilder.js" as SnapshotBuilder
 Dialog {
     id: root
 
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     signal addViaHostnameRequested()
     signal pairingSucceededApplied(string workspaceName, string peerHost, int peerPort, string peerDeviceName)
 
@@ -118,7 +123,7 @@ Dialog {
                             previousWorkspaceName: previousWorkspaceName
                         })
         sendPairingStateSnapshot()
-        Qt.callLater(function() { root.finalizeWorkspaceSwitch() })
+        scheduleLater(function() { root.finalizeWorkspaceSwitch() })
     }
 
     function evaluateWorkspaceChoice() {
@@ -175,7 +180,7 @@ Dialog {
 
         function onPeerCountChanged() {
             if (pairingSyncController.peerCount > 0 && awaitingWorkspaceChoice) {
-                Qt.callLater(function() { root.openWorkspaceChooserIfNeeded() })
+                scheduleLater(function() { root.openWorkspaceChooserIfNeeded() })
             }
         }
 
@@ -254,7 +259,7 @@ Dialog {
         }
 
         if (mode === "code_show" || mode === "code_enter" || mode === "passphrase") {
-            Qt.callLater(function() { root.evaluateWorkspaceChoice() })
+            scheduleLater(function() { root.evaluateWorkspaceChoice() })
         }
 
         statusOverride = "Connected. Syncing workspace proposals..."
@@ -306,35 +311,35 @@ Dialog {
                                 remoteDeviceName: remoteDeviceName
                             })
         }
-        Qt.callLater(function() { root.evaluateWorkspaceChoice() })
+        scheduleLater(function() { root.evaluateWorkspaceChoice() })
     }
 
         function onAttachmentSnapshotReceivedAttachments(attachments) {
             if (!attachments) return
             suppressOutgoingSnapshots = true
             DataStore.applyAttachmentUpdates(attachments)
-            Qt.callLater(function() { suppressOutgoingSnapshots = false })
+            scheduleLater(function() { suppressOutgoingSnapshots = false })
         }
 
         function onPageSnapshotReceivedPages(pages) {
             if (!pages) return
             suppressOutgoingSnapshots = true
             DataStore.applyPageUpdates(pages)
-            Qt.callLater(function() { suppressOutgoingSnapshots = false })
+            scheduleLater(function() { suppressOutgoingSnapshots = false })
         }
 
         function onDeletedPageSnapshotReceivedPages(deletedPages) {
             if (!deletedPages) return
             suppressOutgoingSnapshots = true
             DataStore.applyDeletedPageUpdates(deletedPages)
-            Qt.callLater(function() { suppressOutgoingSnapshots = false })
+            scheduleLater(function() { suppressOutgoingSnapshots = false })
         }
 
         function onBlockSnapshotReceivedBlocks(blocks) {
             if (!blocks) return
             suppressOutgoingSnapshots = true
             DataStore.applyBlockUpdates(blocks)
-            Qt.callLater(function() { suppressOutgoingSnapshots = false })
+            scheduleLater(function() { suppressOutgoingSnapshots = false })
         }
     }
 
@@ -537,7 +542,7 @@ Dialog {
             root.logPairing("finalizeWorkspaceSwitch:alreadyActive", {
                                 workspace: finalWorkspaceName
                             })
-            Qt.callLater(function() { root.close() })
+            scheduleLater(function() { root.close() })
             return
         }
         if (!liveSyncController.saveIdentity(finalWorkspaceName, deviceName)) {
@@ -563,7 +568,7 @@ Dialog {
                             workspace: finalWorkspaceName,
                             deviceName: deviceName
                         })
-        Qt.callLater(function() { root.close() })
+        scheduleLater(function() { root.close() })
     }
 
     function beginPairingSync() {

@@ -6,6 +6,11 @@ import zinc
 Item {
     id: root
 
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     property var getState: null // () => { text, selectionStart, selectionEnd, cursorPosition }
     property var applyState: null // (result) => void; result from InlineFormatting.wrapSelection
     property bool collapsed: false
@@ -227,7 +232,7 @@ Item {
                     model: FontUtils.systemFontFamilies()
                     onActivated: function(index) {
                         root.fontFamily(fontCombo.textAt(index))
-                        Qt.callLater(() => fontCombo.forceActiveFocus())
+                        scheduleLater(() => fontCombo.forceActiveFocus())
                     }
                 }
 
@@ -239,7 +244,7 @@ Item {
                     model: [10, 12, 14, 16, 18, 20, 24, 32]
                     onActivated: function(index) {
                         root.fontSize(sizeCombo.textAt(index))
-                        Qt.callLater(() => sizeCombo.forceActiveFocus())
+                        scheduleLater(() => sizeCombo.forceActiveFocus())
                     }
                 }
 

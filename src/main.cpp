@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QProcessEnvironment>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlError>
@@ -19,6 +20,19 @@
 #include "ui/cli/note.hpp"
 #include "ui/cli/mutations.hpp"
 #include "crypto/keys.hpp"
+
+namespace {
+bool isGammaRayEnvironmentPresent() {
+    const auto env = QProcessEnvironment::systemEnvironment();
+    const auto keys = env.keys();
+    for (const auto& key : keys) {
+        if (key.startsWith(QStringLiteral("GAMMARAY_"), Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -108,6 +122,11 @@ int main(int argc, char *argv[])
         QStringLiteral("Enable sync debug logging (also sets ZINC_DEBUG_SYNC=1)."));
     parser.addOption(debugSyncOption);
 
+    const QCommandLineOption debugUiOption(
+        QStringList{QStringLiteral("debug-ui")},
+        QStringLiteral("Enable UI debug logging (also sets ZINC_DEBUG_UI=1)."));
+    parser.addOption(debugUiOption);
+
     const QCommandLineOption debugSearchUiOption(
         QStringList{QStringLiteral("debug-search-ui")},
         QStringLiteral("Enable search UI debug logging (also sets ZINC_DEBUG_SEARCH_UI=1)."));
@@ -161,6 +180,12 @@ int main(int argc, char *argv[])
     }
     if (debugKanban) {
         qputenv("ZINC_DEBUG_KANBAN", "1");
+    }
+
+    const bool gammaRayMode = isGammaRayEnvironmentPresent();
+    if (gammaRayMode && !qEnvironmentVariableIsSet("ZINC_SYNC_DISABLE_DISCOVERY")) {
+        // GammaRay becomes sluggish when discovery churn keeps mutating the object/model graph.
+        qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
     }
 
     const auto positional = parser.positionalArguments();
@@ -340,18 +365,21 @@ int main(int argc, char *argv[])
     
     // Set up QML engine
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("gammaRaySafeMode"), gammaRayMode);
     engine.addImageProvider(QStringLiteral("attachments"),
                         new zinc::ui::AttachmentAsyncImageProvider());
 
-    QObject::connect(
-        &engine,
-        &QQmlApplicationEngine::warnings,
-        &app,
-        [](const QList<QQmlError>& warnings) {
-            for (const auto& warning : warnings) {
-                qWarning().noquote() << "QML warning:" << warning.toString();
-            }
-        });
+    if (!gammaRayMode) {
+        QObject::connect(
+            &engine,
+            &QQmlApplicationEngine::warnings,
+            &app,
+            [](const QList<QQmlError>& warnings) {
+                for (const auto& warning : warnings) {
+                    qWarning().noquote() << "QML warning:" << warning.toString();
+                }
+            });
+    }
 
     QObject::connect(
         &engine,

@@ -9,6 +9,11 @@ import zinc
 Dialog {
     id: root
     
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     signal pairDeviceRequested()
     signal manualDeviceAddRequested(string host, int port, string deviceId, string deviceName)
     property var syncController: null
@@ -903,10 +908,10 @@ Dialog {
         refreshAvailableDevices()
         if (isMobile) {
             settingsTabs.currentIndex = -1  // Show menu first on mobile
-            Qt.callLater(() => settingsMenuList.forceActiveFocus())
+            scheduleLater(() => settingsMenuList.forceActiveFocus())
         } else {
             settingsTabs.currentIndex = 0
-            Qt.callLater(() => desktopTabList.forceActiveFocus())
+            scheduleLater(() => desktopTabList.forceActiveFocus())
         }
     }
     

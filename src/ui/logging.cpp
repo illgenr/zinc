@@ -7,9 +7,12 @@
 #include <QMutex>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QProcessEnvironment>
 #include <QtGlobal>
 
 #include <limits>
+#include <cstdio>
+#include <cstdlib>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -94,6 +97,17 @@ void ensure_open(LoggerState& s, const QString& path) {
     Q_UNUSED(opened);
 }
 
+bool is_gammaray_environment_present() {
+    const auto env = QProcessEnvironment::systemEnvironment();
+    const auto keys = env.keys();
+    for (const auto& key : keys) {
+        if (key.startsWith(QStringLiteral("GAMMARAY_"), Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void write_bounded_log(QFile& file,
                        const QByteArray& lineUtf8,
                        const qint64 maxBytes) {
@@ -133,12 +147,28 @@ void write_bounded_log(QFile& file,
 void message_handler(QtMsgType type,
                      const QMessageLogContext& ctx,
                      const QString& msg) {
+    thread_local bool inHandler = false;
+    if (inHandler) {
+        std::fputs(msg.toLocal8Bit().constData(), stderr);
+        std::fputc('\n', stderr);
+        if (type == QtFatalMsg) {
+            std::fflush(stderr);
+            std::abort();
+        }
+        return;
+    }
+    inHandler = true;
+    struct ReentrancyReset final {
+        bool* flag;
+        ~ReentrancyReset() { *flag = false; }
+    } reset{&inHandler};
+
+    auto& s = state();
     QSettings settings;
     if (!read_logging_enabled(settings)) {
         return;
     }
 
-    auto& s = state();
     QMutexLocker lock(&s.mu);
     ensure_open(s, compute_log_file_path());
 
@@ -155,11 +185,19 @@ void message_handler(QtMsgType type,
 #ifdef Q_OS_WIN
     OutputDebugStringW(reinterpret_cast<const wchar_t*>(line.utf16()));
 #endif
+
+    if (type == QtFatalMsg) {
+        std::abort();
+    }
 }
 
 } // namespace
 
 void install_file_logging() {
+    if (is_gammaray_environment_present()) {
+        return;
+    }
+
     // Keep the pattern stable; our message handler already stamps time/level/category.
     qSetMessagePattern(QStringLiteral("%{category} %{message}"));
     qInstallMessageHandler(message_handler);

@@ -9,6 +9,11 @@ import "CursorMotionIndicatorLogic.js" as CursorMotionLogic
 
 FocusScope {
     id: root
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
 
     // Keep undo/redo centralized (avoid per-TextEdit undo stacks).
@@ -227,7 +232,7 @@ FocusScope {
 
         if (tc && ("text" in tc) && tc.text !== next) tc.text = next
         if (tc) {
-            Qt.callLater(() => {
+            scheduleLater(() => {
                 tc.forceActiveFocus()
                 const c = cursorAfter === undefined ? (a + (replacement || "").length) : cursorAfter
                 if ("cursorPosition" in tc) tc.cursorPosition = Math.max(0, Math.min(c, (tc.text || "").length))
@@ -260,7 +265,7 @@ FocusScope {
 
         if (tc && ("text" in tc) && tc.text !== nextText) tc.text = nextText
         if (tc) {
-            Qt.callLater(() => {
+            scheduleLater(() => {
                 tc.forceActiveFocus()
                 if ("cursorPosition" in tc) {
                     tc.cursorPosition = Math.max(0,
@@ -805,7 +810,7 @@ FocusScope {
         // teardown/rebind while the TextEdit is still processing Enter.
         const capturedInsertIndex = insertIndex
         const capturedNewBlock = newBlock
-        Qt.callLater(() => {
+        scheduleLater(() => {
             blockModel.insert(capturedInsertIndex, capturedNewBlock)
 
             // Focus the new block after a brief delay
@@ -831,7 +836,7 @@ FocusScope {
         }
 
         const insertIndex = blockIndex
-        Qt.callLater(() => {
+        scheduleLater(() => {
             blockModel.insert(insertIndex, newBlock)
             scheduleAutosave()
             focusTimer.targetIndex = insertIndex
@@ -985,7 +990,7 @@ FocusScope {
             if (restoreFocus && restorePos >= 0) {
                 const idx = Math.max(0, Math.min(restoreIndex, blockModel.count - 1))
                 const pos = restorePos
-                Qt.callLater(() => root.focusBlockAt(idx, pos))
+                scheduleLater(() => root.focusBlockAt(idx, pos))
             }
             if (debugSyncUi && mergeT0 > 0) {
                 console.log("SYNC_PROFILE: BlockEditor mergeBlocksFromStorage merge_ms=", Date.now() - mergeT0,
@@ -1517,7 +1522,7 @@ FocusScope {
         const targetIndex = cursorOp ? cursorOp.beforeIndex : snap.index
         const targetPos = cursorOp ? cursorOp.beforePos : snap.pos
         if (targetIndex >= 0) {
-            Qt.callLater(() => root.focusBlockAtDeferred(targetIndex, targetPos))
+            scheduleLater(() => root.focusBlockAtDeferred(targetIndex, targetPos))
         }
     }
 
@@ -1552,7 +1557,7 @@ FocusScope {
         const targetIndex = cursorOp ? cursorOp.afterIndex : snap.index
         const targetPos = cursorOp ? cursorOp.afterPos : snap.pos
         if (targetIndex >= 0) {
-            Qt.callLater(() => root.focusBlockAtDeferred(targetIndex, targetPos))
+            scheduleLater(() => root.focusBlockAtDeferred(targetIndex, targetPos))
         }
     }
 
@@ -1643,7 +1648,7 @@ FocusScope {
 	                    if (bcNow && ("inlineRuns" in bcNow)) bcNow.inlineRuns = nextRuns
 	                    if (bcNow && ("typingAttrs" in bcNow)) bcNow.typingAttrs = nextTyping
 	
-	                    Qt.callLater(() => {
+	                    scheduleLater(() => {
 	                        const item = blockRepeater.itemAt(idx)
 	                        const tc = item && item.textControl ? item.textControl : null
 	                        if (!tc) return
@@ -1796,7 +1801,7 @@ FocusScope {
                 Keys.onPressed: function(event) {
                     if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         event.accepted = true
-                        Qt.callLater(() => root.focusContent())
+                        scheduleLater(() => root.focusContent())
                         return
                     }
                 }
@@ -1888,7 +1893,7 @@ FocusScope {
                             // while the TextEdit is still processing Backspace.
                             root.focusBlockAt(index - 1, -1)
                             const capturedIndex = index
-                            Qt.callLater(() => root.deleteBlockAt(capturedIndex, false))
+                            scheduleLater(() => root.deleteBlockAt(capturedIndex, false))
                         }
                     }
                     
@@ -2131,7 +2136,7 @@ FocusScope {
                     blockModel.setProperty(idx, "blockType", "paragraph")
                     blockModel.setProperty(idx, "content", formatLocalDateTime(new Date()))
                     scheduleAutosave()
-                    Qt.callLater(() => root.focusBlock(idx))
+                    scheduleLater(() => root.focusBlock(idx))
                 } else if (command.type === "image") {
                     if (!inline) startImageUpload(idx)
                 } else if (command.type === "columns") {
@@ -2167,7 +2172,7 @@ FocusScope {
                                       command.type !== "image" &&
                                       command.type !== "page"
                 if (shouldRefocus && !inline) {
-                    Qt.callLater(() => root.focusBlock(idx))
+                    scheduleLater(() => root.focusBlock(idx))
                 }
             }
         }
@@ -2221,7 +2226,7 @@ FocusScope {
             blockModel.setProperty(idx, "blockType", "paragraph")
             blockModel.setProperty(idx, "content", datePicker.includeTime ? formatLocalDateTime(date) : formatLocalDate(date))
             scheduleAutosave()
-            Qt.callLater(() => root.focusBlock(idx))
+            scheduleLater(() => root.focusBlock(idx))
         }
         onCanceled: pendingDateInsertBlockIndex = -1
     }

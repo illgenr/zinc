@@ -11,6 +11,11 @@ import "sync/SnapshotBuilder.js" as SnapshotBuilder
 ApplicationWindow {
     id: root
     
+
+    function scheduleLater(callback) {
+        if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
+        Qt.callLater(callback)
+    }
     width: 1200
     height: 800
     minimumWidth: 400
@@ -31,6 +36,7 @@ ApplicationWindow {
     property int pendingSearchBlockIndex: -1
     property string pendingSearchBlockId: ""
     readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
+    readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
     property int suppressOutgoingSnapshots: 0
     property int fullSnapshotReconnectIntervalMs: 15000
@@ -112,7 +118,8 @@ ApplicationWindow {
     // Detect mobile (Android) vs desktop
     readonly property bool isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios" || width < 600
     readonly property bool isMobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
-    readonly property bool syncDisabled: Qt.application.arguments.indexOf("--no-sync") !== -1
+    readonly property bool gammaRaySafeModeEnabled: (typeof gammaRaySafeMode !== "undefined") && !!gammaRaySafeMode
+    readonly property bool syncDisabled: Qt.application.arguments.indexOf("--no-sync") !== -1 || gammaRaySafeModeEnabled
     readonly property bool databaseActive: DataStore && DataStore.schemaVersion >= 0
     readonly property bool windowPositionPersistenceEnabled: Qt.application.name !== "zinc_qml_tests"
     readonly property bool debugWindowGeometry: Qt.application.arguments.indexOf("--debug-window-geometry") !== -1
@@ -172,7 +179,7 @@ ApplicationWindow {
                         "y=", savedY, "w=", savedWidth, "h=", savedHeight)
         }
 
-        Qt.callLater(function() {
+        scheduleLater(function() {
             if (root.canPersistWindowPosition()) {
                 if (isFinite(savedX)) root.x = savedX
                 if (isFinite(savedY)) root.y = savedY
@@ -600,7 +607,7 @@ ApplicationWindow {
                 Component.onCompleted: {
                     if (root.currentPage) {
                         loadPage(root.currentPage.id)
-                        Qt.callLater(function() {
+                        scheduleLater(function() {
                             if (root.pendingSearchBlockIndex >= 0 || (root.pendingSearchBlockId && root.pendingSearchBlockId !== "")) {
                                 mobileBlockEditor.focusSearchResult(root.pendingSearchBlockId, root.pendingSearchBlockIndex)
                                 root.pendingSearchBlockIndex = -1
@@ -888,7 +895,7 @@ ApplicationWindow {
                     onNewNotebookRequested: mobilePageTree.beginNewNotebook()
 
                     onPageActivatedByKeyboard: function(pageId, title) {
-                        Qt.callLater(() => blockEditor.focusContent())
+                        scheduleLater(() => blockEditor.focusContent())
                     }
                     
                     onPageSelected: function(pageId, title) {
@@ -1163,7 +1170,7 @@ ApplicationWindow {
             if (isMobile) {
                 if (mobileStack.depth === 1) mobileStack.push(mobileEditorComponent)
             } else {
-                Qt.callLater(function() {
+                scheduleLater(function() {
                     if (root.editorMode === 0 && blockEditor && blockEditor.focusSearchResult) {
                         blockEditor.focusSearchResult(blockId || "", blockIndex)
                     }
@@ -1193,7 +1200,7 @@ ApplicationWindow {
         onAddViaHostnameRequested: {
             settingsDialog.open()
             settingsDialog.openDevicesTab()
-            Qt.callLater(function() { settingsDialog.openManualAddDialog() })
+            scheduleLater(function() { settingsDialog.openManualAddDialog() })
         }
     }
 
@@ -1725,6 +1732,12 @@ ApplicationWindow {
     
     // Initial page (desktop only)
     Component.onCompleted: {
+        if (root.debugUi) {
+            console.log("DEBUG_UI: Main startup",
+                        "isMobile=", root.isMobile,
+                        "syncDisabled=", root.syncDisabled,
+                        "args=", Qt.application.arguments.join(" "))
+        }
         root.logWindowGeometryStartupState()
         root.restoreWindowGeometry()
         if (DataStore) {
@@ -1741,13 +1754,13 @@ ApplicationWindow {
         }
         // Pages are loaded by PageTree's Component.onCompleted
         if (!isMobile) {
-            Qt.callLater(root.applyStartupPageDesktop)
+            scheduleLater(root.applyStartupPageDesktop)
         }
         // Mobile list is updated via pagesChanged signal
         if (isMobile) {
-            Qt.callLater(root.applyStartupPageMobile)
+            scheduleLater(root.applyStartupPageMobile)
         }
-        Qt.callLater(root.enqueueOutstandingConflicts)
+        scheduleLater(root.enqueueOutstandingConflicts)
     }
 
     Connections {
@@ -1819,7 +1832,7 @@ ApplicationWindow {
             persistEditorMode(1)
             if (pageId && markdownEditor && markdownEditor.loadPage) {
                 markdownEditor.loadPage(pageId)
-                Qt.callLater(() => markdownEditor.focusContent && markdownEditor.focusContent())
+                scheduleLater(() => markdownEditor.focusContent && markdownEditor.focusContent())
             }
             return
         }
@@ -1828,7 +1841,7 @@ ApplicationWindow {
         persistEditorMode(0)
         if (pageId && blockEditor && blockEditor.loadPage) {
             blockEditor.loadPage(pageId)
-            Qt.callLater(() => root.applyPendingStartupFocusIfAny(blockEditor, pageId))
+            scheduleLater(() => root.applyPendingStartupFocusIfAny(blockEditor, pageId))
         }
     }
 
@@ -1843,7 +1856,7 @@ ApplicationWindow {
                 if (root.debugSearchUi) {
                     console.log("SEARCHUI: markdownEditor.loadPage done pageId=", pageId)
                 }
-                Qt.callLater(() => markdownEditor.focusContent && markdownEditor.focusContent())
+                scheduleLater(() => markdownEditor.focusContent && markdownEditor.focusContent())
             }
             return
         }
@@ -1852,7 +1865,7 @@ ApplicationWindow {
             if (root.debugSearchUi) {
                 console.log("SEARCHUI: blockEditor.loadPage done pageId=", pageId)
             }
-            Qt.callLater(() => root.applyPendingStartupFocusIfAny(blockEditor, pageId))
+            scheduleLater(() => root.applyPendingStartupFocusIfAny(blockEditor, pageId))
         }
     }
 
@@ -2134,7 +2147,7 @@ ApplicationWindow {
                 }
             }
             if (isMobile) {
-                Qt.callLater(function() {
+                scheduleLater(function() {
                     const t1 = root.debugSyncUi ? Date.now() : 0
                     root.mobilePagesList = DataStore.getAllPages()
                     if (root.debugSyncUi && t1 > 0) {
@@ -2751,7 +2764,7 @@ ApplicationWindow {
                 if (root.debugSyncUi) {
                     console.log("SYNCUI: coalesce outgoing snapshot drain full=", nextFull, "reason=", nextReason)
                 }
-                Qt.callLater(function() {
+                scheduleLater(function() {
                     root.sendLocalSnapshotCoalesced(nextFull, "drain:" + nextReason)
                 })
             }
