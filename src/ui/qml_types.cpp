@@ -3,6 +3,7 @@
 #include "ui/DataStore.hpp"
 #include "ui/Cmark.hpp"
 #include "ui/MarkdownBlocks.hpp"
+#include "ui/SnapshotBuilder.hpp"
 #include "ui/InlineFormatting.hpp"
 #include "ui/InlineRichText.hpp"
 #include "ui/InlineRichTextHighlighter.hpp"
@@ -27,6 +28,7 @@ void registerQmlTypes() {
 
     // Data Store singleton (registered under "zinc" module to match QML imports)
     qmlRegisterSingletonType<DataStore>("zinc", 1, 0, "DataStore", DataStore::create);
+    qmlRegisterSingletonType<SnapshotBuilder>("zinc", 1, 0, "SyncSnapshotBuilder", SnapshotBuilder::create);
     qmlRegisterSingletonType<TextDiff>("zinc", 1, 0, "TextDiff", TextDiff::create);
     qmlRegisterSingletonType<Clipboard>("zinc", 1, 0, "Clipboard", Clipboard::create);
 	qmlRegisterSingletonType<MarkdownBlocks>("zinc", 1, 0, "MarkdownBlocks", MarkdownBlocks::create);

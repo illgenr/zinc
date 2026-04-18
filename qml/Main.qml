@@ -6,7 +6,6 @@ import zinc
 import Zinc 1.0
 import "components"
 import "dialogs"
-import "sync/SnapshotBuilder.js" as SnapshotBuilder
 
 ApplicationWindow {
     id: root
@@ -2821,7 +2820,7 @@ ApplicationWindow {
     }
 
     function advanceCursorFrom(items, cursorAtKey, cursorIdKey, cursorAtField, idField) {
-        var r = SnapshotBuilder.advanceCursorFrom(items, root[cursorAtKey], root[cursorIdKey], cursorAtField, idField)
+        var r = SyncSnapshotBuilder.advanceCursorFrom(items, root[cursorAtKey], root[cursorIdKey], cursorAtField, idField)
         root[cursorAtKey] = r.cursorAt
         root[cursorIdKey] = r.cursorId
     }
@@ -2875,7 +2874,7 @@ ApplicationWindow {
                         + " query_ms=" + (Date.now() - t0))
         }
 
-        const basePayload = SnapshotBuilder.buildPayloadBase(appSyncController.workspaceId, { full: true })
+        const basePayload = SyncSnapshotBuilder.buildPayloadBase(appSyncController.workspaceId, { full: true })
         const itemsByCategory = {
             pages: pages,
             deletedPages: deletedPages,
@@ -2892,7 +2891,9 @@ ApplicationWindow {
             if (pid) contentByPageId[pid] = { content: String(p.contentMarkdown || ""), updatedAt: p.updatedAt || "" }
         }
 
-        SnapshotBuilder.emitChunkedPayloads(basePayload, itemsByCategory, true, root.maxSnapshotPayloadBytes, function(payload) {
+        const payloads = SyncSnapshotBuilder.buildChunkedPayloads(basePayload, itemsByCategory, true, root.maxSnapshotPayloadBytes)
+        for (let payloadIndex = 0; payloadIndex < payloads.length; payloadIndex++) {
+            const payload = payloads[payloadIndex] || {}
             // Batch all _lastSentByPageId updates for this chunk in a single object copy.
             const chunkPages = payload.pages || []
             if (chunkPages.length > 0) {
@@ -2907,7 +2908,7 @@ ApplicationWindow {
                 root._lastSentByPageId = next
             }
             appSyncController.sendPageSnapshot(JSON.stringify(payload))
-        })
+        }
 
         // Advance cursors to cover ALL local items (not just filtered ones), so the next
         // delta sync only picks up changes made after this manifest exchange.
@@ -2956,12 +2957,12 @@ ApplicationWindow {
         var attachments = full ? DataStore.getAttachmentsForSync()
                                : DataStore.getAttachmentsForSyncSince(attachmentsCursorAt, attachmentsCursorId)
         if (!full && DataStore.getAttachmentsByIds) {
-            var neededIds = SnapshotBuilder.collectAttachmentIdsFromPages(pages)
+            var neededIds = SyncSnapshotBuilder.collectAttachmentIdsFromPages(pages)
             if (neededIds.length > 0) {
                 var byIds = DataStore.getAttachmentsByIds(neededIds)
-                var notYetSent = SnapshotBuilder.filterAttachmentsNotYetSent(
+                var notYetSent = SyncSnapshotBuilder.filterAttachmentsNotYetSent(
                     byIds, attachmentsCursorAt, attachmentsCursorId, "updatedAt", "attachmentId")
-                attachments = SnapshotBuilder.mergeAttachments(attachments, notYetSent)
+                attachments = SyncSnapshotBuilder.mergeAttachments(attachments, notYetSent)
             }
         }
         if (root.debugSyncUi) {
@@ -3013,7 +3014,7 @@ ApplicationWindow {
         if (full) root._lastSentByPageId = ({})
         var pagesToSend = full ? pages : maybePatchPages(pages)
 
-        var basePayload = SnapshotBuilder.buildPayloadBase(appSyncController.workspaceId, { full: full })
+        var basePayload = SyncSnapshotBuilder.buildPayloadBase(appSyncController.workspaceId, { full: full })
         var itemsByCategory = {
             pages: pagesToSend,
             deletedPages: deletedPages,
@@ -3027,7 +3028,9 @@ ApplicationWindow {
             var id = p.pageId || ""
             if (id) contentByPageId[id] = { content: String(p.contentMarkdown || ""), updatedAt: p.updatedAt || "" }
         }
-        SnapshotBuilder.emitChunkedPayloads(basePayload, itemsByCategory, full, root.maxSnapshotPayloadBytes, function(payload) {
+        const payloads = SyncSnapshotBuilder.buildChunkedPayloads(basePayload, itemsByCategory, full, root.maxSnapshotPayloadBytes)
+        for (let payloadIndex = 0; payloadIndex < payloads.length; payloadIndex++) {
+            const payload = payloads[payloadIndex] || {}
             // Batch all _lastSentByPageId updates for this chunk in a single object copy
             // to avoid the O(P²) per-page copy that was here before.
             var chunkPages = payload.pages || []
@@ -3061,7 +3064,7 @@ ApplicationWindow {
                             "stringify_ms=", _strMs)
             }
             appSyncController.sendPageSnapshot(json)
-        })
+        }
 
         advanceCursorFrom(pagesToSend, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
         advanceCursorFrom(deletedPages, "deletedPagesCursorAt", "deletedPagesCursorId", "deletedAt", "pageId")

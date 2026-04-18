@@ -256,6 +256,8 @@ add_library(zinc_ui STATIC
     src/ui/Cmark.cpp
     src/ui/DataStore.hpp
     src/ui/DataStore.cpp
+    src/ui/SnapshotBuilder.hpp
+    src/ui/SnapshotBuilder.cpp
     src/ui/MarkdownBlocks.hpp
     src/ui/MarkdownBlocks.cpp
     src/ui/InlineFormatting.hpp
@@ -752,6 +754,7 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_block_model_undo.cpp
                     tests/qml/test_page_tree_model.cpp
 			        tests/qml/test_markdown_blocks.cpp
+                    tests/qml/test_snapshot_builder.cpp
 			        tests/qml/test_inline_formatting.cpp
 			        tests/qml/test_inline_rich_text.cpp
 			        tests/qml/test_inline_highlighter_binding_loop.cpp

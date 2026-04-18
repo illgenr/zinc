@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import zinc
 import Zinc 1.0
 import "../components"
-import "../sync/SnapshotBuilder.js" as SnapshotBuilder
 
 Dialog {
     id: root
@@ -411,7 +410,7 @@ Dialog {
     }
 
     function advanceCursorFrom(items, cursorAtKey, cursorIdKey, cursorAtField, idField) {
-        var r = SnapshotBuilder.advanceCursorFrom(items, root[cursorAtKey], root[cursorIdKey], cursorAtField, idField)
+        var r = SyncSnapshotBuilder.advanceCursorFrom(items, root[cursorAtKey], root[cursorIdKey], cursorAtField, idField)
         root[cursorAtKey] = r.cursorAt
         root[cursorIdKey] = r.cursorId
     }
@@ -433,12 +432,12 @@ Dialog {
                                : DataStore.getAttachmentsForSyncSince(attachmentsCursorAt, attachmentsCursorId)
 
         if (!full && DataStore.getAttachmentsByIds) {
-            var neededIds = SnapshotBuilder.collectAttachmentIdsFromPages(pages)
+            var neededIds = SyncSnapshotBuilder.collectAttachmentIdsFromPages(pages)
             if (neededIds.length > 0) {
                 var byIds = DataStore.getAttachmentsByIds(neededIds)
-                var notYetSent = SnapshotBuilder.filterAttachmentsNotYetSent(
+                var notYetSent = SyncSnapshotBuilder.filterAttachmentsNotYetSent(
                     byIds, attachmentsCursorAt, attachmentsCursorId, "updatedAt", "attachmentId")
-                attachments = SnapshotBuilder.mergeAttachments(attachments, notYetSent)
+                attachments = SyncSnapshotBuilder.mergeAttachments(attachments, notYetSent)
             }
         }
 
@@ -450,7 +449,7 @@ Dialog {
             return
         }
 
-        var basePayload = SnapshotBuilder.buildPayloadBase(pairingSyncController.workspaceId, {
+        var basePayload = SyncSnapshotBuilder.buildPayloadBase(pairingSyncController.workspaceId, {
             workspaceProposal: workspaceProposalName,
             workspaceDecisionLocked: workspaceDecisionLocked,
             deviceName: deviceName,
@@ -463,9 +462,11 @@ Dialog {
             deletedNotebooks: deletedNotebooks,
             attachments: attachments
         }
-        SnapshotBuilder.emitChunkedPayloads(basePayload, itemsByCategory, full, root.maxSnapshotPayloadBytes, function(payload) {
+        const payloads = SyncSnapshotBuilder.buildChunkedPayloads(basePayload, itemsByCategory, full, root.maxSnapshotPayloadBytes)
+        for (let payloadIndex = 0; payloadIndex < payloads.length; payloadIndex++) {
+            const payload = payloads[payloadIndex] || {}
             pairingSyncController.sendPageSnapshot(JSON.stringify(payload))
-        })
+        }
 
         advanceCursorFrom(pages, "pagesCursorAt", "pagesCursorId", "updatedAt", "pageId")
         advanceCursorFrom(deletedPages, "deletedPagesCursorAt", "deletedPagesCursorId", "deletedAt", "pageId")
@@ -482,7 +483,7 @@ Dialog {
                             })
             return
         }
-        var payload = SnapshotBuilder.buildPayloadBase(pairingSyncController.workspaceId, {
+        var payload = SyncSnapshotBuilder.buildPayloadBase(pairingSyncController.workspaceId, {
             workspaceProposal: workspaceProposalName,
             workspaceDecisionLocked: workspaceDecisionLocked,
             deviceName: deviceName,
