@@ -2,6 +2,7 @@
 
 #include "network/sync_manager.hpp"
 #include <QObject>
+#include <QPointer>
 #include <QThreadPool>
 #include <QQmlEngine>
 #include <QVariantList>
@@ -13,6 +14,7 @@
 namespace zinc::ui {
 
 struct ParsedPageSnapshot;
+class SyncInboundCoordinator;
 
 /**
  * SyncController - Controller for sync functionality.
@@ -22,6 +24,9 @@ class SyncController : public QObject {
     QML_ELEMENT
     
     Q_PROPERTY(bool syncing READ isSyncing NOTIFY syncingChanged)
+    Q_PROPERTY(QObject* dataStore READ dataStore WRITE setDataStore NOTIFY dataStoreChanged)
+    Q_PROPERTY(bool applyIncomingEnabled READ applyIncomingEnabled WRITE setApplyIncomingEnabled NOTIFY applyIncomingEnabledChanged)
+    Q_PROPERTY(bool applyingIncomingSnapshots READ applyingIncomingSnapshots NOTIFY applyingIncomingSnapshotsChanged)
     Q_PROPERTY(int peerCount READ peerCount NOTIFY peerCountChanged)
     Q_PROPERTY(QStringList peers READ peers NOTIFY peersChanged)
     Q_PROPERTY(bool configured READ isConfigured NOTIFY configuredChanged)
@@ -40,6 +45,11 @@ public:
     ~SyncController() override;
     
     [[nodiscard]] bool isSyncing() const;
+    [[nodiscard]] QObject* dataStore() const;
+    void setDataStore(QObject* store);
+    [[nodiscard]] bool applyIncomingEnabled() const;
+    void setApplyIncomingEnabled(bool enabled);
+    [[nodiscard]] bool applyingIncomingSnapshots() const;
     [[nodiscard]] int peerCount() const;
     [[nodiscard]] QStringList peers() const;
     [[nodiscard]] bool isConfigured() const;
@@ -77,6 +87,8 @@ public:
     Q_INVOKABLE int listeningPort() const;
     Q_INVOKABLE bool isPeerConnected(const QString& deviceId) const;
     Q_INVOKABLE void sendPageSnapshot(const QString& jsonPayload);
+    Q_INVOKABLE void flushPendingIncomingSnapshots();
+    Q_INVOKABLE void resetPendingIncomingSnapshots();
     Q_INVOKABLE void sendPresence(const QString& pageId,
                                   int blockIndex,
                                   int cursorPos,
@@ -85,6 +97,9 @@ public:
 
 signals:
     void syncingChanged();
+    void dataStoreChanged();
+    void applyIncomingEnabledChanged();
+    void applyingIncomingSnapshotsChanged();
     void peerCountChanged();
     void peersChanged();
     void configuredChanged();
@@ -138,6 +153,7 @@ signals:
     void attachmentSnapshotReceivedAttachments(const QVariantList& attachments);
     void notebookSnapshotReceivedNotebooks(const QVariantList& notebooks);
     void deletedNotebookSnapshotReceivedNotebooks(const QVariantList& deletedNotebooks);
+    void incomingSnapshotsApplied();
     void remotePresenceChanged();
     void error(const QString& message);
 
@@ -162,6 +178,9 @@ private:
     QString device_name_;
     QVariantList discovered_peers_;
     std::map<Uuid, SyncPresence> remote_presences_;
+    QPointer<QObject> data_store_;
+    QPointer<SyncInboundCoordinator> inbound_coordinator_;
+    bool apply_incoming_enabled_ = true;
 
     struct PendingPairToHost {
         QString host;

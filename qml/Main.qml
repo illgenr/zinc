@@ -72,13 +72,6 @@ ApplicationWindow {
     property var _lastLocalManifest: []
     property var _lastLocalAttachmentManifest: []
 
-    property var _pendingIncomingPages: []
-    property var _pendingIncomingDeletedPages: []
-    property var _pendingIncomingNotebooks: []
-    property var _pendingIncomingDeletedNotebooks: []
-    property var _pendingIncomingAttachments: []
-    property var _pendingIncomingBlocks: []
-
     function resetSyncSessionState() {
         pagesCursorAt = ""
         pagesCursorId = ""
@@ -95,23 +88,25 @@ ApplicationWindow {
         blockedReconnectUntilByDeviceId = ({})
         repairPromptedUntilByDeviceId = ({})
         repairRejectedByDeviceId = ({})
-        _pendingIncomingPages = []
-        _pendingIncomingDeletedPages = []
-        _pendingIncomingNotebooks = []
-        _pendingIncomingDeletedNotebooks = []
-        _pendingIncomingAttachments = []
-        _pendingIncomingBlocks = []
-        incomingSnapshotCoalesceTimer.stop()
+        if (appSyncController && appSyncController.resetPendingIncomingSnapshots) {
+            appSyncController.resetPendingIncomingSnapshots()
+        }
     }
 
     SyncController {
         id: appSyncController
+        dataStore: DataStore
+        applyIncomingEnabled: !(pairingDialog && pairingDialog.visible)
 
         onError: function(message) {
             console.log("SYNC: error", message)
         }
 
         onSyncingChanged: console.log("SYNC: syncing=", appSyncController.syncing, "peerCount=", appSyncController.peerCount)
+        onIncomingSnapshotsApplied: function() {
+            root.suppressOutgoingAfterRemoteApply("incoming-batch")
+            root.scheduleOutgoingSnapshot()
+        }
     }
     
     // Detect mobile (Android) vs desktop
@@ -2443,143 +2438,6 @@ ApplicationWindow {
             )
         }
 
-        function onAttachmentSnapshotReceivedAttachments(attachments) {
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (!DataStore || !attachments) return
-            console.log("SYNC: received attachments", attachments.length)
-            root._pendingIncomingAttachments.push(attachments)
-            incomingSnapshotCoalesceTimer.start()
-        }
-
-        function onPageSnapshotReceivedPages(pages) {
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (!DataStore || !pages) return
-            if (root.debugSyncUi) {
-                var contentBytes = (pages || []).map(function(p) {
-                    var md = (p && p.contentMarkdown) ? String(p.contentMarkdown) : ""
-                    return md.length
-                })
-                console.log("SYNC_PROFILE: onPageSnapshotReceivedPages qml_receive contentBytes=", JSON.stringify(contentBytes))
-            }
-            console.log("SYNC: received pages", pages.length)
-            root._pendingIncomingPages.push(pages)
-            incomingSnapshotCoalesceTimer.start()
-        }
-
-        function onDeletedPageSnapshotReceivedPages(deletedPages) {
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (!DataStore || !deletedPages) return
-            console.log("SYNC: received deleted pages", deletedPages.length)
-            root._pendingIncomingDeletedPages.push(deletedPages)
-            incomingSnapshotCoalesceTimer.start()
-        }
-
-        function onNotebookSnapshotReceivedNotebooks(notebooks) {
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (!DataStore || !notebooks) return
-            console.log("SYNC: received notebooks", notebooks.length)
-            root._pendingIncomingNotebooks.push(notebooks)
-            incomingSnapshotCoalesceTimer.start()
-        }
-
-        function onDeletedNotebookSnapshotReceivedNotebooks(deletedNotebooks) {
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (!DataStore || !deletedNotebooks) return
-            console.log("SYNC: received deleted notebooks", deletedNotebooks.length)
-            root._pendingIncomingDeletedNotebooks.push(deletedNotebooks)
-            incomingSnapshotCoalesceTimer.start()
-        }
-
-        function onBlockSnapshotReceivedBlocks(blocks) {
-            if (pairingDialog && pairingDialog.visible) {
-                return
-            }
-            if (!DataStore || !blocks) return
-            console.log("SYNC: received blocks", blocks.length)
-            root._pendingIncomingBlocks.push(blocks)
-            incomingSnapshotCoalesceTimer.start()
-        }
-    }
-
-    Timer {
-        id: incomingSnapshotCoalesceTimer
-        interval: 0
-        repeat: false
-        onTriggered: root.flushPendingIncomingSnapshots()
-    }
-
-    function flushPendingIncomingSnapshots() {
-        const t0 = root.debugSyncUi ? Date.now() : 0
-        const pendingPages = root._pendingIncomingPages
-        const pendingDeletedPages = root._pendingIncomingDeletedPages
-        const pendingNotebooks = root._pendingIncomingNotebooks
-        const pendingDeletedNotebooks = root._pendingIncomingDeletedNotebooks
-        const pendingAttachments = root._pendingIncomingAttachments
-        const pendingBlocks = root._pendingIncomingBlocks
-        root._pendingIncomingPages = []
-        root._pendingIncomingDeletedPages = []
-        root._pendingIncomingNotebooks = []
-        root._pendingIncomingDeletedNotebooks = []
-        root._pendingIncomingAttachments = []
-        root._pendingIncomingBlocks = []
-
-        const totalBatches = pendingPages.length + pendingDeletedPages.length +
-            pendingNotebooks.length + pendingDeletedNotebooks.length +
-            pendingAttachments.length + pendingBlocks.length
-        if (totalBatches === 0) return
-
-        if (root.debugSyncUi) {
-            console.log("SYNCUI: flushPendingIncomingSnapshots",
-                        "pages=", pendingPages.length,
-                        "deletedPages=", pendingDeletedPages.length,
-                        "notebooks=", pendingNotebooks.length,
-                        "deletedNotebooks=", pendingDeletedNotebooks.length,
-                        "attachments=", pendingAttachments.length,
-                        "blocks=", pendingBlocks.length)
-        }
-
-        root.suppressOutgoingSnapshots++
-
-        for (var i = 0; i < pendingAttachments.length; i++)
-            DataStore.applyAttachmentUpdates(pendingAttachments[i])
-
-        for (var p = 0; p < pendingPages.length; p++)
-            DataStore.applyPageUpdates(pendingPages[p])
-
-        for (var d = 0; d < pendingDeletedPages.length; d++)
-            DataStore.applyDeletedPageUpdates(pendingDeletedPages[d])
-
-        for (var n = 0; n < pendingNotebooks.length; n++) {
-            if (DataStore.applyNotebookUpdates)
-                DataStore.applyNotebookUpdates(pendingNotebooks[n])
-        }
-
-        for (var dn = 0; dn < pendingDeletedNotebooks.length; dn++) {
-            if (DataStore.applyDeletedNotebookUpdates)
-                DataStore.applyDeletedNotebookUpdates(pendingDeletedNotebooks[dn])
-        }
-
-        for (var b = 0; b < pendingBlocks.length; b++)
-            DataStore.applyBlockUpdates(pendingBlocks[b])
-
-        root.suppressOutgoingSnapshots--
-        root.suppressOutgoingAfterRemoteApply("incoming-batch")
-        root.scheduleOutgoingSnapshot()
-
-        if (root.debugSyncUi && t0 > 0) {
-            console.log("SYNC_PROFILE: flushPendingIncomingSnapshots elapsed_ms=", Date.now() - t0,
-                        "batches=", totalBatches)
-        }
     }
 
     Timer {
@@ -2668,6 +2526,7 @@ ApplicationWindow {
         const nowMs = Date.now()
         return !root.pairingFlowActive &&
                 root.suppressOutgoingSnapshots <= 0 &&
+                !(appSyncController && appSyncController.applyingIncomingSnapshots) &&
                 nowMs >= root.remoteEchoSuppressUntilMs
     }
 
@@ -2854,7 +2713,7 @@ ApplicationWindow {
     function sendLocalSnapshotFiltered(peerPageManifest, peerAttachmentManifest) {
         if (!DataStore || !appSyncController) return
         if (!appSyncController.syncing || appSyncController.peerCount <= 0) return
-        if (root.suppressOutgoingSnapshots > 0) return
+        if (appSyncController.applyingIncomingSnapshots) return
 
         const t0 = root.debugSyncUi ? Date.now() : 0
 

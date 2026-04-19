@@ -2,6 +2,7 @@
 #include "ui/DataStore.hpp"
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
+#include "ui/controllers/SyncInboundCoordinator.hpp"
 #include "ui/controllers/sync_presence.hpp"
 #include <array>
 #include <QCryptographicHash>
@@ -402,6 +403,14 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::error,
             this, &SyncController::error);
+
+    inbound_coordinator_ = new SyncInboundCoordinator(this);
+    connect(inbound_coordinator_, &SyncInboundCoordinator::applyingIncomingSnapshotsChanged,
+            this, &SyncController::applyingIncomingSnapshotsChanged);
+    connect(inbound_coordinator_, &SyncInboundCoordinator::incomingSnapshotsApplied,
+            this, &SyncController::incomingSnapshotsApplied);
+    data_store_ = data_store;
+    inbound_coordinator_->setDataStore(data_store_);
 }
 
 SyncController::~SyncController() {
@@ -499,6 +508,7 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
         emit attachmentSnapshotReceivedAttachments(result.attachments);
     }
 
+    QVariantList pagesToApply = result.pages;
     if (!result.pages.isEmpty()) {
         QVariantList enrichedPages;
         enrichedPages.reserve(result.pages.size());
@@ -513,6 +523,7 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
             enrichedPages.append(page);
         }
         emit pageSnapshotReceivedPages(enrichedPages);
+        pagesToApply = enrichedPages;
     } else {
         emit pageSnapshotReceivedPages(result.pages);
     }
@@ -532,10 +543,50 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
     if (!result.deleted_notebooks.isEmpty()) {
         emit deletedNotebookSnapshotReceivedNotebooks(result.deleted_notebooks);
     }
+
+    if (apply_incoming_enabled_ && inbound_coordinator_) {
+        inbound_coordinator_->enqueueSnapshot(result.attachments,
+                                             pagesToApply,
+                                             result.deleted_pages,
+                                             result.notebooks,
+                                             result.deleted_notebooks,
+                                             result.blocks);
+    }
 }
 
 bool SyncController::isSyncing() const {
     return sync_manager_->isSyncing();
+}
+
+QObject* SyncController::dataStore() const {
+    return data_store_;
+}
+
+void SyncController::setDataStore(QObject* store) {
+    if (data_store_ == store) {
+        return;
+    }
+    data_store_ = store;
+    if (inbound_coordinator_) {
+        inbound_coordinator_->setDataStore(store);
+    }
+    emit dataStoreChanged();
+}
+
+bool SyncController::applyIncomingEnabled() const {
+    return apply_incoming_enabled_;
+}
+
+void SyncController::setApplyIncomingEnabled(bool enabled) {
+    if (apply_incoming_enabled_ == enabled) {
+        return;
+    }
+    apply_incoming_enabled_ = enabled;
+    emit applyIncomingEnabledChanged();
+}
+
+bool SyncController::applyingIncomingSnapshots() const {
+    return inbound_coordinator_ ? inbound_coordinator_->applyingIncomingSnapshots() : false;
 }
 
 int SyncController::peerCount() const {
@@ -936,6 +987,18 @@ void SyncController::sendPageSnapshot(const QString& jsonPayload) {
              << "hash=" << hash;
     std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     sync_manager_->sendPageSnapshot(payload);
+}
+
+void SyncController::flushPendingIncomingSnapshots() {
+    if (inbound_coordinator_) {
+        inbound_coordinator_->flushPendingIncomingSnapshots();
+    }
+}
+
+void SyncController::resetPendingIncomingSnapshots() {
+    if (inbound_coordinator_) {
+        inbound_coordinator_->resetPendingIncomingSnapshots();
+    }
 }
 
 void SyncController::sendPresence(const QString& pageId,
