@@ -137,6 +137,7 @@ FocusScope {
     property bool pendingRemoteRefresh: false
     property bool _remoteMergeScheduled: false
     property double _lastRemoteMergeMs: 0
+    property double _pendingRemoteRefreshDueAtMs: 0
     property bool renderBlocksWhenNotFocused: true
     property int blockSelectDelayMs: AndroidUtils.isAndroid() ? 250 : 0
     property bool realtimeSyncEnabled: false
@@ -948,6 +949,13 @@ FocusScope {
         }
     }
 
+    Timer {
+        id: remoteRefreshDeferTimer
+        interval: 1
+        repeat: false
+        onTriggered: root.flushPendingRemoteRefreshIfReady()
+    }
+
     function flushIfDirty() {
         if (!dirty) return
         if (debugSyncUi) {
@@ -1001,16 +1009,50 @@ FocusScope {
         }
     }
 
+    function schedulePendingRemoteRefresh(delayMs) {
+        const waitMs = Math.max(1, Math.ceil(delayMs))
+        _pendingRemoteRefreshDueAtMs = Date.now() + waitMs
+        remoteRefreshDeferTimer.interval = waitMs
+        remoteRefreshDeferTimer.restart()
+    }
+
+    function flushPendingRemoteRefreshIfReady() {
+        if (!pendingRemoteRefresh) return
+
+        const now = Date.now()
+        const graceMs = root.realtimeSyncEnabled ? 350 : 1500
+        const remainingEditGraceMs = lastLocalEditMs > 0
+            ? Math.max(0, graceMs - (now - lastLocalEditMs))
+            : 0
+        if (dirty || remainingEditGraceMs > 0) {
+            schedulePendingRemoteRefresh(dirty ? Math.max(25, remainingEditGraceMs) : remainingEditGraceMs)
+            return
+        }
+
+        pendingRemoteRefresh = false
+        _pendingRemoteRefreshDueAtMs = 0
+        mergeBlocksFromStorage()
+    }
+
     onPageIdChanged: {
         if (remoteMergeCoalesceTimer.running) {
             remoteMergeCoalesceTimer.stop()
             _remoteMergeScheduled = false
         }
+        if (remoteRefreshDeferTimer.running) {
+            remoteRefreshDeferTimer.stop()
+        }
+        pendingRemoteRefresh = false
+        _pendingRemoteRefreshDueAtMs = 0
     }
 
     onActiveFocusChanged: {
         if (!activeFocus && pendingRemoteRefresh) {
+            if (remoteRefreshDeferTimer.running) {
+                remoteRefreshDeferTimer.stop()
+            }
             pendingRemoteRefresh = false
+            _pendingRemoteRefreshDueAtMs = 0
             mergeBlocksFromStorage({ preserveFocus: false })
         }
     }
@@ -1042,12 +1084,15 @@ FocusScope {
 
             if (shouldDefer) {
                 pendingRemoteRefresh = true
+                const waitMs = dirty ? 25 : Math.max(1, graceMs - (now - lastLocalEditMs))
+                schedulePendingRemoteRefresh(waitMs)
                 if (debugSyncUi) {
                     console.log("SYNCUI: BlockEditor defer remote refresh pageId=", pageId,
                                 "realtime=", realtimeSyncEnabled,
                                 "dirty=", dirty,
                                 "recentlyEdited=", recentlyEdited,
-                                "dt=", (now - lastLocalEditMs))
+                                "dt=", (now - lastLocalEditMs),
+                                "waitMs=", waitMs)
                 }
                 return
             }

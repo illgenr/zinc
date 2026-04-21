@@ -22,9 +22,10 @@ TEST_CASE("QML: Main relays incoming snapshots after applying updates", "[qml][s
 
     REQUIRE(main.contains(QStringLiteral("dataStore: DataStore")));
     REQUIRE(main.contains(QStringLiteral("applyIncomingEnabled: !(pairingDialog && pairingDialog.visible)")));
-    REQUIRE(main.contains(QStringLiteral("onIncomingSnapshotsApplied: function() {")));
-    REQUIRE(main.contains(QStringLiteral("root.suppressOutgoingAfterRemoteApply(\"incoming-batch\")")));
-    REQUIRE(main.contains(QStringLiteral("root.scheduleOutgoingSnapshot()")));
+    REQUIRE(main.contains(QStringLiteral("localAutoSyncEnabled: SyncPreferences.autoSyncEnabled")));
+    REQUIRE(main.contains(QStringLiteral("pairingFlowActive: root.pairingFlowActive")));
+    REQUIRE(main.contains(QStringLiteral("debugSyncUiEnabled")));
+    REQUIRE(!main.contains(QStringLiteral("onIncomingSnapshotsApplied: function() {")));
 }
 
 TEST_CASE("QML: Main title preview helper guards mobile tree on desktop", "[qml][sync][title]") {
@@ -122,31 +123,29 @@ TEST_CASE("QML: Main coalesces incoming snapshots before applying", "[qml][sync]
     REQUIRE(!main.contains(QStringLiteral("property var _pendingIncomingBlocks: []")));
     REQUIRE(!main.contains(QStringLiteral("id: incomingSnapshotCoalesceTimer")));
     REQUIRE(!main.contains(QStringLiteral("function flushPendingIncomingSnapshots()")));
-    REQUIRE(main.contains(QStringLiteral("appSyncController.applyingIncomingSnapshots")));
+    REQUIRE(main.contains(QStringLiteral("applyIncomingEnabled: !(pairingDialog && pairingDialog.visible)")));
 }
 
 TEST_CASE("QML: Main debounces realtime outgoing snapshots", "[qml][sync][performance]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("property int realtimeSnapshotDebounceMs: 75")));
-    REQUIRE(main.contains(QStringLiteral("property int fallbackSnapshotDebounceMs: 200")));
-    REQUIRE(main.contains(QStringLiteral("interval: root.bothAutoSyncEnabled ? root.realtimeSnapshotDebounceMs : root.fallbackSnapshotDebounceMs")));
+    REQUIRE(!main.contains(QStringLiteral("property int realtimeSnapshotDebounceMs: 75")));
+    REQUIRE(!main.contains(QStringLiteral("property int fallbackSnapshotDebounceMs: 200")));
+    REQUIRE(!main.contains(QStringLiteral("id: outgoingSnapshotTimer")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.notifyLocalContentChanged()")));
 }
 
 TEST_CASE("QML: Main coalesces in-flight outgoing snapshots", "[qml][sync][performance]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("property bool outgoingSnapshotInFlight: false")));
-    REQUIRE(main.contains(QStringLiteral("property bool outgoingSnapshotPending: false")));
-    REQUIRE(main.contains(QStringLiteral("function sendLocalSnapshotCoalesced(full, reason)")));
-    REQUIRE(main.contains(QStringLiteral("root.sendLocalSnapshotCoalesced(false, \"timer\")")));
-    REQUIRE(main.contains(QStringLiteral("root.sendLocalSnapshotCoalesced(false, \"peer-connected-delta\")")));
-    REQUIRE(main.contains(QStringLiteral("property int remoteEchoSuppressMs: 900")));
-    REQUIRE(main.contains(QStringLiteral("function suppressOutgoingAfterRemoteApply(reason)")));
-    REQUIRE(main.contains(QStringLiteral("remoteEchoRemainMs=")));
-    REQUIRE(main.contains(QStringLiteral("property int realtimeSnapshotMinIntervalMs: 280")));
-    REQUIRE(main.contains(QStringLiteral("id: outgoingSnapshotRateLimitTimer")));
-    REQUIRE(main.contains(QStringLiteral("coalesce outgoing snapshot rate-limited")));
+    REQUIRE(!main.contains(QStringLiteral("property bool outgoingSnapshotInFlight: false")));
+    REQUIRE(!main.contains(QStringLiteral("property bool outgoingSnapshotPending: false")));
+    REQUIRE(!main.contains(QStringLiteral("function sendLocalSnapshotCoalesced(full, reason)")));
+    REQUIRE(!main.contains(QStringLiteral("function suppressOutgoingAfterRemoteApply(reason)")));
+    REQUIRE(!main.contains(QStringLiteral("property int realtimeSnapshotMinIntervalMs: 280")));
+    REQUIRE(!main.contains(QStringLiteral("id: outgoingSnapshotRateLimitTimer")));
+    REQUIRE(main.contains(QStringLiteral("function requestManualSync()")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.requestManualSync()")));
 }

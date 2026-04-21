@@ -45,12 +45,14 @@ class RecordingApplyStore final : public QObject {
 
 public:
     QStringList calls;
+    QVariantList applied_pages;
 
     Q_INVOKABLE void applyAttachmentUpdates(const QVariantList& attachments) {
         record(QStringLiteral("attachments"), attachments);
     }
 
     Q_INVOKABLE void applyPageUpdates(const QVariantList& pages) {
+        applied_pages.append(pages);
         record(QStringLiteral("pages"), pages);
     }
 
@@ -121,6 +123,36 @@ TEST_CASE("SyncController: inbound batches coalesce into one apply cycle", "[qml
         QStringLiteral("pages:page-1"),
         QStringLiteral("pages:page-2"),
     });
+}
+
+TEST_CASE("SyncController: inbound page updates keep only latest pending update per page", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    RecordingApplyStore store;
+    controller.setDataStore(&store);
+
+    QSignalSpy appliedSpy(&controller, &zinc::ui::SyncController::incomingSnapshotsApplied);
+
+    const auto snapshot1 = makeSnapshot(QJsonArray{QJsonObject{
+        {QStringLiteral("pageId"), QStringLiteral("page-1")},
+        {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01 00:00:01.000")},
+        {QStringLiteral("contentMarkdown"), QStringLiteral("A")},
+    }});
+    const auto snapshot2 = makeSnapshot(QJsonArray{QJsonObject{
+        {QStringLiteral("pageId"), QStringLiteral("page-1")},
+        {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01 00:00:02.000")},
+        {QStringLiteral("contentMarkdown"), QStringLiteral("AB")},
+    }});
+
+    REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot1));
+    REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot2));
+
+    REQUIRE(spinUntil([&appliedSpy]() { return appliedSpy.count() == 1; }, 1000));
+    REQUIRE(store.calls == QStringList{QStringLiteral("pages:page-1")});
+    REQUIRE(store.applied_pages.size() == 1);
+
+    const auto page = store.applied_pages.constFirst().toMap();
+    REQUIRE(page.value(QStringLiteral("updatedAt")).toString() == QStringLiteral("2026-01-01 00:00:02.000"));
+    REQUIRE(page.value(QStringLiteral("contentMarkdown")).toString() == QStringLiteral("AB"));
 }
 
 TEST_CASE("SyncController: inbound apply order is preserved", "[qml][sync]") {

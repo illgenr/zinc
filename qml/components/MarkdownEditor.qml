@@ -12,6 +12,7 @@ Item {
     }
     readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
+        || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
 
     property string pageTitle: ""
     property string pageId: ""

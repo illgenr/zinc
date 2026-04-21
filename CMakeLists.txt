@@ -278,6 +278,8 @@ add_library(zinc_ui STATIC
     src/ui/controllers/SyncController.cpp
     src/ui/controllers/SyncInboundCoordinator.hpp
     src/ui/controllers/SyncInboundCoordinator.cpp
+    src/ui/controllers/SyncOutboundCoordinator.hpp
+    src/ui/controllers/SyncOutboundCoordinator.cpp
     src/ui/controllers/PairingController.hpp
     src/ui/controllers/PairingController.cpp
     src/platform/android/android_utils.hpp
@@ -767,6 +769,7 @@ if(ZINC_BUILD_TESTS)
                 tests/qml/test_page_tree_remote_cursor_qml.cpp
 		        tests/qml/test_sync_controller_settings.cpp
                 tests/qml/test_sync_inbound_coordinator.cpp
+                tests/qml/test_sync_outbound_coordinator.cpp
                 tests/qml/test_sync_settings_page_qml.cpp
                 tests/qml/test_sync_incoming_approval.cpp
 		        tests/qml/test_sync_buttons_qml.cpp

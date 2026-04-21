@@ -155,12 +155,18 @@ int main(int argc, char *argv[])
         qputenv("ZINC_DB_PATH", parser.value(dbPathOption).toUtf8());
     }
 
-    const bool debugAttachments = parser.isSet(debugAttachmentsOption);
-    const bool debugSync = parser.isSet(debugSyncOption);
-    const bool debugSearchUi = parser.isSet(debugSearchUiOption);
-    const bool debugSyncUi = parser.isSet(debugSyncUiOption);
-    const bool debugWindowGeometry = parser.isSet(debugWindowGeometryOption);
-    const bool debugKanban = parser.isSet(debugKanbanOption);
+    const bool debugAttachments =
+        parser.isSet(debugAttachmentsOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_ATTACHMENTS");
+    const bool debugSync =
+        parser.isSet(debugSyncOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC");
+    const bool debugSearchUi =
+        parser.isSet(debugSearchUiOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_SEARCH_UI");
+    const bool debugSyncUi =
+        parser.isSet(debugSyncUiOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC_UI");
+    const bool debugWindowGeometry =
+        parser.isSet(debugWindowGeometryOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_WINDOW_GEOMETRY");
+    const bool debugKanban =
+        parser.isSet(debugKanbanOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_KANBAN");
 
     if (debugAttachments) {
         qputenv("ZINC_DEBUG_ATTACHMENTS", "1");
@@ -339,6 +345,9 @@ int main(int argc, char *argv[])
     if (debugSearchUi) {
         qInfo() << "Zinc: search UI debug enabled";
     }
+    if (debugSyncUi) {
+        qInfo() << "Zinc: sync UI debug enabled";
+    }
     if (debugKanban) {
         qInfo() << "Zinc: kanban debug enabled";
     }
@@ -366,6 +375,7 @@ int main(int argc, char *argv[])
     // Set up QML engine
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("gammaRaySafeMode"), gammaRayMode);
+    engine.rootContext()->setContextProperty(QStringLiteral("debugSyncUiEnabled"), debugSyncUi);
     engine.addImageProvider(QStringLiteral("attachments"),
                         new zinc::ui::AttachmentAsyncImageProvider());
 

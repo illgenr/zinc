@@ -15,6 +15,7 @@ namespace zinc::ui {
 
 struct ParsedPageSnapshot;
 class SyncInboundCoordinator;
+class SyncOutboundCoordinator;
 
 /**
  * SyncController - Controller for sync functionality.
@@ -27,6 +28,8 @@ class SyncController : public QObject {
     Q_PROPERTY(QObject* dataStore READ dataStore WRITE setDataStore NOTIFY dataStoreChanged)
     Q_PROPERTY(bool applyIncomingEnabled READ applyIncomingEnabled WRITE setApplyIncomingEnabled NOTIFY applyIncomingEnabledChanged)
     Q_PROPERTY(bool applyingIncomingSnapshots READ applyingIncomingSnapshots NOTIFY applyingIncomingSnapshotsChanged)
+    Q_PROPERTY(bool localAutoSyncEnabled READ localAutoSyncEnabled WRITE setLocalAutoSyncEnabled NOTIFY localAutoSyncEnabledChanged)
+    Q_PROPERTY(bool pairingFlowActive READ pairingFlowActive WRITE setPairingFlowActive NOTIFY pairingFlowActiveChanged)
     Q_PROPERTY(int peerCount READ peerCount NOTIFY peerCountChanged)
     Q_PROPERTY(QStringList peers READ peers NOTIFY peersChanged)
     Q_PROPERTY(bool configured READ isConfigured NOTIFY configuredChanged)
@@ -50,6 +53,10 @@ public:
     [[nodiscard]] bool applyIncomingEnabled() const;
     void setApplyIncomingEnabled(bool enabled);
     [[nodiscard]] bool applyingIncomingSnapshots() const;
+    [[nodiscard]] bool localAutoSyncEnabled() const;
+    void setLocalAutoSyncEnabled(bool enabled);
+    [[nodiscard]] bool pairingFlowActive() const;
+    void setPairingFlowActive(bool active);
     [[nodiscard]] int peerCount() const;
     [[nodiscard]] QStringList peers() const;
     [[nodiscard]] bool isConfigured() const;
@@ -89,6 +96,9 @@ public:
     Q_INVOKABLE void sendPageSnapshot(const QString& jsonPayload);
     Q_INVOKABLE void flushPendingIncomingSnapshots();
     Q_INVOKABLE void resetPendingIncomingSnapshots();
+    Q_INVOKABLE void notifyLocalContentChanged();
+    Q_INVOKABLE void requestManualSync();
+    Q_INVOKABLE void resetSyncSessionState();
     Q_INVOKABLE void sendPresence(const QString& pageId,
                                   int blockIndex,
                                   int cursorPos,
@@ -100,6 +110,8 @@ signals:
     void dataStoreChanged();
     void applyIncomingEnabledChanged();
     void applyingIncomingSnapshotsChanged();
+    void localAutoSyncEnabledChanged();
+    void pairingFlowActiveChanged();
     void peerCountChanged();
     void peersChanged();
     void configuredChanged();
@@ -180,7 +192,10 @@ private:
     std::map<Uuid, SyncPresence> remote_presences_;
     QPointer<QObject> data_store_;
     QPointer<SyncInboundCoordinator> inbound_coordinator_;
+    QPointer<SyncOutboundCoordinator> outbound_coordinator_;
     bool apply_incoming_enabled_ = true;
+    bool local_auto_sync_enabled_ = true;
+    bool pairing_flow_active_ = false;
 
     struct PendingPairToHost {
         QString host;

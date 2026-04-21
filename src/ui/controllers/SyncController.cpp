@@ -3,6 +3,7 @@
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
 #include "ui/controllers/SyncInboundCoordinator.hpp"
+#include "ui/controllers/SyncOutboundCoordinator.hpp"
 #include "ui/controllers/sync_presence.hpp"
 #include <array>
 #include <QCryptographicHash>
@@ -88,6 +89,32 @@ std::set<Uuid> trusted_peer_ids_from_store(DataStore* store) {
 bool sync_profile_enabled() {
     return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
            qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
+}
+
+struct PageSnapshotShape {
+    int pages = 0;
+    int full_content_pages = 0;
+    int patch_pages = 0;
+    qsizetype content_bytes = 0;
+    qsizetype patch_bytes = 0;
+};
+
+PageSnapshotShape page_snapshot_shape(const QJsonObject& obj) {
+    PageSnapshotShape shape;
+    const auto pages = obj.value(QStringLiteral("pages")).toArray();
+    shape.pages = pages.size();
+    for (const auto& value : pages) {
+        const auto page = value.toObject();
+        if (page.contains(QStringLiteral("contentMarkdown"))) {
+            shape.full_content_pages += 1;
+            shape.content_bytes += page.value(QStringLiteral("contentMarkdown")).toString().toUtf8().size();
+        }
+        if (page.contains(QStringLiteral("contentPatch"))) {
+            shape.patch_pages += 1;
+            shape.patch_bytes += page.value(QStringLiteral("contentPatch")).toString().toUtf8().size();
+        }
+    }
+    return shape;
 }
 
 ParsedPageSnapshot parse_page_snapshot_from_object(const QJsonObject& obj, const QString& rawPayload) {
@@ -231,24 +258,42 @@ SyncController::SyncController(QObject* parent)
         };
 
     connect(sync_manager_.get(), &network::SyncManager::syncingChanged,
-            this, &SyncController::syncingChanged);
+            this, [this]() {
+                if (outbound_coordinator_) {
+                    outbound_coordinator_->setSyncing(sync_manager_->isSyncing());
+                }
+                emit syncingChanged();
+            });
     connect(sync_manager_.get(), &network::SyncManager::peersChanged,
             this, [this]() {
+                if (outbound_coordinator_) {
+                    outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
+                }
                 emit peerCountChanged();
                 emit peersChanged();
             });
     connect(sync_manager_.get(), &network::SyncManager::peerConnected,
             this, [this](const Uuid& device_id) {
+                if (outbound_coordinator_) {
+                    outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
+                    outbound_coordinator_->handlePeerConnected(QString::fromStdString(device_id.to_string()));
+                }
                 emit peerConnected(QString::fromStdString(device_id.to_string()));
                 emit peerCountChanged();
                 emit peersChanged();
             });
     connect(sync_manager_.get(), &network::SyncManager::peerDisconnected,
             this, [this](const Uuid& device_id) {
+                if (outbound_coordinator_) {
+                    outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
+                }
                 emit peerDisconnected(QString::fromStdString(device_id.to_string()));
                 emit peerCountChanged();
                 emit peersChanged();
                 if (remote_presences_.erase(device_id) > 0) {
+                    if (outbound_coordinator_) {
+                        outbound_coordinator_->setRemoteAutoSyncEnabled(remoteAutoSyncEnabled());
+                    }
                     emit remotePresenceChanged();
                 }
             });
@@ -399,6 +444,9 @@ SyncController::SyncController(QObject* parent)
                 auto updated = *parsed;
                 updated.updated_at_ms = QDateTime::currentMSecsSinceEpoch();
                 remote_presences_[peer_id] = updated;
+                if (outbound_coordinator_) {
+                    outbound_coordinator_->setRemoteAutoSyncEnabled(remoteAutoSyncEnabled());
+                }
                 emit remotePresenceChanged();
             });
     connect(sync_manager_.get(), &network::SyncManager::error,
@@ -411,6 +459,29 @@ SyncController::SyncController(QObject* parent)
             this, &SyncController::incomingSnapshotsApplied);
     data_store_ = data_store;
     inbound_coordinator_->setDataStore(data_store_);
+
+    outbound_coordinator_ = new SyncOutboundCoordinator(this);
+    outbound_coordinator_->setDataStore(data_store_);
+    outbound_coordinator_->setWorkspaceId(workspace_name_);
+    outbound_coordinator_->setSyncing(sync_manager_->isSyncing());
+    outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
+    outbound_coordinator_->setLocalAutoSyncEnabled(local_auto_sync_enabled_);
+    outbound_coordinator_->setPairingFlowActive(pairing_flow_active_);
+    outbound_coordinator_->setRemoteAutoSyncEnabled(remoteAutoSyncEnabled());
+    connect(outbound_coordinator_, &SyncOutboundCoordinator::sendPageSnapshotRequested,
+            this, &SyncController::sendPageSnapshot);
+    connect(inbound_coordinator_, &SyncInboundCoordinator::incomingSnapshotsApplied,
+            outbound_coordinator_, [this]() {
+                if (outbound_coordinator_) {
+                    outbound_coordinator_->noteIncomingSnapshotsApplied(QStringLiteral("incoming-batch"));
+                }
+            });
+    connect(inbound_coordinator_, &SyncInboundCoordinator::applyingIncomingSnapshotsChanged,
+            this, [this]() {
+                if (outbound_coordinator_) {
+                    outbound_coordinator_->setApplyingIncomingSnapshots(applyingIncomingSnapshots());
+                }
+            });
 }
 
 SyncController::~SyncController() {
@@ -428,6 +499,15 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
     const auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
     qInfo() << "SYNC: received PagesSnapshot bytes=" << payload.size()
             << "hash=" << hash;
+    if (sync_profile_enabled()) {
+        const auto shape = page_snapshot_shape(parsed);
+        qInfo() << "[SYNC_PROFILE] SyncController::receivePageSnapshotShape"
+                << "pages=" << shape.pages
+                << "fullContentPages=" << shape.full_content_pages
+                << "patchPages=" << shape.patch_pages
+                << "contentBytes=" << shape.content_bytes
+                << "patchBytes=" << shape.patch_bytes;
+    }
 
     const QString rawPayload = QString::fromUtf8(payload);
     const QString peerIdString = QString::fromStdString(peerId.to_string());
@@ -444,6 +524,9 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
         qInfo() << "SYNC: received peer manifest"
                 << "pages=" << manifestMap[QStringLiteral("pageManifest")].toList().size()
                 << "attachments=" << manifestMap[QStringLiteral("attachmentManifest")].toList().size();
+        if (outbound_coordinator_) {
+            outbound_coordinator_->handlePeerManifestReceived(manifestMap);
+        }
         emit peerManifestReceived(manifestMap);
         return;
     }
@@ -570,6 +653,9 @@ void SyncController::setDataStore(QObject* store) {
     if (inbound_coordinator_) {
         inbound_coordinator_->setDataStore(store);
     }
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setDataStore(store);
+    }
     emit dataStoreChanged();
 }
 
@@ -587,6 +673,36 @@ void SyncController::setApplyIncomingEnabled(bool enabled) {
 
 bool SyncController::applyingIncomingSnapshots() const {
     return inbound_coordinator_ ? inbound_coordinator_->applyingIncomingSnapshots() : false;
+}
+
+bool SyncController::localAutoSyncEnabled() const {
+    return local_auto_sync_enabled_;
+}
+
+void SyncController::setLocalAutoSyncEnabled(bool enabled) {
+    if (local_auto_sync_enabled_ == enabled) {
+        return;
+    }
+    local_auto_sync_enabled_ = enabled;
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setLocalAutoSyncEnabled(enabled);
+    }
+    emit localAutoSyncEnabledChanged();
+}
+
+bool SyncController::pairingFlowActive() const {
+    return pairing_flow_active_;
+}
+
+void SyncController::setPairingFlowActive(bool active) {
+    if (pairing_flow_active_ == active) {
+        return;
+    }
+    pairing_flow_active_ = active;
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setPairingFlowActive(active);
+    }
+    emit pairingFlowActiveChanged();
 }
 
 int SyncController::peerCount() const {
@@ -718,6 +834,11 @@ bool SyncController::configureInternal(const QString& workspaceId,
                 << "device=" << resolved_name;
     }
     sync_manager_->initialize(keys, workspace_name_, resolved_name, device_id);
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setWorkspaceId(workspace_name_);
+        outbound_coordinator_->resetSessionState();
+        outbound_coordinator_->setRemoteAutoSyncEnabled(false);
+    }
     configured_ = true;
     discovered_peers_.clear();
     emit discoveredPeersChanged();
@@ -725,6 +846,9 @@ bool SyncController::configureInternal(const QString& workspaceId,
     emit workspaceNameChanged();
     emit deviceNameChanged();
     remote_presences_.clear();
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setRemoteAutoSyncEnabled(false);
+    }
     emit remotePresenceChanged();
     return true;
 }
@@ -790,6 +914,10 @@ void SyncController::setWorkspaceName(const QString& workspaceName) {
             << "to=" << workspace_name_;
     QSettings settings;
     persist_setting(settings, kSettingsWorkspaceName, workspace_name_);
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setWorkspaceId(workspace_name_);
+        outbound_coordinator_->resetSessionState();
+    }
     emit workspaceNameChanged();
 }
 
@@ -826,7 +954,12 @@ bool SyncController::startSync() {
         return false;
     }
     static constexpr uint16_t preferred_port = 47888;
-    return sync_manager_->start(preferred_port);
+    const auto started = sync_manager_->start(preferred_port);
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setSyncing(sync_manager_->isSyncing());
+        outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
+    }
+    return started;
 }
 
 bool SyncController::startPairingListener(const QString& defaultDeviceName) {
@@ -859,6 +992,11 @@ void SyncController::stopSync() {
     if (!remote_presences_.empty()) {
         remote_presences_.clear();
         emit remotePresenceChanged();
+    }
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setSyncing(false);
+        outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
+        outbound_coordinator_->setRemoteAutoSyncEnabled(false);
     }
 }
 
@@ -985,6 +1123,20 @@ void SyncController::sendPageSnapshot(const QString& jsonPayload) {
     auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
     qInfo() << "SYNC: sendPageSnapshot bytes=" << bytes.size()
              << "hash=" << hash;
+    if (sync_profile_enabled()) {
+        const auto doc = QJsonDocument::fromJson(bytes);
+        if (doc.isObject()) {
+            const auto shape = page_snapshot_shape(doc.object());
+            qInfo() << "[SYNC_PROFILE] SyncController::sendPageSnapshotShape"
+                    << "manifestOnly=" << doc.object().value(QStringLiteral("manifestOnly")).toBool(false)
+                    << "full=" << doc.object().value(QStringLiteral("full")).toBool(false)
+                    << "pages=" << shape.pages
+                    << "fullContentPages=" << shape.full_content_pages
+                    << "patchPages=" << shape.patch_pages
+                    << "contentBytes=" << shape.content_bytes
+                    << "patchBytes=" << shape.patch_bytes;
+        }
+    }
     std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     sync_manager_->sendPageSnapshot(payload);
 }
@@ -998,6 +1150,25 @@ void SyncController::flushPendingIncomingSnapshots() {
 void SyncController::resetPendingIncomingSnapshots() {
     if (inbound_coordinator_) {
         inbound_coordinator_->resetPendingIncomingSnapshots();
+    }
+}
+
+void SyncController::notifyLocalContentChanged() {
+    if (outbound_coordinator_) {
+        outbound_coordinator_->notifyLocalContentChanged();
+    }
+}
+
+void SyncController::requestManualSync() {
+    if (outbound_coordinator_) {
+        outbound_coordinator_->requestManualSync();
+    }
+}
+
+void SyncController::resetSyncSessionState() {
+    resetPendingIncomingSnapshots();
+    if (outbound_coordinator_) {
+        outbound_coordinator_->resetSessionState();
     }
 }
 

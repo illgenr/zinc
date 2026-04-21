@@ -36,17 +36,12 @@ TEST_CASE("QML: reconnect timer attempts missing peers even when one peer is con
     REQUIRE(block.contains(QStringLiteral("appSyncController.isPeerConnected")));
 }
 
-TEST_CASE("QML: peer reconnect throttles full snapshot resend", "[qml][sync]") {
+TEST_CASE("QML: peer reconnect throttling moved out of QML", "[qml][sync]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("property int fullSnapshotReconnectIntervalMs: 15000")));
-    REQUIRE(main.contains(QStringLiteral("property var fullSnapshotSentAtByDeviceId: ({})")));
-
-    const auto handlerPos = main.indexOf(QStringLiteral("function onPeerConnected(deviceId)"));
-    REQUIRE(handlerPos >= 0);
-    const auto handlerBlock = main.mid(handlerPos, 1700);
-    REQUIRE(handlerBlock.contains(QStringLiteral("const withinDeltaWindow")));
-    REQUIRE(handlerBlock.contains(QStringLiteral("root.sendLocalSnapshotCoalesced(false, \"peer-connected-delta\")")));
-    REQUIRE(handlerBlock.contains(QStringLiteral("root.sendManifest()")));
+    REQUIRE(!main.contains(QStringLiteral("property int fullSnapshotReconnectIntervalMs: 15000")));
+    REQUIRE(!main.contains(QStringLiteral("property var fullSnapshotSentAtByDeviceId: ({})")));
+    REQUIRE(!main.contains(QStringLiteral("function onPeerConnected(deviceId)")));
+    REQUIRE(!main.contains(QStringLiteral("function onPeerManifestReceived(manifest)")));
 }

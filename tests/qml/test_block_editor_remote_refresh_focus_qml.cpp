@@ -71,6 +71,9 @@ TEST_CASE("QML: BlockEditor applies remote refresh while focused when editor is 
         "            contentMarkdown: markdown\n"
         "        }])\n"
         "    }\n"
+        "    function markRecentlyEdited() {\n"
+        "        editor.lastLocalEditMs = Date.now()\n"
+        "    }\n"
         "    Component.onCompleted: {\n"
         "        DataStore.resetDatabase()\n"
         "        applyRemote(\"Local body\", \"2026-01-01 00:00:00\")\n"
@@ -113,6 +116,82 @@ TEST_CASE("QML: BlockEditor applies remote refresh while focused when editor is 
     REQUIRE(waitUntil([&]() {
         return root->property("firstBlockContent").toString() == QStringLiteral("Remote body");
     }));
+
+    REQUIRE(editor->property("activeFocus").toBool());
+}
+
+TEST_CASE("QML: BlockEditor flushes deferred remote refresh after realtime grace", "[qml][sync][mobile]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 480\n"
+        "    height: 640\n"
+        "    visible: true\n"
+        "    property alias editor: editor\n"
+        "    property string firstBlockContent: editor.blocksModel.count > 0 ? editor.blocksModel.get(0).content : \"\"\n"
+        "    function applyRemote(markdown, updatedAt) {\n"
+        "        DataStore.applyPageUpdates([{\n"
+        "            pageId: \"p1\",\n"
+        "            title: \"Page\",\n"
+        "            parentId: \"\",\n"
+        "            depth: 0,\n"
+        "            sortOrder: 0,\n"
+        "            updatedAt: updatedAt,\n"
+        "            contentMarkdown: markdown\n"
+        "        }])\n"
+        "    }\n"
+        "    function markRecentlyEdited() {\n"
+        "        editor.lastLocalEditMs = Date.now()\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        DataStore.resetDatabase()\n"
+        "        applyRemote(\"Local body\", \"2026-01-01 00:00:00\")\n"
+        "        editor.loadPage(\"p1\")\n"
+        "        editor.realtimeSyncEnabled = true\n"
+        "        editor.forceActiveFocus()\n"
+        "    }\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorDeferredRemoteRefreshHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    REQUIRE(window);
+    window->show();
+
+    REQUIRE(waitUntil([&]() {
+        return root->property("firstBlockContent").toString() == QStringLiteral("Local body");
+    }));
+
+    auto* editor = root->property("editor").value<QObject*>();
+    REQUIRE(editor);
+    REQUIRE(waitUntil([&]() { return editor->property("activeFocus").toBool(); }));
+
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "markRecentlyEdited"));
+    REQUIRE(QMetaObject::invokeMethod(root.get(),
+                                      "applyRemote",
+                                      Q_ARG(QVariant, QStringLiteral("Remote body")),
+                                      Q_ARG(QVariant, QStringLiteral("2026-01-01 00:00:01"))));
+
+    REQUIRE(waitUntil([&]() {
+        return root->property("firstBlockContent").toString() == QStringLiteral("Remote body");
+    }, 1000));
 
     REQUIRE(editor->property("activeFocus").toBool());
 }

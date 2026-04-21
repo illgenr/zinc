@@ -1,7 +1,68 @@
 #include "ui/controllers/SyncInboundCoordinator.hpp"
 
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QMetaObject>
 #include <QVariant>
+
+namespace {
+
+bool inboundSyncDebugEnabled() {
+    return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC")
+        || qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC_UI")
+        || qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
+}
+
+qsizetype queuedItemCount(const QVariantList& batches) {
+    qsizetype total = 0;
+    for (const auto& batch : batches) {
+        total += batch.toList().size();
+    }
+    return total;
+}
+
+QString pageIdentity(const QVariant& value) {
+    const auto page = value.toMap();
+    const auto pageId = page.value(QStringLiteral("pageId")).toString();
+    return pageId.isEmpty() ? page.value(QStringLiteral("id")).toString() : pageId;
+}
+
+bool replacePendingPage(QVariantList& pendingPages, const QVariant& page) {
+    const auto incomingId = pageIdentity(page);
+    if (incomingId.isEmpty()) {
+        return false;
+    }
+
+    for (qsizetype batchIndex = 0; batchIndex < pendingPages.size(); ++batchIndex) {
+        auto batch = pendingPages.at(batchIndex).toList();
+        for (qsizetype pageIndex = 0; pageIndex < batch.size(); ++pageIndex) {
+            if (pageIdentity(batch.at(pageIndex)) == incomingId) {
+                batch[pageIndex] = page;
+                pendingPages[batchIndex] = QVariant::fromValue(batch);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+int enqueuePendingPages(QVariantList& pendingPages, const QVariantList& pages) {
+    QVariantList pagesToAppend;
+    int replaced = 0;
+    for (const auto& page : pages) {
+        if (replacePendingPage(pendingPages, page)) {
+            replaced += 1;
+        } else {
+            pagesToAppend.append(page);
+        }
+    }
+    if (!pagesToAppend.isEmpty()) {
+        pendingPages.append(QVariant::fromValue(pagesToAppend));
+    }
+    return replaced;
+}
+
+} // namespace
 
 namespace zinc::ui {
 
@@ -38,9 +99,7 @@ void SyncInboundCoordinator::enqueueSnapshot(const QVariantList& attachments,
     if (!attachments.isEmpty()) {
         pending_attachments_.append(QVariant::fromValue(attachments));
     }
-    if (!pages.isEmpty()) {
-        pending_pages_.append(QVariant::fromValue(pages));
-    }
+    const int coalescedPages = pages.isEmpty() ? 0 : enqueuePendingPages(pending_pages_, pages);
     if (!deletedPages.isEmpty()) {
         pending_deleted_pages_.append(QVariant::fromValue(deletedPages));
     }
@@ -54,10 +113,30 @@ void SyncInboundCoordinator::enqueueSnapshot(const QVariantList& attachments,
         pending_blocks_.append(QVariant::fromValue(blocks));
     }
 
+    if (inboundSyncDebugEnabled()) {
+        qInfo() << "[SYNC_PROFILE] SyncInboundCoordinator::enqueueSnapshot"
+                << "attachments=" << attachments.size()
+                << "pages=" << pages.size()
+                << "deletedPages=" << deletedPages.size()
+                << "notebooks=" << notebooks.size()
+                << "deletedNotebooks=" << deletedNotebooks.size()
+                << "blocks=" << blocks.size()
+                << "coalescedPages=" << coalescedPages
+                << "queuedPagesBatches=" << pending_pages_.size()
+                << "queuedPageItems=" << queuedItemCount(pending_pages_)
+                << "flushQueued=" << flush_pending_queued_;
+    }
+
     queueFlush();
 }
 
 void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
+    QElapsedTimer flushTimer;
+    const auto debugEnabled = inboundSyncDebugEnabled();
+    if (debugEnabled) {
+        flushTimer.start();
+    }
+
     flush_timer_.stop();
     flush_pending_queued_ = false;
 
@@ -83,7 +162,28 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
         pendingDeletedNotebooks.size() +
         pendingBlocks.size();
     if (totalBatches == 0 || !data_store_) {
+        if (debugEnabled) {
+            qInfo() << "[SYNC_PROFILE] SyncInboundCoordinator::flushPendingIncomingSnapshots empty"
+                    << "totalBatches=" << totalBatches
+                    << "hasDataStore=" << (data_store_ != nullptr);
+        }
         return;
+    }
+
+    if (debugEnabled) {
+        qInfo() << "[SYNC_PROFILE] SyncInboundCoordinator::flushPendingIncomingSnapshots begin"
+                << "attachmentBatches=" << pendingAttachments.size()
+                << "attachmentItems=" << queuedItemCount(pendingAttachments)
+                << "pageBatches=" << pendingPages.size()
+                << "pageItems=" << queuedItemCount(pendingPages)
+                << "deletedPageBatches=" << pendingDeletedPages.size()
+                << "deletedPageItems=" << queuedItemCount(pendingDeletedPages)
+                << "notebookBatches=" << pendingNotebooks.size()
+                << "notebookItems=" << queuedItemCount(pendingNotebooks)
+                << "deletedNotebookBatches=" << pendingDeletedNotebooks.size()
+                << "deletedNotebookItems=" << queuedItemCount(pendingDeletedNotebooks)
+                << "blockBatches=" << pendingBlocks.size()
+                << "blockItems=" << queuedItemCount(pendingBlocks);
     }
 
     applying_incoming_snapshots_ = true;
@@ -116,6 +216,12 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
     applying_incoming_snapshots_ = false;
     emit applyingIncomingSnapshotsChanged();
     emit incomingSnapshotsApplied();
+
+    if (debugEnabled) {
+        qInfo() << "[SYNC_PROFILE] SyncInboundCoordinator::flushPendingIncomingSnapshots end"
+                << "totalBatches=" << totalBatches
+                << "elapsed_ms=" << flushTimer.elapsed();
+    }
 }
 
 void SyncInboundCoordinator::resetPendingIncomingSnapshots() {
@@ -144,11 +250,24 @@ bool SyncInboundCoordinator::invokeApply(const char* methodName,
         return false;
     }
 
+    QElapsedTimer timer;
+    const auto debugEnabled = inboundSyncDebugEnabled();
+    if (debugEnabled) {
+        timer.start();
+    }
+
     const auto invoked = QMetaObject::invokeMethod(
         data_store_,
         methodName,
         Qt::DirectConnection,
         Q_ARG(QVariantList, batch));
+    if (debugEnabled) {
+        qInfo() << "[SYNC_PROFILE] SyncInboundCoordinator::invokeApply"
+                << "method=" << methodName
+                << "count=" << batch.size()
+                << "invoked=" << invoked
+                << "elapsed_ms=" << timer.elapsed();
+    }
     if (!invoked && !optional) {
         qWarning() << "SYNC: missing inbound apply method" << methodName;
     }
