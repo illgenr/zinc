@@ -5,6 +5,7 @@
 #include "ui/controllers/SyncInboundCoordinator.hpp"
 #include "ui/controllers/SyncOutboundCoordinator.hpp"
 #include "ui/controllers/sync_presence.hpp"
+#include "network/sync_trace.hpp"
 #include <array>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
@@ -586,6 +587,12 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
     }
 
     emit pageSnapshotReceived(result.raw_payload);
+    network::write_sync_trace(QStringLiteral("snapshot_parse_done"), {
+        {QStringLiteral("pages"), result.pages.size()},
+        {QStringLiteral("attachments"), result.attachments.size()},
+        {QStringLiteral("deletedPages"), result.deleted_pages.size()},
+        {QStringLiteral("bytes"), result.raw_payload.toUtf8().size()},
+    });
 
     if (!result.attachments.isEmpty()) {
         emit attachmentSnapshotReceivedAttachments(result.attachments);
@@ -628,6 +635,11 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
     }
 
     if (apply_incoming_enabled_ && inbound_coordinator_) {
+        network::write_sync_trace(QStringLiteral("inbound_enqueue"), {
+            {QStringLiteral("pages"), pagesToApply.size()},
+            {QStringLiteral("attachments"), result.attachments.size()},
+            {QStringLiteral("deletedPages"), result.deleted_pages.size()},
+        });
         inbound_coordinator_->enqueueSnapshot(result.attachments,
                                              pagesToApply,
                                              result.deleted_pages,
@@ -1138,6 +1150,9 @@ void SyncController::sendPageSnapshot(const QString& jsonPayload) {
         }
     }
     std::vector<uint8_t> payload(bytes.begin(), bytes.end());
+    network::write_sync_trace(QStringLiteral("snapshot_send_requested"), {
+        {QStringLiteral("bytes"), bytes.size()},
+    });
     sync_manager_->sendPageSnapshot(payload);
 }
 
@@ -1162,6 +1177,12 @@ void SyncController::notifyLocalContentChanged() {
 void SyncController::requestManualSync() {
     if (outbound_coordinator_) {
         outbound_coordinator_->requestManualSync();
+    }
+}
+
+void SyncController::flushPendingSend() {
+    if (outbound_coordinator_) {
+        outbound_coordinator_->flushPendingSend();
     }
 }
 

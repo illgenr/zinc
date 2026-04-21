@@ -136,6 +136,14 @@ public:
     [[nodiscard]] uint16_t listeningPort() const;
     [[nodiscard]] DiscoveryService* discovery() { return discovery_.get(); }
 
+    class LoopbackSyncTransport* loopbackTransport() const { return loopback_transport_; }
+    void attachLoopbackTransport(class LoopbackSyncTransport* transport);
+    void receiveLoopbackPeerConnected(const Uuid& device_id);
+    void receiveLoopbackMessage(const Uuid& peer_id,
+                                const QString& peer_device_name,
+                                MessageType type,
+                                const std::vector<uint8_t>& payload);
+
 signals:
     void syncingChanged();
     void peersChanged();
@@ -204,6 +212,8 @@ private:
     // Prevent repeated auto-connect attempts on every discovery heartbeat.
     std::set<Uuid> autoconnect_attempted_;
     std::set<Uuid> trusted_peer_ids_;
+    class LoopbackSyncTransport* loopback_transport_ = nullptr;
+    std::set<Uuid> loopback_connected_peer_ids_;
     
     void setupConnection(PeerConnection& peer);
     void sendHello(Connection& conn) const;

@@ -1,5 +1,7 @@
 #include "network/sync_manager.hpp"
 #include "network/hello_policy.hpp"
+#include "network/loopback_sync_transport.hpp"
+#include "network/sync_trace.hpp"
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -74,6 +76,9 @@ SyncManager::SyncManager(QObject* parent)
 }
 
 SyncManager::~SyncManager() {
+    if (loopback_transport_) {
+        loopback_transport_->detach(device_id_);
+    }
     stop();
 }
 
@@ -85,10 +90,21 @@ void SyncManager::initialize(const crypto::KeyPair& identity,
     workspace_name_ = workspace_name.trimmed();
     device_name_ = device_name;
     device_id_ = device_id.is_nil() ? Uuid::generate() : device_id;
+    if (loopback_transport_) {
+        loopback_transport_->attach(device_id_, device_name_, this);
+    }
 }
 
 bool SyncManager::start(uint16_t port) {
     if (started_) return true;
+
+    if (loopback_transport_) {
+        loopback_transport_->attach(device_id_, device_name_, this);
+        started_ = true;
+        syncing_ = true;
+        emit syncingChanged();
+        return true;
+    }
     
     // Start listening for incoming connections
     auto listen_result = server_->listen(port);
@@ -163,6 +179,7 @@ void SyncManager::stop() {
         raw->deleteLater();
     }
     peers_.clear();
+    loopback_connected_peer_ids_.clear();
     autoconnect_attempted_.clear();
     
     discovery_->stopBrowsing();
@@ -455,6 +472,9 @@ void SyncManager::setTrustedPeerIds(const std::set<Uuid>& device_ids) {
 }
 
 int SyncManager::connectedPeerCount() const {
+    if (loopback_transport_) {
+        return static_cast<int>(loopback_connected_peer_ids_.size());
+    }
     int count = 0;
     for (const auto& [id, peer] : peers_) {
         if (peer && peer->approved && peer->connection && peer->connection->isConnected()) {
@@ -465,6 +485,9 @@ int SyncManager::connectedPeerCount() const {
 }
 
 bool SyncManager::isPeerConnected(const Uuid& device_id) const {
+    if (loopback_transport_) {
+        return loopback_connected_peer_ids_.find(device_id) != loopback_connected_peer_ids_.end();
+    }
     const auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second) {
         return false;
@@ -475,6 +498,62 @@ bool SyncManager::isPeerConnected(const Uuid& device_id) const {
 
 uint16_t SyncManager::listeningPort() const {
     return server_ ? server_->port() : 0;
+}
+
+void SyncManager::attachLoopbackTransport(LoopbackSyncTransport* transport) {
+    if (loopback_transport_ == transport) {
+        return;
+    }
+    if (loopback_transport_) {
+        loopback_transport_->detach(device_id_);
+    }
+    loopback_transport_ = transport;
+    loopback_connected_peer_ids_.clear();
+    if (loopback_transport_ && !device_id_.is_nil()) {
+        loopback_transport_->attach(device_id_, device_name_, this);
+    }
+}
+
+void SyncManager::receiveLoopbackPeerConnected(const Uuid& device_id) {
+    if (!loopback_transport_ || device_id.is_nil() || device_id == device_id_) {
+        return;
+    }
+    if (loopback_connected_peer_ids_.insert(device_id).second) {
+        emit peerConnected(device_id);
+        emit peersChanged();
+    }
+}
+
+void SyncManager::receiveLoopbackMessage(const Uuid& peer_id,
+                                         const QString& peer_device_name,
+                                         MessageType type,
+                                         const std::vector<uint8_t>& payload) {
+    if (!loopback_transport_ || !isPeerConnected(peer_id)) {
+        return;
+    }
+
+    switch (type) {
+        case MessageType::PagesSnapshot: {
+            QByteArray data(reinterpret_cast<const char*>(payload.data()),
+                            static_cast<int>(payload.size()));
+            const auto parsed = parse_object(payload, nullptr).value_or(QJsonObject{});
+            write_sync_trace(QStringLiteral("transport_rx"), {
+                {QStringLiteral("peerId"), QString::fromStdString(peer_id.to_string())},
+                {QStringLiteral("messageType"), QStringLiteral("PagesSnapshot")},
+                {QStringLiteral("bytes"), static_cast<int>(payload.size())},
+            });
+            emit pageSnapshotReceived(data, parsed, peer_id, peer_device_name);
+            break;
+        }
+        case MessageType::PresenceUpdate: {
+            QByteArray data(reinterpret_cast<const char*>(payload.data()),
+                            static_cast<int>(payload.size()));
+            emit presenceReceived(peer_id, data);
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 void SyncManager::setupConnection(PeerConnection& peer) {
@@ -763,6 +842,11 @@ void SyncManager::onMessageReceived(MessageType type,
             }
             const QJsonObject parsed = objOpt ? *objOpt : QJsonObject();
             const QString peerName = peer_ptr ? peer_ptr->device_name : QString{};
+            write_sync_trace(QStringLiteral("transport_rx"), {
+                {QStringLiteral("peerId"), QString::fromStdString(peer_id.to_string())},
+                {QStringLiteral("messageType"), QStringLiteral("PagesSnapshot")},
+                {QStringLiteral("bytes"), static_cast<int>(payload.size())},
+            });
             emit pageSnapshotReceived(data, parsed, peer_id, peerName);
             break;
         }
@@ -1065,6 +1149,15 @@ bool SyncManager::isTrustedPeer(const Uuid& device_id) const {
 }
 
 void SyncManager::sendPageSnapshot(const std::vector<uint8_t>& payload) {
+    write_sync_trace(QStringLiteral("transport_send"), {
+        {QStringLiteral("messageType"), QStringLiteral("PagesSnapshot")},
+        {QStringLiteral("bytes"), static_cast<int>(payload.size())},
+        {QStringLiteral("peerCount"), connectedPeerCount()},
+    });
+    if (loopback_transport_) {
+        loopback_transport_->send(device_id_, MessageType::PagesSnapshot, payload);
+        return;
+    }
     qInfo() << "SYNC: Sending PagesSnapshot bytes=" << payload.size()
              << "peers=" << peers_.size();
     if (sync_debug_enabled()) {
@@ -1095,6 +1188,10 @@ void SyncManager::sendPageSnapshot(const std::vector<uint8_t>& payload) {
 }
 
 void SyncManager::sendPresenceUpdate(const std::vector<uint8_t>& payload) {
+    if (loopback_transport_) {
+        loopback_transport_->send(device_id_, MessageType::PresenceUpdate, payload);
+        return;
+    }
     if (sync_debug_enabled()) {
         QString preview;
         QString pageId;

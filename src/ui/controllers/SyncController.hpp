@@ -98,6 +98,7 @@ public:
     Q_INVOKABLE void resetPendingIncomingSnapshots();
     Q_INVOKABLE void notifyLocalContentChanged();
     Q_INVOKABLE void requestManualSync();
+    Q_INVOKABLE void flushPendingSend();
     Q_INVOKABLE void resetSyncSessionState();
     Q_INVOKABLE void sendPresence(const QString& pageId,
                                   int blockIndex,

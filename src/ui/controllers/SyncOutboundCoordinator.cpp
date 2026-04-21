@@ -2,6 +2,7 @@
 
 #include "ui/SnapshotBuilder.hpp"
 #include "ui/TextDiff.hpp"
+#include "network/sync_trace.hpp"
 
 #include <QDateTime>
 #include <QJsonDocument>
@@ -135,6 +136,9 @@ void SyncOutboundCoordinator::notifyLocalContentChanged() {
     if (!local_auto_sync_enabled_) {
         return;
     }
+    network::write_sync_trace(QStringLiteral("outbound_schedule"), {
+        {QStringLiteral("reason"), QStringLiteral("local_content_changed")},
+    });
     scheduleSend(false, QStringLiteral("schedule"));
 }
 
@@ -182,10 +186,10 @@ void SyncOutboundCoordinator::handlePeerManifestReceived(const QVariantMap& mani
 void SyncOutboundCoordinator::noteIncomingSnapshotsApplied(const QString&) {
     remote_echo_suppress_until_ms_ = currentTimeMs() + remote_echo_suppress_ms_;
     debounce_timer_.stop();
-    if (rate_limit_timer_.isActive() && !outgoing_snapshot_pending_reason_.startsWith(QStringLiteral("manual"))) {
+    if (rate_limit_timer_.isActive() && !outgoing_snapshot_pending_reason_.contains(QStringLiteral("manual"))) {
         rate_limit_timer_.stop();
     }
-    if (!outgoing_snapshot_pending_reason_.startsWith(QStringLiteral("manual"))) {
+    if (!outgoing_snapshot_pending_reason_.contains(QStringLiteral("manual"))) {
         outgoing_snapshot_pending_ = false;
         outgoing_snapshot_pending_full_ = false;
         outgoing_snapshot_pending_reason_.clear();
@@ -275,7 +279,7 @@ void SyncOutboundCoordinator::sendLocalSnapshotCoalesced(bool full, const QStrin
 
     const auto wantFull = full;
     const auto why = reason.isEmpty() ? QStringLiteral("unspecified") : reason;
-    const auto manualRequest = why.startsWith(QStringLiteral("manual"));
+    const auto manualRequest = why.contains(QStringLiteral("manual"));
 
     if (!manualRequest && !wantFull && !shouldScheduleLiveSnapshot()) {
         return;
@@ -415,6 +419,10 @@ void SyncOutboundCoordinator::sendLocalSnapshot(bool full) {
         return;
     }
 
+    network::write_sync_trace(QStringLiteral("snapshot_build_start"), {
+        {QStringLiteral("full"), full},
+    });
+
     const auto pages = full
         ? invokeList("getPagesForSync")
         : invokeList("getPagesForSyncSince", pages_cursor_.at, pages_cursor_.id);
@@ -517,6 +525,12 @@ void SyncOutboundCoordinator::sendLocalSnapshot(bool full) {
                 last_sent_by_page_id_.insert(pageId, contentByPageId.value(pageId));
             }
         }
+        network::write_sync_trace(QStringLiteral("snapshot_built"), {
+            {QStringLiteral("full"), payload.value(QStringLiteral("full")).toBool()},
+            {QStringLiteral("pages"), chunkPages.size()},
+            {QStringLiteral("attachments"), payload.value(QStringLiteral("attachments")).toList().size()},
+            {QStringLiteral("bytes"), json_string(payload).toUtf8().size()},
+        });
         emit sendPageSnapshotRequested(json_string(payload));
     }
 

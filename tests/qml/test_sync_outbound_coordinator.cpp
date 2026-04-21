@@ -429,4 +429,35 @@ TEST_CASE("SyncOutboundCoordinator: remote apply cancels queued autosync send", 
     REQUIRE(sendSpy.count() == 0);
 }
 
+TEST_CASE("SyncOutboundCoordinator: rate-limited manual send survives remote echo suppression", "[qml][sync]") {
+    FakeSyncStore store;
+    store.pages_for_sync_since = {
+        page(QStringLiteral("page-1"),
+             QStringLiteral("2026-01-01 00:00:01.000"),
+             QStringLiteral("Hello"))
+    };
+
+    TestSyncOutboundCoordinator coordinator;
+    configureCoordinator(coordinator, store);
+    QSignalSpy sendSpy(&coordinator, &zinc::ui::SyncOutboundCoordinator::sendPageSnapshotRequested);
+
+    coordinator.setNowMs(1000);
+    coordinator.requestManualSync();
+    REQUIRE(sendSpy.count() == 1);
+
+    sendSpy.clear();
+    coordinator.setNowMs(1001);
+    coordinator.noteIncomingSnapshotsApplied();
+    store.pages_for_sync_since = {
+        page(QStringLiteral("page-1"),
+             QStringLiteral("2026-01-01 00:00:02.000"),
+             QStringLiteral("Hello again"))
+    };
+    coordinator.requestManualSync();
+    coordinator.setNowMs(1280);
+    coordinator.flushPendingSend();
+
+    REQUIRE(sendSpy.count() == 1);
+}
+
 #include "test_sync_outbound_coordinator.moc"

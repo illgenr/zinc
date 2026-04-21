@@ -1,4 +1,5 @@
 #include "ui/controllers/SyncInboundCoordinator.hpp"
+#include "network/sync_trace.hpp"
 
 #include <QDebug>
 #include <QElapsedTimer>
@@ -185,6 +186,12 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
                 << "blockBatches=" << pendingBlocks.size()
                 << "blockItems=" << queuedItemCount(pendingBlocks);
     }
+    network::write_sync_trace(QStringLiteral("inbound_flush_start"), {
+        {QStringLiteral("pageBatches"), pendingPages.size()},
+        {QStringLiteral("pageItems"), static_cast<int>(queuedItemCount(pendingPages))},
+        {QStringLiteral("attachmentBatches"), pendingAttachments.size()},
+        {QStringLiteral("attachmentItems"), static_cast<int>(queuedItemCount(pendingAttachments))},
+    });
 
     applying_incoming_snapshots_ = true;
     emit applyingIncomingSnapshotsChanged();
@@ -222,6 +229,10 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
                 << "totalBatches=" << totalBatches
                 << "elapsed_ms=" << flushTimer.elapsed();
     }
+    network::write_sync_trace(QStringLiteral("inbound_flush_done"), {
+        {QStringLiteral("totalBatches"), totalBatches},
+        {QStringLiteral("elapsedMs"), debugEnabled ? static_cast<int>(flushTimer.elapsed()) : -1},
+    });
 }
 
 void SyncInboundCoordinator::resetPendingIncomingSnapshots() {

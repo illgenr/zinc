@@ -30,6 +30,7 @@
 #include <optional>
 
 #include "core/three_way_merge.hpp"
+#include "network/sync_trace.hpp"
 #include "ui/Cmark.hpp"
 #include "ui/TextDiff.hpp"
 
@@ -3123,6 +3124,9 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
 void DataStore::applyPageUpdates(const QVariantList& pages) {
     if (!m_ready) return;
     qDebug() << "DataStore: applyPageUpdates incoming count=" << pages.size();
+    network::write_sync_trace(QStringLiteral("apply_page_updates_start"), {
+        {QStringLiteral("count"), pages.size()},
+    });
 
     QElapsedTimer totalTimer;
     if (sync_profile_enabled()) {
@@ -3575,11 +3579,22 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                 << "conflicts=" << conflictPageIds.size()
                 << "elapsed_ms=" << totalTimer.elapsed();
     }
+    network::write_sync_trace(QStringLiteral("apply_page_updates_done"), {
+        {QStringLiteral("count"), pages.size()},
+        {QStringLiteral("changed"), changed},
+        {QStringLiteral("contentChanged"), contentChangedPages.size()},
+        {QStringLiteral("conflicts"), conflictPageIds.size()},
+        {QStringLiteral("elapsedMs"), sync_profile_enabled() ? static_cast<int>(totalTimer.elapsed()) : -1},
+    });
 
     if (changed) {
         qDebug() << "DataStore: applyPageUpdates changed";
         emit pagesChanged();
         for (const auto& pageId : contentChangedPages) {
+            network::write_sync_trace(QStringLiteral("page_content_changed"), {
+                {QStringLiteral("pageId"), pageId},
+                {QStringLiteral("source"), QStringLiteral("applyPageUpdates")},
+            });
             emit pageContentChanged(pageId);
         }
     }
@@ -3629,6 +3644,10 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
 
     const QString updatedAt = now_timestamp_utc();
     const QString deviceName = current_device_name();
+    network::write_sync_trace(QStringLiteral("local_edit"), {
+        {QStringLiteral("pageId"), pageId},
+        {QStringLiteral("contentBytes"), markdown.toUtf8().size()},
+    });
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
@@ -3668,6 +3687,14 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
         return;
     }
 
+    network::write_sync_trace(QStringLiteral("datastore_save_done"), {
+        {QStringLiteral("pageId"), pageId},
+        {QStringLiteral("contentBytes"), markdown.toUtf8().size()},
+    });
+    network::write_sync_trace(QStringLiteral("page_content_changed"), {
+        {QStringLiteral("pageId"), pageId},
+        {QStringLiteral("source"), QStringLiteral("savePageContentMarkdown")},
+    });
     emit pageContentChanged(pageId);
 }
 

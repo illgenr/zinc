@@ -207,6 +207,10 @@ add_library(zinc_network STATIC
     src/network/udp_discovery_backend.cpp
     src/network/transport.hpp
     src/network/transport.cpp
+    src/network/sync_trace.hpp
+    src/network/sync_trace.cpp
+    src/network/loopback_sync_transport.hpp
+    src/network/loopback_sync_transport.cpp
     src/network/sync_manager.hpp
     src/network/sync_manager.cpp
     src/network/pairing.hpp
@@ -727,6 +731,21 @@ if(ZINC_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
 
+    add_executable(zinc_sync_scenario_runner
+        tools/sync_scenario_runner.cpp
+    )
+
+    target_link_libraries(zinc_sync_scenario_runner PRIVATE
+        zinc_ui
+        Qt6::Core
+        Qt6::Sql
+        Qt6::Network
+    )
+
+    target_include_directories(zinc_sync_scenario_runner PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+
 			    add_executable(zinc_qml_tests
 			        tests/qml/test_main.cpp
 			        tests/qml/test_cli_list_tree.cpp
@@ -770,6 +789,7 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_sync_controller_settings.cpp
                 tests/qml/test_sync_inbound_coordinator.cpp
                 tests/qml/test_sync_outbound_coordinator.cpp
+                tests/qml/test_loopback_sync_transport.cpp
                 tests/qml/test_sync_settings_page_qml.cpp
                 tests/qml/test_sync_incoming_approval.cpp
 		        tests/qml/test_sync_buttons_qml.cpp
@@ -838,6 +858,11 @@ if(ZINC_BUILD_TESTS)
     catch_discover_tests(zinc_integration_tests)
     add_test(NAME zinc_qml_tests
         COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests.db $<TARGET_FILE:zinc_qml_tests>
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    add_test(NAME zinc_sync_scenario_realtime_two_client_typing
+        COMMAND $<TARGET_FILE:zinc_sync_scenario_runner>
+            --scenario ${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/realtime_two_client_typing.json
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
 endif()

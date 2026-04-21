@@ -1,0 +1,32 @@
+{
+  "workspace": "Scenario Workspace",
+  "clients": ["A", "B"],
+  "steps": [
+    {
+      "client": "A",
+      "cmd": "saveMarkdown",
+      "pageId": "p1",
+      "markdown": "h"
+    },
+    {
+      "client": "B",
+      "cmd": "awaitMarkdown",
+      "pageId": "p1",
+      "markdown": "h",
+      "timeoutMs": 10000
+    },
+    {
+      "client": "A",
+      "cmd": "saveMarkdown",
+      "pageId": "p1",
+      "markdown": "he"
+    },
+    {
+      "client": "B",
+      "cmd": "awaitMarkdown",
+      "pageId": "p1",
+      "markdown": "he",
+      "timeoutMs": 10000
+    }
+  ]
+}
