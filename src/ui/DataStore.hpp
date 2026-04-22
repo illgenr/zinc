@@ -34,6 +34,8 @@ public:
     Q_INVOKABLE QVariantList getPagesForSync();
     Q_INVOKABLE QVariantList getPagesForSyncSince(const QString& updatedAtCursor,
                                                   const QString& pageIdCursor);
+    Q_INVOKABLE QVariantList getPendingPagesForSync();
+    Q_INVOKABLE void markPendingPagesSynced(const QVariantList& pages);
     // Returns [{pageId, updatedAt, contentHash}] for all pages. contentHash is MD5 of title+content.
     Q_INVOKABLE QVariantList getPageManifest() const;
     // Like getPagesForSync() but skips pages whose local hash matches the peer's known hash.

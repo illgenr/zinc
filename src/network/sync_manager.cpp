@@ -763,8 +763,10 @@ void SyncManager::onMessageReceived(MessageType type,
             if (sync_debug_enabled()) {
                 qInfo() << "SYNC: msg PagesSnapshot bytes=" << payload.size();
             }
-            qInfo() << "SYNC: Received PagesSnapshot bytes=" << payload.size();
-            if (peer_ptr) {
+            if (sync_debug_enabled()) {
+                qInfo() << "SYNC: Received PagesSnapshot bytes=" << payload.size();
+            }
+            if (sync_debug_enabled() && peer_ptr) {
                 qInfo() << "SYNC: PagesSnapshot from peer_id="
                         << QString::fromStdString(peer_id.to_string())
                         << "peer_name=" << debug_peer_name(peer_ptr);

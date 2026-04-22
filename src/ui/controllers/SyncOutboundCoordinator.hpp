@@ -78,6 +78,7 @@ private:
     QVariantList invokeList(const char* methodName) const;
     QVariantList invokeList(const char* methodName, const QVariant& arg1) const;
     QVariantList invokeList(const char* methodName, const QVariant& arg1, const QVariant& arg2) const;
+    void invokeVoidList(const char* methodName, const QVariantList& arg) const;
     QVariantMap advanceCursor(const QVariantList& items,
                               const CursorState& cursor,
                               const QString& cursorAtField,

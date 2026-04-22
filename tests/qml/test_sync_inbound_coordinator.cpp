@@ -46,12 +46,14 @@ class RecordingApplyStore final : public QObject {
 public:
     QStringList calls;
     QVariantList applied_pages;
+    int page_apply_calls = 0;
 
     Q_INVOKABLE void applyAttachmentUpdates(const QVariantList& attachments) {
         record(QStringLiteral("attachments"), attachments);
     }
 
     Q_INVOKABLE void applyPageUpdates(const QVariantList& pages) {
+        page_apply_calls += 1;
         applied_pages.append(pages);
         record(QStringLiteral("pages"), pages);
     }
@@ -74,14 +76,20 @@ public:
 
 private:
     void record(const QString& category, const QVariantList& batch) {
-        const auto first = batch.isEmpty() ? QVariantMap{} : batch.constFirst().toMap();
-        const auto id =
-            first.value(QStringLiteral("id")).toString() +
-            first.value(QStringLiteral("pageId")).toString() +
-            first.value(QStringLiteral("attachmentId")).toString() +
-            first.value(QStringLiteral("notebookId")).toString() +
-            first.value(QStringLiteral("blockId")).toString();
-        calls.append(category + QStringLiteral(":") + id);
+        if (batch.isEmpty()) {
+            calls.append(category + QStringLiteral(":"));
+            return;
+        }
+        for (const auto& value : batch) {
+            const auto item = value.toMap();
+            const auto id =
+                item.value(QStringLiteral("id")).toString() +
+                item.value(QStringLiteral("pageId")).toString() +
+                item.value(QStringLiteral("attachmentId")).toString() +
+                item.value(QStringLiteral("notebookId")).toString() +
+                item.value(QStringLiteral("blockId")).toString();
+            calls.append(category + QStringLiteral(":") + id);
+        }
     }
 };
 
@@ -123,6 +131,7 @@ TEST_CASE("SyncController: inbound batches coalesce into one apply cycle", "[qml
         QStringLiteral("pages:page-1"),
         QStringLiteral("pages:page-2"),
     });
+    REQUIRE(store.page_apply_calls == 1);
 }
 
 TEST_CASE("SyncController: inbound page updates keep only latest pending update per page", "[qml][sync]") {
@@ -148,11 +157,47 @@ TEST_CASE("SyncController: inbound page updates keep only latest pending update 
 
     REQUIRE(spinUntil([&appliedSpy]() { return appliedSpy.count() == 1; }, 1000));
     REQUIRE(store.calls == QStringList{QStringLiteral("pages:page-1")});
+    REQUIRE(store.page_apply_calls == 1);
     REQUIRE(store.applied_pages.size() == 1);
 
     const auto page = store.applied_pages.constFirst().toMap();
     REQUIRE(page.value(QStringLiteral("updatedAt")).toString() == QStringLiteral("2026-01-01 00:00:02.000"));
     REQUIRE(page.value(QStringLiteral("contentMarkdown")).toString() == QStringLiteral("AB"));
+}
+
+TEST_CASE("SyncController: inbound content patches preserve pending order", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    RecordingApplyStore store;
+    controller.setDataStore(&store);
+
+    QSignalSpy appliedSpy(&controller, &zinc::ui::SyncController::incomingSnapshotsApplied);
+
+    const auto snapshot1 = makeSnapshot(QJsonArray{QJsonObject{
+        {QStringLiteral("pageId"), QStringLiteral("page-1")},
+        {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01 00:00:01.000")},
+        {QStringLiteral("contentPatch"), QStringLiteral("patch-1")},
+    }});
+    const auto snapshot2 = makeSnapshot(QJsonArray{QJsonObject{
+        {QStringLiteral("pageId"), QStringLiteral("page-1")},
+        {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01 00:00:02.000")},
+        {QStringLiteral("contentPatch"), QStringLiteral("patch-2")},
+    }});
+
+    REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot1));
+    REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot2));
+
+    REQUIRE(spinUntil([&appliedSpy]() { return appliedSpy.count() == 1; }, 1000));
+    REQUIRE(store.calls == QStringList{
+        QStringLiteral("pages:page-1"),
+        QStringLiteral("pages:page-1"),
+    });
+    REQUIRE(store.page_apply_calls == 1);
+    REQUIRE(store.applied_pages.size() == 2);
+
+    const auto firstPage = store.applied_pages.at(0).toMap();
+    const auto secondPage = store.applied_pages.at(1).toMap();
+    REQUIRE(firstPage.value(QStringLiteral("contentPatch")).toString() == QStringLiteral("patch-1"));
+    REQUIRE(secondPage.value(QStringLiteral("contentPatch")).toString() == QStringLiteral("patch-2"));
 }
 
 TEST_CASE("SyncController: inbound apply order is preserved", "[qml][sync]") {

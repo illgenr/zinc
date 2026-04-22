@@ -32,6 +32,7 @@
 #include "core/three_way_merge.hpp"
 #include "network/sync_trace.hpp"
 #include "ui/Cmark.hpp"
+#include "ui/PageSyncDelta.hpp"
 #include "ui/TextDiff.hpp"
 
 namespace zinc::ui {
@@ -1323,6 +1324,18 @@ QString normalize_timestamp(const QVariant& value) {
     return dt.toUTC().toString("yyyy-MM-dd HH:mm:ss.zzz");
 }
 
+QString timestamp_after(const QString& previous) {
+    auto candidate = parse_timestamp(now_timestamp_utc());
+    if (!candidate.isValid()) {
+        candidate = QDateTime::currentDateTimeUtc();
+    }
+    const auto previousTime = parse_timestamp(previous);
+    if (previousTime.isValid() && previousTime >= candidate) {
+        candidate = previousTime.addMSecs(1);
+    }
+    return candidate.toUTC().toString("yyyy-MM-dd HH:mm:ss.zzz");
+}
+
 bool sync_conflict_debug_enabled() {
     return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
            qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC_CONFLICTS");
@@ -1494,6 +1507,19 @@ void DataStore::createTables() {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
     )");
+
+    query.exec(R"(
+        CREATE TABLE IF NOT EXISTS pending_page_sync (
+            page_id TEXT PRIMARY KEY,
+            base_updated_at TEXT NOT NULL DEFAULT '',
+            base_content_markdown TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL,
+            content_patch TEXT NOT NULL DEFAULT '',
+            content_markdown TEXT,
+            force_full INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    )");
     
     // Blocks table
     query.exec(R"(
@@ -1550,6 +1576,7 @@ void DataStore::createTables() {
     query.exec("CREATE INDEX IF NOT EXISTS idx_paired_devices_workspace_id ON paired_devices(workspace_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_attachments_updated_at ON attachments(updated_at, id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_page_conflicts_created_at ON page_conflicts(created_at, page_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_pending_page_sync_updated_at_id ON pending_page_sync(updated_at, page_id)");
 }
 
 QVariantList DataStore::getAllPages() {
@@ -1851,6 +1878,85 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
     return pages;
 }
 
+QVariantList DataStore::getPendingPagesForSync() {
+    QVariantList pages;
+    if (!m_ready) {
+        qWarning() << "DataStore: Not initialized";
+        return pages;
+    }
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT p.id, p.notebook_id, p.title, p.parent_id, p.depth, p.sort_order,
+               p.created_by, p.last_updated_by, p.updated_at,
+               s.base_updated_at, s.content_patch, s.content_markdown, s.force_full
+        FROM pending_page_sync s
+        JOIN pages p ON p.id = s.page_id
+        ORDER BY s.updated_at, s.page_id
+    )SQL");
+    if (!query.exec()) {
+        qWarning() << "DataStore: getPendingPagesForSync query failed:" << query.lastError().text();
+        return pages;
+    }
+
+    while (query.next()) {
+        QVariantMap page;
+        page["pageId"] = query.value(0).toString();
+        page["notebookId"] = query.value(1).toString();
+        page["title"] = query.value(2).toString();
+        page["parentId"] = query.value(3).toString();
+        page["depth"] = query.value(4).toInt();
+        page["sortOrder"] = query.value(5).toInt();
+        page["createdBy"] = query.value(6).toString();
+        page["lastUpdatedBy"] = query.value(7).toString();
+        page["updatedAt"] = query.value(8).toString();
+
+        const auto patch = query.value(10).toString();
+        const bool forceFull = query.value(12).toInt() != 0;
+        if (!patch.isEmpty() && !forceFull) {
+            page["contentPatch"] = patch;
+            page["baseUpdatedAt"] = query.value(9).toString();
+        } else if (forceFull || !query.value(11).isNull()) {
+            page["contentMarkdown"] = query.value(11).toString();
+        }
+        pages.append(page);
+    }
+
+    qDebug() << "DataStore: getPendingPagesForSync count=" << pages.size();
+    return pages;
+}
+
+void DataStore::markPendingPagesSynced(const QVariantList& pages) {
+    if (!m_ready || pages.isEmpty()) return;
+
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral(
+        "DELETE FROM pending_page_sync WHERE page_id = ? AND updated_at = ?"));
+
+    int count = 0;
+    m_db.transaction();
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        const auto pageId = page.value(QStringLiteral("pageId")).toString();
+        const auto updatedAt = page.value(QStringLiteral("updatedAt")).toString();
+        if (pageId.isEmpty() || updatedAt.isEmpty()) continue;
+
+        query.bindValue(0, pageId);
+        query.bindValue(1, updatedAt);
+        if (query.exec()) {
+            count += query.numRowsAffected();
+        } else {
+            qWarning() << "DataStore: mark pending page synced failed:" << query.lastError().text();
+        }
+        query.finish();
+    }
+    m_db.commit();
+
+    network::write_sync_trace(QStringLiteral("pending_page_sync_mark_sent"), {
+        {QStringLiteral("count"), count},
+    });
+}
+
 namespace {
 // Hash title + content with MD5 — fast enough, collision resistance is not required here.
 QString page_content_hash(const QString& title, const QString& content) {
@@ -1859,6 +1965,92 @@ QString page_content_hash(const QString& title, const QString& content) {
     h.addData("\n");
     h.addData(content.toUtf8());
     return QString::fromLatin1(h.result().toHex());
+}
+
+void delete_pending_page_sync(QSqlDatabase& db, const QString& pageId) {
+    if (pageId.isEmpty()) return;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("DELETE FROM pending_page_sync WHERE page_id = ?"));
+    q.addBindValue(pageId);
+    if (!q.exec()) {
+        qWarning() << "DataStore: delete pending page sync failed:" << q.lastError().text();
+    }
+}
+
+void mark_page_pending_for_sync(QSqlDatabase& db,
+                                const QString& pageId,
+                                const QString& fallbackBaseUpdatedAt,
+                                const QString& fallbackBaseMarkdown,
+                                const QString& updatedAt,
+                                const std::optional<QString>& latestMarkdown) {
+    if (pageId.isEmpty() || updatedAt.isEmpty()) return;
+
+    QString baseUpdatedAt = fallbackBaseUpdatedAt;
+    QString baseMarkdown = fallbackBaseMarkdown;
+
+    QSqlQuery existing(db);
+    existing.prepare(QStringLiteral(
+        "SELECT base_updated_at, base_content_markdown FROM pending_page_sync WHERE page_id = ?"));
+    existing.addBindValue(pageId);
+    if (existing.exec() && existing.next()) {
+        baseUpdatedAt = existing.value(0).toString();
+        baseMarkdown = existing.value(1).toString();
+    }
+    existing.finish();
+    if (baseUpdatedAt.isNull()) baseUpdatedAt = QStringLiteral("");
+    if (baseMarkdown.isNull()) baseMarkdown = QStringLiteral("");
+
+    QString contentPatch = QStringLiteral("");
+    QVariant contentMarkdown;
+    bool forceFull = false;
+    if (latestMarkdown.has_value()) {
+        const auto delta = build_page_sync_delta(baseUpdatedAt, baseMarkdown, updatedAt, *latestMarkdown);
+        contentPatch = delta.content_patch;
+        if (contentPatch.isNull()) contentPatch = QStringLiteral("");
+        forceFull = delta.force_full;
+        if (forceFull) {
+            contentMarkdown = delta.content_markdown;
+        }
+        network::write_sync_trace(QStringLiteral("pending_page_sync_upsert"), {
+            {QStringLiteral("pageId"), pageId},
+            {QStringLiteral("usesPatch"), page_sync_delta_uses_patch(delta)},
+            {QStringLiteral("patchBytes"), delta.content_patch.toUtf8().size()},
+            {QStringLiteral("fullBytes"), latestMarkdown->toUtf8().size()},
+        });
+    } else {
+        network::write_sync_trace(QStringLiteral("pending_page_sync_upsert"), {
+            {QStringLiteral("pageId"), pageId},
+            {QStringLiteral("usesPatch"), false},
+            {QStringLiteral("patchBytes"), 0},
+            {QStringLiteral("fullBytes"), 0},
+        });
+    }
+
+    QSqlQuery upsert(db);
+    upsert.prepare(R"SQL(
+        INSERT INTO pending_page_sync (
+            page_id, base_updated_at, base_content_markdown, updated_at,
+            content_patch, content_markdown, force_full
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(page_id) DO UPDATE SET
+            base_updated_at = excluded.base_updated_at,
+            base_content_markdown = excluded.base_content_markdown,
+            updated_at = excluded.updated_at,
+            content_patch = excluded.content_patch,
+            content_markdown = excluded.content_markdown,
+            force_full = excluded.force_full;
+    )SQL");
+    upsert.addBindValue(pageId);
+    upsert.addBindValue(baseUpdatedAt);
+    upsert.addBindValue(baseMarkdown);
+    upsert.addBindValue(updatedAt);
+    upsert.addBindValue(contentPatch);
+    upsert.addBindValue(contentMarkdown);
+    upsert.addBindValue(forceFull ? 1 : 0);
+    if (!upsert.exec()) {
+        qWarning() << "DataStore: upsert pending page sync failed:" << upsert.lastError().text();
+    }
 }
 } // namespace
 
@@ -2643,6 +2835,7 @@ QString DataStore::createPage(const QString& title,
         return {};
     }
 
+    mark_page_pending_for_sync(m_db, pageId, QString(), QString(), updatedAt, std::nullopt);
     emit pagesChanged();
     return pageId;
 }
@@ -2693,7 +2886,19 @@ void DataStore::renamePage(const QString& pageId, const QString& title) {
     if (!m_ready) return;
     if (pageId.isEmpty()) return;
 
-    const auto updatedAt = now_timestamp_utc();
+    QString oldUpdatedAt;
+    QString oldMarkdown;
+    {
+        QSqlQuery existing(m_db);
+        existing.prepare(QStringLiteral("SELECT updated_at, content_markdown FROM pages WHERE id = ?"));
+        existing.addBindValue(pageId);
+        if (existing.exec() && existing.next()) {
+            oldUpdatedAt = existing.value(0).toString();
+            oldMarkdown = existing.value(1).toString();
+        }
+    }
+
+    const auto updatedAt = timestamp_after(oldUpdatedAt);
     const auto deviceName = current_device_name();
     QSqlQuery query(m_db);
     query.prepare("UPDATE pages SET title = ?, last_updated_by = ?, updated_at = ? WHERE id = ?");
@@ -2707,12 +2912,28 @@ void DataStore::renamePage(const QString& pageId, const QString& title) {
         return;
     }
     if (query.numRowsAffected() <= 0) return;
+    mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, std::nullopt);
     emit pagesChanged();
 }
 
 void DataStore::savePage(const QVariantMap& page) {
     if (!m_ready) return;
     
+    const QString pageId = page.value(QStringLiteral("pageId")).toString();
+    if (pageId.isEmpty()) return;
+
+    QString oldUpdatedAt;
+    QString oldMarkdown;
+    {
+        QSqlQuery existing(m_db);
+        existing.prepare(QStringLiteral("SELECT updated_at, content_markdown FROM pages WHERE id = ?"));
+        existing.addBindValue(pageId);
+        if (existing.exec() && existing.next()) {
+            oldUpdatedAt = existing.value(0).toString();
+            oldMarkdown = existing.value(1).toString();
+        }
+    }
+
     const bool hasNotebookId = page.contains(QStringLiteral("notebookId"));
     const QString notebookId = hasNotebookId
         ? page.value(QStringLiteral("notebookId")).toString()
@@ -2737,9 +2958,9 @@ void DataStore::savePage(const QVariantMap& page) {
             updated_at = excluded.updated_at;
     )SQL");
     
-    const QString updatedAt = now_timestamp_utc();
+    const QString updatedAt = timestamp_after(oldUpdatedAt);
     const QString deviceName = current_device_name();
-    query.addBindValue(page["pageId"].toString());
+    query.addBindValue(pageId);
     query.addBindValue(notebookId);
     query.addBindValue(normalize_title(page.value("title")));
     query.addBindValue(normalize_parent_id(page.value("parentId")));
@@ -2757,8 +2978,15 @@ void DataStore::savePage(const QVariantMap& page) {
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save page:" << query.lastError().text();
         emit error("Failed to save page: " + query.lastError().text());
+        return;
     }
-    
+
+    const QString latestMarkdown = page.value("contentMarkdown").toString();
+    if (latestMarkdown != oldMarkdown) {
+        mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, latestMarkdown);
+    } else {
+        mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, std::nullopt);
+    }
     emit pagesChanged();
 }
 
@@ -2779,6 +3007,7 @@ void DataStore::deletePage(const QString& pageId) {
         emit error("Failed to delete page: " + query.lastError().text());
     }
 
+    delete_pending_page_sync(m_db, pageId);
     upsert_deleted_page(m_db, pageId, deletedAt);
     prune_deleted_pages(m_db, deleted_pages_retention_limit());
     
@@ -2850,7 +3079,7 @@ void DataStore::saveAllPages(const QVariantList& pages) {
     prune_deleted_pages(m_db, deleted_pages_retention_limit());
 
     QSqlQuery selectQuery(m_db);
-    selectQuery.prepare("SELECT notebook_id, title, parent_id, depth, sort_order FROM pages WHERE id = ?");
+    selectQuery.prepare("SELECT notebook_id, title, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
 
     QSqlQuery insertQuery(m_db);
     insertQuery.prepare(R"SQL(
@@ -2893,6 +3122,8 @@ void DataStore::saveAllPages(const QVariantList& pages) {
         QString existingParent;
         int existingDepth = 0;
         int existingOrder = 0;
+        QString existingUpdatedAt;
+        QString existingMarkdown;
         if (selectQuery.exec() && selectQuery.next()) {
             exists = true;
             existingNotebook = selectQuery.value(0).toString();
@@ -2900,6 +3131,8 @@ void DataStore::saveAllPages(const QVariantList& pages) {
             existingParent = selectQuery.value(2).toString();
             existingDepth = selectQuery.value(3).toInt();
             existingOrder = selectQuery.value(4).toInt();
+            existingUpdatedAt = selectQuery.value(5).toString();
+            existingMarkdown = selectQuery.value(6).toString();
         }
         selectQuery.finish();
 
@@ -2916,6 +3149,7 @@ void DataStore::saveAllPages(const QVariantList& pages) {
                 qWarning() << "DataStore: Failed to insert page:" << insertQuery.lastError().text();
             }
             insertQuery.finish();
+            mark_page_pending_for_sync(m_db, pageId, QString(), QString(), updatedAt, std::nullopt);
             continue;
         }
 
@@ -2938,6 +3172,7 @@ void DataStore::saveAllPages(const QVariantList& pages) {
                 qWarning() << "DataStore: Failed to update page:" << updateContentQuery.lastError().text();
             }
             updateContentQuery.finish();
+            mark_page_pending_for_sync(m_db, pageId, existingUpdatedAt, existingMarkdown, updatedAt, std::nullopt);
         } else if (orderChanged) {
             updateOrderQuery.bindValue(0, notebookId);
             updateOrderQuery.bindValue(1, parentId);
@@ -2949,6 +3184,7 @@ void DataStore::saveAllPages(const QVariantList& pages) {
                 qWarning() << "DataStore: Failed to update page order:" << updateOrderQuery.lastError().text();
             }
             updateOrderQuery.finish();
+            mark_page_pending_for_sync(m_db, pageId, existingUpdatedAt, existingMarkdown, updatedAt, std::nullopt);
         }
     }
     
@@ -3023,7 +3259,7 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
     prune_deleted_pages(m_db, deleted_pages_retention_limit());
 
     QSqlQuery selectQuery(m_db);
-    selectQuery.prepare("SELECT title, parent_id, depth, sort_order FROM pages WHERE id = ?");
+    selectQuery.prepare("SELECT title, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
 
     QSqlQuery insertQuery(m_db);
     insertQuery.prepare(R"SQL(
@@ -3061,12 +3297,16 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         QString existingParent;
         int existingDepth = 0;
         int existingOrder = 0;
+        QString existingUpdatedAt;
+        QString existingMarkdown;
         if (selectQuery.exec() && selectQuery.next()) {
             exists = true;
             existingTitle = selectQuery.value(0).toString();
             existingParent = selectQuery.value(1).toString();
             existingDepth = selectQuery.value(2).toInt();
             existingOrder = selectQuery.value(3).toInt();
+            existingUpdatedAt = selectQuery.value(4).toString();
+            existingMarkdown = selectQuery.value(5).toString();
         }
         selectQuery.finish();
 
@@ -3083,6 +3323,7 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
                 qWarning() << "DataStore: Failed to insert page:" << insertQuery.lastError().text();
             }
             insertQuery.finish();
+            mark_page_pending_for_sync(m_db, pageId, QString(), QString(), updatedAt, std::nullopt);
             continue;
         }
 
@@ -3103,6 +3344,7 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
                 qWarning() << "DataStore: Failed to update page:" << updateContentQuery.lastError().text();
             }
             updateContentQuery.finish();
+            mark_page_pending_for_sync(m_db, pageId, existingUpdatedAt, existingMarkdown, updatedAt, std::nullopt);
         } else if (orderChanged) {
             updateOrderQuery.bindValue(0, resolvedNotebookId);
             updateOrderQuery.bindValue(1, parentId);
@@ -3114,6 +3356,7 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
                 qWarning() << "DataStore: Failed to update page order:" << updateOrderQuery.lastError().text();
             }
             updateOrderQuery.finish();
+            mark_page_pending_for_sync(m_db, pageId, existingUpdatedAt, existingMarkdown, updatedAt, std::nullopt);
         }
     }
 
@@ -3123,7 +3366,9 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
 
 void DataStore::applyPageUpdates(const QVariantList& pages) {
     if (!m_ready) return;
-    qDebug() << "DataStore: applyPageUpdates incoming count=" << pages.size();
+    if (sync_profile_enabled()) {
+        qDebug() << "DataStore: applyPageUpdates incoming count=" << pages.size();
+    }
     network::write_sync_trace(QStringLiteral("apply_page_updates_start"), {
         {QStringLiteral("count"), pages.size()},
     });
@@ -3169,6 +3414,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
 
     QSqlQuery conflictDelete(m_db);
     conflictDelete.prepare("DELETE FROM page_conflicts WHERE page_id = ?");
+
+    QSqlQuery pendingDelete(m_db);
+    pendingDelete.prepare("DELETE FROM pending_page_sync WHERE page_id = ?");
 
     QSqlQuery upsertQuery(m_db);
     upsertQuery.prepare(R"SQL(
@@ -3530,6 +3778,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                 markSynced.bindValue(1, pageId);
                 markSynced.exec();
                 markSynced.finish();
+                pendingDelete.bindValue(0, pageId);
+                pendingDelete.exec();
+                pendingDelete.finish();
                 continue;
             }
         }
@@ -3566,6 +3817,25 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             qWarning() << "DataStore: Failed to apply page update:" << upsertQuery.lastError().text();
         } else {
             changed = true;
+            PageRow updatedRow = localPageMap.value(pageId);
+            updatedRow.localUpdated = remoteUpdated;
+            updatedRow.localTitle = remoteTitle;
+            if (hasRemoteContent) {
+                updatedRow.localMd = remoteMd;
+                updatedRow.baseMd = remoteMd;
+            }
+            updatedRow.localCreatedBy = remoteCreatedBy.isEmpty()
+                ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
+                : remoteCreatedBy;
+            updatedRow.localLastUpdatedBy = remoteLastUpdatedBy.isEmpty()
+                ? (localLastUpdatedBy.isEmpty() ? fallbackDeviceName : localLastUpdatedBy)
+                : remoteLastUpdatedBy;
+            updatedRow.baseUpdated = remoteUpdated;
+            updatedRow.baseTitle = remoteTitle;
+            localPageMap.insert(pageId, updatedRow);
+            pendingDelete.bindValue(0, pageId);
+            pendingDelete.exec();
+            pendingDelete.finish();
         }
         upsertQuery.finish();
     }
@@ -3588,7 +3858,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     });
 
     if (changed) {
-        qDebug() << "DataStore: applyPageUpdates changed";
+        if (sync_profile_enabled()) {
+            qDebug() << "DataStore: applyPageUpdates changed";
+        }
         emit pagesChanged();
         for (const auto& pageId : contentChangedPages) {
             network::write_sync_trace(QStringLiteral("page_content_changed"), {
@@ -3630,19 +3902,22 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
         return;
     }
 
+    QString oldUpdatedAt;
+    QString oldMarkdown;
     {
         QSqlQuery existing(m_db);
-        existing.prepare(QStringLiteral("SELECT content_markdown FROM pages WHERE id = ?"));
+        existing.prepare(QStringLiteral("SELECT updated_at, content_markdown FROM pages WHERE id = ?"));
         existing.addBindValue(pageId);
         if (existing.exec() && existing.next()) {
-            const auto current = existing.value(0).toString();
-            if (current == markdown) {
+            oldUpdatedAt = existing.value(0).toString();
+            oldMarkdown = existing.value(1).toString();
+            if (oldMarkdown == markdown) {
                 return;
             }
         }
     }
 
-    const QString updatedAt = now_timestamp_utc();
+    const QString updatedAt = timestamp_after(oldUpdatedAt);
     const QString deviceName = current_device_name();
     network::write_sync_trace(QStringLiteral("local_edit"), {
         {QStringLiteral("pageId"), pageId},
@@ -3687,6 +3962,7 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
         return;
     }
 
+    mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, markdown);
     network::write_sync_trace(QStringLiteral("datastore_save_done"), {
         {QStringLiteral("pageId"), pageId},
         {QStringLiteral("contentBytes"), markdown.toUtf8().size()},
@@ -5568,6 +5844,30 @@ bool DataStore::runMigrations() {
         migration.exec("PRAGMA user_version = 14");
         m_db.commit();
         currentVersion = 14;
+    }
+
+    // Migration 15: pending outbound page sync outbox.
+    if (currentVersion < 15) {
+        qDebug() << "DataStore: Running migration to version 15";
+        m_db.transaction();
+
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS pending_page_sync (
+                page_id TEXT PRIMARY KEY,
+                base_updated_at TEXT NOT NULL DEFAULT '',
+                base_content_markdown TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                content_patch TEXT NOT NULL DEFAULT '',
+                content_markdown TEXT,
+                force_full INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_pending_page_sync_updated_at_id ON pending_page_sync(updated_at, page_id)");
+        migration.exec("PRAGMA user_version = 15");
+        m_db.commit();
+        currentVersion = 15;
     }
 
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;

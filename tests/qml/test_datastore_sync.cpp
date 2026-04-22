@@ -13,6 +13,8 @@
 
 #include "ui/DataStore.hpp"
 #include "ui/MarkdownBlocks.hpp"
+#include "ui/PageSyncDelta.hpp"
+#include "ui/TextDiff.hpp"
 
 namespace {
 
@@ -130,6 +132,46 @@ private:
 };
 
 } // namespace
+
+TEST_CASE("PageSyncDelta: append text produces a round-trippable patch", "[qml][sync]") {
+    const auto base = QStringLiteral("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten");
+    const auto latest = QStringLiteral("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven");
+
+    const auto delta = zinc::ui::build_page_sync_delta(
+        QStringLiteral("2026-01-01 00:00:01.000"),
+        base,
+        QStringLiteral("2026-01-01 00:00:02.000"),
+        latest);
+
+    REQUIRE(zinc::ui::page_sync_delta_uses_patch(delta));
+    REQUIRE(delta.content_markdown.isEmpty());
+    REQUIRE(zinc::ui::TextDiff::applyContentPatchStatic(base, delta.content_patch) == latest);
+}
+
+TEST_CASE("PageSyncDelta: patch larger than content falls back to full", "[qml][sync]") {
+    const auto delta = zinc::ui::build_page_sync_delta(
+        QStringLiteral("2026-01-01 00:00:01.000"),
+        QStringLiteral("old"),
+        QStringLiteral("2026-01-01 00:00:02.000"),
+        QStringLiteral("new"));
+
+    REQUIRE_FALSE(zinc::ui::page_sync_delta_uses_patch(delta));
+    REQUIRE(delta.force_full);
+    REQUIRE(delta.content_markdown == QStringLiteral("new"));
+    REQUIRE(delta.content_patch.isEmpty());
+}
+
+TEST_CASE("PageSyncDelta: delete to empty falls back to explicit full empty content", "[qml][sync]") {
+    const auto delta = zinc::ui::build_page_sync_delta(
+        QStringLiteral("2026-01-01 00:00:01.000"),
+        QStringLiteral("old body"),
+        QStringLiteral("2026-01-01 00:00:02.000"),
+        QString());
+
+    REQUIRE_FALSE(zinc::ui::page_sync_delta_uses_patch(delta));
+    REQUIRE(delta.force_full);
+    REQUIRE(delta.content_markdown.isEmpty());
+}
 
 TEST_CASE("DataStore: seedDefaultPages uses old timestamps", "[qml][datastore]") {
     zinc::ui::DataStore store;
@@ -283,6 +325,46 @@ TEST_CASE("DataStore: applyPageUpdates allows equal updatedAt to overwrite conte
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p5")) == QStringLiteral("World"));
 }
 
+TEST_CASE("DataStore: applyPageUpdates applies sequential content patches in one batch", "[qml][datastore]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantList base;
+    base.append(makePage(QStringLiteral("p_patch_batch"),
+                         QStringLiteral("Page"),
+                         QStringLiteral("2026-01-11 00:00:00.000"),
+                         QStringLiteral("A\n")));
+    store.applyPageUpdates(base);
+
+    zinc::ui::TextDiff diff;
+    const auto patch1 = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    const auto patch2 = diff.computeContentPatch(QStringLiteral("A\nB\n"), QStringLiteral("A\nB\nC\n"));
+    REQUIRE_FALSE(patch1.isEmpty());
+    REQUIRE_FALSE(patch2.isEmpty());
+
+    QVariantMap update1 = makePage(QStringLiteral("p_patch_batch"),
+                                   QStringLiteral("Page"),
+                                   QStringLiteral("2026-01-11 00:00:01.000"));
+    update1.insert(QStringLiteral("contentPatch"), patch1);
+
+    QVariantMap update2 = makePage(QStringLiteral("p_patch_batch"),
+                                   QStringLiteral("Page"),
+                                   QStringLiteral("2026-01-11 00:00:02.000"));
+    update2.insert(QStringLiteral("contentPatch"), patch2);
+
+    QSignalSpy spy(&store, &zinc::ui::DataStore::pageContentChanged);
+    REQUIRE(spy.isValid());
+
+    QVariantList updates;
+    updates.append(update1);
+    updates.append(update2);
+    store.applyPageUpdates(updates);
+
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_batch")) == QStringLiteral("A\nB\nC\n"));
+    REQUIRE(spy.count() == 1);
+}
+
 TEST_CASE("DataStore: savePageContentMarkdown is a no-op when content unchanged", "[qml][datastore]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
@@ -304,6 +386,108 @@ TEST_CASE("DataStore: savePageContentMarkdown is a no-op when content unchanged"
     REQUIRE(spy.count() == 0);
     const auto after = updatedAtForPage(store, QStringLiteral("p_noop"));
     REQUIRE(after == before);
+}
+
+TEST_CASE("DataStore: local content saves compact into one pending page sync row", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const QString baseMarkdown =
+        QStringLiteral("line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10");
+    store.applyPageUpdates({makePage(QStringLiteral("p_pending"),
+                                     QStringLiteral("Pending"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"),
+                                     baseMarkdown)});
+
+    store.savePageContentMarkdown(
+        QStringLiteral("p_pending"),
+        QStringLiteral("line1\nline2\nline3\nline4\nline5 changed\nline6\nline7\nline8\nline9\nline10"));
+    const QString latest =
+        QStringLiteral("line1\nline2\nline3\nline4\nline5 changed again\nline6\nline7\nline8\nline9\nline10");
+    store.savePageContentMarkdown(QStringLiteral("p_pending"), latest);
+
+    const auto pending = store.getPendingPagesForSync();
+    REQUIRE(pending.size() == 1);
+    const auto page = pending.constFirst().toMap();
+    REQUIRE(page.value(QStringLiteral("pageId")).toString() == QStringLiteral("p_pending"));
+    REQUIRE(page.contains(QStringLiteral("contentPatch")));
+    REQUIRE_FALSE(page.contains(QStringLiteral("contentMarkdown")));
+    REQUIRE(page.value(QStringLiteral("baseUpdatedAt")).toString() == QStringLiteral("2026-01-01 00:00:01.000"));
+    REQUIRE(zinc::ui::TextDiff::applyContentPatchStatic(
+                baseMarkdown,
+                page.value(QStringLiteral("contentPatch")).toString()) == latest);
+}
+
+TEST_CASE("DataStore: markPendingPagesSynced keeps newer edits", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_mark"),
+                                     QStringLiteral("Mark"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"),
+                                     QStringLiteral("Base"))});
+    store.savePageContentMarkdown(QStringLiteral("p_mark"), QStringLiteral("First"));
+    const auto firstPending = store.getPendingPagesForSync();
+    REQUIRE(firstPending.size() == 1);
+    const auto firstSent = firstPending.constFirst().toMap();
+
+    store.savePageContentMarkdown(QStringLiteral("p_mark"), QStringLiteral("Second"));
+    store.markPendingPagesSynced({firstSent});
+
+    auto pending = store.getPendingPagesForSync();
+    REQUIRE(pending.size() == 1);
+    REQUIRE(pending.constFirst().toMap().value(QStringLiteral("updatedAt")).toString() !=
+            firstSent.value(QStringLiteral("updatedAt")).toString());
+
+    store.markPendingPagesSynced(pending);
+    REQUIRE(store.getPendingPagesForSync().isEmpty());
+}
+
+TEST_CASE("DataStore: metadata-only rename creates pending page without content fields", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_meta"),
+                                     QStringLiteral("Old title"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"),
+                                     QStringLiteral("Body"))});
+    store.renamePage(QStringLiteral("p_meta"), QStringLiteral("New title"));
+
+    const auto pending = store.getPendingPagesForSync();
+    REQUIRE(pending.size() == 1);
+    const auto page = pending.constFirst().toMap();
+    REQUIRE(page.value(QStringLiteral("title")).toString() == QStringLiteral("New title"));
+    REQUIRE_FALSE(page.contains(QStringLiteral("contentMarkdown")));
+    REQUIRE_FALSE(page.contains(QStringLiteral("contentPatch")));
+}
+
+TEST_CASE("DataStore: incoming apply clears pending only when accepted", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_incoming"),
+                                     QStringLiteral("Incoming"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"),
+                                     QStringLiteral("Base"))});
+    store.savePageContentMarkdown(QStringLiteral("p_incoming"), QStringLiteral("Local"));
+    REQUIRE(store.getPendingPagesForSync().size() == 1);
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_incoming"),
+                                     QStringLiteral("Incoming"),
+                                     QStringLiteral("2026-01-01 00:00:00.500"),
+                                     QStringLiteral("Older remote"))});
+    REQUIRE(store.getPendingPagesForSync().size() == 1);
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_incoming"),
+                                     QStringLiteral("Incoming"),
+                                     QStringLiteral("2027-01-01 00:00:03.000"),
+                                     QStringLiteral("Local"))});
+    REQUIRE(store.getPendingPagesForSync().isEmpty());
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_incoming")) == QStringLiteral("Local"));
 }
 
 TEST_CASE("DataStore: applyPageUpdates records a conflict when both sides changed since last sync", "[qml][datastore]") {

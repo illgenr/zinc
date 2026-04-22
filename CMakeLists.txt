@@ -332,6 +332,8 @@ target_link_libraries(zinc_ui PUBLIC
 
 target_sources(zinc_ui PRIVATE
     src/ui/controllers/sync_presence.cpp
+    src/ui/PageSyncDelta.hpp
+    src/ui/PageSyncDelta.cpp
     src/ui/TextDiff.hpp
     src/ui/TextDiff.cpp
 )

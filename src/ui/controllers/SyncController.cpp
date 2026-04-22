@@ -92,6 +92,10 @@ bool sync_profile_enabled() {
            qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
 }
 
+bool sync_snapshot_log_enabled() {
+    return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC");
+}
+
 struct PageSnapshotShape {
     int pages = 0;
     int full_content_pages = 0;
@@ -497,9 +501,11 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
                                                 const QJsonObject& parsed,
                                                 const Uuid& peerId,
                                                 const QString& peerDeviceName) {
-    const auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
-    qInfo() << "SYNC: received PagesSnapshot bytes=" << payload.size()
-            << "hash=" << hash;
+    if (sync_snapshot_log_enabled()) {
+        const auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+        qInfo() << "SYNC: received PagesSnapshot bytes=" << payload.size()
+                << "hash=" << hash;
+    }
     if (sync_profile_enabled()) {
         const auto shape = page_snapshot_shape(parsed);
         qInfo() << "[SYNC_PROFILE] SyncController::receivePageSnapshotShape"
@@ -1132,9 +1138,11 @@ void SyncController::sendPageSnapshot(const QString& jsonPayload) {
         return;
     }
     auto bytes = jsonPayload.toUtf8();
-    auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
-    qInfo() << "SYNC: sendPageSnapshot bytes=" << bytes.size()
-             << "hash=" << hash;
+    if (sync_snapshot_log_enabled()) {
+        auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+        qInfo() << "SYNC: sendPageSnapshot bytes=" << bytes.size()
+                 << "hash=" << hash;
+    }
     if (sync_profile_enabled()) {
         const auto doc = QJsonDocument::fromJson(bytes);
         if (doc.isObject()) {

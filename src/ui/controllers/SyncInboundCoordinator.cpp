@@ -22,10 +22,26 @@ qsizetype queuedItemCount(const QVariantList& batches) {
     return total;
 }
 
+QVariantList flattenBatches(const QVariantList& batches) {
+    QVariantList flattened;
+    for (const auto& batch : batches) {
+        const auto items = batch.toList();
+        flattened.reserve(flattened.size() + items.size());
+        for (const auto& item : items) {
+            flattened.append(item);
+        }
+    }
+    return flattened;
+}
+
 QString pageIdentity(const QVariant& value) {
     const auto page = value.toMap();
     const auto pageId = page.value(QStringLiteral("pageId")).toString();
     return pageId.isEmpty() ? page.value(QStringLiteral("id")).toString() : pageId;
+}
+
+bool isContentPatchPage(const QVariant& value) {
+    return value.toMap().contains(QStringLiteral("contentPatch"));
 }
 
 bool replacePendingPage(QVariantList& pendingPages, const QVariant& page) {
@@ -38,6 +54,9 @@ bool replacePendingPage(QVariantList& pendingPages, const QVariant& page) {
         auto batch = pendingPages.at(batchIndex).toList();
         for (qsizetype pageIndex = 0; pageIndex < batch.size(); ++pageIndex) {
             if (pageIdentity(batch.at(pageIndex)) == incomingId) {
+                if (isContentPatchPage(batch.at(pageIndex))) {
+                    return false;
+                }
                 batch[pageIndex] = page;
                 pendingPages[batchIndex] = QVariant::fromValue(batch);
                 return true;
@@ -51,7 +70,7 @@ int enqueuePendingPages(QVariantList& pendingPages, const QVariantList& pages) {
     QVariantList pagesToAppend;
     int replaced = 0;
     for (const auto& page : pages) {
-        if (replacePendingPage(pendingPages, page)) {
+        if (!isContentPatchPage(page) && replacePendingPage(pendingPages, page)) {
             replaced += 1;
         } else {
             pagesToAppend.append(page);
@@ -200,8 +219,9 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
         invokeApply("applyAttachmentUpdates", batch.toList());
     }
 
-    for (const auto& batch : pendingPages) {
-        invokeApply("applyPageUpdates", batch.toList());
+    const auto pageUpdates = flattenBatches(pendingPages);
+    if (!pageUpdates.isEmpty()) {
+        invokeApply("applyPageUpdates", pageUpdates);
     }
 
     for (const auto& batch : pendingDeletedPages) {

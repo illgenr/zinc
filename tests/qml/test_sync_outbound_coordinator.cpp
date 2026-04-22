@@ -55,6 +55,8 @@ class FakeSyncStore final : public QObject {
 
 public:
     QVariantList pages_for_sync;
+    QVariantList pending_pages_for_sync;
+    QVariantList marked_pending_pages;
     QVariantList pages_for_sync_since;
     QVariantList deleted_pages_for_sync;
     QVariantList deleted_pages_for_sync_since;
@@ -72,8 +74,11 @@ public:
     bool use_default_delta_response = false;
     QString last_pages_cursor_at;
     QString last_pages_cursor_id;
+    int get_pages_for_sync_since_calls = 0;
 
     Q_INVOKABLE QVariantList getPagesForSync() { return pages_for_sync; }
+    Q_INVOKABLE QVariantList getPendingPagesForSync() { return pending_pages_for_sync; }
+    Q_INVOKABLE void markPendingPagesSynced(const QVariantList& pages) { marked_pending_pages = pages; }
     Q_INVOKABLE QVariantList getDeletedPagesForSync() { return deleted_pages_for_sync; }
     Q_INVOKABLE QVariantList getNotebooksForSync() { return notebooks_for_sync; }
     Q_INVOKABLE QVariantList getDeletedNotebooksForSync() { return deleted_notebooks_for_sync; }
@@ -85,6 +90,7 @@ public:
     Q_INVOKABLE QVariantList getAttachmentsByIds(const QVariantList&) { return attachments_by_ids; }
 
     Q_INVOKABLE QVariantList getPagesForSyncSince(const QString& cursorAt, const QString& cursorId) {
+        ++get_pages_for_sync_since_calls;
         last_pages_cursor_at = cursorAt;
         last_pages_cursor_id = cursorId;
         if (!pages_for_sync_since.isEmpty()) {
@@ -153,7 +159,7 @@ void configureCoordinator(TestSyncOutboundCoordinator& coordinator, FakeSyncStor
 
 TEST_CASE("SyncOutboundCoordinator: local edit schedules outbound send", "[qml][sync]") {
     FakeSyncStore store;
-    store.pages_for_sync_since = {
+    store.pending_pages_for_sync = {
         page(QStringLiteral("page-1"),
              QStringLiteral("2026-01-01 00:00:01.000"),
              QStringLiteral("Hello"))
@@ -176,7 +182,7 @@ TEST_CASE("SyncOutboundCoordinator: local edit schedules outbound send", "[qml][
 
 TEST_CASE("SyncOutboundCoordinator: manual sync forces send path", "[qml][sync]") {
     FakeSyncStore store;
-    store.pages_for_sync_since = {
+    store.pending_pages_for_sync = {
         page(QStringLiteral("page-1"),
              QStringLiteral("2026-01-01 00:00:01.000"),
              QStringLiteral("Hello"))
@@ -218,8 +224,7 @@ TEST_CASE("SyncOutboundCoordinator: reconnect within delta window sends delta", 
              QStringLiteral("Hello"),
              QStringLiteral("hash-a"))
     };
-    store.use_default_delta_response = true;
-    store.pages_for_sync_since = {
+    store.pending_pages_for_sync = {
         page(QStringLiteral("page-2"),
              QStringLiteral("2026-01-01 00:00:02.000"),
              QStringLiteral("Delta"))
@@ -312,12 +317,12 @@ TEST_CASE("SyncOutboundCoordinator: manifest-filtered full send advances cursors
     coordinator.notifyLocalContentChanged();
     coordinator.flushPendingSend();
     REQUIRE(sendSpy.count() == 0);
-    REQUIRE(store.last_pages_cursor_at == QStringLiteral("2026-01-01 00:00:02.000"));
+    REQUIRE(store.get_pages_for_sync_since_calls == 0);
 }
 
 TEST_CASE("SyncOutboundCoordinator: delta send includes newly referenced attachments", "[qml][sync]") {
     FakeSyncStore store;
-    store.pages_for_sync_since = {
+    store.pending_pages_for_sync = {
         page(QStringLiteral("page-1"),
              QStringLiteral("2026-01-01 00:00:01.000"),
              QStringLiteral("![img](image://attachments/11111111-1111-1111-1111-111111111111)"))
@@ -347,14 +352,16 @@ TEST_CASE("SyncOutboundCoordinator: delta send includes newly referenced attachm
     REQUIRE(sentAttachments);
 }
 
-TEST_CASE("SyncOutboundCoordinator: patch send is used only when smaller than full content", "[qml][sync]") {
+TEST_CASE("SyncOutboundCoordinator: live send uses pending page patch and marks it synced", "[qml][sync]") {
     FakeSyncStore store;
-    const QString baseMarkdown =
-        QStringLiteral("line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10");
-    store.pages_for_sync_since = {
-        page(QStringLiteral("page-1"),
-             QStringLiteral("2026-01-01 00:00:01.000"),
-             baseMarkdown)
+    QVariantMap pending = page(QStringLiteral("page-1"),
+                               QStringLiteral("2026-01-01 00:00:02.000"),
+                               QString());
+    pending.remove(QStringLiteral("contentMarkdown"));
+    pending.insert(QStringLiteral("contentPatch"), QStringLiteral("{\"ins\":[[1,[\"changed\"]]],\"del\":[]}"));
+    pending.insert(QStringLiteral("baseUpdatedAt"), QStringLiteral("2026-01-01 00:00:01.000"));
+    store.pending_pages_for_sync = {
+        pending
     };
 
     TestSyncOutboundCoordinator coordinator;
@@ -364,30 +371,19 @@ TEST_CASE("SyncOutboundCoordinator: patch send is used only when smaller than fu
 
     coordinator.notifyLocalContentChanged();
     coordinator.flushPendingSend();
-    REQUIRE(sendSpy.count() == 1);
-
-    sendSpy.clear();
-    coordinator.setNowMs(2000);
-    const QString changedMarkdown =
-        QStringLiteral("line1\nline2\nline3\nline4\nline5 changed\nline6\nline7\nline8\nline9\nline10");
-    store.pages_for_sync_since = {
-        page(QStringLiteral("page-1"),
-             QStringLiteral("2026-01-01 00:00:02.000"),
-             changedMarkdown)
-    };
-    coordinator.notifyLocalContentChanged();
-    coordinator.flushPendingSend();
 
     REQUIRE(sendSpy.count() == 1);
     const auto payload = parsePayload(sendSpy.at(0).at(0).toString());
     const auto sentPage = payload.value(QStringLiteral("pages")).toList().constFirst().toMap();
     REQUIRE(sentPage.contains(QStringLiteral("contentPatch")));
     REQUIRE_FALSE(sentPage.contains(QStringLiteral("contentMarkdown")));
+    REQUIRE(store.marked_pending_pages.size() == 1);
+    REQUIRE(store.get_pages_for_sync_since_calls == 0);
 }
 
 TEST_CASE("SyncOutboundCoordinator: remote apply suppresses immediate resend", "[qml][sync]") {
     FakeSyncStore store;
-    store.pages_for_sync_since = {
+    store.pending_pages_for_sync = {
         page(QStringLiteral("page-1"),
              QStringLiteral("2026-01-01 00:00:01.000"),
              QStringLiteral("Hello"))
@@ -411,7 +407,7 @@ TEST_CASE("SyncOutboundCoordinator: remote apply suppresses immediate resend", "
 
 TEST_CASE("SyncOutboundCoordinator: remote apply cancels queued autosync send", "[qml][sync]") {
     FakeSyncStore store;
-    store.pages_for_sync_since = {
+    store.pending_pages_for_sync = {
         page(QStringLiteral("page-1"),
              QStringLiteral("2026-01-01 00:00:01.000"),
              QStringLiteral("Hello"))
@@ -431,7 +427,7 @@ TEST_CASE("SyncOutboundCoordinator: remote apply cancels queued autosync send", 
 
 TEST_CASE("SyncOutboundCoordinator: rate-limited manual send survives remote echo suppression", "[qml][sync]") {
     FakeSyncStore store;
-    store.pages_for_sync_since = {
+    store.pending_pages_for_sync = {
         page(QStringLiteral("page-1"),
              QStringLiteral("2026-01-01 00:00:01.000"),
              QStringLiteral("Hello"))
@@ -448,7 +444,7 @@ TEST_CASE("SyncOutboundCoordinator: rate-limited manual send survives remote ech
     sendSpy.clear();
     coordinator.setNowMs(1001);
     coordinator.noteIncomingSnapshotsApplied();
-    store.pages_for_sync_since = {
+    store.pending_pages_for_sync = {
         page(QStringLiteral("page-1"),
              QStringLiteral("2026-01-01 00:00:02.000"),
              QStringLiteral("Hello again"))

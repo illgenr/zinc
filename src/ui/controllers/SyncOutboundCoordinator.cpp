@@ -425,7 +425,7 @@ void SyncOutboundCoordinator::sendLocalSnapshot(bool full) {
 
     const auto pages = full
         ? invokeList("getPagesForSync")
-        : invokeList("getPagesForSyncSince", pages_cursor_.at, pages_cursor_.id);
+        : invokeList("getPendingPagesForSync");
     const auto deletedPages = full
         ? invokeList("getDeletedPagesForSync")
         : invokeList("getDeletedPagesForSyncSince", deleted_pages_cursor_.at, deleted_pages_cursor_.id);
@@ -463,31 +463,8 @@ void SyncOutboundCoordinator::sendLocalSnapshot(bool full) {
         return;
     }
 
-    QVariantList pagesToSend = pages;
     if (full) {
         last_sent_by_page_id_.clear();
-    } else {
-        TextDiff diff;
-        pagesToSend.clear();
-        pagesToSend.reserve(pages.size());
-        for (const auto& value : pages) {
-            const auto page = value.toMap();
-            const auto pageId = page.value(QStringLiteral("pageId")).toString();
-            const auto content = page.value(QStringLiteral("contentMarkdown")).toString();
-            const auto lastSent = last_sent_by_page_id_.value(pageId);
-            if (!pageId.isEmpty() && !lastSent.content.isNull()) {
-                const auto patch = diff.computeContentPatch(lastSent.content, content);
-                if (!patch.isEmpty() && patch.size() < content.size()) {
-                    auto patched = page;
-                    patched.remove(QStringLiteral("contentMarkdown"));
-                    patched.insert(QStringLiteral("contentPatch"), patch);
-                    patched.insert(QStringLiteral("baseUpdatedAt"), lastSent.updated_at);
-                    pagesToSend.append(patched);
-                    continue;
-                }
-            }
-            pagesToSend.append(page);
-        }
     }
 
     QHash<QString, PageSentState> contentByPageId;
@@ -506,7 +483,7 @@ void SyncOutboundCoordinator::sendLocalSnapshot(bool full) {
     const auto payloads = builder.buildChunkedPayloads(
         buildPayloadBase(full),
         {
-            {QStringLiteral("pages"), pagesToSend},
+            {QStringLiteral("pages"), pages},
             {QStringLiteral("deletedPages"), deletedPages},
             {QStringLiteral("notebooks"), notebooks},
             {QStringLiteral("deletedNotebooks"), deletedNotebooks},
@@ -532,10 +509,13 @@ void SyncOutboundCoordinator::sendLocalSnapshot(bool full) {
             {QStringLiteral("bytes"), json_string(payload).toUtf8().size()},
         });
         emit sendPageSnapshotRequested(json_string(payload));
+        if (!full && !chunkPages.isEmpty()) {
+            invokeVoidList("markPendingPagesSynced", chunkPages);
+        }
     }
 
-    if (!pagesToSend.isEmpty()) {
-        const auto next = advanceCursor(pagesToSend, pages_cursor_, QStringLiteral("updatedAt"), QStringLiteral("pageId"));
+    if (full && !pages.isEmpty()) {
+        const auto next = advanceCursor(pages, pages_cursor_, QStringLiteral("updatedAt"), QStringLiteral("pageId"));
         pages_cursor_ = {next.value(QStringLiteral("cursorAt")).toString(), next.value(QStringLiteral("cursorId")).toString()};
     }
     if (!deletedPages.isEmpty()) {
@@ -624,6 +604,17 @@ QVariantList SyncOutboundCoordinator::invokeList(const char* methodName,
         Q_ARG(QString, arg1.toString()),
         Q_ARG(QString, arg2.toString()));
     return invoked ? result : QVariantList{};
+}
+
+void SyncOutboundCoordinator::invokeVoidList(const char* methodName, const QVariantList& arg) const {
+    if (!data_store_) {
+        return;
+    }
+    QMetaObject::invokeMethod(
+        data_store_,
+        methodName,
+        Qt::DirectConnection,
+        Q_ARG(QVariantList, arg));
 }
 
 QVariantMap SyncOutboundCoordinator::advanceCursor(const QVariantList& items,
