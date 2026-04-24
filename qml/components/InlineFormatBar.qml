@@ -190,6 +190,18 @@ Item {
                     text: "Formatting"
                     height: 28
                     focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
                     onClicked: root.collapsed = false
                 }
 
@@ -197,6 +209,18 @@ Item {
                     text: "▾"
                     height: 28
                     focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
                     onClicked: root.collapsed = false
                 }
             }
@@ -211,16 +235,115 @@ Item {
 
                 property int controlHeight: 28
 
-                ToolButton { text: "B"; height: fullFlow.controlHeight; font.bold: true; focusPolicy: Qt.NoFocus; onClicked: root.bold() }
-                ToolButton { text: "I"; height: fullFlow.controlHeight; font.italic: true; focusPolicy: Qt.NoFocus; onClicked: root.italic() }
-                ToolButton { text: "U"; height: fullFlow.controlHeight; focusPolicy: Qt.NoFocus; onClicked: root.underline() }
-                ToolButton { text: "S"; height: fullFlow.controlHeight; focusPolicy: Qt.NoFocus; onClicked: root.strike() }
-                ToolButton { text: "Link"; height: fullFlow.controlHeight; focusPolicy: Qt.NoFocus; onClicked: root.link() }
+                ToolButton {
+                    text: "B"
+                    height: fullFlow.controlHeight
+                    focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
+                    onClicked: root.bold()
+                }
+                ToolButton {
+                    text: "I"
+                    height: fullFlow.controlHeight
+                    focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        font.italic: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
+                    onClicked: root.italic()
+                }
+                ToolButton {
+                    text: "U"
+                    height: fullFlow.controlHeight
+                    focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
+                    onClicked: root.underline()
+                }
+                ToolButton {
+                    text: "S"
+                    height: fullFlow.controlHeight
+                    focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
+                    onClicked: root.strike()
+                }
+                ToolButton {
+                    text: "Link"
+                    height: fullFlow.controlHeight
+                    focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
+                    onClicked: root.link()
+                }
 
                 ToolButton {
                     text: "Color"
                     height: fullFlow.controlHeight
                     focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
                     onClicked: colorMenu.open()
                 }
 
@@ -252,6 +375,18 @@ Item {
                     text: "▴"
                     height: fullFlow.controlHeight
                     focusPolicy: Qt.NoFocus
+                    contentItem: Text {
+                        text: parent.text
+                        color: ThemeManager.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: ThemeManager.radiusSmall
+                        color: parent.pressed ? ThemeManager.surfaceActive
+                               : parent.hovered ? ThemeManager.surfaceHover
+                                                : "transparent"
+                    }
                     onClicked: root.collapsed = true
                 }
             }

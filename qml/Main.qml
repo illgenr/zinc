@@ -1105,6 +1105,18 @@ ApplicationWindow {
                         id: viewHistoryBackButton
                         text: "←"
                         enabled: root.databaseActive && root.currentPage !== null && root.canNavigateBackInHistory()
+                        contentItem: Text {
+                            text: parent.text
+                            color: ThemeManager.text
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive
+                                   : parent.hovered ? ThemeManager.surfaceHover
+                                                    : "transparent"
+                        }
                         onClicked: root.navigateBackInHistory()
                         ToolTip.visible: hovered
                         ToolTip.text: "Back"
@@ -1114,6 +1126,18 @@ ApplicationWindow {
                         id: viewHistoryForwardButton
                         text: "→"
                         enabled: root.databaseActive && root.currentPage !== null && root.canNavigateForwardInHistory()
+                        contentItem: Text {
+                            text: parent.text
+                            color: ThemeManager.text
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive
+                                   : parent.hovered ? ThemeManager.surfaceHover
+                                                    : "transparent"
+                        }
                         onClicked: root.navigateForwardInHistory()
                         ToolTip.visible: hovered
                         ToolTip.text: "Forward"
@@ -1123,6 +1147,19 @@ ApplicationWindow {
                         id: editorModeToggleButton
                         text: root.editorModeToggleLabel()
                         enabled: root.databaseActive && root.currentPage !== null
+                        contentItem: Text {
+                            text: parent.text
+                            color: ThemeManager.text
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive
+                                   : parent.hovered ? ThemeManager.surfaceHover
+                                                    : "transparent"
+                        }
                         onClicked: root.switchEditorMode()
                     }
                 }

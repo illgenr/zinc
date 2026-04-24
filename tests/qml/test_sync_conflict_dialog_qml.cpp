@@ -1,0 +1,30 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <QFile>
+#include <QString>
+
+namespace {
+
+QString readAllText(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    return QString::fromUtf8(file.readAll());
+}
+
+} // namespace
+
+TEST_CASE("QML: SyncConflictDialog footer buttons use themed colors", "[qml][sync][dialog]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/SyncConflictDialog.qml"));
+    REQUIRE(!qml.isEmpty());
+
+    REQUIRE(qml.contains(QStringLiteral("text: \"Try merge\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Keep \" + localDeviceName")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Keep \" + remoteDeviceName")));
+    REQUIRE(qml.contains(QStringLiteral("color: ThemeManager.text")));
+    REQUIRE(qml.contains(QStringLiteral("color: parent.pressed ? ThemeManager.surfaceActive")));
+    REQUIRE(qml.contains(QStringLiteral(": parent.hovered ? ThemeManager.surfaceHover")));
+    REQUIRE(qml.contains(QStringLiteral(": ThemeManager.surface")));
+    REQUIRE(qml.contains(QStringLiteral("border.color: parent.visualFocus ? ThemeManager.accent : ThemeManager.border")));
+}

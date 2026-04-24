@@ -45,6 +45,11 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(qml.contains(QStringLiteral("anchors.verticalCenter: parent.verticalCenter")));
     REQUIRE(qml.contains(QStringLiteral("id: fontCombo")));
     REQUIRE(qml.contains(QStringLiteral("id: sizeCombo")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Formatting\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"▾\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"▴\"")));
+    REQUIRE(qml.contains(QStringLiteral("color: ThemeManager.text")));
+    REQUIRE(qml.contains(QStringLiteral("parent.hovered ? ThemeManager.surfaceHover")));
 
     // Mobile layout should be multi-row, not purely horizontally scrolled.
     REQUIRE(qml.contains(QStringLiteral("id: mobileContent")));
@@ -71,4 +76,11 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!mainQml.isEmpty());
     REQUIRE(mainQml.contains(QStringLiteral("topRightReservedWidth: editorHeaderActions.width + ThemeManager.spacingSmall * 3")));
+    REQUIRE(mainQml.contains(QStringLiteral("id: viewHistoryBackButton")));
+    REQUIRE(mainQml.contains(QStringLiteral("id: viewHistoryForwardButton")));
+    REQUIRE(mainQml.contains(QStringLiteral("id: editorModeToggleButton")));
+    REQUIRE(mainQml.contains(QStringLiteral("text: \"←\"")));
+    REQUIRE(mainQml.contains(QStringLiteral("text: \"→\"")));
+    REQUIRE(mainQml.contains(QStringLiteral("color: ThemeManager.text")));
+    REQUIRE(mainQml.contains(QStringLiteral("parent.hovered ? ThemeManager.surfaceHover")));
 }

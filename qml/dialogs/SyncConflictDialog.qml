@@ -301,6 +301,14 @@ Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 text: "Keep " + localDeviceName
+                background: Rectangle {
+                    radius: ThemeManager.radiusSmall
+                    color: parent.pressed ? ThemeManager.surfaceActive
+                           : parent.hovered ? ThemeManager.surfaceHover
+                                            : ThemeManager.surface
+                    border.width: parent.visualFocus ? 2 : 1
+                    border.color: parent.visualFocus ? ThemeManager.accent : ThemeManager.border
+                }
                 contentItem: Text {
                     text: parent.text
                     color: ThemeManager.text
@@ -319,6 +327,14 @@ Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 text: "Keep " + remoteDeviceName
+                background: Rectangle {
+                    radius: ThemeManager.radiusSmall
+                    color: parent.pressed ? ThemeManager.surfaceActive
+                           : parent.hovered ? ThemeManager.surfaceHover
+                                            : ThemeManager.surface
+                    border.width: parent.visualFocus ? 2 : 1
+                    border.color: parent.visualFocus ? ThemeManager.accent : ThemeManager.border
+                }
                 contentItem: Text {
                     text: parent.text
                     color: ThemeManager.text
@@ -337,6 +353,14 @@ Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 text: "Try merge"
+                background: Rectangle {
+                    radius: ThemeManager.radiusSmall
+                    color: parent.pressed ? ThemeManager.surfaceActive
+                           : parent.hovered ? ThemeManager.surfaceHover
+                                            : ThemeManager.surface
+                    border.width: parent.visualFocus ? 2 : 1
+                    border.color: parent.visualFocus ? ThemeManager.accent : ThemeManager.border
+                }
                 contentItem: Text {
                     text: parent.text
                     color: ThemeManager.text

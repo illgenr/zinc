@@ -800,6 +800,7 @@ if(ZINC_BUILD_TESTS)
                 tests/qml/test_main_sync_relay_qml.cpp
                 tests/qml/test_main_reconnect_qml.cpp
 		        tests/qml/test_sync_presence_parse.cpp
+		        tests/qml/test_sync_conflict_dialog_qml.cpp
 		        tests/qml/test_hello_policy.cpp
 		        tests/qml/test_startup_page_settings.cpp
 		        tests/qml/test_startup_cursor_settings.cpp
