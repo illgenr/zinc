@@ -93,7 +93,27 @@ TEST_CASE("InlineRichText: applyFormat toggles bold for selection", "[qml][forma
                                     /*typingAttrs=*/{});
 
     const auto s = rt.serialize(out.value("text").toString(), out.value("runs").toList());
-    REQUIRE(s.contains(QStringLiteral("<b>hello</b>")));
+    REQUIRE(s == QStringLiteral("**hello**"));
+}
+
+TEST_CASE("InlineRichText: applyFormat toggles italic for selection", "[qml][formatting]") {
+    zinc::ui::InlineRichText rt;
+
+    QVariantMap italicToggle;
+    italicToggle.insert(QStringLiteral("type"), QStringLiteral("italic"));
+    italicToggle.insert(QStringLiteral("toggle"), true);
+
+    const auto parsed = rt.parse(QStringLiteral("hello"));
+    const auto out = rt.applyFormat(textFrom(parsed),
+                                    runsFrom(parsed),
+                                    /*selectionStart=*/0,
+                                    /*selectionEnd=*/5,
+                                    /*cursorPosition=*/5,
+                                    italicToggle,
+                                    /*typingAttrs=*/{});
+
+    const auto s = rt.serialize(out.value("text").toString(), out.value("runs").toList());
+    REQUIRE(s == QStringLiteral("*hello*"));
 }
 
 TEST_CASE("InlineRichText: applyFormat updates typing attrs without selection", "[qml][formatting]") {
@@ -135,6 +155,26 @@ TEST_CASE("InlineRichText: serialize and parse preserve anchor href runs", "[qml
     const auto parsedRuns = runsFrom(parsed);
     REQUIRE(parsedRuns.size() == 1);
     REQUIRE(hrefFrom(parsedRuns[0].toMap()) == QStringLiteral("zinc://page/page-1"));
+}
+
+TEST_CASE("InlineRichText: parse understands markdown bold and italic", "[qml][formatting]") {
+    zinc::ui::InlineRichText rt;
+
+    const auto parsed = rt.parse(QStringLiteral("**Bold** and *italic*"));
+    REQUIRE(textFrom(parsed) == QStringLiteral("Bold and italic"));
+
+    const auto runs = runsFrom(parsed);
+    REQUIRE(runs.size() >= 3);
+
+    const auto boldRun = runs[0].toMap();
+    REQUIRE(boldRun.value(QStringLiteral("start")).toInt() == 0);
+    REQUIRE(boldRun.value(QStringLiteral("end")).toInt() == 4);
+    REQUIRE(boldRun.value(QStringLiteral("attrs")).toMap().value(QStringLiteral("bold")).toBool());
+
+    const auto italicRun = runs[2].toMap();
+    REQUIRE(italicRun.value(QStringLiteral("start")).toInt() == 9);
+    REQUIRE(italicRun.value(QStringLiteral("end")).toInt() == 15);
+    REQUIRE(italicRun.value(QStringLiteral("attrs")).toMap().value(QStringLiteral("italic")).toBool());
 }
 
 TEST_CASE("InlineRichText: insertLink returns label text with href run", "[qml][formatting][links]") {

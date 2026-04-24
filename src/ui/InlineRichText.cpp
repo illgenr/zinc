@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <optional>
 
 namespace zinc::ui {
@@ -317,6 +318,60 @@ QString html_escape_attr(const QString& value) {
     return out;
 }
 
+QString expandMarkdownEmphasisToHtml(const QString& markup) {
+    struct Replacement {
+        QString marker;
+        QString openTag;
+        QString closeTag;
+    };
+
+    const std::array<Replacement, 3> replacements{{
+        {QStringLiteral("***"), QStringLiteral("<b><i>"), QStringLiteral("</i></b>")},
+        {QStringLiteral("**"), QStringLiteral("<b>"), QStringLiteral("</b>")},
+        {QStringLiteral("*"), QStringLiteral("<i>"), QStringLiteral("</i>")},
+    }};
+
+    QString out;
+    out.reserve(markup.size());
+
+    int i = 0;
+    while (i < markup.size()) {
+        bool replaced = false;
+        for (const auto& replacement : replacements) {
+            if (!markup.mid(i, replacement.marker.size()).startsWith(replacement.marker)) {
+                continue;
+            }
+
+            const int contentStart = i + replacement.marker.size();
+            const int close = markup.indexOf(replacement.marker, contentStart);
+            if (close <= contentStart) {
+                continue;
+            }
+
+            const auto inner = markup.mid(contentStart, close - contentStart);
+            if (inner.contains(QLatin1Char('\n'))) {
+                continue;
+            }
+
+            out += replacement.openTag;
+            out += inner;
+            out += replacement.closeTag;
+            i = close + replacement.marker.size();
+            replaced = true;
+            break;
+        }
+
+        if (replaced) {
+            continue;
+        }
+
+        out += markup[i];
+        ++i;
+    }
+
+    return out;
+}
+
 std::optional<Run> link_run_at(const std::vector<Run>& runs, int pos) {
     const auto find_at = [&](int probe) -> std::optional<Run> {
         for (const auto& run : runs) {
@@ -347,8 +402,9 @@ InlineRichText::InlineRichText(QObject* parent)
     : QObject(parent) {}
 
 QVariantMap InlineRichText::parse(const QString& markup) const {
+    const auto expandedMarkup = expandMarkdownEmphasisToHtml(markup);
     QString plain;
-    plain.reserve(markup.size());
+    plain.reserve(expandedMarkup.size());
 
     std::vector<TagState> stack;
     InlineAttrs current;
@@ -375,10 +431,10 @@ QVariantMap InlineRichText::parse(const QString& markup) const {
         }
     };
 
-    const int n = markup.size();
+    const int n = expandedMarkup.size();
     int i = 0;
     while (i < n) {
-        const QChar ch = markup[i];
+        const QChar ch = expandedMarkup[i];
         if (ch != '<') {
             maybeSwitchAttrs(plain.size());
             plain.append(ch);
@@ -386,7 +442,7 @@ QVariantMap InlineRichText::parse(const QString& markup) const {
             continue;
         }
 
-        const int gt = markup.indexOf('>', i + 1);
+        const int gt = expandedMarkup.indexOf('>', i + 1);
         if (gt < 0) {
             maybeSwitchAttrs(plain.size());
             plain.append(ch);
@@ -394,7 +450,7 @@ QVariantMap InlineRichText::parse(const QString& markup) const {
             continue;
         }
 
-        const QString tag = markup.mid(i, gt - i + 1);
+        const QString tag = expandedMarkup.mid(i, gt - i + 1);
 
         auto consume = [&] {
             i = gt + 1;
@@ -568,8 +624,6 @@ QString InlineRichText::serialize(const QString& text, const QVariantList& runsV
             out.append(html_escape_attr(r.attrs.href));
             out.append(QStringLiteral("'>"));
         }
-        if (r.attrs.bold) out.append(QStringLiteral("<b>"));
-        if (r.attrs.italic) out.append(QStringLiteral("<i>"));
         if (r.attrs.underline) out.append(QStringLiteral("<u>"));
         if (r.attrs.strike) out.append(QStringLiteral("<s>"));
         if (!style.isEmpty()) {
@@ -581,13 +635,22 @@ QString InlineRichText::serialize(const QString& text, const QVariantList& runsV
             out.append(QStringLiteral("'>"));
         }
 
+        const bool boldAndItalic = r.attrs.bold && r.attrs.italic;
+        const auto emphasisMarker = boldAndItalic ? QStringLiteral("***")
+                                 : r.attrs.bold ? QStringLiteral("**")
+                                 : r.attrs.italic ? QStringLiteral("*")
+                                                  : QString();
+        if (!emphasisMarker.isEmpty()) {
+            out.append(emphasisMarker);
+        }
         out.append(segment);
+        if (!emphasisMarker.isEmpty()) {
+            out.append(emphasisMarker);
+        }
 
         if (!style.isEmpty()) out.append(QStringLiteral("</span>"));
         if (r.attrs.strike) out.append(QStringLiteral("</s>"));
         if (r.attrs.underline) out.append(QStringLiteral("</u>"));
-        if (r.attrs.italic) out.append(QStringLiteral("</i>"));
-        if (r.attrs.bold) out.append(QStringLiteral("</b>"));
         if (!r.attrs.href.isEmpty()) out.append(QStringLiteral("</a>"));
     }
 
