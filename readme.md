@@ -178,6 +178,26 @@ ninja
 adb install -r ./android-build/build/outputs/apk/debug/android-build-debug.apk && adb shell monkey -p com.zincnotes.zinc 1
 ```
 
+## Windows build
+
+From repo root
+
+```ps
+$env:Path = "C:\\Qt\\Tools\\mingw1310_64\\bin;" + $env:Path
+
+cmake -S . -B ./build/build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\mingw_64\bin -DQt6_DIR=C:/Qt/6.10.1/mingw_64/lib/cmake/Qt6 -DZINC_BUILD_TESTS=OFF "-DQT_QMAKE_EXECUTABLE:FILEPATH=C:/Qt/6.10.1/mingw_64/bin/qmake.exe" "-DCMAKE_C_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/gcc.exe" "-DCMAKE_CXX_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/g++.exe"
+
+ninja -C .\build\build-release\ 
+```
+
+This dll copy command doesn't run in ps for some reason. Use cmd
+```cmd
+ "C:\Qt\6.10.1\mingw_64\bin\windeployqt.exe" --qmldir=.\qml .\build\build-release\bin\zinc.exe
+ 
+ .\build\build-release\bin\zinc.exe
+```
+
+
 ## Maintenance Commands
 
 Regenerate Android launcher icons:
