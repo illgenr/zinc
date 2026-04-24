@@ -131,6 +131,7 @@ FocusScope {
     
     property string pageTitle: ""
     property string pageId: ""
+    property int topLeftReservedWidth: 0
     property int topRightReservedWidth: 0
     property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || Qt.platform.os === "ios"
     property double lastLocalEditMs: 0
@@ -1641,20 +1642,29 @@ FocusScope {
 
 	        Item {
 	            id: formatBarContainer
+                readonly property int desktopLeftInset: Math.max(ThemeManager.spacingMedium, root.topLeftReservedWidth)
+                readonly property int desktopRightInset: Math.max(ThemeManager.spacingMedium, root.topRightReservedWidth)
+                readonly property int desktopAvailableWidth: Math.max(220,
+                                                                      parent.width - desktopLeftInset - desktopRightInset)
+                readonly property real desktopCenterX: desktopLeftInset + desktopAvailableWidth / 2
 	            width: {
 	                if (AndroidUtils.isAndroid() || Qt.platform.os === "ios") {
 	                    return parent.width - ThemeManager.spacingSmall * 2
 	                }
-	                const available = Math.max(220, parent.width - ThemeManager.spacingXXLarge * 2)
+	                const available = Math.max(220,
+                                               Math.min(desktopAvailableWidth,
+                                                        parent.width - ThemeManager.spacingXXLarge * 2))
 	                const base = Math.min(ThemeManager.editorMaxWidth, available)
 	                const natural = Math.min(available, Math.ceil(formatBar.implicitWidth || 0))
 	                const expanded = Math.max(base, natural)
 	                return formatBar.collapsed ? Math.min(expanded, 320) : expanded
 	            }
-	            anchors.horizontalCenter: parent.horizontalCenter
-	            anchors.horizontalCenterOffset: (AndroidUtils.isAndroid() || Qt.platform.os === "ios")
-	                ? 0
-	                : -Math.round(Math.max(0, root.topRightReservedWidth) / 2)
+                x: {
+                    if (AndroidUtils.isAndroid() || Qt.platform.os === "ios") {
+                        return ThemeManager.spacingSmall
+                    }
+                    return Math.round(desktopCenterX - width / 2)
+                }
 	            anchors.top: parent.top
 	            anchors.topMargin: (AndroidUtils.isAndroid() || Qt.platform.os === "ios") ? ThemeManager.spacingSmall : ThemeManager.spacingMedium
 	            height: formatBar.implicitHeight

@@ -928,6 +928,7 @@ ApplicationWindow {
                         id: blockEditor
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        topLeftReservedWidth: ThemeManager.spacingMedium
                         topRightReservedWidth: editorHeaderActions.width + ThemeManager.spacingSmall * 3
                         enabled: root.databaseActive
                         pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""

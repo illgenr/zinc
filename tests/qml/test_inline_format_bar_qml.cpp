@@ -62,12 +62,17 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(!blockEditor.contains(QStringLiteral("replaceAll(")));
     REQUIRE(blockEditor.contains(QStringLiteral("id: formatBarContainer")));
     REQUIRE(blockEditor.contains(QStringLiteral("if (AndroidUtils.isAndroid() || Qt.platform.os === \"ios\")")));
+    REQUIRE(blockEditor.contains(QStringLiteral("property int topLeftReservedWidth: 0")));
     REQUIRE(blockEditor.contains(QStringLiteral("property int topRightReservedWidth: 0")));
+    REQUIRE(blockEditor.contains(QStringLiteral("readonly property int desktopLeftInset")));
+    REQUIRE(blockEditor.contains(QStringLiteral("readonly property int desktopRightInset")));
+    REQUIRE(blockEditor.contains(QStringLiteral("readonly property int desktopAvailableWidth")));
+    REQUIRE(blockEditor.contains(QStringLiteral("readonly property real desktopCenterX")));
     REQUIRE(blockEditor.contains(QStringLiteral("const natural = Math.min(available, Math.ceil(formatBar.implicitWidth || 0))")));
     REQUIRE(blockEditor.contains(QStringLiteral("const expanded = Math.max(base, natural)")));
     REQUIRE(blockEditor.contains(QStringLiteral("return formatBar.collapsed ? Math.min(expanded, 320) : expanded")));
-    REQUIRE(blockEditor.contains(QStringLiteral("anchors.horizontalCenterOffset: (AndroidUtils.isAndroid() || Qt.platform.os === \"ios\")")));
-    REQUIRE(blockEditor.contains(QStringLiteral(": -Math.round(Math.max(0, root.topRightReservedWidth) / 2)")));
+    REQUIRE(blockEditor.contains(QStringLiteral("Math.min(desktopAvailableWidth,")));
+    REQUIRE(blockEditor.contains(QStringLiteral("return Math.round(desktopCenterX - width / 2)")));
 
     // Formatting changes coming from toolbar pickers should not steal focus back to the editor.
     REQUIRE(blockEditor.contains(QStringLiteral("focusTarget")));
@@ -75,6 +80,7 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
 
     const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!mainQml.isEmpty());
+    REQUIRE(mainQml.contains(QStringLiteral("topLeftReservedWidth: ThemeManager.spacingMedium")));
     REQUIRE(mainQml.contains(QStringLiteral("topRightReservedWidth: editorHeaderActions.width + ThemeManager.spacingSmall * 3")));
     REQUIRE(mainQml.contains(QStringLiteral("id: viewHistoryBackButton")));
     REQUIRE(mainQml.contains(QStringLiteral("id: viewHistoryForwardButton")));
