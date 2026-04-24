@@ -148,6 +148,22 @@ TEST_CASE("PageSyncDelta: append text produces a round-trippable patch", "[qml][
     REQUIRE(zinc::ui::TextDiff::applyContentPatchStatic(base, delta.content_patch) == latest);
 }
 
+TEST_CASE("PageSyncDelta: single character line edit uses inline replacement patch", "[qml][sync]") {
+    const auto base = QStringLiteral("well this ins't copesethic. shit. ");
+    const auto latest = QStringLiteral("well this ins't copesethic. shit. @");
+
+    const auto delta = zinc::ui::build_page_sync_delta(
+        QStringLiteral("2026-01-01 00:00:01.000"),
+        base,
+        QStringLiteral("2026-01-01 00:00:02.000"),
+        latest);
+
+    REQUIRE(zinc::ui::page_sync_delta_uses_patch(delta));
+    REQUIRE(delta.content_patch.contains(QStringLiteral("\"rep\"")));
+    REQUIRE_FALSE(delta.content_patch.contains(QStringLiteral("\"well this ins't copesethic. shit. @\"")));
+    REQUIRE(zinc::ui::TextDiff::applyContentPatchStatic(base, delta.content_patch) == latest);
+}
+
 TEST_CASE("PageSyncDelta: patch larger than content falls back to full", "[qml][sync]") {
     const auto delta = zinc::ui::build_page_sync_delta(
         QStringLiteral("2026-01-01 00:00:01.000"),

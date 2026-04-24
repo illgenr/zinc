@@ -344,6 +344,8 @@ qt_add_executable(appzinc
     src/main.cpp
 )
 
+target_compile_definitions(appzinc PRIVATE QT_QML_DEBUG)
+
 if(WIN32)
     set(ZINC_WINDOWS_ICON_PNG "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/icon.png")
     set(ZINC_WINDOWS_ICON_ICO "${CMAKE_CURRENT_BINARY_DIR}/zinc.ico")

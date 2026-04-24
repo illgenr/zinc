@@ -12,6 +12,15 @@ namespace zinc {
  * on the receiver when base matches.
  */
 struct LinePatch {
+    struct Replacement {
+        size_t line_index = 0;
+        size_t start = 0;
+        size_t delete_count = 0;
+        std::string insert_text;
+    };
+
+    // In-place byte-range replacements within existing lines.
+    std::vector<Replacement> replacements;
     // Non-empty inserts: (line_index, lines to insert before that line)
     std::vector<std::pair<size_t, std::vector<std::string>>> inserts;
     // Line indices to delete (0-based)

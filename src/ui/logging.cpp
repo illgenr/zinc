@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QMutex>
@@ -25,6 +26,7 @@ constexpr auto kLoggingEnabledKey = "General/loggingEnabled";
 constexpr auto kLogSizeMbKey = "General/logSizeMb";
 constexpr qint64 kOneMegabyte = 1024 * 1024;
 constexpr qint64 kDefaultMaxLogBytes = 5 * kOneMegabyte;
+constexpr qint64 kBufferedLogFlushIntervalMs = 250;
 
 QString compute_log_file_path() {
     const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
@@ -48,6 +50,7 @@ const char* level_tag(QtMsgType type) {
 struct LoggerState {
     QMutex mu;
     QFile file;
+    QElapsedTimer flush_timer;
 };
 
 LoggerState& state() {
@@ -95,6 +98,9 @@ void ensure_open(LoggerState& s, const QString& path) {
     s.file.setFileName(path);
     const auto opened = s.file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
     Q_UNUSED(opened);
+    if (!s.flush_timer.isValid()) {
+        s.flush_timer.start();
+    }
 }
 
 bool is_gammaray_environment_present() {
@@ -110,14 +116,17 @@ bool is_gammaray_environment_present() {
 
 void write_bounded_log(QFile& file,
                        const QByteArray& lineUtf8,
-                       const qint64 maxBytes) {
+                       const qint64 maxBytes,
+                       const bool flushNow) {
     if (!file.isOpen()) {
         return;
     }
 
     if (file.size() + lineUtf8.size() <= maxBytes) {
         file.write(lineUtf8);
-        file.flush();
+        if (flushNow) {
+            file.flush();
+        }
         return;
     }
 
@@ -179,7 +188,16 @@ void message_handler(QtMsgType type,
                           .arg(ts, QString::fromLatin1(level_tag(type)), cat, msg);
 
     if (s.file.isOpen()) {
-        write_bounded_log(s.file, line.toUtf8(), read_max_log_file_size_bytes(settings));
+        const auto shouldFlush =
+            type == QtWarningMsg ||
+            type == QtCriticalMsg ||
+            type == QtFatalMsg ||
+            !s.flush_timer.isValid() ||
+            s.flush_timer.elapsed() >= kBufferedLogFlushIntervalMs;
+        write_bounded_log(s.file, line.toUtf8(), read_max_log_file_size_bytes(settings), shouldFlush);
+        if (shouldFlush && s.flush_timer.isValid()) {
+            s.flush_timer.restart();
+        }
     }
 
 #ifdef Q_OS_WIN

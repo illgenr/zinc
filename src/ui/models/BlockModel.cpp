@@ -468,6 +468,73 @@ bool BlockModel::loadFromMarkdown(const QString& markdown) {
     return true;
 }
 
+bool BlockModel::replaceMarkdownContentIfBlockShapeUnchanged(const QString& markdown) {
+    if (blocks_.empty()) return false;
+
+    MarkdownBlocks codec;
+    const auto parsed = codec.parse(markdown);
+    if (parsed.size() != count()) return false;
+
+    std::vector<QString> next_contents;
+    next_contents.reserve(static_cast<size_t>(parsed.size()));
+    for (int i = 0; i < parsed.size(); ++i) {
+        const auto next = normalize(fromVariantMap(parsed[i].toMap()));
+        const auto& current = blocks_[static_cast<size_t>(i)];
+        if (current.block_type != next.block_type ||
+            current.depth != next.depth ||
+            current.checked != next.checked ||
+            current.collapsed != next.collapsed ||
+            current.language != next.language ||
+            current.heading_level != next.heading_level) {
+            return false;
+        }
+        next_contents.push_back(next.content);
+    }
+
+    ScopedUndoSuppression guard(*this);
+    for (int i = 0; i < count(); ++i) {
+        const auto& next_content = next_contents[static_cast<size_t>(i)];
+        if (blocks_[static_cast<size_t>(i)].content == next_content) continue;
+        setData(createIndex(i, 0), next_content, ContentRole);
+    }
+    return true;
+}
+
+bool BlockModel::replaceSingleParagraphMarkdownIfPossible(const QString& markdown) {
+    if (count() != 1) return false;
+
+    auto& current = blocks_[0];
+    if (current.block_type != QStringLiteral("paragraph") ||
+        current.depth != 0 ||
+        current.checked ||
+        current.collapsed ||
+        !current.language.isEmpty() ||
+        current.heading_level != 0) {
+        return false;
+    }
+
+    MarkdownBlocks codec;
+    const auto parsed = codec.parse(markdown);
+    if (parsed.size() != 1) return false;
+
+    const auto next = normalize(fromVariantMap(parsed.constFirst().toMap()));
+    if (next.block_type != QStringLiteral("paragraph") ||
+        next.depth != 0 ||
+        next.checked ||
+        next.collapsed ||
+        !next.language.isEmpty() ||
+        next.heading_level != 0) {
+        return false;
+    }
+
+    if (current.content == next.content) {
+        return true;
+    }
+
+    ScopedUndoSuppression guard(*this);
+    return setData(createIndex(0, 0), next.content, ContentRole);
+}
+
 QString BlockModel::serializeContentToMarkdown() const {
     MarkdownBlocks codec;
     QVariantList list;

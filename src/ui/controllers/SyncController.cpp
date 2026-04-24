@@ -38,6 +38,7 @@ namespace {
 constexpr const char* kSettingsDeviceId = "sync/device_id";
 constexpr const char* kSettingsWorkspaceName = "sync/workspace_name";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
+constexpr qsizetype kPatchPreviewMaxChars = 512;
 
 void persist_setting(QSettings& settings, const char* key, const QVariant& value) {
     settings.setValue(QString::fromLatin1(key), value);
@@ -96,6 +97,17 @@ bool sync_snapshot_log_enabled() {
     return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC");
 }
 
+QString escaped_log_preview(QString value, qsizetype maxChars) {
+    value.replace(QStringLiteral("\\"), QStringLiteral("\\\\"));
+    value.replace(QStringLiteral("\r"), QStringLiteral("\\r"));
+    value.replace(QStringLiteral("\n"), QStringLiteral("\\n"));
+    value.replace(QStringLiteral("\t"), QStringLiteral("\\t"));
+    if (value.size() <= maxChars) {
+        return value;
+    }
+    return value.left(maxChars) + QStringLiteral("...<truncated>");
+}
+
 struct PageSnapshotShape {
     int pages = 0;
     int full_content_pages = 0;
@@ -120,6 +132,28 @@ PageSnapshotShape page_snapshot_shape(const QJsonObject& obj) {
         }
     }
     return shape;
+}
+
+void log_page_snapshot_deltas(const char* label, const QJsonObject& obj) {
+    const auto pages = obj.value(QStringLiteral("pages")).toArray();
+    for (const auto& value : pages) {
+        const auto page = value.toObject();
+        const auto content = page.value(QStringLiteral("contentMarkdown")).toString();
+        const auto patch = page.value(QStringLiteral("contentPatch")).toString();
+        qInfo() << "[SYNC_PROFILE]" << label
+                << "pageId=" << page.value(QStringLiteral("pageId")).toString()
+                << "updatedAt=" << page.value(QStringLiteral("updatedAt")).toString()
+                << "baseUpdatedAt=" << page.value(QStringLiteral("baseUpdatedAt")).toString()
+                << "hasFullContent=" << page.contains(QStringLiteral("contentMarkdown"))
+                << "hasPatch=" << page.contains(QStringLiteral("contentPatch"))
+                << "contentBytes=" << content.toUtf8().size()
+                << "patchBytes=" << patch.toUtf8().size();
+        if (sync_snapshot_log_enabled() && page.contains(QStringLiteral("contentPatch"))) {
+            qInfo() << "[SYNC_DEBUG]" << label
+                    << "pageId=" << page.value(QStringLiteral("pageId")).toString()
+                    << "contentPatchPreview=" << escaped_log_preview(patch, kPatchPreviewMaxChars);
+        }
+    }
 }
 
 ParsedPageSnapshot parse_page_snapshot_from_object(const QJsonObject& obj, const QString& rawPayload) {
@@ -514,6 +548,7 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
                 << "patchPages=" << shape.patch_pages
                 << "contentBytes=" << shape.content_bytes
                 << "patchBytes=" << shape.patch_bytes;
+        log_page_snapshot_deltas("SyncController::receivePageSnapshotDelta", parsed);
     }
 
     const QString rawPayload = QString::fromUtf8(payload);
@@ -1155,6 +1190,7 @@ void SyncController::sendPageSnapshot(const QString& jsonPayload) {
                     << "patchPages=" << shape.patch_pages
                     << "contentBytes=" << shape.content_bytes
                     << "patchBytes=" << shape.patch_bytes;
+            log_page_snapshot_deltas("SyncController::sendPageSnapshotDelta", doc.object());
         }
     }
     std::vector<uint8_t> payload(bytes.begin(), bytes.end());

@@ -106,9 +106,9 @@ protected:
     CursorState attachments_cursor_;
 
     int max_snapshot_payload_bytes_ = 512 * 1024;
-    int realtime_snapshot_debounce_ms_ = 75;
+    int realtime_snapshot_debounce_ms_ = 1;
     int fallback_snapshot_debounce_ms_ = 200;
-    int realtime_snapshot_min_interval_ms_ = 280;
+    int realtime_snapshot_min_interval_ms_ = 5;
     int fallback_snapshot_min_interval_ms_ = 400;
     int full_snapshot_reconnect_interval_ms_ = 15000;
     int remote_echo_suppress_ms_ = 900;

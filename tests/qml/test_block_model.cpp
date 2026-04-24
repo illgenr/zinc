@@ -98,3 +98,34 @@ TEST_CASE("BlockModel: markdown load/save matches MarkdownBlocks", "[qml][model]
         REQUIRE(!got.value("blockId").toString().isEmpty());
     }
 }
+
+TEST_CASE("BlockModel: remote single paragraph markdown updates in place", "[qml][model][markdown]") {
+    zinc::ui::BlockModel model;
+    model.append(block("p1", "paragraph", "Old text"));
+
+    REQUIRE(model.replaceSingleParagraphMarkdownIfPossible(QStringLiteral("New text")));
+    REQUIRE(model.count() == 1);
+    REQUIRE(model.get(0).value("blockId").toString() == QStringLiteral("p1"));
+    REQUIRE(model.get(0).value("content").toString() == QStringLiteral("New text"));
+
+    model.append(block("p2", "paragraph", "Second paragraph"));
+    REQUIRE_FALSE(model.replaceSingleParagraphMarkdownIfPossible(QStringLiteral("New text\n\nSecond paragraph")));
+}
+
+TEST_CASE("BlockModel: remote markdown content-only updates preserve block rows", "[qml][model][markdown]") {
+    zinc::ui::BlockModel model;
+    model.append(block("p1", "paragraph", "Old first"));
+    model.append(block("p2", "paragraph", "Old second"));
+
+    REQUIRE(model.replaceMarkdownContentIfBlockShapeUnchanged(QStringLiteral("New first\n\nNew second")));
+    REQUIRE(model.count() == 2);
+    REQUIRE(model.get(0).value("blockId").toString() == QStringLiteral("p1"));
+    REQUIRE(model.get(1).value("blockId").toString() == QStringLiteral("p2"));
+    REQUIRE(model.get(0).value("content").toString() == QStringLiteral("New first"));
+    REQUIRE(model.get(1).value("content").toString() == QStringLiteral("New second"));
+
+    REQUIRE_FALSE(model.replaceMarkdownContentIfBlockShapeUnchanged(QStringLiteral("New first\n\nNew second\n\nThird")));
+    REQUIRE(model.count() == 2);
+    REQUIRE(model.get(0).value("content").toString() == QStringLiteral("New first"));
+    REQUIRE(model.get(1).value("content").toString() == QStringLiteral("New second"));
+}

@@ -81,6 +81,8 @@ public:
 
     // Markdown (de)serialization helpers
     Q_INVOKABLE bool loadFromMarkdown(const QString& markdown);
+    Q_INVOKABLE bool replaceMarkdownContentIfBlockShapeUnchanged(const QString& markdown);
+    Q_INVOKABLE bool replaceSingleParagraphMarkdownIfPossible(const QString& markdown);
     Q_INVOKABLE QString serializeContentToMarkdown() const;
     
     // Get block at index

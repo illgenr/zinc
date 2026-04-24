@@ -12,6 +12,19 @@ namespace {
 QString patch_to_json(const zinc::LinePatch& patch) {
     QJsonObject obj;
 
+    QJsonArray repArr;
+    for (const auto& replacement : patch.replacements) {
+        QJsonArray inner;
+        inner.append(static_cast<qint64>(replacement.line_index));
+        inner.append(static_cast<qint64>(replacement.start));
+        inner.append(static_cast<qint64>(replacement.delete_count));
+        inner.append(QString::fromStdString(replacement.insert_text));
+        repArr.append(inner);
+    }
+    if (!repArr.isEmpty()) {
+        obj.insert(QStringLiteral("rep"), repArr);
+    }
+
     QJsonArray insArr;
     for (const auto& [idx, lines] : patch.inserts) {
         QJsonArray inner;
@@ -23,13 +36,17 @@ QString patch_to_json(const zinc::LinePatch& patch) {
         inner.append(linesArr);
         insArr.append(inner);
     }
-    obj.insert(QStringLiteral("ins"), insArr);
+    if (!insArr.isEmpty()) {
+        obj.insert(QStringLiteral("ins"), insArr);
+    }
 
     QJsonArray delArr;
     for (const size_t i : patch.deletes) {
         delArr.append(static_cast<qint64>(i));
     }
-    obj.insert(QStringLiteral("del"), delArr);
+    if (!delArr.isEmpty()) {
+        obj.insert(QStringLiteral("del"), delArr);
+    }
 
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
@@ -43,6 +60,21 @@ std::optional<zinc::LinePatch> patch_from_json(const QString& json) {
 
     const auto obj = doc.object();
     zinc::LinePatch patch;
+
+    const auto repVal = obj.value(QStringLiteral("rep"));
+    if (repVal.isArray()) {
+        for (const auto& v : repVal.toArray()) {
+            if (!v.isArray()) continue;
+            const auto arr = v.toArray();
+            if (arr.size() < 4) continue;
+            patch.replacements.push_back(zinc::LinePatch::Replacement{
+                .line_index = static_cast<size_t>(arr[0].toInteger(0)),
+                .start = static_cast<size_t>(arr[1].toInteger(0)),
+                .delete_count = static_cast<size_t>(arr[2].toInteger(0)),
+                .insert_text = arr[3].toString().toStdString(),
+            });
+        }
+    }
 
     const auto insVal = obj.value(QStringLiteral("ins"));
     if (insVal.isArray()) {
@@ -89,7 +121,7 @@ QString TextDiff::computeContentPatch(const QString& baseMarkdown,
         return {};
     }
 
-    if (patch->inserts.empty() && patch->deletes.empty()) {
+    if (patch->replacements.empty() && patch->inserts.empty() && patch->deletes.empty()) {
         return {};
     }
 

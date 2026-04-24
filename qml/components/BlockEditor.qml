@@ -923,14 +923,14 @@ FocusScope {
     // Auto-save timer
     Timer {
         id: saveTimer
-        interval: root.realtimeSyncEnabled ? 10 : 1000
+        interval: root.realtimeSyncEnabled ? 1 : 1000
         onTriggered: root.flushIfDirty()
     }
 
     // Ensure we still flush periodically even during continuous typing (debounce-only can starve).
     Timer {
         id: maxFlushTimer
-        interval: root.realtimeSyncEnabled ? 250 : 2000
+        interval: root.realtimeSyncEnabled ? 50 : 2000
         repeat: true
         running: root.dirty
         onTriggered: root.flushIfDirty()
@@ -978,8 +978,10 @@ FocusScope {
         if (!pageId || pageId === "") return
         const mergeT0 = debugSyncUi ? Date.now() : 0
         try {
+            const readT0 = debugSyncUi ? Date.now() : 0
             const markdown = DataStore ? DataStore.getPageContentMarkdown(pageId) : ""
             if (!markdown) return
+            const afterRead = debugSyncUi ? Date.now() : 0
             const preserveFocus = !(options && options.preserveFocus === false)
             const mobileImeVisible = (Qt.platform.os !== "android") || Qt.inputMethod.visible
             const restoreFocus = preserveFocus && currentBlockIndex >= 0 && mobileImeVisible
@@ -994,7 +996,28 @@ FocusScope {
                     restorePos = -1
                 }
             }
+            const fastT0 = debugSyncUi ? Date.now() : 0
+            if (blockModel.replaceMarkdownContentIfBlockShapeUnchanged(markdown)) {
+                if (debugSyncUi && mergeT0 > 0) {
+                    console.log("SYNC_PROFILE: BlockEditor mergeBlocksFromStorage fastContentOnly_ms=", Date.now() - fastT0,
+                                "total_ms=", Date.now() - mergeT0,
+                                "read_ms=", afterRead - readT0,
+                                "markdownLen=", markdown.length,
+                                "blocks=", blockModel.count)
+                }
+                return
+            }
+            if (blockModel.replaceSingleParagraphMarkdownIfPossible(markdown)) {
+                if (debugSyncUi && mergeT0 > 0) {
+                    console.log("SYNC_PROFILE: BlockEditor mergeBlocksFromStorage fastSingleParagraph_ms=", Date.now() - mergeT0,
+                                "read_ms=", afterRead - readT0,
+                                "markdownLen=", markdown.length)
+                }
+                return
+            }
+            const loadT0 = debugSyncUi ? Date.now() : 0
             loadFromMarkdown(markdown)
+            const afterLoad = debugSyncUi ? Date.now() : 0
             if (restoreFocus && restorePos >= 0) {
                 const idx = Math.max(0, Math.min(restoreIndex, blockModel.count - 1))
                 const pos = restorePos
@@ -1002,6 +1025,8 @@ FocusScope {
             }
             if (debugSyncUi && mergeT0 > 0) {
                 console.log("SYNC_PROFILE: BlockEditor mergeBlocksFromStorage merge_ms=", Date.now() - mergeT0,
+                            "read_ms=", afterRead - readT0,
+                            "load_ms=", afterLoad - loadT0,
                             "markdownLen=", markdown.length)
             }
         } catch (e) {
@@ -1097,7 +1122,7 @@ FocusScope {
                 return
             }
 
-            const burstThresholdMs = root.realtimeSyncEnabled ? 200 : 500
+            const burstThresholdMs = root.realtimeSyncEnabled ? 10 : 500
             const inBurst = root._lastRemoteMergeMs > 0 && (now - root._lastRemoteMergeMs) < burstThresholdMs
 
             if (debugSyncUi) {

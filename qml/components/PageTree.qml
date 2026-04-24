@@ -22,6 +22,7 @@ Item {
     property bool actionsAlwaysVisible: false
     property bool activateOnSingleTap: true
     property int actionButtonSize: 20
+    property bool deferStorageReloads: false
     property string selectedPageId: ""
     property var selectedNodeKeys: []
     property string sortMode: "alphabetical" // "alphabetical" | "updatedAt" | "createdAt"
@@ -96,6 +97,7 @@ Item {
     property int _lastLoggedVisibleRowCount: -1
     property int _selectionAnchorIndex: -1
     property int _suppressNextStoragePageReloads: 0
+    property bool _storageReloadDeferred: false
     property bool _pagesChangedEmitting: false
     property bool _pagesChangedPending: false
     property var _persistedExpandedStateByNodeKey: ({})
@@ -122,9 +124,15 @@ Item {
         loadPagesFromStorage()
         pagesChanged()
     }
-    onVisibleChanged: logUiSortState("rootVisibleChanged")
+    onVisibleChanged: {
+        logUiSortState("rootVisibleChanged")
+        maybeFlushDeferredStorageReload()
+    }
     onEnabledChanged: logUiSortState("rootEnabledChanged")
     onDatabaseActiveChanged: logUiSortState("databaseActiveChanged")
+    onWidthChanged: maybeFlushDeferredStorageReload()
+    onHeightChanged: maybeFlushDeferredStorageReload()
+    onDeferStorageReloadsChanged: maybeFlushDeferredStorageReload()
 
     function beginNewNotebook() {
         if (!root.databaseActive) return
@@ -317,6 +325,31 @@ Item {
                 root.emitPagesChangedSafe()
             }
         }
+    }
+
+    function shouldDeferStorageReload() {
+        return root.deferStorageReloads || !root.visible || root.width <= 0 || root.height <= 0
+    }
+
+    function deferStorageReload(reason) {
+        root._storageReloadDeferred = true
+        loadPagesDebounceTimer.stop()
+        uiDebugPageTree("storageReload:deferred", { reason: reason || "" })
+    }
+
+    function requestStorageReload(reason) {
+        if (shouldDeferStorageReload()) {
+            deferStorageReload(reason)
+            return
+        }
+        loadPagesDebounceTimer.restart()
+    }
+
+    function maybeFlushDeferredStorageReload() {
+        if (!root._storageReloadDeferred) return
+        if (shouldDeferStorageReload()) return
+        root._storageReloadDeferred = false
+        requestStorageReload("deferred-flush")
     }
 
     HoverHandler {
@@ -899,9 +932,6 @@ Item {
 
         function onPagesChanged() {
             uiDebugPageTree("DataStore.onPagesChanged")
-            if (!root.visible && root.objectName === "mobilePageTree") {
-                return
-            }
             if (root._suppressNextStoragePageReloads > 0) {
                 root._suppressNextStoragePageReloads--
                 refreshTreeDerivedState()
@@ -913,20 +943,17 @@ Item {
                 emitPagesChangedSafe()
                 return
             }
-            loadPagesDebounceTimer.restart()
+            requestStorageReload("pagesChanged")
         }
 
         function onNotebooksChanged() {
             uiDebugPageTree("DataStore.onNotebooksChanged")
-            if (!root.visible && root.objectName === "mobilePageTree") {
-                return
-            }
             if (DataStore && DataStore.schemaVersion < 0) {
                 loadPagesFromStorage()
                 emitPagesChangedSafe()
                 return
             }
-            loadPagesDebounceTimer.restart()
+            requestStorageReload("notebooksChanged")
         }
     }
     

@@ -34,6 +34,32 @@ std::string join_lines(const std::vector<std::string>& lines) {
     return out;
 }
 
+LinePatch::Replacement replacement_between_lines(size_t line_index,
+                                                 const std::string& base,
+                                                 const std::string& target) {
+    size_t prefix = 0;
+    const size_t min_size = std::min(base.size(), target.size());
+    while (prefix < min_size && base[prefix] == target[prefix]) {
+        ++prefix;
+    }
+
+    size_t base_suffix = base.size();
+    size_t target_suffix = target.size();
+    while (base_suffix > prefix &&
+           target_suffix > prefix &&
+           base[base_suffix - 1] == target[target_suffix - 1]) {
+        --base_suffix;
+        --target_suffix;
+    }
+
+    return LinePatch::Replacement{
+        .line_index = line_index,
+        .start = prefix,
+        .delete_count = base_suffix - prefix,
+        .insert_text = target.substr(prefix, target_suffix - prefix),
+    };
+}
+
 struct DiffEdits {
     std::vector<std::vector<std::string>> inserts_before;
     std::vector<bool> deletes;
@@ -114,6 +140,18 @@ std::optional<LinePatch> compute_line_patch(std::string_view base,
     const auto base_lines = split_lines(base);
     const auto target_lines = split_lines(target);
 
+    if (base_lines.size() == target_lines.size()) {
+        LinePatch replacement_patch;
+        for (size_t i = 0; i < base_lines.size(); ++i) {
+            if (base_lines[i] == target_lines[i]) continue;
+            replacement_patch.replacements.push_back(
+                replacement_between_lines(i, base_lines[i], target_lines[i]));
+        }
+        if (!replacement_patch.replacements.empty()) {
+            return replacement_patch;
+        }
+    }
+
     const auto edits = diff_edits_from_base(base_lines, target_lines, cell_limit);
 
     LinePatch patch;
@@ -135,6 +173,18 @@ std::optional<std::string> apply_line_patch(std::string_view base,
                                             const LinePatch& patch) {
     auto lines = split_lines(base);
     const size_t n = lines.size();
+
+    for (const auto& replacement : patch.replacements) {
+        if (replacement.line_index >= lines.size()) {
+            return std::nullopt;
+        }
+        auto& line = lines[replacement.line_index];
+        if (replacement.start > line.size() ||
+            replacement.delete_count > line.size() - replacement.start) {
+            return std::nullopt;
+        }
+        line.replace(replacement.start, replacement.delete_count, replacement.insert_text);
+    }
 
     // Build delete set
     std::vector<bool> to_delete(n, false);

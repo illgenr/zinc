@@ -3861,7 +3861,6 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         if (sync_profile_enabled()) {
             qDebug() << "DataStore: applyPageUpdates changed";
         }
-        emit pagesChanged();
         for (const auto& pageId : contentChangedPages) {
             network::write_sync_trace(QStringLiteral("page_content_changed"), {
                 {QStringLiteral("pageId"), pageId},
@@ -3869,6 +3868,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             });
             emit pageContentChanged(pageId);
         }
+        emit pagesChanged();
     }
     if (!conflictPageIds.isEmpty()) {
         emit pageConflictsChanged();

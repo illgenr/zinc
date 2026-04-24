@@ -29,6 +29,7 @@ ApplicationWindow {
     property bool debugSidebarResizeLogging: false
     property bool mobileSidebarActionsCollapsed: false
     property var mobilePagesList: []  // Reactive list for mobile
+    property bool mobilePagesListRefreshDeferred: false
     property bool startupPageAppliedDesktop: false
     property bool startupPageAppliedMobile: false
     property var pendingStartupCursorHint: null
@@ -43,6 +44,34 @@ ApplicationWindow {
     property var viewBackHistory: []
     property var viewForwardHistory: []
     readonly property bool pairingFlowActive: pairingDialog && pairingDialog.visible
+    readonly property bool mobileEditorIsOpen: isMobile && mobileStack && mobileStack.depth > 1
+
+    function refreshMobilePagesListNow() {
+        if (!DataStore) return
+        const t1 = root.debugSyncUi ? Date.now() : 0
+        root.mobilePagesList = DataStore.getAllPages()
+        root.mobilePagesListRefreshDeferred = false
+        if (root.debugSyncUi && t1 > 0) {
+            console.log("SYNC_PROFILE: onPagesChanged getAllPages_ms=", Date.now() - t1)
+        }
+    }
+
+    function requestMobilePagesListRefresh() {
+        if (!isMobile) return
+        if (root.mobileEditorIsOpen) {
+            root.mobilePagesListRefreshDeferred = true
+            if (root.debugSyncUi) {
+                console.log("SYNCUI: mobilePagesList refresh deferred editorOpen=", root.mobileEditorIsOpen)
+            }
+            return
+        }
+        scheduleLater(root.refreshMobilePagesListNow)
+    }
+
+    function flushDeferredMobilePagesListRefreshIfPossible() {
+        if (!root.mobilePagesListRefreshDeferred || root.mobileEditorIsOpen) return
+        scheduleLater(root.refreshMobilePagesListNow)
+    }
 
     function resetSyncSessionState() {
         blockedReconnectUntilByDeviceId = ({})
@@ -332,6 +361,8 @@ ApplicationWindow {
                 event.accepted = true
             }
         }
+
+        onDepthChanged: root.flushDeferredMobilePagesListRefreshIfPossible()
     }
     
     // Mobile notes list page
@@ -426,6 +457,7 @@ ApplicationWindow {
                     actionsAlwaysVisible: true
                     actionButtonSize: 44
                     activateOnSingleTap: false
+                    deferStorageReloads: root.isMobile && mobileStack.depth > 1
 
                     onNewNotebookRequested: mobilePageTree.beginNewNotebook()
 
@@ -843,6 +875,7 @@ ApplicationWindow {
                     showNewPageButton: false
                     showNewNotebookButton: false
                     showSortButton: false
+                    deferStorageReloads: root.isMobile
 
                     onNewNotebookRequested: mobilePageTree.beginNewNotebook()
 
@@ -859,7 +892,7 @@ ApplicationWindow {
                     }
                     
                     onPagesChanged: {
-                        root.mobilePagesList = pageTree.getAllPages()
+                        root.requestMobilePagesListRefresh()
                     }
                 }
 
@@ -2099,13 +2132,7 @@ ApplicationWindow {
                 }
             }
             if (isMobile) {
-                scheduleLater(function() {
-                    const t1 = root.debugSyncUi ? Date.now() : 0
-                    root.mobilePagesList = DataStore.getAllPages()
-                    if (root.debugSyncUi && t1 > 0) {
-                        console.log("SYNC_PROFILE: onPagesChanged getAllPages_ms=", Date.now() - t1)
-                    }
-                })
+                root.requestMobilePagesListRefresh()
             }
             if (root.debugSyncUi && t0 > 0) {
                 console.log("SYNC_PROFILE: onPagesChanged total_ms=", Date.now() - t0)

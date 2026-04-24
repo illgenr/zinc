@@ -39,7 +39,6 @@ Popup {
         if (!Qt.inputMethod.visible || !kb || kb.height <= 0) {
             return parent ? parent.height : 0
         }
-        console.debug(kb.y)
         return kb.y
     }
 
