@@ -344,7 +344,8 @@ qt_add_executable(appzinc
     src/main.cpp
 )
 
-target_compile_definitions(appzinc PRIVATE QT_QML_DEBUG)
+set_property(TARGET appzinc PROPERTY QT_ENABLE_QML_DEBUG FALSE)
+target_compile_definitions(appzinc PRIVATE $<$<CONFIG:Debug>:QT_QML_DEBUG>)
 
 if(WIN32)
     set(ZINC_WINDOWS_ICON_PNG "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/icon.png")
