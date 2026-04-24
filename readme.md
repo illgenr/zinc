@@ -172,10 +172,10 @@ cmake \
   -DCMAKE_TOOLCHAIN_FILE=/home/raleigh/Android/Sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake \
   -DANDROID_ABI=arm64-v8a \
   -DANDROID_PLATFORM=android-24 \
-  ..
+  -G Ninja ..
 
-cmake --build . --parallel
-adb install -r ./android-build/build/outputs/apk/debug/android-build-debug.apk
+ninja
+adb install -r ./android-build/build/outputs/apk/debug/android-build-debug.apk && adb shell monkey -p com.zincnotes.zinc 1
 ```
 
 ## Maintenance Commands
