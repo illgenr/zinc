@@ -311,7 +311,7 @@ ApplicationWindow {
     Shortcut {
         enabled: !isMobile
         context: Qt.ApplicationShortcut
-        sequence: ShortcutPreferences.focusPageTreeShortcut
+        sequences: [ShortcutPreferences.focusPageTreeShortcut, "Meta+E"]
         onActivated: {
             sidebarCollapsed = false
             pageTree.focusTree()
@@ -880,7 +880,11 @@ ApplicationWindow {
                     onNewNotebookRequested: mobilePageTree.beginNewNotebook()
 
                     onPageActivatedByKeyboard: function(pageId, title) {
-                        scheduleLater(() => blockEditor.focusContent())
+                        scheduleLater(() => root.focusActiveEditor())
+                    }
+
+                    onEditorFocusRequested: {
+                        scheduleLater(() => root.focusActiveEditor())
                     }
                     
                     onPageSelected: function(pageId, title) {
@@ -1865,6 +1869,18 @@ ApplicationWindow {
         if (pageId && blockEditor && blockEditor.loadPage) {
             blockEditor.loadPage(pageId)
             scheduleLater(() => root.applyPendingStartupFocusIfAny(blockEditor, pageId))
+        }
+    }
+
+    function focusActiveEditor() {
+        if (root.editorMode === 1) {
+            if (markdownEditor && markdownEditor.focusContent) {
+                markdownEditor.focusContent()
+            }
+            return
+        }
+        if (blockEditor && blockEditor.focusContent) {
+            blockEditor.focusContent()
         }
     }
 

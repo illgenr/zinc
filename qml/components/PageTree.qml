@@ -64,6 +64,7 @@ Item {
     signal pageSelected(string pageId, string title)
     signal pagesChanged()
     signal pageActivatedByKeyboard(string pageId, string title)
+    signal editorFocusRequested()
     signal newNotebookRequested()
 
     property bool _dragActive: false
@@ -856,21 +857,28 @@ Item {
         const idx = indexOfPageId(root.selectedPageId)
         if (idx >= 0) {
             pageList.currentIndex = idx
-            if (selectedNodeCount() <= 0) setSingleSelectionAtIndex(idx)
+            setSingleSelectionAtIndex(idx)
             return
         }
         const first = nextVisibleIndex(-1)
         if (first >= 0) {
             pageList.currentIndex = first
-            if (selectedNodeCount() <= 0) setSingleSelectionAtIndex(first)
+            setSingleSelectionAtIndex(first)
         }
+    }
+
+    function highlightIndex(idx) {
+        if (idx < 0 || idx >= pageModel.count) return false
+        if (!rowVisible(idx)) return false
+        pageList.currentIndex = idx
+        setSingleSelectionAtIndex(idx)
+        return true
     }
 
     function selectIndex(idx) {
         if (idx < 0 || idx >= pageModel.count) return false
         if (!rowVisible(idx)) return false
-        pageList.currentIndex = idx
-        setSingleSelectionAtIndex(idx)
+        highlightIndex(idx)
         const row = pageModel.get(idx)
         if (!row) return false
         if (row.kind === "notebook") return true
@@ -2543,20 +2551,20 @@ Item {
                     event.accepted = true
                     const from = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
                     if (from < 0) {
-                        selectIndex(nextVisibleIndex(-1))
+                        highlightIndex(nextVisibleIndex(-1))
                         return
                     }
-                    selectIndex(nextVisibleIndex(from))
+                    highlightIndex(nextVisibleIndex(from))
                     return
                 }
                 if (event.key === Qt.Key_Up) {
                     event.accepted = true
                     const from = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
                     if (from < 0) {
-                        selectIndex(previousVisibleIndex(pageModel.count))
+                        highlightIndex(previousVisibleIndex(pageModel.count))
                         return
                     }
-                    selectIndex(previousVisibleIndex(from))
+                    highlightIndex(previousVisibleIndex(from))
                     return
                 }
                 if (event.key === Qt.Key_Right) {
@@ -2571,7 +2579,7 @@ Item {
                         root.setExpandedAtIndex(idx, true)
                         return
                     }
-                    selectIndex(firstChildIndex(idx))
+                    highlightIndex(firstChildIndex(idx))
                     return
                 }
                 if (event.key === Qt.Key_Left) {
@@ -2585,7 +2593,12 @@ Item {
                         root.setExpandedAtIndex(idx, false)
                         return
                     }
-                    selectIndex(parentIndexForRow(idx))
+                    highlightIndex(parentIndexForRow(idx))
+                    return
+                }
+                if (event.key === Qt.Key_Tab && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                    event.accepted = true
+                    root.editorFocusRequested()
                     return
                 }
                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {

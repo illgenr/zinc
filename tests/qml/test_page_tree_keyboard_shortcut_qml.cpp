@@ -133,12 +133,13 @@ TEST_CASE("QML: Enter activates selected page even when single-tap activation is
         "    }\n"
         "    PageTree {\n"
         "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
         "        anchors.fill: parent\n"
         "        activateOnSingleTap: false\n"
         "        Component.onCompleted: {\n"
         "            if (DataStore) DataStore.resetDatabase()\n"
         "            resetToDefaults()\n"
-        "            selectPage(\"1\")\n"
+        "            selectPage(\"default-getting-started\")\n"
         "        }\n"
         "        onPageSelected: (pageId, title) => activatedPageId = pageId\n"
         "    }\n"
@@ -157,18 +158,74 @@ TEST_CASE("QML: Enter activates selected page even when single-tap activation is
     window->show();
     QTest::qWait(50);
 
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
     // Focus the page tree via Ctrl+E.
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
 
-    // Move selection down to the next page; this should not activate the page yet
-    // since activateOnSingleTap is false.
+    // Move highlight down to the next page; this should not activate the page yet.
     QTest::keyClick(window, Qt::Key_Down);
-    QTest::qWait(20);
+    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == 2; }));
+    REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
     REQUIRE(root->property("activatedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
-    // Enter should activate the selected page.
+    // Enter should activate the highlighted page.
     QTest::keyClick(window, Qt::Key_Return);
     REQUIRE(waitUntil([&]() { return root->property("activatedPageId").toString() == QString::fromLatin1(kDefaultPersonalId); }));
+}
+
+TEST_CASE("QML: Tab from focused PageTree requests editor focus", "[qml][pagetree][shortcuts]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    property bool editorFocusSeen: false\n"
+        "    Shortcut {\n"
+        "        context: Qt.ApplicationShortcut\n"
+        "        sequence: \"Ctrl+E\"\n"
+        "        onActivated: pageTree.focusTree()\n"
+        "    }\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            selectPage(\"default-getting-started\")\n"
+        "        }\n"
+        "        onEditorFocusRequested: editorFocusSeen = true\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeTabFocusHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(50);
+
+    QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_Tab);
+
+    REQUIRE(waitUntil([&]() { return root->property("editorFocusSeen").toBool(); }));
 }
 
 TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml][pagetree][shortcuts]") {
