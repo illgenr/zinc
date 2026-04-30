@@ -241,6 +241,43 @@ FocusScope {
         return true
     }
 
+    function leadingTodoMarker(text, cursorPos) {
+        const s = text || ""
+        const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
+        const patterns = [
+            /^(\s*)-\s+\[([ xX])\](\s+)([\s\S]*)$/,
+            /^(\s*)\[([ xX])\](\s+)([\s\S]*)$/
+        ]
+        for (let i = 0; i < patterns.length; i++) {
+            const m = s.match(patterns[i])
+            if (!m) continue
+            const content = m[4] || ""
+            const markerEnd = s.length - content.length
+            if (pos < markerEnd) continue
+            return {
+                content: content,
+                checked: m[2] === "x" || m[2] === "X",
+                cursorAfter: Math.max(0, pos - markerEnd)
+            }
+        }
+        return null
+    }
+
+    function convertLeadingTodoMarker(blockIndex, text, cursorPos) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return false
+        const row = blockModel.get(blockIndex)
+        if (!row || row.blockType !== "paragraph") return false
+        const marker = leadingTodoMarker(text, cursorPos)
+        if (marker === null) return false
+
+        blockModel.setProperty(blockIndex, "blockType", "todo")
+        blockModel.setProperty(blockIndex, "checked", marker.checked)
+        blockModel.setProperty(blockIndex, "content", marker.content)
+        scheduleAutosave()
+        scheduleLater(() => root.focusBlockAt(blockIndex, marker.cursorAfter))
+        return true
+    }
+
     function replaceBlockContentRange(blockIndex, start, end, replacement, cursorAfter) {
         if (blockIndex < 0 || blockIndex >= blockModel.count) return
         const item = blockRepeater.itemAt(blockIndex)
@@ -1993,6 +2030,12 @@ FocusScope {
                         model.content = newContent
                         currentBlockIndex = index
                         scheduleAutosave()
+
+                        if (root.convertLeadingTodoMarker(index, newContent, curPos)) {
+                            slashMenu.close()
+                            root.scheduleEnsureFocusedCursorVisible()
+                            return
+                        }
 
                         if (root.expandAtNowShortcut(index, newContent, curPos)) {
                             if (root.pendingSlashBlockIndex === index) {

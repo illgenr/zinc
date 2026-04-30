@@ -291,3 +291,95 @@ TEST_CASE("QML: BlockEditor expands @now after typed space", "[qml][blockeditor]
     const QRegularExpression expected(QStringLiteral("^Meet \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} $"));
     REQUIRE(expected.match(content).hasMatch());
 }
+
+TEST_CASE("QML: BlockEditor converts leading markdown task markers to todo blocks", "[qml][blockeditor][todo]") {
+    registerTypesOnce();
+
+    struct Scenario {
+        QString input;
+        bool checked;
+        QString content;
+    };
+
+    const Scenario scenarios[] = {
+        { QStringLiteral("- [ ] "), false, QStringLiteral("") },
+        { QStringLiteral("[ ] Task"), false, QStringLiteral("Task") },
+        { QStringLiteral("- [X] Done"), true, QStringLiteral("Done") },
+        { QStringLiteral("[x] Done"), true, QStringLiteral("Done") },
+    };
+
+    for (const auto& scenario : scenarios) {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\n"
+            "import QtQuick.Controls\n"
+            "import zinc\n"
+            "ApplicationWindow {\n"
+            "    width: 900\n"
+            "    height: 700\n"
+            "    visible: true\n"
+            "    BlockEditor {\n"
+            "        id: editor\n"
+            "        objectName: \"blockEditor\"\n"
+            "        anchors.fill: parent\n"
+            "    }\n"
+            "    Component.onCompleted: {\n"
+            "        editor.blocksModel.clear()\n"
+            "        editor.blocksModel.append({\n"
+            "            blockId: \"a\",\n"
+            "            blockType: \"paragraph\",\n"
+            "            content: \"\",\n"
+            "            depth: 0,\n"
+            "            checked: false,\n"
+            "            collapsed: false,\n"
+            "            language: \"\",\n"
+            "            headingLevel: 0\n"
+            "        })\n"
+            "    }\n"
+            "}\n",
+            QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorTodoMarkerHost.qml")));
+
+        if (component.status() == QQmlComponent::Error) {
+            FAIL(formatErrors(component.errors()).toStdString());
+        }
+        REQUIRE(component.status() == QQmlComponent::Ready);
+
+        std::unique_ptr<QObject> root(component.create());
+        REQUIRE(root);
+
+        auto* window = requireWindow(root.get());
+        window->show();
+        QTest::qWait(150);
+
+        auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+        REQUIRE(editor);
+        auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+        REQUIRE(blockModel);
+
+        QVariant converted;
+        const bool invoked = QMetaObject::invokeMethod(
+            editor,
+            "convertLeadingTodoMarker",
+            Q_RETURN_ARG(QVariant, converted),
+            Q_ARG(QVariant, 0),
+            Q_ARG(QVariant, scenario.input),
+            Q_ARG(QVariant, scenario.input.size()));
+        REQUIRE(invoked);
+        CAPTURE(scenario.input);
+        REQUIRE(converted.toBool());
+        QTest::qWait(80);
+
+        QVariantMap row;
+        const bool got = QMetaObject::invokeMethod(
+            blockModel,
+            "get",
+            Q_RETURN_ARG(QVariantMap, row),
+            Q_ARG(int, 0));
+        REQUIRE(got);
+
+        REQUIRE(row.value(QStringLiteral("blockType")).toString() == QStringLiteral("todo"));
+        REQUIRE(row.value(QStringLiteral("checked")).toBool() == scenario.checked);
+        REQUIRE(row.value(QStringLiteral("content")).toString() == scenario.content);
+    }
+}
