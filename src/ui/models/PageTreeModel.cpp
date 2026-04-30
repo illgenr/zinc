@@ -18,6 +18,8 @@ QString property_name_for_role(int role) {
             return QStringLiteral("notebookId");
         case PageTreeModel::TitleRole:
             return QStringLiteral("title");
+        case PageTreeModel::IconRole:
+            return QStringLiteral("icon");
         case PageTreeModel::ParentIdRole:
             return QStringLiteral("parentId");
         case PageTreeModel::ExpandedRole:
@@ -67,6 +69,8 @@ QVariant PageTreeModel::data(const QModelIndex& index, int role) const {
         case TitleRole:
         case Qt::DisplayRole:
             return row.title;
+        case IconRole:
+            return row.icon;
         case ParentIdRole:
             return row.parent_id;
         case ExpandedRole:
@@ -107,6 +111,9 @@ bool PageTreeModel::setData(const QModelIndex& index, const QVariant& value, int
         case TitleRole:
             row.title = value.toString();
             break;
+        case IconRole:
+            row.icon = value.toString();
+            break;
         case ParentIdRole:
             row.parent_id = value.toString();
             break;
@@ -146,6 +153,7 @@ QHash<int, QByteArray> PageTreeModel::roleNames() const {
         {PageIdRole, "pageId"},
         {NotebookIdRole, "notebookId"},
         {TitleRole, "title"},
+        {IconRole, "icon"},
         {ParentIdRole, "parentId"},
         {ExpandedRole, "expanded"},
         {DepthRole, "depth"},
@@ -358,6 +366,9 @@ void PageTreeModel::refreshDerivedState() {
 
 PageTreeModel::TreeRow PageTreeModel::normalize(TreeRow row) {
     row.kind = row.kind == QStringLiteral("notebook") ? QStringLiteral("notebook") : QStringLiteral("page");
+    if (row.kind == QStringLiteral("page") && row.icon.trimmed().isEmpty()) {
+        row.icon = QStringLiteral("📄");
+    }
     row.depth = std::max(0, row.depth);
     return row;
 }
@@ -368,6 +379,7 @@ PageTreeModel::TreeRow PageTreeModel::fromVariantMap(const QVariantMap& map) {
     row.page_id = map.value(QStringLiteral("pageId")).toString();
     row.notebook_id = map.value(QStringLiteral("notebookId")).toString();
     row.title = map.value(QStringLiteral("title"), map.value(QStringLiteral("name"))).toString();
+    row.icon = map.value(QStringLiteral("icon"), QStringLiteral("📄")).toString();
     row.parent_id = map.value(QStringLiteral("parentId")).toString();
     row.expanded = map.value(QStringLiteral("expanded"), true).toBool();
     row.depth = map.value(QStringLiteral("depth")).toInt();
@@ -387,6 +399,7 @@ QVariantMap PageTreeModel::toVariantMap(const TreeRow& row) {
     map.insert(QStringLiteral("pageId"), row.page_id);
     map.insert(QStringLiteral("notebookId"), row.notebook_id);
     map.insert(QStringLiteral("title"), row.title);
+    map.insert(QStringLiteral("icon"), row.icon.isEmpty() ? QStringLiteral("📄") : row.icon);
     map.insert(QStringLiteral("parentId"), row.parent_id);
     map.insert(QStringLiteral("expanded"), row.expanded);
     map.insert(QStringLiteral("depth"), row.depth);
@@ -403,6 +416,7 @@ int PageTreeModel::roleForPropertyName(const QString& property) {
     if (property == QStringLiteral("pageId")) return PageIdRole;
     if (property == QStringLiteral("notebookId")) return NotebookIdRole;
     if (property == QStringLiteral("title")) return TitleRole;
+    if (property == QStringLiteral("icon")) return IconRole;
     if (property == QStringLiteral("parentId")) return ParentIdRole;
     if (property == QStringLiteral("expanded")) return ExpandedRole;
     if (property == QStringLiteral("depth")) return DepthRole;

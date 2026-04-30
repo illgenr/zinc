@@ -20,6 +20,7 @@ public:
         PageIdRole,
         NotebookIdRole,
         TitleRole,
+        IconRole,
         ParentIdRole,
         ExpandedRole,
         DepthRole,
@@ -62,6 +63,7 @@ private:
         QString page_id;
         QString notebook_id;
         QString title;
+        QString icon;
         QString parent_id;
         bool expanded = true;
         int depth = 0;

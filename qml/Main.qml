@@ -56,6 +56,32 @@ ApplicationWindow {
         }
     }
 
+    function currentPageIcon() {
+        return root.currentPage && root.currentPage.icon ? root.currentPage.icon : "📄"
+    }
+
+    function setCurrentPageIcon(pageId, icon) {
+        if (!pageId || pageId === "") return
+        const nextIcon = icon && icon !== "" ? icon : "📄"
+        if (DataStore && DataStore.setPageIcon) {
+            DataStore.setPageIcon(pageId, nextIcon)
+        }
+        if (root.currentPage && root.currentPage.id === pageId) {
+            root.currentPage = {
+                id: root.currentPage.id,
+                title: root.currentPage.title || "Untitled",
+                icon: nextIcon
+            }
+        }
+        if (pageTree && pageTree.updatePageIconPreview) {
+            pageTree.updatePageIconPreview(pageId, nextIcon)
+        }
+        if (typeof mobilePageTree !== "undefined" && mobilePageTree && mobilePageTree.updatePageIconPreview) {
+            mobilePageTree.updatePageIconPreview(pageId, nextIcon)
+        }
+        root.scheduleOutgoingSnapshot()
+    }
+
     function requestMobilePagesListRefresh() {
         if (!isMobile) return
         if (root.mobileEditorIsOpen) {
@@ -551,7 +577,7 @@ ApplicationWindow {
                     
                     Text {
                         Layout.fillWidth: true
-                        text: root.currentPage ? root.displayPageTitle(root.currentPage.id, root.currentPage.title) : "Note"
+                        text: root.currentPage ? (root.currentPageIcon() + " " + root.displayPageTitle(root.currentPage.id, root.currentPage.title)) : "📄 Note"
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeLarge
                         font.weight: Font.Medium
@@ -579,6 +605,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 enabled: root.databaseActive
                 pageTitle: root.currentPage ? root.displayPageTitle(root.currentPage.id, root.currentPage.title) : ""
+                pageIcon: root.currentPageIcon()
                 availablePages: pageTree.getAllPages()
                 realtimeSyncEnabled: root.bothAutoSyncEnabled
                 debugSyncUi: root.debugSyncUi
@@ -626,6 +653,10 @@ ApplicationWindow {
                                     "committedTitle=", newTitle)
                     }
                     presenceTimer.restart()
+                }
+
+                onPageIconSelected: function(pageId, icon) {
+                    root.setCurrentPageIcon(pageId, icon)
                 }
 
                 onExternalLinkRequested: function(url) {
@@ -936,6 +967,7 @@ ApplicationWindow {
                         topRightReservedWidth: editorHeaderActions.width + ThemeManager.spacingSmall * 3
                         enabled: root.databaseActive
                         pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
+                        pageIcon: root.currentPageIcon()
                         availablePages: pageTree.getAllPages()
                         realtimeSyncEnabled: root.bothAutoSyncEnabled
                         debugSyncUi: root.debugSyncUi
@@ -969,6 +1001,10 @@ ApplicationWindow {
                                             "committedTitle=", newTitle)
                             }
                             presenceTimer.restart()
+                        }
+
+                        onPageIconSelected: function(pageId, icon) {
+                            root.setCurrentPageIcon(pageId, icon)
                         }
 
                         onExternalLinkRequested: function(url) {
@@ -1051,6 +1087,7 @@ ApplicationWindow {
                         Layout.fillHeight: true
                         enabled: root.databaseActive
                         pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
+                        pageIcon: root.currentPageIcon()
                         availablePages: pageTree.getAllPages()
                         showRemoteCursor: root.bothAutoSyncEnabled
                         remoteCursors: appSyncController ? appSyncController.remoteCursors : []
@@ -1079,6 +1116,10 @@ ApplicationWindow {
                                             "committedTitle=", newTitle)
                             }
                             presenceTimer.restart()
+                        }
+
+                        onPageIconSelected: function(pageId, icon) {
+                            root.setCurrentPageIcon(pageId, icon)
                         }
 
                         onCursorMoved: function(blockIndex, cursorPos) {
@@ -2021,10 +2062,11 @@ ApplicationWindow {
         }
 
         const title = page.title ? page.title : "Untitled"
+        const icon = page.icon ? page.icon : "📄"
         if (DataStore && DataStore.setLastViewedPageId) {
             DataStore.setLastViewedPageId(id)
         }
-        root.currentPage = { id: id, title: title }
+        root.currentPage = { id: id, title: title, icon: icon }
 
         if (shouldSyncSelection) {
             if (pageTree) pageTree.selectedPageId = id
@@ -2132,7 +2174,8 @@ ApplicationWindow {
         if (historyCandidate && historyCandidate.pageId) {
             return {
                 id: historyCandidate.pageId,
-                title: historyCandidate.title || "Untitled"
+                title: historyCandidate.title || "Untitled",
+                icon: historyCandidate.icon || "📄"
             }
         }
         const pages = DataStore.getAllPages()
@@ -2143,7 +2186,8 @@ ApplicationWindow {
         const page = DataStore.getPage ? DataStore.getPage(fallbackId) : null
         return {
             id: fallbackId,
-            title: page && page.title ? page.title : "Untitled"
+            title: page && page.title ? page.title : "Untitled",
+            icon: page && page.icon ? page.icon : "📄"
         }
     }
 
@@ -2163,8 +2207,13 @@ ApplicationWindow {
             root.pruneViewHistoryStacks()
             if (root.currentPage && root.currentPage.id && root.currentPage.id !== "") {
                 const refreshed = DataStore ? DataStore.getPage(root.currentPage.id) : null
-                if (refreshed && refreshed.title !== undefined && refreshed.title !== root.currentPage.title) {
-                    root.currentPage = { id: root.currentPage.id, title: refreshed.title || "Untitled" }
+                if (refreshed && refreshed.title !== undefined &&
+                    (refreshed.title !== root.currentPage.title || refreshed.icon !== root.currentPage.icon)) {
+                    root.currentPage = {
+                        id: root.currentPage.id,
+                        title: refreshed.title || "Untitled",
+                        icon: refreshed.icon || "📄"
+                    }
                 } else if (!refreshed) {
                     const replacement = root.resolveExistingPageAfterRemoval()
                     const replacementId = replacement && replacement.id ? replacement.id : ""

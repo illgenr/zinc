@@ -74,6 +74,7 @@ public:
                                                int depth,
                                                int sortOrder);
     Q_INVOKABLE void renamePage(const QString& pageId, const QString& title);
+    Q_INVOKABLE void setPageIcon(const QString& pageId, const QString& icon);
     Q_INVOKABLE void savePage(const QVariantMap& page);
     Q_INVOKABLE void deletePage(const QString& pageId);
     Q_INVOKABLE void saveAllPages(const QVariantList& pages);

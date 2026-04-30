@@ -1378,11 +1378,13 @@ Item {
         }
 
         const actualTitle = persisted && persisted.title ? persisted.title : requestedTitle
+        const actualIcon = persisted && persisted.icon ? persisted.icon : "📄"
 
         const newPage = {
             pageId: id,
             notebookId: resolvedNotebookId,
             title: actualTitle,
+            icon: actualIcon,
             parentId: parentId || "",
             depth: depth,
             sortOrder: insertIndex,
@@ -1398,6 +1400,7 @@ Item {
                 pageId: id,
                 notebookId: resolvedNotebookId,
                 title: actualTitle,
+                icon: actualIcon,
                 parentId: parentId || "",
                 expanded: true,
                 depth: depth,
@@ -1410,6 +1413,7 @@ Item {
         } else {
             insertIndex = existingIndex
             pageModel.setProperty(existingIndex, "title", actualTitle)
+            pageModel.setProperty(existingIndex, "icon", actualIcon)
         }
         refreshTreeDerivedState()
 
@@ -1441,6 +1445,7 @@ Item {
                 pageId: p.pageId,
                 notebookId: p.notebookId || "",
                 title: p.title,
+                icon: p.icon || "📄",
                 depth: p.depth,
                 parentId: p.parentId,
                 sortOrder: p.sortOrder || 0
@@ -1484,6 +1489,16 @@ Item {
             const row = pageModel.get(i)
             if (row && row.kind === "page" && row.pageId === pageId) {
                 pageModel.setProperty(i, "title", newTitle)
+                break
+            }
+        }
+    }
+
+    function updatePageIconPreview(pageId, icon) {
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row && row.kind === "page" && row.pageId === pageId) {
+                pageModel.setProperty(i, "icon", icon && icon !== "" ? icon : "📄")
                 break
             }
         }
@@ -3032,7 +3047,7 @@ Item {
                         id: treeRowIcon
                         objectName: "pageTreeNodeIcon_" + index
                         Layout.alignment: Qt.AlignVCenter
-                        text: model.kind === "notebook" ? "📁" : "📄"
+                        text: model.kind === "notebook" ? "📁" : (model.icon || "📄")
                         font.pixelSize: collapsed ? 14 : 12
                     }
                 }

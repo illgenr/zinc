@@ -34,6 +34,10 @@ TEST_CASE("QML: Title editing commits on focus loss", "[qml][editor][title]") {
     REQUIRE(blockEditor.contains(QStringLiteral("visible: root.showRemoteCursor && remotePos >= 0 && !titleInput.activeFocus")));
     REQUIRE(blockEditor.contains(QStringLiteral("root.cursorMoved(-1, cursorPosition)")));
     REQUIRE(blockEditor.contains(QStringLiteral("wrapMode: TextEdit.Wrap")));
+    REQUIRE(blockEditor.contains(QStringLiteral("property string pageIcon")));
+    REQUIRE(blockEditor.contains(QStringLiteral("signal pageIconSelected(string pageId, string icon)")));
+    REQUIRE(!blockEditor.contains(QStringLiteral("Change Icon")));
+    REQUIRE(blockEditor.contains(QStringLiteral("PageIconSelectorPopup")));
 
     const auto markdownEditor = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/MarkdownEditor.qml"));
     REQUIRE(!markdownEditor.isEmpty());
@@ -48,4 +52,13 @@ TEST_CASE("QML: Title editing commits on focus loss", "[qml][editor][title]") {
     REQUIRE(markdownEditor.contains(QStringLiteral("visible: root.showRemoteCursor && remotePos >= 0 && !titleInput.activeFocus")));
     REQUIRE(markdownEditor.contains(QStringLiteral("signal cursorMoved(int blockIndex, int cursorPos)")));
     REQUIRE(markdownEditor.contains(QStringLiteral("root.cursorMoved(-1, cursorPosition)")));
+    REQUIRE(markdownEditor.contains(QStringLiteral("property string pageIcon")));
+    REQUIRE(markdownEditor.contains(QStringLiteral("signal pageIconSelected(string pageId, string icon)")));
+    REQUIRE(!markdownEditor.contains(QStringLiteral("Change Icon")));
+    REQUIRE(markdownEditor.contains(QStringLiteral("PageIconSelectorPopup")));
+
+    const auto pageTree = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTree.isEmpty());
+    REQUIRE(pageTree.contains(QStringLiteral("model.icon || \"📄\"")));
+    REQUIRE(pageTree.contains(QStringLiteral("function updatePageIconPreview(pageId, icon)")));
 }

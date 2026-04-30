@@ -130,6 +130,7 @@ FocusScope {
     }
     
     property string pageTitle: ""
+    property string pageIcon: "📄"
     property string pageId: ""
     property int topLeftReservedWidth: 0
     property int topRightReservedWidth: 0
@@ -152,6 +153,7 @@ FocusScope {
     signal contentSaved(string pageId)
     signal titleEdited(string newTitle)
     signal titleEditingFinished(string pageId, string newTitle)
+    signal pageIconSelected(string pageId, string icon)
     signal externalLinkRequested(string url)
     signal navigateToPage(string targetPageId)
     signal showPagePicker(int blockIndex)
@@ -1819,16 +1821,45 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 0
             
-            // Page title
-            TextEdit {
-                id: titleInput
-                
+            Item {
+                id: titleHeader
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
+                Layout.preferredHeight: titleInput.height
                 Layout.topMargin: ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingLarge
                 Layout.leftMargin: ThemeManager.spacingSmall
                 Layout.rightMargin: ThemeManager.spacingSmall
+
+                Item {
+                    id: pageIconButton
+
+                    width: 36
+                    height: 40
+                    x: -width - ThemeManager.spacingSmall
+                    y: 0
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.pageIcon && root.pageIcon !== "" ? root.pageIcon : "📄"
+                        font.pixelSize: 28
+                        verticalAlignment: Text.AlignVCenter
+                    }
+
+                    MouseArea {
+                        id: iconHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: pageIconSelector.open()
+                    }
+                }
+
+                // Page title
+                TextEdit {
+                    id: titleInput
+
+                    width: parent.width
+                    height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
                 
                 text: pageTitle
                 textFormat: TextEdit.PlainText
@@ -1906,6 +1937,7 @@ FocusScope {
                         return
                     }
                 }
+            }
             }
 
             // Blocks
@@ -2330,6 +2362,15 @@ FocusScope {
             scheduleLater(() => root.focusBlock(idx))
         }
         onCanceled: pendingDateInsertBlockIndex = -1
+    }
+
+    PageIconSelectorPopup {
+        id: pageIconSelector
+        parent: root
+        currentIcon: root.pageIcon && root.pageIcon !== "" ? root.pageIcon : "📄"
+        onIconSelected: function(icon) {
+            root.pageIconSelected(root.pageId, icon)
+        }
     }
 
     function openImageFileDialog() {

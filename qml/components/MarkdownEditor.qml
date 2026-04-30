@@ -15,6 +15,7 @@ Item {
         || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
 
     property string pageTitle: ""
+    property string pageIcon: "📄"
     property string pageId: ""
     property var availablePages: []
     property bool showRemoteCursor: false
@@ -22,6 +23,7 @@ Item {
 
     signal titleEdited(string newTitle)
     signal titleEditingFinished(string pageId, string newTitle)
+    signal pageIconSelected(string pageId, string icon)
     signal cursorMoved(int blockIndex, int cursorPos)
 
     property var blockSpans: []
@@ -258,14 +260,43 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: ThemeManager.spacingMedium
 
-            TextInput {
-                id: titleInput
-
+            Item {
+                id: titleHeader
                 Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(titleInput.implicitHeight, 40)
                 Layout.topMargin: ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingSmall
                 Layout.leftMargin: ThemeManager.spacingSmall
                 Layout.rightMargin: ThemeManager.spacingSmall
+
+                Item {
+                    id: pageIconButton
+
+                    width: 36
+                    height: 40
+                    x: -width - ThemeManager.spacingSmall
+                    y: 0
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.pageIcon && root.pageIcon !== "" ? root.pageIcon : "📄"
+                        font.pixelSize: 28
+                    }
+
+                    MouseArea {
+                        id: iconHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: pageIconSelector.open()
+                    }
+                }
+
+                TextInput {
+                    id: titleInput
+
+                    width: parent.width
+                    anchors.verticalCenter: parent.verticalCenter
 
                 text: pageTitle
                 color: ThemeManager.text
@@ -341,6 +372,7 @@ Item {
                         return
                     }
                 }
+            }
             }
 
             Item {
@@ -660,6 +692,15 @@ Item {
             root.replaceRange(span.start, span.end, (datePicker.includeTime ? formatLocalDateTime(date) : formatLocalDate(date)) + "\n")
         }
         onCanceled: pendingDateInsertSpan = null
+    }
+
+    PageIconSelectorPopup {
+        id: pageIconSelector
+        parent: root
+        currentIcon: root.pageIcon && root.pageIcon !== "" ? root.pageIcon : "📄"
+        onIconSelected: function(icon) {
+            root.pageIconSelected(root.pageId, icon)
+        }
     }
 
     function generateUuid() {

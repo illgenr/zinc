@@ -405,6 +405,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/ToggleBlock.qml
 	    qml/components/SlashMenu.qml
 	    qml/components/DatePickerPopup.qml
+	    qml/components/PageIconSelectorPopup.qml
 	    qml/components/PageTree.qml
 	    qml/components/SearchDialog.qml
     qml/dialogs/PairingDialog.qml
