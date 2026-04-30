@@ -55,6 +55,20 @@ Item {
         return root.content || ""
     }
 
+    function checkedTextColor() {
+        return root.isChecked && EditorPreferences.todoGreyCheckedItems
+            ? ThemeManager.textSecondary
+            : ThemeManager.text
+    }
+
+    function checkedTextStrikeout() {
+        return root.isChecked && EditorPreferences.todoStrikethroughCheckedItems
+    }
+
+    function checkedTextExtraStyle() {
+        return checkedTextStrikeout() ? "text-decoration:line-through;" : ""
+    }
+
     function linkInfoAt(pos) {
         return InlineRichText.linkAt(root.inlineRuns || [], pos)
     }
@@ -149,8 +163,8 @@ Item {
             text: BlockRenderStyle.bodyText(Cmark.toHtml(root.markdownForRender()),
                                             ThemeManager.fontFamily,
                                             ThemeManager.fontSizeNormal,
-                                            "")
-            color: isChecked ? ThemeManager.textSecondary : ThemeManager.text
+                                            root.checkedTextExtraStyle())
+            color: root.checkedTextColor()
             font.family: ThemeManager.fontFamily
             font.pixelSize: ThemeManager.fontSizeNormal
             wrapMode: TextEdit.Wrap
@@ -243,10 +257,10 @@ Item {
             Layout.alignment: Qt.AlignVCenter
             
             text: root._lastPlainText
-            color: isChecked ? ThemeManager.textSecondary : ThemeManager.text
+            color: root.checkedTextColor()
             font.family: ThemeManager.fontFamily
             font.pixelSize: ThemeManager.fontSizeNormal
-            font.strikeout: isChecked
+            font.strikeout: root.checkedTextStrikeout()
             wrapMode: TextEdit.Wrap
             selectByMouse: true
             persistentSelection: true

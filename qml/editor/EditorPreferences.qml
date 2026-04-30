@@ -9,6 +9,8 @@ Item {
     property var settings: settingsLoader.item
 
     property int gutterPositionPx: 0
+    property bool todoGreyCheckedItems: true
+    property bool todoStrikethroughCheckedItems: true
 
     Loader {
         id: settingsLoader
@@ -16,11 +18,15 @@ Item {
         sourceComponent: Settings {
             category: "Editor"
             property int gutterPositionPx: 0
+            property bool todoGreyCheckedItems: true
+            property bool todoStrikethroughCheckedItems: true
         }
 
         onLoaded: {
             if (item) {
                 root.gutterPositionPx = item.gutterPositionPx
+                root.todoGreyCheckedItems = item.todoGreyCheckedItems
+                root.todoStrikethroughCheckedItems = item.todoStrikethroughCheckedItems
             }
         }
     }
@@ -34,6 +40,18 @@ Item {
                 root.gutterPositionPx = settingsLoader.item.gutterPositionPx
             }
         }
+
+        function onTodoGreyCheckedItemsChanged() {
+            if (root.todoGreyCheckedItems !== settingsLoader.item.todoGreyCheckedItems) {
+                root.todoGreyCheckedItems = settingsLoader.item.todoGreyCheckedItems
+            }
+        }
+
+        function onTodoStrikethroughCheckedItemsChanged() {
+            if (root.todoStrikethroughCheckedItems !== settingsLoader.item.todoStrikethroughCheckedItems) {
+                root.todoStrikethroughCheckedItems = settingsLoader.item.todoStrikethroughCheckedItems
+            }
+        }
     }
 
     Connections {
@@ -45,6 +63,17 @@ Item {
                 settingsLoader.item.gutterPositionPx = root.gutterPositionPx
             }
         }
+
+        function onTodoGreyCheckedItemsChanged() {
+            if (settingsLoader.item && settingsLoader.item.todoGreyCheckedItems !== root.todoGreyCheckedItems) {
+                settingsLoader.item.todoGreyCheckedItems = root.todoGreyCheckedItems
+            }
+        }
+
+        function onTodoStrikethroughCheckedItemsChanged() {
+            if (settingsLoader.item && settingsLoader.item.todoStrikethroughCheckedItems !== root.todoStrikethroughCheckedItems) {
+                settingsLoader.item.todoStrikethroughCheckedItems = root.todoStrikethroughCheckedItems
+            }
+        }
     }
 }
-

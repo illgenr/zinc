@@ -66,4 +66,28 @@ SettingsPage {
             wrapMode: Text.Wrap
         }
     }
+
+    SettingsSection {
+        title: "To Do behavior"
+
+        SettingsRow {
+            label: "Grey out checked items"
+
+            SettingsSwitch {
+                id: todoGreyCheckedItemsSwitch
+                checked: EditorPreferences.todoGreyCheckedItems
+                onToggled: EditorPreferences.todoGreyCheckedItems = checked
+            }
+        }
+
+        SettingsRow {
+            label: "Strikethrough checked items"
+
+            SettingsSwitch {
+                id: todoStrikethroughCheckedItemsSwitch
+                checked: EditorPreferences.todoStrikethroughCheckedItems
+                onToggled: EditorPreferences.todoStrikethroughCheckedItems = checked
+            }
+        }
+    }
 }

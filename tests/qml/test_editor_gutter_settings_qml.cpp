@@ -26,6 +26,22 @@ TEST_CASE("QML: SettingsDialog exposes editor gutter setting", "[qml][settings][
     REQUIRE(editorContents.contains(QStringLiteral("gutterPositionPx")));
 }
 
+TEST_CASE("QML: SettingsDialog exposes todo behavior settings", "[qml][settings][editor]") {
+    const auto editorContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/EditorSettingsPage.qml"));
+    const auto preferencesContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/editor/EditorPreferences.qml"));
+    REQUIRE(!editorContents.isEmpty());
+    REQUIRE(!preferencesContents.isEmpty());
+
+    REQUIRE(editorContents.contains(QStringLiteral("To Do behavior")));
+    REQUIRE(editorContents.contains(QStringLiteral("Grey out checked items")));
+    REQUIRE(editorContents.contains(QStringLiteral("Strikethrough checked items")));
+    REQUIRE(editorContents.contains(QStringLiteral("todoGreyCheckedItems")));
+    REQUIRE(editorContents.contains(QStringLiteral("todoStrikethroughCheckedItems")));
+
+    REQUIRE(preferencesContents.contains(QStringLiteral("property bool todoGreyCheckedItems: true")));
+    REQUIRE(preferencesContents.contains(QStringLiteral("property bool todoStrikethroughCheckedItems: true")));
+}
+
 TEST_CASE("QML: SettingsDialog exposes jump-to-new-page setting", "[qml][settings][general]") {
     const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
     REQUIRE(!contents.isEmpty());

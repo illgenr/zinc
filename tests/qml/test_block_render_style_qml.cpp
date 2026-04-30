@@ -39,3 +39,14 @@ TEST_CASE("QML: rendered block text keeps the editable font size", "[qml][blocks
     REQUIRE(heading.contains(QStringLiteral("ThemeManager.fontSizeH2")));
     REQUIRE(heading.contains(QStringLiteral("ThemeManager.fontSizeH3")));
 }
+
+TEST_CASE("QML: todo checked styling follows editor preferences", "[qml][blocks][todo]") {
+    const auto todo = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/blocks/TodoBlock.qml"));
+    REQUIRE(!todo.isEmpty());
+
+    REQUIRE(todo.contains(QStringLiteral("EditorPreferences.todoGreyCheckedItems")));
+    REQUIRE(todo.contains(QStringLiteral("EditorPreferences.todoStrikethroughCheckedItems")));
+    REQUIRE(todo.contains(QStringLiteral("checkedTextColor()")));
+    REQUIRE(todo.contains(QStringLiteral("checkedTextExtraStyle()")));
+    REQUIRE(todo.contains(QStringLiteral("font.strikeout: root.checkedTextStrikeout()")));
+}
