@@ -392,7 +392,8 @@ set(ZINC_QML_FILES
 	    qml/components/SyncButtons.qml
 	    qml/components/DesktopSidebarActions.qml
 	    qml/components/MobileSidebarActions.qml
-		    qml/components/blocks/ParagraphBlock.qml
+	    qml/components/blocks/ParagraphBlock.qml
+	    qml/components/blocks/BlockRenderStyle.js
 	    qml/components/blocks/HeadingBlock.qml
 	    qml/components/blocks/TodoBlock.qml
 	    qml/components/blocks/ImageBlock.qml
@@ -833,6 +834,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_external_link_tooltip_qml.cpp
                     tests/qml/test_slash_menu_page_command_qml.cpp
                     tests/qml/test_task_marker_rendering_qml.cpp
+                    tests/qml/test_block_render_style_qml.cpp
                     tests/qml/test_database_close_clears_ui_qml.cpp
 				    )
 

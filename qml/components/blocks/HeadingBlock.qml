@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import zinc
+import "BlockRenderStyle.js" as BlockRenderStyle
 
 Item {
     id: root
@@ -48,9 +49,8 @@ Item {
     Component.onCompleted: _syncFromMarkup()
 
     function markdownForRender() {
-        const hashes = level === 1 ? "#" : level === 2 ? "##" : "###"
         const raw = (root.content || "").replace(/\\[(\\s|x|X)\\]/g, (m, v) => (v === "x" || v === "X") ? "☑" : "☐")
-        return hashes + " " + raw
+        return raw
     }
 
     function linkInfoAt(pos) {
@@ -106,13 +106,23 @@ Item {
     
     TextEdit {
         id: rendered
+        objectName: "renderedBlockText"
 
         anchors.fill: parent
         anchors.margins: ThemeManager.spacingSmall
 
         textFormat: Text.RichText
-        text: Cmark.toHtml(root.markdownForRender())
+        text: BlockRenderStyle.headingText(Cmark.toHtml(root.markdownForRender()),
+                                           ThemeManager.fontFamily,
+                                           level,
+                                           ThemeManager.fontSizeH1,
+                                           ThemeManager.fontSizeH2,
+                                           ThemeManager.fontSizeH3)
         color: ThemeManager.text
+        font.family: ThemeManager.fontFamily
+        font.pixelSize: level === 1 ? ThemeManager.fontSizeH1 :
+                       level === 2 ? ThemeManager.fontSizeH2 : ThemeManager.fontSizeH3
+        font.weight: Font.Bold
         wrapMode: TextEdit.Wrap
         readOnly: true
         selectByMouse: false
@@ -196,6 +206,7 @@ Item {
 
     TextEdit {
         id: textEdit
+        objectName: "editableBlockText"
         
         anchors.fill: parent
         anchors.margins: ThemeManager.spacingSmall

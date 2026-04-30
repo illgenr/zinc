@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import zinc
+import "BlockRenderStyle.js" as BlockRenderStyle
 
 Item {
     id: root
@@ -108,12 +109,16 @@ Item {
     
     TextEdit {
         id: rendered
+        objectName: "renderedBlockText"
 
         anchors.fill: parent
         anchors.margins: ThemeManager.spacingSmall
 
         textFormat: Text.RichText
-        text: Cmark.toHtml(root.markdownForRender())
+        text: BlockRenderStyle.bodyText(Cmark.toHtml(root.markdownForRender()),
+                                        ThemeManager.fontFamily,
+                                        ThemeManager.fontSizeNormal,
+                                        "")
         color: ThemeManager.text
         font.family: ThemeManager.fontFamily
         font.pixelSize: ThemeManager.fontSizeNormal
@@ -200,6 +205,7 @@ Item {
 
 	    TextEdit {
 	        id: textEdit
+            objectName: "editableBlockText"
 	        
 	        anchors.fill: parent
 	        anchors.margins: ThemeManager.spacingSmall
