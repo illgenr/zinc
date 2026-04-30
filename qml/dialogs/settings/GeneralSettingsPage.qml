@@ -123,6 +123,41 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: "Page search timeout"
+
+            SpinBox {
+                id: pageTreeTypeaheadTimeoutSpinBox
+                from: 100
+                to: 5000
+                stepSize: 100
+                value: GeneralPreferences.pageTreeTypeaheadTimeoutMs
+                editable: true
+
+                validator: IntValidator {
+                    bottom: pageTreeTypeaheadTimeoutSpinBox.from
+                    top: pageTreeTypeaheadTimeoutSpinBox.to
+                }
+
+                textFromValue: function(value) {
+                    return value + " ms"
+                }
+
+                valueFromText: function(text) {
+                    const parsed = parseInt(text, 10)
+                    if (isNaN(parsed)) return GeneralPreferences.pageTreeTypeaheadTimeoutMs
+                    return Math.max(pageTreeTypeaheadTimeoutSpinBox.from,
+                                    Math.min(pageTreeTypeaheadTimeoutSpinBox.to, parsed))
+                }
+
+                onValueModified: {
+                    if (GeneralPreferences.pageTreeTypeaheadTimeoutMs !== value) {
+                        GeneralPreferences.pageTreeTypeaheadTimeoutMs = value
+                    }
+                }
+            }
+        }
+
+        SettingsRow {
             label: "View history depth"
 
             SpinBox {

@@ -41,7 +41,7 @@ Item {
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
         || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
-    property int typeaheadTimeoutMs: 700
+    property int typeaheadTimeoutMs: GeneralPreferences.pageTreeTypeaheadTimeoutMs
 
     onRemoteCursorsChanged: {
         remoteCursorsRevision++
@@ -85,6 +85,7 @@ Item {
     property string _pendingTemplateParentPageId: ""
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
+    property bool _typeaheadPinnedByArrow: false
     property string _lastTreeSnapshotKey: ""
     property real _pendingViewportContentY: -1
     property var _pendingViewportSnapshot: null
@@ -288,7 +289,67 @@ Item {
         id: typeaheadTimer
         interval: root.typeaheadTimeoutMs
         repeat: false
-        onTriggered: root._typeaheadBuffer = ""
+        onTriggered: root.clearTypeaheadSearch(false)
+    }
+
+    Popup {
+        id: typeaheadPopup
+        objectName: "pageTreeTypeaheadPopup"
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        parent: Overlay.overlay
+        x: root.typeaheadPopupPosition().x
+        y: root.typeaheadPopupPosition().y
+        width: Math.min(360, Math.max(240, root.width - 48))
+        padding: ThemeManager.spacingMedium
+        background: Rectangle {
+            color: ThemeManager.surface
+            radius: 8
+            border.color: ThemeManager.border
+            border.width: 1
+        }
+        onOpened: root.scheduleLater(() => typeaheadSearchField.forceActiveFocus())
+        onClosed: {
+            root._typeaheadBuffer = ""
+            root._typeaheadPinnedByArrow = false
+            typeaheadTimer.stop()
+        }
+
+        Keys.onPressed: root.handleTypeaheadPopupKey(event)
+
+        ColumnLayout {
+            width: parent.width
+            spacing: ThemeManager.spacingSmall
+
+            TextField {
+                id: typeaheadSearchField
+                objectName: "pageTreeTypeaheadSearchField"
+                Layout.fillWidth: true
+                readOnly: true
+                selectByMouse: false
+                text: root._typeaheadBuffer
+                placeholderText: "Type page title"
+                color: ThemeManager.text
+                selectedTextColor: ThemeManager.text
+                selectionColor: ThemeManager.accent
+                background: Rectangle {
+                    color: ThemeManager.background
+                    radius: 6
+                    border.color: typeaheadSearchField.activeFocus ? ThemeManager.accent : ThemeManager.border
+                    border.width: typeaheadSearchField.activeFocus ? 2 : 1
+                }
+                Keys.onPressed: root.handleTypeaheadPopupKey(event)
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: "Up/Down: previous/next match"
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+        }
     }
 
     Timer {
@@ -781,15 +842,150 @@ Item {
         return -1
     }
 
+    function findTypeaheadMatchInDirection(query, startExclusiveIndex, direction) {
+        if (!query || query === "" || pageModel.count <= 0) return -1
+        if (direction >= 0) return findTypeaheadMatch(query, startExclusiveIndex)
+        const total = pageModel.count
+        const start = (startExclusiveIndex >= 0 && startExclusiveIndex < total) ? startExclusiveIndex : 0
+        for (let offset = 1; offset <= total; offset++) {
+            const idx = (start - offset + total) % total
+            if (rowMatchesPrefix(idx, query)) return idx
+        }
+        return -1
+    }
+
+    function showTypeaheadPopup() {
+        if (!typeaheadPopup.opened) typeaheadPopup.open()
+        const pos = root.typeaheadPopupPosition()
+        typeaheadPopup.x = pos.x
+        typeaheadPopup.y = pos.y
+        root.scheduleLater(() => typeaheadSearchField.forceActiveFocus())
+    }
+
+    function typeaheadPopupPosition() {
+        const overlay = typeaheadPopup.parent
+        const overlayWidth = overlay ? overlay.width : root.width
+        const overlayHeight = overlay ? overlay.height : root.height
+        const margin = ThemeManager.spacingSmall
+        const treeTopLeft = root.mapToItem(overlay, 0, 0)
+        const treeRight = treeTopLeft.x + root.width
+        const popupWidth = typeaheadPopup && typeaheadPopup.width > 0
+            ? typeaheadPopup.width
+            : Math.min(360, Math.max(240, root.width - 48))
+        const popupHeight = typeaheadPopup && typeaheadPopup.height > 0 ? typeaheadPopup.height : 96
+        let x = treeRight + margin
+        if (x + popupWidth > overlayWidth - margin) {
+            x = treeTopLeft.x - popupWidth - margin
+        }
+        if (x < margin) {
+            x = Math.max(margin, overlayWidth - popupWidth - margin)
+        }
+
+        let y = treeTopLeft.y + Math.min(root.height * 0.25, 120)
+        const idx = currentKeyboardIndex()
+        if (idx >= 0 && pageList && pageList.itemAtIndex) {
+            const item = pageList.itemAtIndex(idx)
+            if (item) {
+                const itemTopLeft = item.mapToItem(overlay, 0, 0)
+                y = itemTopLeft.y + Math.max(0, (item.height - popupHeight) / 2)
+            }
+        }
+        y = Math.max(margin, Math.min(y, overlayHeight - popupHeight - margin))
+        return { x: Math.round(x), y: Math.round(y) }
+    }
+
+    function clearTypeaheadSearch(refocusTree) {
+        root._typeaheadBuffer = ""
+        root._typeaheadPinnedByArrow = false
+        typeaheadTimer.stop()
+        if (typeaheadPopup.opened) typeaheadPopup.close()
+        if (refocusTree) root.focusTree()
+    }
+
+    function trimTypeaheadQuery() {
+        if (root._typeaheadBuffer.length <= 1) {
+            root.clearTypeaheadSearch(true)
+            return true
+        }
+        root._typeaheadBuffer = root._typeaheadBuffer.slice(0, root._typeaheadBuffer.length - 1)
+        root.selectTypeaheadMatch(1)
+        typeaheadTimer.restart()
+        root.showTypeaheadPopup()
+        return true
+    }
+
+    function handleTypeaheadPopupKey(event) {
+        if (event.key === Qt.Key_Escape) {
+            event.accepted = true
+            root.clearTypeaheadSearch(true)
+            return
+        }
+        if (event.key === Qt.Key_Up) {
+            event.accepted = true
+            root.selectTypeaheadMatch(-1)
+            return
+        }
+        if (event.key === Qt.Key_Down) {
+            event.accepted = true
+            root.selectTypeaheadMatch(1)
+            return
+        }
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            event.accepted = true
+            root.activateCurrentKeyboardRowFromTypeahead()
+            return
+        }
+        if (event.key === Qt.Key_Backspace) {
+            event.accepted = true
+            root.trimTypeaheadQuery()
+            return
+        }
+        if (root.handleTypeahead(event)) {
+            event.accepted = true
+        }
+    }
+
+    function selectTypeaheadMatch(direction) {
+        const query = root._typeaheadBuffer
+        if (!query || query === "") return false
+        const current = currentKeyboardIndex()
+        const start = current >= 0 ? current : (direction >= 0 ? -1 : pageModel.count)
+        const matchIndex = findTypeaheadMatchInDirection(query, start, direction)
+        if (matchIndex >= 0) {
+            selectIndex(matchIndex)
+            root._typeaheadPinnedByArrow = true
+            root.showTypeaheadPopup()
+            typeaheadTimer.stop()
+            return true
+        }
+        return false
+    }
+
+    function activateCurrentKeyboardRowFromTypeahead() {
+        const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+        root.clearTypeaheadSearch(false)
+        if (idx < 0 || idx >= pageModel.count) return false
+        if (!rowVisible(idx)) return false
+        const page = pageModel.get(idx)
+        if (!page) return false
+        root.activateRow(page.kind || "page", page.pageId || "", page.notebookId || "", page.title || "")
+        if (page.kind === "page") {
+            root.pageActivatedByKeyboard(page.pageId, page.title)
+        }
+        return true
+    }
+
     function handleTypeahead(event) {
         if (root._inlineMode !== "") return false
         const mod = event.modifiers
         if (mod & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
         const text = (event.text || "")
-        if (text.length !== 1 || text.trim() === "") return false
+        if (text.length !== 1) return false
+        if (text === " " && root._typeaheadBuffer === "") return false
+        if (text !== " " && text.trim() === "") return false
 
         const normalizedChar = normalizeTypeaheadText(text)
-        const hasActiveSequence = typeaheadTimer.running && root._typeaheadBuffer !== ""
+        const hasActiveSequence = root._typeaheadBuffer !== "" && (typeaheadTimer.running || typeaheadPopup.opened)
         const query = hasActiveSequence ? (root._typeaheadBuffer + normalizedChar) : normalizedChar
         const cycleSingleChar = !hasActiveSequence
             && root._typeaheadLastSingleChar !== ""
@@ -806,7 +1002,12 @@ Item {
         if (!hasActiveSequence && query.length === 1) {
             root._typeaheadLastSingleChar = query
         }
-        typeaheadTimer.restart()
+        if (root._typeaheadPinnedByArrow) {
+            typeaheadTimer.stop()
+        } else {
+            typeaheadTimer.restart()
+        }
+        root.showTypeaheadPopup()
         return true
     }
 

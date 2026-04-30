@@ -14,6 +14,8 @@ Item {
     property bool rememberWindowPositionOnStartup: true
     // Future settings toggle: page-tree keyboard typeahead title matching mode.
     property bool pageTreeTypeaheadCaseSensitive: false
+    // Delay before the page-tree keyboard typeahead query resets.
+    property int pageTreeTypeaheadTimeoutMs: 700
     // "wrap" (default) or "truncate"
     property string pageTreeTitleDisplayMode: "wrap"
     // If disabled, the application does not write diagnostic log messages.
@@ -35,6 +37,7 @@ Item {
             property bool jumpToNewPageOnCreate: true
             property bool rememberWindowPositionOnStartup: true
             property bool pageTreeTypeaheadCaseSensitive: false
+            property int pageTreeTypeaheadTimeoutMs: 700
             property string pageTreeTitleDisplayMode: "wrap"
             property bool loggingEnabled: true
             property int logSizeMb: 5
@@ -46,6 +49,7 @@ Item {
                 root.jumpToNewPageOnCreate = item.jumpToNewPageOnCreate
                 root.rememberWindowPositionOnStartup = item.rememberWindowPositionOnStartup
                 root.pageTreeTypeaheadCaseSensitive = item.pageTreeTypeaheadCaseSensitive
+                root.pageTreeTypeaheadTimeoutMs = Math.max(100, item.pageTreeTypeaheadTimeoutMs || 700)
                 root.pageTreeTitleDisplayMode = item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
                 root.loggingEnabled = item.loggingEnabled
                 root.logSizeMb = item.logSizeMb
@@ -73,6 +77,13 @@ Item {
         function onPageTreeTypeaheadCaseSensitiveChanged() {
             if (root.pageTreeTypeaheadCaseSensitive !== settingsLoader.item.pageTreeTypeaheadCaseSensitive) {
                 root.pageTreeTypeaheadCaseSensitive = settingsLoader.item.pageTreeTypeaheadCaseSensitive
+            }
+        }
+
+        function onPageTreeTypeaheadTimeoutMsChanged() {
+            const normalized = Math.max(100, settingsLoader.item.pageTreeTypeaheadTimeoutMs || 700)
+            if (root.pageTreeTypeaheadTimeoutMs !== normalized) {
+                root.pageTreeTypeaheadTimeoutMs = normalized
             }
         }
 
@@ -124,6 +135,12 @@ Item {
             if (settingsLoader.item
                     && settingsLoader.item.pageTreeTypeaheadCaseSensitive !== root.pageTreeTypeaheadCaseSensitive) {
                 settingsLoader.item.pageTreeTypeaheadCaseSensitive = root.pageTreeTypeaheadCaseSensitive
+            }
+        }
+
+        function onPageTreeTypeaheadTimeoutMsChanged() {
+            if (settingsLoader.item && settingsLoader.item.pageTreeTypeaheadTimeoutMs !== root.pageTreeTypeaheadTimeoutMs) {
+                settingsLoader.item.pageTreeTypeaheadTimeoutMs = Math.max(100, root.pageTreeTypeaheadTimeoutMs || 700)
             }
         }
 

@@ -44,6 +44,9 @@ TEST_CASE("QML: General settings exposes remember-window-position toggle", "[qml
     REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.pageTreeTitleDisplayMode")));
     REQUIRE(pageContents.contains(QStringLiteral("\"Wrap\"")));
     REQUIRE(pageContents.contains(QStringLiteral("\"Truncate with ellipses\"")));
+    REQUIRE(pageContents.contains(QStringLiteral("Page search timeout")));
+    REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.pageTreeTypeaheadTimeoutMs")));
+    REQUIRE(pageContents.contains(QStringLiteral("value + \" ms\"")));
 }
 
 TEST_CASE("QML: General preferences stores remember-window-position setting", "[qml][settings][window]") {
@@ -60,7 +63,9 @@ TEST_CASE("QML: General preferences stores remember-window-position setting", "[
     REQUIRE(prefsContents.contains(QStringLiteral("property int viewHistoryDepth")));
     REQUIRE(prefsContents.contains(QStringLiteral("property string logLocation")));
     REQUIRE(prefsContents.contains(QStringLiteral("property string pageTreeTitleDisplayMode: \"wrap\"")));
+    REQUIRE(prefsContents.contains(QStringLiteral("property int pageTreeTypeaheadTimeoutMs: 700")));
     REQUIRE(prefsContents.contains(QStringLiteral("onPageTreeTitleDisplayModeChanged")));
+    REQUIRE(prefsContents.contains(QStringLiteral("onPageTreeTypeaheadTimeoutMsChanged")));
     REQUIRE(prefsContents.contains(QStringLiteral("onLoggingEnabledChanged")));
     REQUIRE(prefsContents.contains(QStringLiteral("onLogSizeMbChanged")));
     REQUIRE(prefsContents.contains(QStringLiteral("onViewHistoryDepthChanged")));
