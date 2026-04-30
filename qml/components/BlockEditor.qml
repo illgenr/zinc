@@ -1498,12 +1498,33 @@ FocusScope {
             pageNavigate(-1)
             return true
         }
+        if (isPlainArrowNavigationModifier(mod) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            const state = activeCursorTargetState()
+            const nav = adjacentBlockNavigation(currentBlockIndex,
+                                                event.key,
+                                                state.cursorPosition,
+                                                state.target && ("text" in state.target) ? (state.target.text || "").length : 0)
+            if (nav && nav.handled) {
+                event.accepted = true
+                focusBlockAt(nav.targetIndex, nav.targetPos)
+                return true
+            }
+        }
         if (event.key === Qt.Key_Delete && hasCrossBlockSelection) {
             event.accepted = true
             deleteCrossBlockSelection()
             return true
         }
         return false
+    }
+
+    function isPlainArrowNavigationModifier(modifiers) {
+        const navigationBlockingModifiers =
+            Qt.ShiftModifier |
+            Qt.ControlModifier |
+            Qt.AltModifier |
+            Qt.MetaModifier
+        return (modifiers & navigationBlockingModifiers) === 0
     }
 
     function keyboardExtendSelection(direction) {
