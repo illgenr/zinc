@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <memory>
 
 #include "ui/qml_types.hpp"
@@ -213,4 +214,80 @@ TEST_CASE("QML: BlockEditor kanban slash command seeds default board JSON", "[qm
     REQUIRE(obj.value(QStringLiteral("columns")).isArray());
     const auto cols = obj.value(QStringLiteral("columns")).toArray();
     REQUIRE(cols.size() >= 3);
+}
+
+TEST_CASE("QML: BlockEditor expands @now after typed space", "[qml][blockeditor][shortcuts]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 900\n"
+        "    height: 700\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({\n"
+        "            blockId: \"a\",\n"
+        "            blockType: \"paragraph\",\n"
+        "            content: \"Meet @now \",\n"
+        "            depth: 0,\n"
+        "            checked: false,\n"
+        "            collapsed: false,\n"
+        "            language: \"\",\n"
+        "            headingLevel: 0\n"
+        "        })\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorAtNowHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+
+    QVariant expanded;
+    const bool invoked = QMetaObject::invokeMethod(
+        editor,
+        "expandAtNowShortcut",
+        Q_RETURN_ARG(QVariant, expanded),
+        Q_ARG(QVariant, 0),
+        Q_ARG(QVariant, QStringLiteral("Meet @now ")),
+        Q_ARG(QVariant, 10));
+    REQUIRE(invoked);
+    REQUIRE(expanded.toBool());
+    QTest::qWait(80);
+
+    QVariantMap row;
+    const bool got = QMetaObject::invokeMethod(
+        blockModel,
+        "get",
+        Q_RETURN_ARG(QVariantMap, row),
+        Q_ARG(int, 0));
+    REQUIRE(got);
+
+    const auto content = row.value(QStringLiteral("content")).toString();
+    const QRegularExpression expected(QStringLiteral("^Meet \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} $"));
+    REQUIRE(expected.match(content).hasMatch());
 }

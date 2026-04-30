@@ -218,6 +218,29 @@ FocusScope {
         return { start: tokenStart, end: pos, filter: filter }
     }
 
+    function atNowShortcutRange(text, cursorPos) {
+        const s = text || ""
+        const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
+        if (pos < 5 || s[pos - 1] !== " ") return null
+        const tokenEnd = pos - 1
+        const tokenStart = tokenEnd - 4
+        if (tokenStart < 0 || s.substring(tokenStart, tokenEnd) !== "@now") return null
+        if (tokenStart > 0) {
+            const prev = s[tokenStart - 1]
+            if (prev !== " " && prev !== "\n" && prev !== "\t") return null
+        }
+        return { start: tokenStart, end: tokenEnd, cursorAfter: pos }
+    }
+
+    function expandAtNowShortcut(blockIndex, text, cursorPos) {
+        const range = atNowShortcutRange(text, cursorPos)
+        if (range === null) return false
+        const replacement = formatLocalDateTime(new Date())
+        const cursorAfter = range.start + replacement.length + 1
+        replaceBlockContentRange(blockIndex, range.start, range.end, replacement, cursorAfter)
+        return true
+    }
+
     function replaceBlockContentRange(blockIndex, start, end, replacement, cursorAfter) {
         if (blockIndex < 0 || blockIndex >= blockModel.count) return
         const item = blockRepeater.itemAt(blockIndex)
@@ -1970,6 +1993,18 @@ FocusScope {
                         model.content = newContent
                         currentBlockIndex = index
                         scheduleAutosave()
+
+                        if (root.expandAtNowShortcut(index, newContent, curPos)) {
+                            if (root.pendingSlashBlockIndex === index) {
+                                root.pendingSlashBlockIndex = -1
+                                root.pendingSlashReplaceStart = -1
+                                root.pendingSlashReplaceEnd = -1
+                                root.pendingSlashInline = false
+                            }
+                            slashMenu.close()
+                            root.scheduleEnsureFocusedCursorVisible()
+                            return
+                        }
                         
                         // Slash command: allow invocation mid-block (at a whitespace boundary).
                         const token = root.slashTokenAt(newContent, curPos)

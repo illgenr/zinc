@@ -60,6 +60,28 @@ Item {
         return formatLocalDate(d) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
     }
 
+    function atNowShortcutRange(text, cursorPos) {
+        const s = text || ""
+        const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
+        if (pos < 5 || s[pos - 1] !== " ") return null
+        const tokenEnd = pos - 1
+        const tokenStart = tokenEnd - 4
+        if (tokenStart < 0 || s.substring(tokenStart, tokenEnd) !== "@now") return null
+        if (tokenStart > 0) {
+            const prev = s[tokenStart - 1]
+            if (prev !== " " && prev !== "\n" && prev !== "\t") return null
+        }
+        return { start: tokenStart, end: tokenEnd }
+    }
+
+    function expandAtNowShortcut(cursorPos) {
+        const range = atNowShortcutRange(editor.text || "", cursorPos)
+        if (range === null) return false
+        const replacement = formatLocalDateTime(new Date())
+        replaceRange(range.start, range.end, replacement, range.start + replacement.length + 1)
+        return true
+    }
+
     function loadPage(id) {
         if (root.debugSearchUi) {
             console.log("SEARCHUI: MarkdownEditor.loadPage id=", id, "current=", pageId)
@@ -204,12 +226,15 @@ Item {
         return best
     }
 
-    function replaceRange(start, end, replacement) {
+    function replaceRange(start, end, replacement, cursorAfter) {
         const s = Math.max(0, start)
         const e = Math.max(s, end)
         const before = editor.text.substring(0, s)
         const after = editor.text.substring(e)
         editor.text = before + replacement + after
+        if (cursorAfter !== undefined) {
+            editor.cursorPosition = Math.max(0, Math.min(cursorAfter, (editor.text || "").length))
+        }
         scheduleAutosave()
     }
 
@@ -488,7 +513,12 @@ Item {
                         }
 
                         if (event.text && event.text.length > 0) {
+                            const typedText = event.text
                             scheduleLater(function() {
+                                if (typedText === " " && root.expandAtNowShortcut(editor.cursorPosition)) {
+                                    slashMenu.close()
+                                    return
+                                }
                                 slashTimer.restart()
                             })
                         }

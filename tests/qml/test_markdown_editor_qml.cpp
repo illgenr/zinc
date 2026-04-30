@@ -4,6 +4,7 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickTextDocument>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QUrl>
 #include <memory>
@@ -97,4 +98,51 @@ TEST_CASE("QML: MarkdownEditor treats HTML as plain text", "[qml]") {
     REQUIRE(quickDoc->textDocument());
 
     REQUIRE(quickDoc->textDocument()->toPlainText() == QStringLiteral("<b>Hi</b>"));
+}
+
+TEST_CASE("QML: MarkdownEditor expands @now after typed space", "[qml][markdowneditor][shortcuts]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: false\n"
+        "    MarkdownEditor { id: editor; objectName: \"markdownEditor\"; anchors.fill: parent }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/MarkdownEditorAtNowHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("markdownEditor"));
+    REQUIRE(editor);
+    auto* textArea = editor->findChild<QObject*>(QStringLiteral("markdownEditorTextArea"));
+    REQUIRE(textArea);
+
+    textArea->setProperty("text", QStringLiteral("Meet @now "));
+    textArea->setProperty("cursorPosition", 10);
+
+    QVariant expanded;
+    const bool invoked = QMetaObject::invokeMethod(
+        editor,
+        "expandAtNowShortcut",
+        Q_RETURN_ARG(QVariant, expanded),
+        Q_ARG(QVariant, 10));
+    REQUIRE(invoked);
+    REQUIRE(expanded.toBool());
+
+    const auto text = textArea->property("text").toString();
+    const QRegularExpression expected(QStringLiteral("^Meet \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} $"));
+    REQUIRE(expected.match(text).hasMatch());
 }
