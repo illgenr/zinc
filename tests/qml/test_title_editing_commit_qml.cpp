@@ -61,4 +61,12 @@ TEST_CASE("QML: Title editing commits on focus loss", "[qml][editor][title]") {
     REQUIRE(!pageTree.isEmpty());
     REQUIRE(pageTree.contains(QStringLiteral("model.icon || \"📄\"")));
     REQUIRE(pageTree.contains(QStringLiteral("function updatePageIconPreview(pageId, icon)")));
+
+    const auto iconSelector = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageIconSelectorPopup.qml"));
+    REQUIRE(!iconSelector.isEmpty());
+    REQUIRE(iconSelector.contains(QStringLiteral("property string selectedCategory")));
+    REQUIRE(iconSelector.contains(QStringLiteral("placeholderText: \"Search icons\"")));
+    REQUIRE(iconSelector.contains(QStringLiteral("function visibleIcons()")));
+    REQUIRE(iconSelector.contains(QStringLiteral("name: \"Work\"")));
+    REQUIRE(iconSelector.contains(QStringLiteral("name: \"Tech\"")));
 }
