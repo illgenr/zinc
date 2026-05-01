@@ -50,8 +50,19 @@ TEST_CASE("QML: PageTree preserves scroll position when reloading pages", "[qml]
     REQUIRE(pageTreeQml.contains(QStringLiteral("active: pageTreeHoverHandler.hovered || pageList.moving || pageList.flicking")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("HoverHandler {")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("id: pageTreeHoverHandler")));
-    REQUIRE(!pageTreeQml.contains(QStringLiteral("function clampPageListContentY(y)")));
-    REQUIRE(!pageTreeQml.contains(QStringLiteral("positionViewAtIndex(")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function jumpToTypeaheadMatch(rowIndex)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function setTypeaheadViewportY(y, label)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function minPageListContentY()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("return pageList.originY !== undefined ? pageList.originY : 0")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function clampPageListContentY(y)")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("pageList.positionViewAtBeginning()")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("pageList.positionViewAtEnd()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("pageList.positionViewAtIndex(rowIndex, ListView.Contain)")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("rowIndex < visibleRows")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("Math.max(0, Math.min(pageList.contentY")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("Keys.onPressed: function(event) { root.handleTypeaheadPopupKey(event) }")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("Keys.onPressed: root.handleTypeaheadPopupKey(event)")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("root.uiDebugPageTree(\"pageList.contentHeightChanged\")")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("dragAutoScrollTimer")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("pageList.contentY =")));
 }

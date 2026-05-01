@@ -285,11 +285,39 @@ Item {
         })
     }
 
+    function debugRowSummary(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return "<none>"
+        const row = pageModel.get(rowIndex)
+        if (!row) return "<missing>"
+        return (row.kind || "page")
+            + ":idx=" + rowIndex
+            + ":pageId=" + (row.pageId || "")
+            + ":notebookId=" + (row.notebookId || "")
+            + ":title=" + (row.title || "")
+            + ":visible=" + rowVisible(rowIndex)
+    }
+
+    function debugTypeahead(label, extra) {
+        if (!root.debugUi) return
+        const payload = extra || {}
+        payload.buffer = root._typeaheadBuffer
+        payload.lastSingleChar = root._typeaheadLastSingleChar
+        payload.pinnedByArrow = root._typeaheadPinnedByArrow
+        payload.timerRunning = typeaheadTimer.running
+        payload.popupOpened = typeaheadPopup.opened
+        payload.currentKeyboardIndex = currentKeyboardIndex()
+        payload.currentRow = debugRowSummary(currentKeyboardIndex())
+        root.uiDebugPageTree("typeahead:" + label, payload)
+    }
+
     Timer {
         id: typeaheadTimer
         interval: root.typeaheadTimeoutMs
         repeat: false
-        onTriggered: root.clearTypeaheadSearch(false)
+        onTriggered: {
+            root.debugTypeahead("timerTriggered")
+            root.clearTypeaheadSearch(false)
+        }
     }
 
     Popup {
@@ -309,14 +337,19 @@ Item {
             border.color: ThemeManager.border
             border.width: 1
         }
-        onOpened: root.scheduleLater(() => typeaheadSearchField.forceActiveFocus())
+        onOpened: {
+            root.debugTypeahead("popupOpened")
+            root.scheduleLater(() => typeaheadSearchField.forceActiveFocus())
+        }
         onClosed: {
+            root.debugTypeahead("popupClosed:beforeReset")
             root._typeaheadBuffer = ""
             root._typeaheadPinnedByArrow = false
             typeaheadTimer.stop()
+            root.debugTypeahead("popupClosed:afterReset")
         }
 
-        Keys.onPressed: root.handleTypeaheadPopupKey(event)
+        Keys.onPressed: function(event) { root.handleTypeaheadPopupKey(event) }
 
         ColumnLayout {
             width: parent.width
@@ -339,7 +372,7 @@ Item {
                     border.color: typeaheadSearchField.activeFocus ? ThemeManager.accent : ThemeManager.border
                     border.width: typeaheadSearchField.activeFocus ? 2 : 1
                 }
-                Keys.onPressed: root.handleTypeaheadPopupKey(event)
+                Keys.onPressed: function(event) { root.handleTypeaheadPopupKey(event) }
             }
 
             Text {
@@ -859,6 +892,7 @@ Item {
         const pos = root.typeaheadPopupPosition()
         typeaheadPopup.x = pos.x
         typeaheadPopup.y = pos.y
+        root.debugTypeahead("showPopup", { popupX: typeaheadPopup.x, popupY: typeaheadPopup.y })
         root.scheduleLater(() => typeaheadSearchField.forceActiveFocus())
     }
 
@@ -895,14 +929,17 @@ Item {
     }
 
     function clearTypeaheadSearch(refocusTree) {
+        root.debugTypeahead("clear:before", { refocusTree: refocusTree })
         root._typeaheadBuffer = ""
         root._typeaheadPinnedByArrow = false
         typeaheadTimer.stop()
         if (typeaheadPopup.opened) typeaheadPopup.close()
         if (refocusTree) root.focusTree()
+        root.debugTypeahead("clear:after", { refocusTree: refocusTree })
     }
 
     function trimTypeaheadQuery() {
+        root.debugTypeahead("trim:before")
         if (root._typeaheadBuffer.length <= 1) {
             root.clearTypeaheadSearch(true)
             return true
@@ -911,10 +948,12 @@ Item {
         root.selectTypeaheadMatch(1)
         typeaheadTimer.restart()
         root.showTypeaheadPopup()
+        root.debugTypeahead("trim:after")
         return true
     }
 
     function handleTypeaheadPopupKey(event) {
+        root.debugTypeahead("popupKey", { key: event.key, text: event.text || "", modifiers: event.modifiers })
         if (event.key === Qt.Key_Escape) {
             event.accepted = true
             root.clearTypeaheadSearch(true)
@@ -947,42 +986,85 @@ Item {
 
     function selectTypeaheadMatch(direction) {
         const query = root._typeaheadBuffer
-        if (!query || query === "") return false
+        if (!query || query === "") {
+            root.debugTypeahead("selectMatch:emptyQuery", { direction: direction })
+            return false
+        }
         const current = currentKeyboardIndex()
         const start = current >= 0 ? current : (direction >= 0 ? -1 : pageModel.count)
         const matchIndex = findTypeaheadMatchInDirection(query, start, direction)
+        root.debugTypeahead("selectMatch:lookup", {
+            query: query,
+            direction: direction,
+            startIndex: start,
+            matchIndex: matchIndex,
+            matchRow: debugRowSummary(matchIndex)
+        })
         if (matchIndex >= 0) {
-            selectIndex(matchIndex)
+            highlightIndex(matchIndex)
+            jumpToTypeaheadMatch(matchIndex)
             root._typeaheadPinnedByArrow = true
             root.showTypeaheadPopup()
             typeaheadTimer.stop()
+            root.debugTypeahead("selectMatch:focused", {
+                direction: direction,
+                matchIndex: matchIndex,
+                matchRow: debugRowSummary(matchIndex)
+            })
             return true
         }
+        root.debugTypeahead("selectMatch:noMatch", { query: query, direction: direction, startIndex: start })
         return false
     }
 
     function activateCurrentKeyboardRowFromTypeahead() {
         const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+        root.debugTypeahead("activate:beforeClear", { activateIndex: idx, activateRow: debugRowSummary(idx) })
         root.clearTypeaheadSearch(false)
-        if (idx < 0 || idx >= pageModel.count) return false
-        if (!rowVisible(idx)) return false
+        if (idx < 0 || idx >= pageModel.count) {
+            root.debugTypeahead("activate:invalidIndex", { activateIndex: idx })
+            return false
+        }
+        if (!rowVisible(idx)) {
+            root.debugTypeahead("activate:hiddenRow", { activateIndex: idx, activateRow: debugRowSummary(idx) })
+            return false
+        }
         const page = pageModel.get(idx)
-        if (!page) return false
+        if (!page) {
+            root.debugTypeahead("activate:missingRow", { activateIndex: idx })
+            return false
+        }
         root.activateRow(page.kind || "page", page.pageId || "", page.notebookId || "", page.title || "")
         if (page.kind === "page") {
             root.pageActivatedByKeyboard(page.pageId, page.title)
         }
+        root.debugTypeahead("activate:after", { activateIndex: idx, activateRow: debugRowSummary(idx) })
         return true
     }
 
     function handleTypeahead(event) {
-        if (root._inlineMode !== "") return false
+        if (root._inlineMode !== "") {
+            root.debugTypeahead("keyIgnored:inlineMode", { key: event.key, text: event.text || "", inlineMode: root._inlineMode })
+            return false
+        }
         const mod = event.modifiers
-        if (mod & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
+        if (mod & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) {
+            root.debugTypeahead("keyIgnored:modifier", { key: event.key, text: event.text || "", modifiers: mod })
+            return false
+        }
         const text = (event.text || "")
-        if (text.length !== 1) return false
-        if (text === " " && root._typeaheadBuffer === "") return false
-        if (text !== " " && text.trim() === "") return false
+        if (text.length !== 1) {
+            root.debugTypeahead("keyIgnored:textLength", { key: event.key, text: text, textLength: text.length })
+            return false
+        }
+        if (text === " " && root._typeaheadBuffer === "") {
+            root.debugTypeahead("keyIgnored:leadingSpace", { key: event.key, text: text })
+            return false
+        }
+        if (text !== " " && text.trim() === "") {
+            root.debugTypeahead("keyIgnored:blank", { key: event.key, text: text })
+            return false
+        }
 
         const normalizedChar = normalizeTypeaheadText(text)
         const hasActiveSequence = root._typeaheadBuffer !== "" && (typeaheadTimer.running || typeaheadPopup.opened)
@@ -993,9 +1075,24 @@ Item {
         const current = currentKeyboardIndex()
         const start = cycleSingleChar ? current : (current - 1)
         const matchIndex = findTypeaheadMatch(query, start)
+        root.debugTypeahead("keyLookup", {
+            key: event.key,
+            text: text,
+            normalizedChar: normalizedChar,
+            query: query,
+            hasActiveSequence: hasActiveSequence,
+            cycleSingleChar: cycleSingleChar,
+            startIndex: start,
+            matchIndex: matchIndex,
+            matchRow: debugRowSummary(matchIndex)
+        })
 
         if (matchIndex >= 0) {
-            selectIndex(matchIndex)
+            highlightIndex(matchIndex)
+            jumpToTypeaheadMatch(matchIndex)
+            root.debugTypeahead("keyFocused", { query: query, matchIndex: matchIndex, matchRow: debugRowSummary(matchIndex) })
+        } else {
+            root.debugTypeahead("keyNoMatch", { query: query, startIndex: start })
         }
 
         root._typeaheadBuffer = query
@@ -1008,7 +1105,35 @@ Item {
             typeaheadTimer.restart()
         }
         root.showTypeaheadPopup()
+        root.debugTypeahead("keyAccepted", { query: query, matchIndex: matchIndex })
         return true
+    }
+
+    function jumpToTypeaheadMatch(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) {
+            root.debugTypeahead("jump:invalidIndex", { rowIndex: rowIndex })
+            return
+        }
+        if (!pageList || pageList.count <= 0) {
+            root.debugTypeahead("jump:noList", { rowIndex: rowIndex })
+            return
+        }
+        pageList.positionViewAtIndex(rowIndex, ListView.Contain)
+        setTypeaheadViewportY(pageList.contentY, "contain")
+        root.debugTypeahead("jump:contain", { rowIndex: rowIndex })
+    }
+
+    function setTypeaheadViewportY(y, label) {
+        if (!pageList) return
+        const targetY = clampPageListContentY(y)
+        if (Math.abs(targetY - pageList.contentY) > 0.5) {
+            pageList["contentY"] = targetY
+        }
+        root.debugTypeahead("jump:boundedViewport", {
+            label: label,
+            requestedY: y,
+            targetY: targetY
+        })
     }
 
     function estimatedVisibleRowStepCount() {
@@ -1741,14 +1866,26 @@ Item {
 
     function maxPageListContentY() {
         if (!pageList) return 0
-        return Math.max(0, pageList.contentHeight - pageList.height)
+        return minPageListContentY() + Math.max(0, pageList.contentHeight - pageList.height)
+    }
+
+    function minPageListContentY() {
+        if (!pageList) return 0
+        return pageList.originY !== undefined ? pageList.originY : 0
+    }
+
+    function clampPageListContentY(y) {
+        const minY = minPageListContentY()
+        const maxY = maxPageListContentY()
+        return Math.max(minY, Math.min(y, maxY))
     }
 
     function rememberStableViewportMetrics() {
         if (!pageList) return
+        const minY = minPageListContentY()
         const maxY = maxPageListContentY()
         if (pageList.contentHeight < pageList.height) return
-        if (pageList.contentY < -0.5) return
+        if (pageList.contentY < minY - 0.5) return
         if (pageList.contentY > maxY + 0.5) return
         if (root._lastStableContentHeight > 0
                 && pageList.contentHeight < root._lastStableContentHeight * 0.5) return
@@ -2004,7 +2141,7 @@ Item {
             })
             return
         }
-        if (root._viewportGuardActive && pageList.contentY < -0.5) {
+        if (root._viewportGuardActive && pageList.contentY < minPageListContentY() - 0.5) {
             debugLogPageTreeViewport("clamp:skipGuardedNegativeY", {
                 stableContentY: root._lastStableContentY
             })
@@ -2023,7 +2160,7 @@ Item {
             })
             return
         }
-        const targetY = Math.max(0, Math.min(pageList.contentY, maxY))
+        const targetY = clampPageListContentY(pageList.contentY)
         if (Math.abs(targetY - pageList.contentY) <= 0.5) return
         debugLogPageTreeViewport("clamp", { targetY: targetY })
         pageList["contentY"] = targetY
@@ -2042,8 +2179,7 @@ Item {
 
     function snapshotPageListViewport() {
         if (!pageList) return { valid: false }
-        const maxY = maxPageListContentY()
-        const y = Math.max(0, Math.min(pageList.contentY, maxY))
+        const y = clampPageListContentY(pageList.contentY)
         debugLogPageTreeViewport("snapshot", { snapshotY: y })
         return { valid: true, contentY: y }
     }
@@ -2086,7 +2222,7 @@ Item {
             return
         }
 
-        const targetY = Math.max(0, Math.min(desiredY, maxY))
+        const targetY = clampPageListContentY(desiredY)
         if (Math.abs(targetY - pageList.contentY) > 0.5) {
             debugLogPageTreeViewport("restore:apply", {
                 snapshotY: desiredY,
@@ -2706,7 +2842,6 @@ Item {
                 root.logSignificantContentHeightChange()
                 root.handleSuspectContentHeightCollapse()
                 root.schedulePageListViewportClamp()
-                root.uiDebugPageTree("pageList.contentHeightChanged")
             }
             onHeightChanged: {
                 root.schedulePageListViewportClamp()
@@ -2738,8 +2873,7 @@ Item {
                 onWheel: function(wheel) {
                     const dy = wheelPixels(wheel)
                     if (dy === 0) return
-                    const maxY = root.maxPageListContentY()
-                    pageList["contentY"] = Math.max(0, Math.min(pageList.contentY - dy, maxY))
+                    pageList["contentY"] = root.clampPageListContentY(pageList.contentY - dy)
                     wheel.accepted = true
                 }
             }
