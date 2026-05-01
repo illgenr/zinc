@@ -15,6 +15,7 @@ FocusScope {
         Qt.callLater(callback)
     }
     readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
+    readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
 
     // Keep undo/redo centralized (avoid per-TextEdit undo stacks).
     Shortcut { sequences: ["Ctrl+Z", "Meta+Z"]; onActivated: root.performUndo() }
@@ -233,6 +234,45 @@ FocusScope {
             if (prev !== " " && prev !== "\n" && prev !== "\t") return null
         }
         return { start: tokenStart, end: tokenEnd, cursorAfter: pos }
+    }
+
+    function debugTextPreview(text) {
+        const s = text || ""
+        const maxLen = 240
+        if (s.length <= maxLen) return s
+        return s.substring(0, maxLen) + "...<+" + (s.length - maxLen) + " chars>"
+    }
+
+    function debugBlockSummary(blocks) {
+        const out = []
+        const items = blocks || []
+        for (let i = 0; i < items.length; i++) {
+            const b = items[i] || {}
+            const content = b.content || ""
+            out.push({
+                index: i,
+                blockType: b.blockType || "",
+                contentLength: content.length,
+                contentPreview: debugTextPreview(content),
+                depth: b.depth || 0,
+                checked: !!b.checked,
+                collapsed: !!b.collapsed,
+                language: b.language || "",
+                headingLevel: b.headingLevel || 0
+            })
+        }
+        return out
+    }
+
+    function logCopyPaste(eventName, details) {
+        if (!root.debugUi) return
+        let payload = ""
+        try {
+            payload = JSON.stringify(details || {})
+        } catch (e) {
+            payload = "" + details
+        }
+        console.log("DEBUG_UI: BlockEditor copyPaste", eventName, payload)
     }
 
     function expandAtNowShortcut(blockIndex, text, cursorPos) {
@@ -529,7 +569,8 @@ FocusScope {
             if (item && item.textControl) {
                 const a = Math.min(item.textControl.selectionStart, item.textControl.selectionEnd)
                 const b = Math.max(item.textControl.selectionStart, item.textControl.selectionEnd)
-                if (a !== b) {
+                const renderedLength = (item.textControl.text || "").length
+                if (a !== b && !(a <= 0 && b >= renderedLength)) {
                     text = text.substring(a, b)
                 }
             }
@@ -547,8 +588,37 @@ FocusScope {
     }
 
     function copyCrossBlockSelectionToClipboard() {
-        if (selectionAnchorBlockIndex < 0 || selectionFocusBlockIndex < 0) return
-        Clipboard.setText(MarkdownBlocks.serialize(selectedBlocksForMarkdown()))
+        if (selectionAnchorBlockIndex < 0 || selectionFocusBlockIndex < 0) {
+            logCopyPaste("copy:skipNoSelection", {
+                selectionAnchorBlockIndex: selectionAnchorBlockIndex,
+                selectionFocusBlockIndex: selectionFocusBlockIndex
+            })
+            return
+        }
+
+        const blocks = selectedBlocksForMarkdown()
+        const markdown = MarkdownBlocks.serialize(blocks)
+        logCopyPaste("copy:selection", {
+            pageId: pageId || "",
+            blockCount: blocks.length,
+            modelCount: blockModel.count,
+            selectionAnchorBlockIndex: selectionAnchorBlockIndex,
+            selectionFocusBlockIndex: selectionFocusBlockIndex,
+            selectionStartBlockIndex: selectionStartBlockIndex,
+            selectionEndBlockIndex: selectionEndBlockIndex,
+            selectionAnchorPos: selectionAnchorPos,
+            selectionFocusPos: selectionFocusPos,
+            blocks: debugBlockSummary(blocks)
+        })
+        logCopyPaste("copy:payload", {
+            length: markdown.length,
+            lineCount: markdown.length === 0 ? 0 : markdown.split("\n").length,
+            markdown: markdown
+        })
+        Clipboard.setText(markdown)
+        logCopyPaste("copy:clipboardWritten", {
+            length: markdown.length
+        })
     }
 
     function deleteCrossBlockSelection() {
@@ -628,13 +698,33 @@ FocusScope {
 
     function pasteBlocksFromClipboard(atIndex) {
         const markdown = Clipboard.text()
+        logCopyPaste("paste:clipboardRead", {
+            atIndex: atIndex,
+            currentBlockIndex: currentBlockIndex,
+            length: markdown.length,
+            lineCount: markdown.length === 0 ? 0 : markdown.split("\n").length,
+            isZincBlocksPayload: MarkdownBlocks.isZincBlocksPayload(markdown),
+            preview: debugTextPreview(markdown),
+            markdown: markdown
+        })
         if (!MarkdownBlocks.isZincBlocksPayload(markdown)) {
+            logCopyPaste("paste:skipNotZincPayload", {
+                length: markdown.length,
+                preview: debugTextPreview(markdown)
+            })
             return false
         }
         const parsed = MarkdownBlocks.parse(markdown)
         if (!parsed || parsed.length === 0) {
+            logCopyPaste("paste:skipEmptyParsed", {
+                length: markdown.length
+            })
             return false
         }
+        logCopyPaste("paste:parsed", {
+            parsedCount: parsed.length,
+            blocks: debugBlockSummary(parsed)
+        })
 
         root.finalizeTypingMacro()
         const before = currentFocusSnapshot()
@@ -659,9 +749,23 @@ FocusScope {
         const target = (atIndex >= 0 && atIndex < blockModel.count) ? atIndex : currentBlockIndex
         let insertAt = Math.max(0, target + 1)
         let lastInsertedIndex = -1
+        logCopyPaste("paste:insertPlan", {
+            requestedAtIndex: atIndex,
+            target: target,
+            initialInsertAt: insertAt,
+            beforeFocusIndex: before.index,
+            beforeFocusPos: before.pos,
+            modelCountBefore: blockModel.count,
+            blocks: debugBlockSummary(blocks)
+        })
         if (target >= 0 && target < blockModel.count) {
             const current = blockModel.get(target)
             if (current.blockType === "paragraph" && (current.content || "") === "") {
+                logCopyPaste("paste:replaceEmptyParagraph", {
+                    target: target,
+                    currentBlockType: current.blockType,
+                    currentContentLength: (current.content || "").length
+                })
                 blockModel.remove(target)
                 blockModel.insert(target, blocks[0])
                 insertAt = target + 1
@@ -692,9 +796,20 @@ FocusScope {
         focusTimer.targetCursorPos = -1
         focusTimer.attemptsRemaining = 10
         focusTimer.start()
+        logCopyPaste("paste:complete", {
+            modelCountAfter: blockModel.count,
+            lastInsertedIndex: lastInsertedIndex,
+            focusTargetIndex: focusTimer.targetIndex,
+            undoIndex: undoIndex
+        })
         return true
         } finally {
-            if (!ended) blockModel.endUndoMacro()
+            if (!ended) {
+                logCopyPaste("paste:abort", {
+                    modelCount: blockModel.count
+                })
+                blockModel.endUndoMacro()
+            }
         }
     }
 

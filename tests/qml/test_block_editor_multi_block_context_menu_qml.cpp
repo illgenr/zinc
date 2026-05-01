@@ -84,6 +84,37 @@ std::unique_ptr<QObject> createHost(QQmlEngine& engine) {
     return std::unique_ptr<QObject>(component.create());
 }
 
+std::unique_ptr<QObject> createInlineMarkdownHost(QQmlEngine& engine) {
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 900\n"
+        "    height: 700\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({ blockId: \"a\", blockType: \"heading\", content: \"Review **mission and vision statements**\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 1 })\n"
+        "        editor.blocksModel.append({ blockId: \"b\", blockType: \"heading\", content: \"**Financial report**\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 1 })\n"
+        "        editor.blocksModel.append({ blockId: \"c\", blockType: \"paragraph\", content: \"After\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorInlineMarkdownHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    return std::unique_ptr<QObject>(component.create());
+}
+
 } // namespace
 
 TEST_CASE("QML: BlockEditor defines multi-block context menu actions", "[qml][blockeditor][contextmenu]") {
@@ -96,6 +127,50 @@ TEST_CASE("QML: BlockEditor defines multi-block context menu actions", "[qml][bl
     REQUIRE(qml.contains(QStringLiteral("text: \"Delete\"")));
     REQUIRE(qml.contains(QStringLiteral("function cutCrossBlockSelectionToClipboard()")));
     REQUIRE(qml.contains(QStringLiteral("function deleteCrossBlockSelection()")));
+}
+
+TEST_CASE("QML: BlockEditor copy/paste debug logs are gated by debug-ui", "[qml][blockeditor][clipboard]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
+    REQUIRE(!qml.isEmpty());
+
+    REQUIRE(qml.contains(QStringLiteral("readonly property bool debugUi: Qt.application.arguments.indexOf(\"--debug-ui\") !== -1")));
+    REQUIRE(qml.contains(QStringLiteral("function logCopyPaste(eventName, details)")));
+    REQUIRE(qml.contains(QStringLiteral("if (!root.debugUi) return")));
+    REQUIRE(qml.contains(QStringLiteral("DEBUG_UI: BlockEditor copyPaste")));
+    REQUIRE(qml.contains(QStringLiteral("copy:payload")));
+    REQUIRE(qml.contains(QStringLiteral("paste:clipboardRead")));
+    REQUIRE(qml.contains(QStringLiteral("paste:parsed")));
+    REQUIRE(qml.contains(QStringLiteral("paste:complete")));
+}
+
+TEST_CASE("QML: BlockEditor copies full inline markdown for reversed block range selection", "[qml][blockeditor][clipboard]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createInlineMarkdownHost(engine);
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    editor->setProperty("selectionAnchorBlockIndex", 2);
+    editor->setProperty("selectionFocusBlockIndex", 0);
+    editor->setProperty("selectionAnchorPos", 0);
+    editor->setProperty("selectionFocusPos", 1000000000);
+    const bool applyInvoked = QMetaObject::invokeMethod(editor, "applyCrossBlockSelection");
+    REQUIRE(applyInvoked);
+
+    const bool copyInvoked = QMetaObject::invokeMethod(editor, "copyCrossBlockSelectionToClipboard");
+    REQUIRE(copyInvoked);
+
+    const auto clipboardText = QGuiApplication::clipboard()->text();
+    REQUIRE(clipboardText.contains(QStringLiteral("# Review **mission and vision statements**")));
+    REQUIRE(clipboardText.contains(QStringLiteral("# **Financial report**")));
+    REQUIRE_FALSE(clipboardText.contains(QStringLiteral("# **Financial repo\n")));
 }
 
 TEST_CASE("QML: BlockEditor cut/delete remove selected block range", "[qml][blockeditor][contextmenu]") {
