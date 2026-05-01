@@ -134,6 +134,7 @@ FocusScope {
     property string pageId: ""
     property int topLeftReservedWidth: 0
     property int topRightReservedWidth: 0
+    readonly property int topOverlayReservedHeight: formatBarWrap.height
     property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || Qt.platform.os === "ios"
     property double lastLocalEditMs: 0
     property bool pendingRemoteRefresh: false

@@ -986,7 +986,15 @@ ApplicationWindow {
             color: ThemeManager.background
 
             Item {
+                id: editorContent
                 anchors.fill: parent
+
+                readonly property int editorHeaderActionsFirstRowWidth: editorHeaderActions.implicitWidth
+                    + ThemeManager.spacingSmall * 2
+                    + ThemeManager.spacingMedium
+                readonly property bool editorHeaderActionsUnderFormatBar: root.editorMode === 0
+                    && editorHeaderActionsFirstRowWidth > 0
+                    && width < editorHeaderActionsFirstRowWidth + 400 + ThemeManager.spacingMedium
 
                 StackLayout {
                     id: editorStack
@@ -998,7 +1006,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         topLeftReservedWidth: ThemeManager.spacingMedium
-                        topRightReservedWidth: editorHeaderActions.width + ThemeManager.spacingSmall * 3
+                        topRightReservedWidth: editorContent.editorHeaderActionsUnderFormatBar
+                            ? ThemeManager.spacingMedium
+                            : editorHeaderActions.width + ThemeManager.spacingSmall * 3
                         enabled: root.databaseActive
                         pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
                         pageIcon: root.currentPageIcon()
@@ -1179,6 +1189,9 @@ ApplicationWindow {
                     anchors.top: parent.top
                     anchors.right: parent.right
                     anchors.margins: ThemeManager.spacingSmall
+                    anchors.topMargin: editorContent.editorHeaderActionsUnderFormatBar
+                        ? Math.max(ThemeManager.spacingSmall, blockEditor.topOverlayReservedHeight)
+                        : ThemeManager.spacingSmall
                     spacing: ThemeManager.spacingSmall
 
                     ToolButton {

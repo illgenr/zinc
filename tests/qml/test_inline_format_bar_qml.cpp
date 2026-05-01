@@ -64,6 +64,7 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(blockEditor.contains(QStringLiteral("if (AndroidUtils.isAndroid() || Qt.platform.os === \"ios\")")));
     REQUIRE(blockEditor.contains(QStringLiteral("property int topLeftReservedWidth: 0")));
     REQUIRE(blockEditor.contains(QStringLiteral("property int topRightReservedWidth: 0")));
+    REQUIRE(blockEditor.contains(QStringLiteral("readonly property int topOverlayReservedHeight: formatBarWrap.height")));
     REQUIRE(blockEditor.contains(QStringLiteral("readonly property int desktopLeftInset")));
     REQUIRE(blockEditor.contains(QStringLiteral("readonly property int desktopRightInset")));
     REQUIRE(blockEditor.contains(QStringLiteral("readonly property int desktopAvailableWidth")));
@@ -81,7 +82,11 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!mainQml.isEmpty());
     REQUIRE(mainQml.contains(QStringLiteral("topLeftReservedWidth: ThemeManager.spacingMedium")));
-    REQUIRE(mainQml.contains(QStringLiteral("topRightReservedWidth: editorHeaderActions.width + ThemeManager.spacingSmall * 3")));
+    REQUIRE(mainQml.contains(QStringLiteral("readonly property int editorHeaderActionsFirstRowWidth")));
+    REQUIRE(mainQml.contains(QStringLiteral("readonly property bool editorHeaderActionsUnderFormatBar")));
+    REQUIRE(mainQml.contains(QStringLiteral("topRightReservedWidth: editorContent.editorHeaderActionsUnderFormatBar")));
+    REQUIRE(mainQml.contains(QStringLiteral("anchors.topMargin: editorContent.editorHeaderActionsUnderFormatBar")));
+    REQUIRE(mainQml.contains(QStringLiteral("blockEditor.topOverlayReservedHeight")));
     REQUIRE(mainQml.contains(QStringLiteral("id: viewHistoryBackButton")));
     REQUIRE(mainQml.contains(QStringLiteral("id: viewHistoryForwardButton")));
     REQUIRE(mainQml.contains(QStringLiteral("id: editorModeToggleButton")));
