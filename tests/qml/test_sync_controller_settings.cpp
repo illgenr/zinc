@@ -7,6 +7,7 @@
 #include <QSettings>
 #include <functional>
 
+#include "network/loopback_sync_transport.hpp"
 #include "ui/controllers/SyncController.hpp"
 
 namespace {
@@ -92,6 +93,21 @@ TEST_CASE("SyncController: configureTransient does not persist workspace or devi
             QStringLiteral("Saved Workspace"));
     REQUIRE(settings.value(QStringLiteral("sync/device_name")).toString() ==
             QStringLiteral("Saved Device"));
+}
+
+TEST_CASE("SyncController: started sync can shut down during destruction", "[qml][sync]") {
+    zinc::network::LoopbackSyncTransport transport;
+    {
+        zinc::ui::SyncController controller;
+        auto* manager = controller.findChild<zinc::network::SyncManager*>();
+        REQUIRE(manager != nullptr);
+        manager->attachLoopbackTransport(&transport);
+
+        REQUIRE(controller.configureTransientEphemeral(QStringLiteral("Shutdown Workspace"),
+                                                       QStringLiteral("Shutdown Device")));
+        REQUIRE(controller.startSync());
+        REQUIRE(controller.isSyncing());
+    }
 }
 
 TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][sync]") {

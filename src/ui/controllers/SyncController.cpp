@@ -524,7 +524,12 @@ SyncController::SyncController(QObject* parent)
 }
 
 SyncController::~SyncController() {
+    if (sync_manager_) {
+        QObject::disconnect(sync_manager_.get(), nullptr, this, nullptr);
+        sync_manager_->stop();
+    }
     snapshot_parse_pool_.waitForDone();
+    sync_manager_.reset();
 }
 
 void SyncController::handleIncomingPageSnapshot(const QByteArray& payload, const QJsonObject& parsed) {
