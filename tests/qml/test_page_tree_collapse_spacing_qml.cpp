@@ -63,6 +63,11 @@ QQuickItem* requireItem(QObject* root, const QString& objectName) {
     return item;
 }
 
+QPoint centerPointInWindow(QQuickItem* item) {
+    const auto center = item->mapToScene(QPointF(item->width() * 0.5, item->height() * 0.5));
+    return QPoint(static_cast<int>(std::lround(center.x())), static_cast<int>(std::lround(center.y())));
+}
+
 qreal maxContentY(QObject* pageList) {
     const qreal contentHeight = pageList->property("contentHeight").toReal();
     const qreal height = pageList->property("height").toReal();
@@ -677,6 +682,76 @@ TEST_CASE("QML: PageTree delete clamps viewport when content shrinks", "[qml][pa
     CAPTURE(startY, finalY, finalMax, finalGap);
     REQUIRE(finalY <= finalMax + 0.5);
     REQUIRE(finalGap >= 40.0);
+}
+
+TEST_CASE("QML: PageTree row actions do not reserve title width until hover", "[qml][pagetree][layout][actions]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 360\n"
+        "    height: 360\n"
+        "    visible: true\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        titleDisplayMode: \"wrap\"\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeActionWidthHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    QQuickItem* row = nullptr;
+    REQUIRE(waitUntil([&]() {
+        QMetaObject::invokeMethod(pageList, "positionViewAtBeginning");
+        QMetaObject::invokeMethod(pageList, "forceLayout");
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, 0))
+            && row;
+    }));
+
+    auto* actionButtons = requireItem(row, QStringLiteral("pageTreeActionButtons_0"));
+    QTest::mouseMove(window, QPoint(350, 350), 1);
+    REQUIRE(waitUntil([&]() { return !row->property("rowHovered").toBool(); }));
+    REQUIRE(!actionButtons->property("actionsShown").toBool());
+    REQUIRE(!actionButtons->property("visible").toBool());
+
+    QTest::mouseMove(window, centerPointInWindow(row), 1);
+
+    REQUIRE(waitUntil([&]() {
+        return row->property("rowHovered").toBool()
+            && actionButtons->property("actionsShown").toBool()
+            && actionButtons->property("visible").toBool()
+            && actionButtons->width() >= 20.0;
+    }));
 }
 
 TEST_CASE("QML: PageTree expandable rows always show expand glyph left of node icon", "[qml][pagetree][layout][expand]") {

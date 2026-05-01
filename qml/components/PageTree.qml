@@ -3286,10 +3286,11 @@ Item {
                 
 	                // Only reserve width while actions are visible so titles can use full row width otherwise.
 	                RowLayout {
+                        objectName: "pageTreeActionButtons_" + index
 	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed
 	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder ? 1 : 2
 	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
-	                    readonly property bool reserveActionsWidth: root.titleDisplayMode !== "truncate" || actionsShown
+	                    readonly property bool reserveActionsWidth: actionsShown
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.fillHeight: true
 	                    Layout.minimumWidth: 0
