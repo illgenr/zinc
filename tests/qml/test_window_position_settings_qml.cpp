@@ -84,3 +84,28 @@ TEST_CASE("QML: Main window persistence is gated by general remember-window-posi
     REQUIRE(mainContents.contains(QStringLiteral("setValue(\"width\"")));
     REQUIRE(mainContents.contains(QStringLiteral("setValue(\"height\"")));
 }
+
+TEST_CASE("QML: Main persists page tree width only when closing", "[qml][settings][pagetree]") {
+    const auto mainContents = readAllText({
+        QStringLiteral(":/qt/qml/zinc/qml/Main.qml"),
+        QDir::cleanPath(QDir::currentPath() + QStringLiteral("/../qml/Main.qml"))
+    });
+    REQUIRE(!mainContents.isEmpty());
+
+    REQUIRE(mainContents.contains(QStringLiteral("id: uiLayoutSettings")));
+    REQUIRE(mainContents.contains(QStringLiteral("category: \"UILayout\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("property bool uiLayoutPersistenceEnabled")));
+    REQUIRE(mainContents.contains(QStringLiteral("if (!root.uiLayoutPersistenceEnabled) return")));
+    REQUIRE(mainContents.contains(QStringLiteral("uiLayoutSettings.value(\"pageTreeWidth\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("SplitView.preferredWidth: sidebarCollapsed ? ThemeManager.sidebarCollapsedWidth : root.pageTreeSidebarWidth")));
+    REQUIRE(mainContents.contains(QStringLiteral("onWidthChanged: root.capturePageTreeSidebarWidth()")));
+    REQUIRE(mainContents.contains(QStringLiteral("uiLayoutSettings.setValue(\"pageTreeWidth\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("root.persistPageTreeSidebarWidth()")));
+
+    const qsizetype captureIndex = mainContents.indexOf(QStringLiteral("function capturePageTreeSidebarWidth()"));
+    const qsizetype persistIndex = mainContents.indexOf(QStringLiteral("function persistPageTreeSidebarWidth()"));
+    REQUIRE(captureIndex >= 0);
+    REQUIRE(persistIndex > captureIndex);
+    REQUIRE(!mainContents.mid(captureIndex, persistIndex - captureIndex)
+                 .contains(QStringLiteral("uiLayoutSettings.setValue(\"pageTreeWidth\"")));
+}

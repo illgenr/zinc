@@ -134,10 +134,42 @@ ApplicationWindow {
     property bool windowGeometryPersistenceStarted: false
     property bool windowGeometryRestoreInProgress: false
     readonly property int windowGeometryPersistDebounceMs: 120
+    readonly property bool uiLayoutPersistenceEnabled: Qt.application.name !== "zinc_qml_tests"
+    property int pageTreeSidebarWidth: ThemeManager.sidebarWidth
 
     Settings {
         id: windowPositionSettings
         category: "WindowGeometry"
+    }
+
+    Settings {
+        id: uiLayoutSettings
+        category: "UILayout"
+    }
+
+    function normalizedPageTreeSidebarWidth(value) {
+        const numeric = Number(value)
+        if (!isFinite(numeric)) return ThemeManager.sidebarWidth
+        return Math.max(ThemeManager.sidebarCollapsedWidth, Math.min(400, Math.round(numeric)))
+    }
+
+    function restorePageTreeSidebarWidth() {
+        if (!root.uiLayoutPersistenceEnabled) return
+        if (root.isMobilePlatform) return
+        root.pageTreeSidebarWidth = root.normalizedPageTreeSidebarWidth(
+                    uiLayoutSettings.value("pageTreeWidth", ThemeManager.sidebarWidth))
+    }
+
+    function capturePageTreeSidebarWidth() {
+        if (root.isMobile || root.sidebarCollapsed || !sidebar) return
+        root.pageTreeSidebarWidth = root.normalizedPageTreeSidebarWidth(sidebar.width)
+    }
+
+    function persistPageTreeSidebarWidth() {
+        if (!root.uiLayoutPersistenceEnabled) return
+        if (root.isMobilePlatform) return
+        root.capturePageTreeSidebarWidth()
+        uiLayoutSettings.setValue("pageTreeWidth", root.pageTreeSidebarWidth)
     }
 
     function canPersistWindowGeometry() {
@@ -770,11 +802,13 @@ ApplicationWindow {
         Rectangle {
             id: sidebar
             
-            SplitView.preferredWidth: sidebarCollapsed ? ThemeManager.sidebarCollapsedWidth : ThemeManager.sidebarWidth
+            SplitView.preferredWidth: sidebarCollapsed ? ThemeManager.sidebarCollapsedWidth : root.pageTreeSidebarWidth
             SplitView.minimumWidth: ThemeManager.sidebarCollapsedWidth
             SplitView.maximumWidth: 400
             
             color: ThemeManager.surface
+
+            onWidthChanged: root.capturePageTreeSidebarWidth()
             
             ColumnLayout {
                 anchors.fill: parent
@@ -1808,6 +1842,7 @@ ApplicationWindow {
         }
         root.logWindowGeometryStartupState()
         root.restoreWindowGeometry()
+        root.restorePageTreeSidebarWidth()
         if (DataStore) {
             DataStore.initialize()
         }
@@ -2668,7 +2703,9 @@ ApplicationWindow {
             return
         }
         if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: closing -> flush settings")
+        root.persistPageTreeSidebarWidth()
         root.persistWindowGeometry()
+        uiLayoutSettings.sync()
         windowPositionSettings.sync()
     }
 }
