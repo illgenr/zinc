@@ -123,6 +123,21 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: "Page tree left click"
+
+            SettingsComboBox {
+                id: pageTreeLeftClickFocusCombo
+                width: parent.width
+                model: ["Focus editor", "Focus page tree"]
+                currentIndex: GeneralPreferences.pageTreeLeftClickFocusBehavior === "tree" ? 1 : 0
+
+                onActivated: {
+                    GeneralPreferences.pageTreeLeftClickFocusBehavior = currentIndex === 1 ? "tree" : "editor"
+                }
+            }
+        }
+
+        SettingsRow {
             label: "Page search timeout"
 
             SpinBox {

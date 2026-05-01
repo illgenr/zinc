@@ -37,6 +37,7 @@ Item {
     property string expansionStateScope: ""
     property string templatesNotebookName: "Templates"
     property string titleDisplayMode: GeneralPreferences.pageTreeTitleDisplayMode
+    property string leftClickFocusBehavior: GeneralPreferences.pageTreeLeftClickFocusBehavior
     readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
     readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
         || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
@@ -1177,6 +1178,17 @@ Item {
         syncCurrentIndexToSelection()
         pageList.focus = true
         pageList.forceActiveFocus()
+    }
+
+    function applyLeftClickFocusBehavior(kind) {
+        if (root.leftClickFocusBehavior === "tree") {
+            pageList.focus = true
+            pageList.forceActiveFocus()
+            return
+        }
+        if ((kind || "page") === "page") {
+            root.editorFocusRequested()
+        }
     }
 
     function syncCurrentIndexToSelection() {
@@ -3130,6 +3142,7 @@ Item {
                                 }
                                 root.setSingleSelectionAtIndex(index)
                                 root.handleRowTap(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
+                                root.applyLeftClickFocusBehavior(model.kind || "page")
                                 mouse.accepted = true
                             }
                         }

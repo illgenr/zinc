@@ -18,6 +18,8 @@ Item {
     property int pageTreeTypeaheadTimeoutMs: 700
     // "wrap" (default) or "truncate"
     property string pageTreeTitleDisplayMode: "wrap"
+    // "editor" (default) or "tree"
+    property string pageTreeLeftClickFocusBehavior: "editor"
     // If disabled, the application does not write diagnostic log messages.
     property bool loggingEnabled: true
     // Maximum retained log size in megabytes.
@@ -39,6 +41,7 @@ Item {
             property bool pageTreeTypeaheadCaseSensitive: false
             property int pageTreeTypeaheadTimeoutMs: 700
             property string pageTreeTitleDisplayMode: "wrap"
+            property string pageTreeLeftClickFocusBehavior: "editor"
             property bool loggingEnabled: true
             property int logSizeMb: 5
             property int viewHistoryDepth: 50
@@ -51,6 +54,7 @@ Item {
                 root.pageTreeTypeaheadCaseSensitive = item.pageTreeTypeaheadCaseSensitive
                 root.pageTreeTypeaheadTimeoutMs = Math.max(100, item.pageTreeTypeaheadTimeoutMs || 700)
                 root.pageTreeTitleDisplayMode = item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
+                root.pageTreeLeftClickFocusBehavior = item.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
                 root.loggingEnabled = item.loggingEnabled
                 root.logSizeMb = item.logSizeMb
                 root.viewHistoryDepth = Math.max(1, item.viewHistoryDepth || 50)
@@ -91,6 +95,13 @@ Item {
             const normalized = settingsLoader.item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
             if (root.pageTreeTitleDisplayMode !== normalized) {
                 root.pageTreeTitleDisplayMode = normalized
+            }
+        }
+
+        function onPageTreeLeftClickFocusBehaviorChanged() {
+            const normalized = settingsLoader.item.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
+            if (root.pageTreeLeftClickFocusBehavior !== normalized) {
+                root.pageTreeLeftClickFocusBehavior = normalized
             }
         }
 
@@ -149,6 +160,14 @@ Item {
             const normalized = root.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
             if (settingsLoader.item.pageTreeTitleDisplayMode !== normalized) {
                 settingsLoader.item.pageTreeTitleDisplayMode = normalized
+            }
+        }
+
+        function onPageTreeLeftClickFocusBehaviorChanged() {
+            if (!settingsLoader.item) return
+            const normalized = root.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
+            if (settingsLoader.item.pageTreeLeftClickFocusBehavior !== normalized) {
+                settingsLoader.item.pageTreeLeftClickFocusBehavior = normalized
             }
         }
 

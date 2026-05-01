@@ -44,8 +44,14 @@ TEST_CASE("QML: SettingsDialog exposes todo behavior settings", "[qml][settings]
 
 TEST_CASE("QML: SettingsDialog exposes jump-to-new-page setting", "[qml][settings][general]") {
     const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
+    const auto preferencesContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/GeneralPreferences.qml"));
     REQUIRE(!contents.isEmpty());
+    REQUIRE(!preferencesContents.isEmpty());
 
     REQUIRE(contents.contains(QStringLiteral("Jump to new page on creation")));
     REQUIRE(contents.contains(QStringLiteral("jumpToNewPageOnCreate")));
+    REQUIRE(contents.contains(QStringLiteral("Page tree left click")));
+    REQUIRE(contents.contains(QStringLiteral("Focus editor")));
+    REQUIRE(contents.contains(QStringLiteral("Focus page tree")));
+    REQUIRE(preferencesContents.contains(QStringLiteral("property string pageTreeLeftClickFocusBehavior: \"editor\"")));
 }

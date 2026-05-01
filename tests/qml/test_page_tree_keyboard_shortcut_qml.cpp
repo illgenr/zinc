@@ -3,7 +3,9 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QQuickItem>
 #include <QQuickWindow>
+#include <QPoint>
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
@@ -47,6 +49,8 @@ QQuickWindow* requireWindow(QObject* root) {
 QObject* findOrNull(QObject* root, const char* objectName);
 int requirePageIndex(QObject* pageTree, const QString& pageId);
 void requireCurrentItemVisible(QObject* pageList);
+QQuickItem* requireListItemAt(QObject* pageList, int index);
+QPoint centerPointInWindow(QQuickItem* item);
 
 template <typename Predicate>
 bool waitUntil(Predicate&& predicate, int timeoutMs = 1500) {
@@ -231,6 +235,124 @@ TEST_CASE("QML: Tab from focused PageTree requests editor focus", "[qml][pagetre
     REQUIRE(waitUntil([&]() { return root->property("editorFocusSeen").toBool(); }));
 }
 
+TEST_CASE("QML: PageTree left click defaults to editor focus request", "[qml][pagetree][focus]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    property bool editorFocusSeen: false\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            selectPage(\"default-getting-started\")\n"
+        "        }\n"
+        "        onEditorFocusRequested: editorFocusSeen = true\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeLeftClickEditorFocusHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(50);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
+
+    const int personalIndex = requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId));
+    auto* personalRow = requireListItemAt(pageList, personalIndex);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerPointInWindow(personalRow));
+
+    REQUIRE(waitUntil([&]() { return root->property("editorFocusSeen").toBool(); }));
+    REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultPersonalId));
+}
+
+TEST_CASE("QML: PageTree left click can keep focus for keyboard navigation", "[qml][pagetree][focus]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    property bool editorFocusSeen: false\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        leftClickFocusBehavior: \"tree\"\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            selectPage(\"default-getting-started\")\n"
+        "        }\n"
+        "        onEditorFocusRequested: editorFocusSeen = true\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeLeftClickTreeFocusHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(50);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
+
+    const int personalIndex = requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId));
+    auto* personalRow = requireListItemAt(pageList, personalIndex);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerPointInWindow(personalRow));
+
+    REQUIRE(!root->property("editorFocusSeen").toBool());
+    REQUIRE(waitUntil([&]() { return pageList->property("activeFocus").toBool(); }));
+
+    QTest::keyClick(window, Qt::Key_PageDown);
+    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() != personalIndex; }));
+}
+
 TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml][pagetree][shortcuts]") {
     registerTypesOnce();
 
@@ -392,6 +514,23 @@ void requireCurrentItemVisible(QObject* pageList) {
     const auto viewportBottom = viewportTop + pageList->property("height").toDouble();
     REQUIRE(itemTop >= viewportTop - 0.5);
     REQUIRE(itemBottom <= viewportBottom + 0.5);
+}
+
+QQuickItem* requireListItemAt(QObject* pageList, int index) {
+    REQUIRE(pageList);
+    QQuickItem* item = nullptr;
+    REQUIRE(waitUntil([&]() {
+        item = nullptr;
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, index))
+            && item;
+    }));
+    return item;
+}
+
+QPoint centerPointInWindow(QQuickItem* item) {
+    REQUIRE(item);
+    const auto center = item->mapToScene(QPointF(item->width() * 0.5, item->height() * 0.5));
+    return QPoint(qRound(center.x()), qRound(center.y()));
 }
 
 double pageListMinContentY(QObject* pageList) {
