@@ -102,6 +102,8 @@ public:
     // - mode=1: plaintext markdown editor
     Q_INVOKABLE int editorMode() const;
     Q_INVOKABLE void setEditorMode(int mode);
+    Q_INVOKABLE bool editorFullWidth() const;
+    Q_INVOKABLE void setEditorFullWidth(bool enabled);
 
     // Cursor position to restore when opening the last viewed page.
     // Stored in settings so app startup can restore it.

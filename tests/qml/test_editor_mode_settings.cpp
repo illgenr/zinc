@@ -7,6 +7,7 @@
 namespace {
 
 constexpr auto kKeyEditorMode = "ui/editor_mode";
+constexpr auto kKeyEditorFullWidth = "ui/editor_full_width";
 
 } // namespace
 
@@ -32,3 +33,18 @@ TEST_CASE("Editor mode setting: persists and normalizes", "[qml][settings]") {
     REQUIRE(store.editorMode() == 0);
 }
 
+TEST_CASE("Editor full-width setting: defaults off and persists", "[qml][settings]") {
+    QSettings settings;
+    settings.remove(QString::fromLatin1(kKeyEditorFullWidth));
+
+    zinc::ui::DataStore store;
+    REQUIRE_FALSE(store.editorFullWidth());
+
+    store.setEditorFullWidth(true);
+    REQUIRE(settings.value(QString::fromLatin1(kKeyEditorFullWidth)).toBool());
+    REQUIRE(store.editorFullWidth());
+
+    store.setEditorFullWidth(false);
+    REQUIRE_FALSE(settings.value(QString::fromLatin1(kKeyEditorFullWidth)).toBool());
+    REQUIRE_FALSE(store.editorFullWidth());
+}

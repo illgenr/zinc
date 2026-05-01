@@ -67,6 +67,7 @@ constexpr const char* kSettingsStartupMode = "ui/startup_mode";
 constexpr const char* kSettingsStartupFixedPageId = "ui/startup_fixed_page_id";
 constexpr const char* kSettingsLastViewedPageId = "ui/last_viewed_page_id";
 constexpr const char* kSettingsEditorMode = "ui/editor_mode";
+constexpr const char* kSettingsEditorFullWidth = "ui/editor_full_width";
 constexpr const char* kSettingsLastViewedCursorPageId = "ui/last_viewed_cursor_page_id";
 constexpr const char* kSettingsLastViewedCursorBlockIndex = "ui/last_viewed_cursor_block_index";
 constexpr const char* kSettingsLastViewedCursorPos = "ui/last_viewed_cursor_pos";
@@ -1004,6 +1005,11 @@ int startup_page_mode() {
 int editor_mode() {
     QSettings settings;
     return normalize_editor_mode(settings.value(QString::fromLatin1(kSettingsEditorMode), 0).toInt());
+}
+
+bool editor_full_width() {
+    QSettings settings;
+    return settings.value(QString::fromLatin1(kSettingsEditorFullWidth), false).toBool();
 }
 
 QString startup_fixed_page_id() {
@@ -4239,6 +4245,15 @@ int DataStore::editorMode() const {
 void DataStore::setEditorMode(int mode) {
     QSettings settings;
     settings.setValue(QString::fromLatin1(kSettingsEditorMode), normalize_editor_mode(mode));
+}
+
+bool DataStore::editorFullWidth() const {
+    return editor_full_width();
+}
+
+void DataStore::setEditorFullWidth(bool enabled) {
+    QSettings settings;
+    settings.setValue(QString::fromLatin1(kSettingsEditorFullWidth), enabled);
 }
 
 QVariantMap DataStore::lastViewedCursor() const {

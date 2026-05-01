@@ -41,6 +41,7 @@ ApplicationWindow {
         || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
     property var pendingCursorPersist: null
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
+    property bool editorFullWidth: false
     property var viewBackHistory: []
     property var viewForwardHistory: []
     readonly property bool pairingFlowActive: pairingDialog && pairingDialog.visible
@@ -617,6 +618,8 @@ ApplicationWindow {
                     }
                     
                     ToolButton {
+                        id: mobileEditorMenuButton
+                        objectName: "mobileEditorMenuButton"
                         contentItem: Text {
                             text: "⋯"
                             color: ThemeManager.text
@@ -627,6 +630,20 @@ ApplicationWindow {
                         background: Rectangle {
                             radius: ThemeManager.radiusSmall
                             color: parent.pressed ? ThemeManager.surfaceActive : "transparent"
+                        }
+                        onClicked: mobileEditorOptionsMenu.popup()
+
+                        Menu {
+                            id: mobileEditorOptionsMenu
+                            objectName: "mobileEditorOptionsMenu"
+
+                            MenuItem {
+                                objectName: "mobileEditorFullWidthMenuItem"
+                                text: "Full-width view"
+                                checkable: true
+                                checked: root.editorFullWidth
+                                onTriggered: root.persistEditorFullWidth(!root.editorFullWidth)
+                            }
                         }
                     }
                 }
@@ -646,6 +663,7 @@ ApplicationWindow {
                 remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
                 remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
                 remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                fullWidth: root.editorFullWidth
                 
                 Component.onCompleted: {
                     if (root.currentPage) {
@@ -1020,6 +1038,7 @@ ApplicationWindow {
                         remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
                         remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
                         remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                        fullWidth: root.editorFullWidth
 
                         onTitleEdited: function(newTitle) {
                             if (currentPage) {
@@ -1135,6 +1154,7 @@ ApplicationWindow {
                         availablePages: pageTree.getAllPages()
                         showRemoteCursor: root.bothAutoSyncEnabled
                         remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                        fullWidth: root.editorFullWidth
 
                         onTitleEdited: function(newTitle) {
                             if (currentPage) {
@@ -1254,6 +1274,42 @@ ApplicationWindow {
                                                     : "transparent"
                         }
                         onClicked: root.switchEditorMode()
+                    }
+
+                    ToolButton {
+                        id: desktopEditorMenuButton
+                        objectName: "desktopEditorMenuButton"
+                        text: "⋯"
+                        enabled: root.databaseActive && root.currentPage !== null
+                        contentItem: Text {
+                            text: parent.text
+                            color: ThemeManager.text
+                            font.pixelSize: 20
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive
+                                   : parent.hovered ? ThemeManager.surfaceHover
+                                                    : "transparent"
+                        }
+                        onClicked: desktopEditorOptionsMenu.popup()
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Editor options"
+
+                        Menu {
+                            id: desktopEditorOptionsMenu
+                            objectName: "desktopEditorOptionsMenu"
+
+                            MenuItem {
+                                objectName: "desktopEditorFullWidthMenuItem"
+                                text: "Full-width view"
+                                checkable: true
+                                checked: root.editorFullWidth
+                                onTriggered: root.persistEditorFullWidth(!root.editorFullWidth)
+                            }
+                        }
                     }
                 }
             }
@@ -1862,6 +1918,9 @@ ApplicationWindow {
         if (DataStore && DataStore.editorMode) {
             root.editorMode = DataStore.editorMode()
         }
+        if (DataStore && DataStore.editorFullWidth) {
+            root.editorFullWidth = DataStore.editorFullWidth()
+        }
         if (!syncDisabled) {
             tryStartSync()
         }
@@ -1934,6 +1993,13 @@ ApplicationWindow {
         root.editorMode = mode === 1 ? 1 : 0
         if (DataStore && DataStore.setEditorMode) {
             DataStore.setEditorMode(root.editorMode)
+        }
+    }
+
+    function persistEditorFullWidth(enabled) {
+        root.editorFullWidth = !!enabled
+        if (DataStore && DataStore.setEditorFullWidth) {
+            DataStore.setEditorFullWidth(root.editorFullWidth)
         }
     }
 

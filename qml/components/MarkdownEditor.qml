@@ -17,6 +17,8 @@ Item {
     property string pageTitle: ""
     property string pageIcon: "📄"
     property string pageId: ""
+    property bool fullWidth: false
+    readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
     property var availablePages: []
     property bool showRemoteCursor: false
     property var remoteCursors: []
@@ -281,7 +283,9 @@ Item {
 
         ColumnLayout {
             id: contentColumn
-            width: Math.min(ThemeManager.editorMaxWidth, parent.width - ThemeManager.spacingXXLarge * 2)
+            width: root.fullWidth
+                ? Math.max(0, parent.width - root.fullWidthHorizontalGutter * 2)
+                : Math.min(ThemeManager.editorMaxWidth, parent.width - ThemeManager.spacingXXLarge * 2)
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: ThemeManager.spacingMedium
 
