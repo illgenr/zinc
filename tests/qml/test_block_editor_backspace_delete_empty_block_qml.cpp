@@ -111,3 +111,194 @@ TEST_CASE("QML: Backspace at start of empty non-first block deletes it without c
     REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
 }
 
+TEST_CASE("QML: Backspace at start of paragraph merges content into previous block",
+          "[qml][blockeditor][backspace]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"Hello \", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"b\", blockType: \"paragraph\", content: \"world\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.focusBlockAt(1, 0)\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorBackspaceParagraphMergeHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    REQUIRE(blockModel->property("count").toInt() == 2);
+
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(150);
+
+    QVariantMap row;
+    const bool got = QMetaObject::invokeMethod(
+        blockModel,
+        "get",
+        Q_RETURN_ARG(QVariantMap, row),
+        Q_ARG(int, 0));
+    REQUIRE(got);
+    REQUIRE(blockModel->property("count").toInt() == 1);
+    REQUIRE(row.value(QStringLiteral("blockType")).toString() == QStringLiteral("paragraph"));
+    REQUIRE(row.value(QStringLiteral("content")).toString() == QStringLiteral("Hello world"));
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
+}
+
+TEST_CASE("QML: Backspace at start of todo block merges content into previous block",
+          "[qml][blockeditor][backspace][todo]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"Before\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"b\", blockType: \"todo\", content: \"Buy milk\", depth: 0, checked: true, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"c\", blockType: \"paragraph\", content: \"After\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.focusBlockAt(1, 0)\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorBackspaceTodoWithContentHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    REQUIRE(blockModel->property("count").toInt() == 3);
+
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(150);
+
+    QVariantMap row;
+    const bool got = QMetaObject::invokeMethod(
+        blockModel,
+        "get",
+        Q_RETURN_ARG(QVariantMap, row),
+        Q_ARG(int, 0));
+    REQUIRE(got);
+    REQUIRE(blockModel->property("count").toInt() == 2);
+    REQUIRE(row.value(QStringLiteral("blockType")).toString() == QStringLiteral("paragraph"));
+    REQUIRE(row.value(QStringLiteral("content")).toString() == QStringLiteral("BeforeBuy milk"));
+    REQUIRE(row.value(QStringLiteral("checked")).toBool() == false);
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
+}
+
+TEST_CASE("QML: Backspace in empty todo block deletes it and keeps cursor in previous block",
+          "[qml][blockeditor][backspace][todo]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"Before\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"b\", blockType: \"todo\", content: \"\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"c\", blockType: \"paragraph\", content: \"After\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.focusBlockAt(1, 0)\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorBackspaceEmptyTodoHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    REQUIRE(blockModel->property("count").toInt() == 3);
+
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(150);
+
+    QVariantMap row;
+    const bool got = QMetaObject::invokeMethod(
+        blockModel,
+        "get",
+        Q_RETURN_ARG(QVariantMap, row),
+        Q_ARG(int, 0));
+    REQUIRE(got);
+    REQUIRE(blockModel->property("count").toInt() == 2);
+    REQUIRE(row.value(QStringLiteral("blockType")).toString() == QStringLiteral("paragraph"));
+    REQUIRE(row.value(QStringLiteral("content")).toString() == QStringLiteral("Before"));
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
+}

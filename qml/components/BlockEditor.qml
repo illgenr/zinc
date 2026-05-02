@@ -1758,7 +1758,72 @@ FocusScope {
             deleteCrossBlockSelection()
             return true
         }
+        if (event.key === Qt.Key_Backspace && mod === 0 && mergeFocusedBlockIntoPreviousAtStart()) {
+            event.accepted = true
+            return true
+        }
         return false
+    }
+
+    function isTextMergeableBlockType(type) {
+        const t = type || "paragraph"
+        return t === "paragraph" ||
+            t === "heading" ||
+            t === "todo" ||
+            t === "quote" ||
+            t === "toggle" ||
+            t === "code" ||
+            t === "bulleted" ||
+            t === "numbered"
+    }
+
+    function activeTextBlockCursorState() {
+        for (let i = 0; i < blockRepeater.count; i++) {
+            const item = blockRepeater.itemAt(i)
+            const tc = item && item.textControl ? item.textControl : null
+            if (!tc || !tc.activeFocus || !("cursorPosition" in tc)) continue
+            const start = ("selectionStart" in tc) ? tc.selectionStart : tc.cursorPosition
+            const end = ("selectionEnd" in tc) ? tc.selectionEnd : tc.cursorPosition
+            return {
+                index: i,
+                cursorPosition: tc.cursorPosition,
+                selectionStart: start,
+                selectionEnd: end,
+            }
+        }
+        return { index: -1, cursorPosition: -1, selectionStart: -1, selectionEnd: -1 }
+    }
+
+    function mergeFocusedBlockIntoPreviousAtStart() {
+        const state = activeTextBlockCursorState()
+        if (state.index <= 0 || state.cursorPosition !== 0) return false
+        if (state.selectionStart !== state.selectionEnd) return false
+        return mergeBlockIntoPrevious(state.index)
+    }
+
+    function mergeBlockIntoPrevious(blockIndex) {
+        if (blockIndex <= 0 || blockIndex >= blockModel.count) return false
+        const previous = blockModel.get(blockIndex - 1)
+        const current = blockModel.get(blockIndex)
+        if (!previous || !current) return false
+        if (!isTextMergeableBlockType(previous.blockType) || !isTextMergeableBlockType(current.blockType)) return false
+
+        finalizeTypingMacro()
+        const previousContent = previous.content || ""
+        const currentContent = current.content || ""
+        const focusPos = previousContent.length
+
+        blockModel.beginUndoMacro("Merge blocks")
+        blockModel.setProperty(blockIndex - 1, "content", previousContent + currentContent)
+        blockModel.remove(blockIndex)
+        blockModel.endUndoMacro()
+
+        scheduleAutosave()
+        focusTimer.targetIndex = blockIndex - 1
+        focusTimer.targetCursorPos = focusPos
+        focusTimer.attemptsRemaining = 10
+        focusTimer.start()
+        return true
     }
 
     function isPlainArrowNavigationModifier(modifiers) {
@@ -2742,6 +2807,18 @@ FocusScope {
 
     property var imageFileDialog: null
     
+    function convertTodoToParagraphAt(blockIndex, cursorPos) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return false
+        const row = blockModel.get(blockIndex)
+        if (!row || row.blockType !== "todo") return false
+        blockModel.setProperty(blockIndex, "blockType", "paragraph")
+        blockModel.setProperty(blockIndex, "checked", false)
+        scheduleAutosave()
+        const focusPos = Math.max(0, cursorPos || 0)
+        scheduleLater(() => root.focusBlockAt(blockIndex, focusPos))
+        return true
+    }
+
     property int pendingLinkBlockIndex: -1
     
     // Called when user selects a page from page picker

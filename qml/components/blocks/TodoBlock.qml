@@ -380,6 +380,13 @@ Item {
                         event.accepted = true
                         root.editor.focusBlockAt(nav.targetIndex, nav.targetPos)
                     }
+                } else if (event.key === Qt.Key_Backspace &&
+                           cursorPosition === 0 &&
+                           selectionStart === selectionEnd &&
+                           root.editor &&
+                           root.editor.convertTodoToParagraphAt &&
+                           root.editor.convertTodoToParagraphAt(root.blockIndex, cursorPosition)) {
+                    event.accepted = true
                 } else if (event.key === Qt.Key_Backspace && text.length === 0) {
                     event.accepted = true
                     root.backspaceOnEmpty()
