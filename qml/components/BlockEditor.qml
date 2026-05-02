@@ -969,6 +969,12 @@ FocusScope {
             return
         }
 
+        if (action.kind === "convertNumberedToParagraph") {
+            blockModel.setProperty(blockIndex, "blockType", "paragraph")
+            blockModel.setProperty(blockIndex, "content", "")
+            return
+        }
+
         if (action.kind !== "insert") return
 
         const insertIndex = action.insertIndex

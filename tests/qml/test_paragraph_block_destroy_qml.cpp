@@ -81,3 +81,46 @@ TEST_CASE("QML: Destroying a ParagraphBlock does not abort", "[qml][paragraph]")
 
     SUCCEED();
 }
+
+TEST_CASE("QML: ParagraphBlock renders numbered markers literally", "[qml][paragraph][render]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    ParagraphBlock {\n"
+        "        id: paragraph\n"
+        "        objectName: \"paragraph\"\n"
+        "        content: \"2. item\"\n"
+        "        editor: null\n"
+        "        blockIndex: 0\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/ParagraphBlockNumberedRenderHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* paragraph = root->findChild<QObject*>(QStringLiteral("paragraph"));
+    REQUIRE(paragraph);
+
+    QVariant renderedMarkdown;
+    const bool invoked = QMetaObject::invokeMethod(
+        paragraph,
+        "markdownForRender",
+        Q_RETURN_ARG(QVariant, renderedMarkdown));
+    REQUIRE(invoked);
+    REQUIRE(renderedMarkdown.toString() == QStringLiteral("2\\. item"));
+}

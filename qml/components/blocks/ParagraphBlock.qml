@@ -34,9 +34,18 @@ Item {
     property string _lastPlainText: ""
     property bool _syncingFromModel: false
 
+    function escapeOrderedListMarkers(markdown) {
+        return (markdown || "").split("\n").map(line => {
+            const marker = line.match(/^(\s*\d+)([.)])(\s+[\s\S]*|\s*)$/)
+            if (!marker) return line
+            return marker[1] + "\\" + marker[2] + marker[3]
+        }).join("\n")
+    }
+
     function markdownForRender() {
         const raw = root.content || ""
-        return raw.replace(/\\[(\\s|x|X)\\]/g, (m, v) => (v === "x" || v === "X") ? "☑" : "☐")
+        const withTaskMarkers = raw.replace(/\\[(\\s|x|X)\\]/g, (m, v) => (v === "x" || v === "X") ? "☑" : "☐")
+        return escapeOrderedListMarkers(withTaskMarkers)
     }
 
     implicitHeight: Math.max((showRendered ? rendered.implicitHeight : textEdit.contentHeight) + ThemeManager.spacingSmall * 2, 32)
