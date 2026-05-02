@@ -21,6 +21,8 @@ Dialog {
         { key: ShortcutPreferences.toggleSidebarShortcut, desc: "Toggle sidebar" },
         { key: ShortcutPreferences.focusPageTreeShortcut, desc: "Focus page tree" },
         { key: ShortcutPreferences.openSettingsShortcut, desc: "Open settings" },
+        { key: ShortcutPreferences.navigateBackShortcut, desc: "Navigate back" },
+        { key: ShortcutPreferences.navigateForwardShortcut, desc: "Navigate forward" },
         { key: ShortcutPreferences.boldShortcut, desc: "Bold (hybrid editor)" },
         { key: ShortcutPreferences.italicShortcut, desc: "Italic (hybrid editor)" },
         { key: ShortcutPreferences.underlineShortcut, desc: "Underline (hybrid editor)" },

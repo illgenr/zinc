@@ -82,3 +82,15 @@ TEST_CASE("QML: Main exposes back/forward buttons beside editor mode toggle", "[
     REQUIRE(main.contains(QStringLiteral("onClicked: root.navigateBackInHistory()")));
     REQUIRE(main.contains(QStringLiteral("onClicked: root.navigateForwardInHistory()")));
 }
+
+TEST_CASE("QML: Main exposes configurable history navigation shortcuts", "[qml][history][shortcuts]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.navigateBackShortcut")));
+    REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.navigateForwardShortcut")));
+    REQUIRE(main.contains(QStringLiteral("enabled: !isMobile && root.canNavigateBackInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("enabled: !isMobile && root.canNavigateForwardInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("onActivated: root.navigateBackInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("onActivated: root.navigateForwardInHistory()")));
+}

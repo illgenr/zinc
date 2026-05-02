@@ -37,3 +37,22 @@ TEST_CASE("QML: Keyboard shortcuts settings page supports modal key capture", "[
     REQUIRE(pageContents.contains(QStringLiteral("text: \"Cancel\"")));
     REQUIRE(pageContents.contains(QStringLiteral("ShortcutPreferences")));
 }
+
+TEST_CASE("QML: Keyboard shortcuts settings lists history navigation shortcuts", "[qml][settings][shortcuts]") {
+    const auto prefsContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/ShortcutPreferences.qml"));
+    REQUIRE(!prefsContents.isEmpty());
+    REQUIRE(prefsContents.contains(QStringLiteral("property string navigateBackShortcut: \"Ctrl+Alt+Left\"")));
+    REQUIRE(prefsContents.contains(QStringLiteral("property string navigateForwardShortcut: \"Ctrl+Alt+Right\"")));
+    REQUIRE(prefsContents.contains(QStringLiteral("onNavigateBackShortcutChanged")));
+    REQUIRE(prefsContents.contains(QStringLiteral("onNavigateForwardShortcutChanged")));
+
+    const auto pageContents =
+        readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml"));
+    REQUIRE(!pageContents.isEmpty());
+    REQUIRE(pageContents.contains(QStringLiteral("{ key: \"navigateBackShortcut\", label: \"Navigate back\" }")));
+    REQUIRE(pageContents.contains(QStringLiteral("{ key: \"navigateForwardShortcut\", label: \"Navigate forward\" }")));
+    REQUIRE(pageContents.contains(QStringLiteral("case \"navigateBackShortcut\": return ShortcutPreferences.navigateBackShortcut")));
+    REQUIRE(pageContents.contains(QStringLiteral("case \"navigateForwardShortcut\": return ShortcutPreferences.navigateForwardShortcut")));
+    REQUIRE(pageContents.contains(QStringLiteral("case \"navigateBackShortcut\": ShortcutPreferences.navigateBackShortcut = sequence; break")));
+    REQUIRE(pageContents.contains(QStringLiteral("case \"navigateForwardShortcut\": ShortcutPreferences.navigateForwardShortcut = sequence; break")));
+}

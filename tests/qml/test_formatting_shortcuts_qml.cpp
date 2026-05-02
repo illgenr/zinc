@@ -48,3 +48,11 @@ TEST_CASE("QML: ShortcutsDialog lists inline formatting shortcuts", "[qml][short
     REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.linkShortcut")));
     REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.toggleFormatBarShortcut")));
 }
+
+TEST_CASE("QML: ShortcutsDialog lists history navigation shortcuts", "[qml][shortcuts][history]") {
+    const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml"));
+    REQUIRE(!contents.isEmpty());
+
+    REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.navigateBackShortcut, desc: \"Navigate back\" }")));
+    REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.navigateForwardShortcut, desc: \"Navigate forward\" }")));
+}

@@ -15,6 +15,8 @@ Item {
     property string openSettingsShortcut: "Ctrl+Alt+S"
     property string showShortcutHelpShortcut: "Ctrl+Shift+?"
     property string focusDocumentEndShortcut: "Ctrl+End"
+    property string navigateBackShortcut: "Ctrl+Alt+Left"
+    property string navigateForwardShortcut: "Ctrl+Alt+Right"
 
     property string boldShortcut: "Ctrl+B"
     property string italicShortcut: "Ctrl+I"
@@ -35,6 +37,8 @@ Item {
             property string openSettingsShortcut: "Ctrl+Alt+S"
             property string showShortcutHelpShortcut: "Ctrl+Shift+?"
             property string focusDocumentEndShortcut: "Ctrl+End"
+            property string navigateBackShortcut: "Ctrl+Alt+Left"
+            property string navigateForwardShortcut: "Ctrl+Alt+Right"
 
             property string boldShortcut: "Ctrl+B"
             property string italicShortcut: "Ctrl+I"
@@ -52,6 +56,8 @@ Item {
             root.openSettingsShortcut = item.openSettingsShortcut
             root.showShortcutHelpShortcut = item.showShortcutHelpShortcut
             root.focusDocumentEndShortcut = item.focusDocumentEndShortcut
+            root.navigateBackShortcut = item.navigateBackShortcut
+            root.navigateForwardShortcut = item.navigateForwardShortcut
             root.boldShortcut = item.boldShortcut
             root.italicShortcut = item.italicShortcut
             root.underlineShortcut = item.underlineShortcut
@@ -69,6 +75,8 @@ Item {
         if (root.openSettingsShortcut !== settingsLoader.item.openSettingsShortcut) root.openSettingsShortcut = settingsLoader.item.openSettingsShortcut
         if (root.showShortcutHelpShortcut !== settingsLoader.item.showShortcutHelpShortcut) root.showShortcutHelpShortcut = settingsLoader.item.showShortcutHelpShortcut
         if (root.focusDocumentEndShortcut !== settingsLoader.item.focusDocumentEndShortcut) root.focusDocumentEndShortcut = settingsLoader.item.focusDocumentEndShortcut
+        if (root.navigateBackShortcut !== settingsLoader.item.navigateBackShortcut) root.navigateBackShortcut = settingsLoader.item.navigateBackShortcut
+        if (root.navigateForwardShortcut !== settingsLoader.item.navigateForwardShortcut) root.navigateForwardShortcut = settingsLoader.item.navigateForwardShortcut
         if (root.boldShortcut !== settingsLoader.item.boldShortcut) root.boldShortcut = settingsLoader.item.boldShortcut
         if (root.italicShortcut !== settingsLoader.item.italicShortcut) root.italicShortcut = settingsLoader.item.italicShortcut
         if (root.underlineShortcut !== settingsLoader.item.underlineShortcut) root.underlineShortcut = settingsLoader.item.underlineShortcut
@@ -85,6 +93,8 @@ Item {
         if (settingsLoader.item.openSettingsShortcut !== root.openSettingsShortcut) settingsLoader.item.openSettingsShortcut = root.openSettingsShortcut
         if (settingsLoader.item.showShortcutHelpShortcut !== root.showShortcutHelpShortcut) settingsLoader.item.showShortcutHelpShortcut = root.showShortcutHelpShortcut
         if (settingsLoader.item.focusDocumentEndShortcut !== root.focusDocumentEndShortcut) settingsLoader.item.focusDocumentEndShortcut = root.focusDocumentEndShortcut
+        if (settingsLoader.item.navigateBackShortcut !== root.navigateBackShortcut) settingsLoader.item.navigateBackShortcut = root.navigateBackShortcut
+        if (settingsLoader.item.navigateForwardShortcut !== root.navigateForwardShortcut) settingsLoader.item.navigateForwardShortcut = root.navigateForwardShortcut
         if (settingsLoader.item.boldShortcut !== root.boldShortcut) settingsLoader.item.boldShortcut = root.boldShortcut
         if (settingsLoader.item.italicShortcut !== root.italicShortcut) settingsLoader.item.italicShortcut = root.italicShortcut
         if (settingsLoader.item.underlineShortcut !== root.underlineShortcut) settingsLoader.item.underlineShortcut = root.underlineShortcut
@@ -102,6 +112,8 @@ Item {
         function onOpenSettingsShortcutChanged() { root.syncRootFromSettings() }
         function onShowShortcutHelpShortcutChanged() { root.syncRootFromSettings() }
         function onFocusDocumentEndShortcutChanged() { root.syncRootFromSettings() }
+        function onNavigateBackShortcutChanged() { root.syncRootFromSettings() }
+        function onNavigateForwardShortcutChanged() { root.syncRootFromSettings() }
         function onBoldShortcutChanged() { root.syncRootFromSettings() }
         function onItalicShortcutChanged() { root.syncRootFromSettings() }
         function onUnderlineShortcutChanged() { root.syncRootFromSettings() }
@@ -119,6 +131,8 @@ Item {
         function onOpenSettingsShortcutChanged() { root.syncSettingsFromRoot() }
         function onShowShortcutHelpShortcutChanged() { root.syncSettingsFromRoot() }
         function onFocusDocumentEndShortcutChanged() { root.syncSettingsFromRoot() }
+        function onNavigateBackShortcutChanged() { root.syncSettingsFromRoot() }
+        function onNavigateForwardShortcutChanged() { root.syncSettingsFromRoot() }
         function onBoldShortcutChanged() { root.syncSettingsFromRoot() }
         function onItalicShortcutChanged() { root.syncSettingsFromRoot() }
         function onUnderlineShortcutChanged() { root.syncSettingsFromRoot() }

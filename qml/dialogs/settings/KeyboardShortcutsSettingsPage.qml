@@ -14,6 +14,8 @@ SettingsPage {
         { key: "openSettingsShortcut", label: "Open settings" },
         { key: "showShortcutHelpShortcut", label: "Show keyboard shortcuts" },
         { key: "focusDocumentEndShortcut", label: "Focus document end" },
+        { key: "navigateBackShortcut", label: "Navigate back" },
+        { key: "navigateForwardShortcut", label: "Navigate forward" },
         { key: "boldShortcut", label: "Bold (hybrid editor)" },
         { key: "italicShortcut", label: "Italic (hybrid editor)" },
         { key: "underlineShortcut", label: "Underline (hybrid editor)" },
@@ -38,6 +40,8 @@ SettingsPage {
         case "openSettingsShortcut": return ShortcutPreferences.openSettingsShortcut
         case "showShortcutHelpShortcut": return ShortcutPreferences.showShortcutHelpShortcut
         case "focusDocumentEndShortcut": return ShortcutPreferences.focusDocumentEndShortcut
+        case "navigateBackShortcut": return ShortcutPreferences.navigateBackShortcut
+        case "navigateForwardShortcut": return ShortcutPreferences.navigateForwardShortcut
         case "boldShortcut": return ShortcutPreferences.boldShortcut
         case "italicShortcut": return ShortcutPreferences.italicShortcut
         case "underlineShortcut": return ShortcutPreferences.underlineShortcut
@@ -56,6 +60,8 @@ SettingsPage {
         case "openSettingsShortcut": ShortcutPreferences.openSettingsShortcut = sequence; break
         case "showShortcutHelpShortcut": ShortcutPreferences.showShortcutHelpShortcut = sequence; break
         case "focusDocumentEndShortcut": ShortcutPreferences.focusDocumentEndShortcut = sequence; break
+        case "navigateBackShortcut": ShortcutPreferences.navigateBackShortcut = sequence; break
+        case "navigateForwardShortcut": ShortcutPreferences.navigateForwardShortcut = sequence; break
         case "boldShortcut": ShortcutPreferences.boldShortcut = sequence; break
         case "italicShortcut": ShortcutPreferences.italicShortcut = sequence; break
         case "underlineShortcut": ShortcutPreferences.underlineShortcut = sequence; break

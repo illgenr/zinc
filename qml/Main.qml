@@ -400,6 +400,20 @@ ApplicationWindow {
     }
 
     Shortcut {
+        enabled: !isMobile && root.canNavigateBackInHistory()
+        context: Qt.ApplicationShortcut
+        sequence: ShortcutPreferences.navigateBackShortcut
+        onActivated: root.navigateBackInHistory()
+    }
+
+    Shortcut {
+        enabled: !isMobile && root.canNavigateForwardInHistory()
+        context: Qt.ApplicationShortcut
+        sequence: ShortcutPreferences.navigateForwardShortcut
+        onActivated: root.navigateForwardInHistory()
+    }
+
+    Shortcut {
         enabled: !isMobile
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.openSettingsShortcut
