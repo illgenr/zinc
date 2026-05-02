@@ -34,18 +34,60 @@ Item {
     property string _lastPlainText: ""
     property bool _syncingFromModel: false
 
-    function escapeOrderedListMarkers(markdown) {
-        return (markdown || "").split("\n").map(line => {
-            const marker = line.match(/^(\s*\d+)([.)])(\s+[\s\S]*|\s*)$/)
-            if (!marker) return line
-            return marker[1] + "\\" + marker[2] + marker[3]
-        }).join("\n")
-    }
-
     function markdownForRender() {
         const raw = root.content || ""
         const withTaskMarkers = raw.replace(/\\[(\\s|x|X)\\]/g, (m, v) => (v === "x" || v === "X") ? "☑" : "☐")
-        return escapeOrderedListMarkers(withTaskMarkers)
+        return withTaskMarkers
+    }
+
+    function htmlForRender() {
+        const markdown = root.markdownForRender()
+        if (BlockRenderStyle.isListText(markdown)) {
+            return BlockRenderStyle.plainListText(markdown,
+                                                  ThemeManager.fontFamily,
+                                                  ThemeManager.fontSizeNormal,
+                                                  "")
+        }
+        return BlockRenderStyle.bodyText(Cmark.toHtml(markdown),
+                                         ThemeManager.fontFamily,
+                                         ThemeManager.fontSizeNormal,
+                                         "")
+    }
+
+    function currentLineStart() {
+        const before = textEdit.text.substring(0, textEdit.cursorPosition)
+        const newline = before.lastIndexOf("\n")
+        return newline < 0 ? 0 : newline + 1
+    }
+
+    function currentLineText() {
+        const start = currentLineStart()
+        const end = textEdit.text.indexOf("\n", start)
+        return end < 0 ? textEdit.text.substring(start) : textEdit.text.substring(start, end)
+    }
+
+    function currentLineIsListItem() {
+        const line = currentLineText()
+        return /^\s*(?:[-*•]\s+|\d+[.)]\s+)/.test(line)
+    }
+
+    function indentCurrentListLine() {
+        if (!currentLineIsListItem()) return false
+        const start = currentLineStart()
+        textEdit.insert(start, "  ")
+        textEdit.cursorPosition = textEdit.cursorPosition + 2
+        return true
+    }
+
+    function outdentCurrentListLine() {
+        if (!currentLineIsListItem()) return false
+        const start = currentLineStart()
+        const line = currentLineText()
+        const removeCount = line.startsWith("  ") ? 2 : (line.startsWith(" ") ? 1 : 0)
+        if (removeCount <= 0) return true
+        textEdit.remove(start, start + removeCount)
+        textEdit.cursorPosition = Math.max(start, textEdit.cursorPosition - removeCount)
+        return true
     }
 
     implicitHeight: Math.max((showRendered ? rendered.implicitHeight : textEdit.contentHeight) + ThemeManager.spacingSmall * 2, 32)
@@ -124,10 +166,7 @@ Item {
         anchors.margins: ThemeManager.spacingSmall
 
         textFormat: Text.RichText
-        text: BlockRenderStyle.bodyText(Cmark.toHtml(root.markdownForRender()),
-                                        ThemeManager.fontFamily,
-                                        ThemeManager.fontSizeNormal,
-                                        "")
+        text: root.htmlForRender()
         color: ThemeManager.text
         font.family: ThemeManager.fontFamily
         font.pixelSize: ThemeManager.fontSizeNormal
@@ -350,11 +389,13 @@ Item {
             } else if (event.key === Qt.Key_Backspace && text.length === 0) {
                 event.accepted = true
                 root.backspaceOnEmpty()
-            } else if (event.key === Qt.Key_Tab) {
+            } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
                 event.accepted = true
-                if (event.modifiers & Qt.ShiftModifier) {
+                if (event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier)) {
+                    if (root.outdentCurrentListLine()) return
                     root.outdentRequested()
                 } else {
+                    if (root.indentCurrentListLine()) return
                     root.indentRequested()
                 }
             } else if (event.modifiers & Qt.AltModifier) {

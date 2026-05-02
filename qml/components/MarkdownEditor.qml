@@ -689,6 +689,8 @@ Item {
             } else if (command.type === "bulleted") {
                 // Convert current block into a bulleted list block (single item to start).
                 replaceWith("- " + content)
+            } else if (command.type === "numbered") {
+                replaceWith("1. " + content)
             } else if (command.type === "todo") {
                 replaceWith("- [ ] " + content)
             } else if (command.type === "image") {

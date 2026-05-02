@@ -13,6 +13,17 @@ function orderedListItem(content) {
     }
 }
 
+function bulletListMarker(content) {
+    const line = content || ""
+    const match = line.match(/^(\s*)([-*•])\s+([\s\S]*)$/)
+    if (!match) return null
+    return {
+        indent: match[1] || "",
+        marker: match[2] || "-",
+        text: match[3] || "",
+    }
+}
+
 function enterAction(params) {
     const blockIndex = params && ("blockIndex" in params) ? params.blockIndex : -1
     const cursorPos = params && ("cursorPos" in params) ? params.cursorPos : -1
@@ -32,6 +43,7 @@ function enterAction(params) {
         return { kind: "convertBulletedToParagraph" }
     }
 
+    const bullet = blockType === "bulleted" ? bulletListMarker(content) : null
     const ordered = orderedListItem(content)
     if (ordered && ordered.text.trim() === "") {
         return { kind: "convertNumberedToParagraph" }
@@ -53,8 +65,8 @@ function enterAction(params) {
     const newBlockType = (blockType === "todo") ? "todo" : (blockType === "bulleted" ? "bulleted" : "paragraph")
     const initialContent = continuesOrdered
         ? (ordered.indent + (ordered.number + 1) + ordered.delimiter + " ")
-        : (blockType === "bulleted" ? "• " : "")
-    const focusCursorPos = continuesOrdered ? initialContent.length : (blockType === "bulleted" ? 2 : 0)
+        : (blockType === "bulleted" ? ((bullet ? bullet.indent + bullet.marker : "-") + " ") : "")
+    const focusCursorPos = continuesOrdered ? initialContent.length : (blockType === "bulleted" ? initialContent.length : 0)
 
     return {
         kind: "insert",

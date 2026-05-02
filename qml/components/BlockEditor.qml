@@ -347,6 +347,56 @@ FocusScope {
         }
     }
 
+    function slashCommandTransformsBlock(command) {
+        if (!command || !("type" in command)) return false
+        return command.type === "paragraph" ||
+               command.type === "heading" ||
+               command.type === "bulleted" ||
+               command.type === "numbered" ||
+               command.type === "todo" ||
+               command.type === "code" ||
+               command.type === "quote" ||
+               command.type === "divider" ||
+               command.type === "toggle"
+    }
+
+    function contentWithoutSlashToken(blockIndex, start, end) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return ""
+        const item = blockRepeater.itemAt(blockIndex)
+        const tc = item && item.textControl ? item.textControl : null
+        const row = blockModel.get(blockIndex)
+        const modelText = row && ("content" in row) ? (row.content || "") : ""
+        const current = tc && ("text" in tc) ? (tc.text || "") : modelText
+        const a = Math.max(0, Math.min(start, end, current.length))
+        const b = Math.max(0, Math.min(Math.max(start, end), current.length))
+        return current.substring(0, a) + current.substring(b)
+    }
+
+    function contentWithoutLeadingListMarker(content) {
+        const s = content || ""
+        const m = s.match(/^(\s*)(?:[-*•]\s+|\d+[.)]\s+|-\s+\[[ xX]\]\s+)([\s\S]*)$/)
+        return m ? ((m[1] || "") + (m[2] || "")) : s
+    }
+
+    function transformBlockFromSlashCommand(blockIndex, command, content) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count || !command) return
+        const type = command.type || "paragraph"
+        const nextType = type === "numbered" ? "paragraph" : type
+        const markerlessContent = root.contentWithoutLeadingListMarker(content || "")
+        const nextContent = type === "bulleted"
+            ? ("- " + markerlessContent)
+            : (type === "numbered" ? ("1. " + markerlessContent) : markerlessContent)
+        blockModel.setProperty(blockIndex, "blockType", nextType)
+        blockModel.setProperty(blockIndex, "content", nextContent)
+        if (type === "heading") {
+            blockModel.setProperty(blockIndex, "headingLevel", command.level || 1)
+        } else if (type === "todo") {
+            blockModel.setProperty(blockIndex, "checked", false)
+        } else if (type === "toggle" && (content || "") === "") {
+            blockModel.setProperty(blockIndex, "content", "Toggle")
+        }
+    }
+
     function insertPageLinkAt(blockIndex, start, end, pageId, pageTitle) {
         const href = "zinc://page/" + (pageId || "")
         if (blockIndex < 0 || blockIndex >= blockModel.count) return
@@ -2496,10 +2546,11 @@ FocusScope {
             if (idx >= 0 && idx < blockModel.count) {
                 const inline = root.pendingSlashInline && root.pendingSlashBlockIndex === idx &&
                                root.pendingSlashReplaceStart >= 0 && root.pendingSlashReplaceEnd >= 0
+                const inlineBlockTransform = inline && root.slashCommandTransformsBlock(command)
                 const needsImmediateMutation = command.type !== "date" &&
                                               command.type !== "datetime" &&
                                               command.type !== "image"
-                const needsBlockMutation = !inline
+                const needsBlockMutation = !inline || inlineBlockTransform
                 if (needsImmediateMutation) {
                     if (needsBlockMutation) blockModel.beginUndoMacro("Slash command")
                 }
@@ -2516,6 +2567,9 @@ FocusScope {
                     datePicker.open()
                 } else if (inline && command.type === "now") {
                     root.replaceBlockContentRange(idx, root.pendingSlashReplaceStart, root.pendingSlashReplaceEnd, formatLocalDateTime(new Date()))
+                } else if (inlineBlockTransform) {
+                    const nextContent = root.contentWithoutSlashToken(idx, root.pendingSlashReplaceStart, root.pendingSlashReplaceEnd)
+                    root.transformBlockFromSlashCommand(idx, command, nextContent)
                 } else if (command.type === "page") {
                     const query = ""
                     const item = blockRepeater.itemAt(idx)
@@ -2563,23 +2617,18 @@ FocusScope {
                 } else {
                     // Transform current block
                     if (!inline) {
-                        blockModel.setProperty(idx, "blockType", command.type)
-                        const nextContent = command.type === "bulleted" ? "• " : ""
-                        blockModel.setProperty(idx, "content", nextContent)
-                        if (command.type === "heading") {
-                            blockModel.setProperty(idx, "headingLevel", command.level || 1)
-                        }
+                        root.transformBlockFromSlashCommand(idx, command, "")
                     }
                 }
                 if (needsImmediateMutation) {
                     if (needsBlockMutation) blockModel.endUndoMacro()
                 }
-                if (!inline) scheduleAutosave()
+                if (!inline || inlineBlockTransform) scheduleAutosave()
                 const shouldRefocus = command.type !== "date" &&
                                       command.type !== "datetime" &&
                                       command.type !== "image" &&
                                       command.type !== "page"
-                if (shouldRefocus && !inline) {
+                if (shouldRefocus && (!inline || inlineBlockTransform)) {
                     scheduleLater(() => root.focusBlock(idx))
                 }
             }
