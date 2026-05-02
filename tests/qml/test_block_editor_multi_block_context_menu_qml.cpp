@@ -63,6 +63,18 @@ std::unique_ptr<QObject> createHost(QQmlEngine& engine) {
         "        objectName: \"blockEditor\"\n"
         "        anchors.fill: parent\n"
         "    }\n"
+        "    function blockTextControl(index) {\n"
+        "        const block = editor.blockItemAt(index)\n"
+        "        return block && block.textControl ? block.textControl : null\n"
+        "    }\n"
+        "    function blockSelectionStart(index) {\n"
+        "        const tc = blockTextControl(index)\n"
+        "        return tc ? tc.selectionStart : -1\n"
+        "    }\n"
+        "    function blockSelectionEnd(index) {\n"
+        "        const tc = blockTextControl(index)\n"
+        "        return tc ? tc.selectionEnd : -1\n"
+        "    }\n"
         "    Component.onCompleted: {\n"
         "        editor.blocksModel.clear()\n"
         "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"one\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
@@ -290,6 +302,51 @@ TEST_CASE("QML: BlockEditor context menu opens near requested cursor point", "[q
     const int menuY = menu->property("y").toInt();
     REQUIRE(menuX >= targetX - 24);
     REQUIRE(menuY >= targetY - 24);
+}
+
+TEST_CASE("QML: BlockEditor clears block selection when loading another page",
+          "[qml][blockeditor][selection]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createHost(engine);
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+
+    QVariant selectionStart;
+    QVariant selectionEnd;
+    REQUIRE(QMetaObject::invokeMethod(root.get(),
+                                      "blockSelectionStart",
+                                      Q_RETURN_ARG(QVariant, selectionStart),
+                                      Q_ARG(QVariant, 0)));
+    REQUIRE(QMetaObject::invokeMethod(root.get(),
+                                      "blockSelectionEnd",
+                                      Q_RETURN_ARG(QVariant, selectionEnd),
+                                      Q_ARG(QVariant, 0)));
+    REQUIRE(selectionStart.toInt() != selectionEnd.toInt());
+
+    REQUIRE(QMetaObject::invokeMethod(editor, "loadPage", Q_ARG(QVariant, QStringLiteral("page-b"))));
+    QTest::qWait(80);
+
+    REQUIRE(editor->property("selectionAnchorBlockIndex").toInt() == -1);
+    REQUIRE(editor->property("selectionFocusBlockIndex").toInt() == -1);
+    REQUIRE_FALSE(editor->property("hasCrossBlockSelection").toBool());
+    REQUIRE(QMetaObject::invokeMethod(root.get(),
+                                      "blockSelectionStart",
+                                      Q_RETURN_ARG(QVariant, selectionStart),
+                                      Q_ARG(QVariant, 0)));
+    REQUIRE(QMetaObject::invokeMethod(root.get(),
+                                      "blockSelectionEnd",
+                                      Q_RETURN_ARG(QVariant, selectionEnd),
+                                      Q_ARG(QVariant, 0)));
+    REQUIRE(selectionStart.toInt() == selectionEnd.toInt());
 }
 
 TEST_CASE("QML: BlockEditor Delete key removes multi-selected blocks", "[qml][blockeditor][contextmenu]") {

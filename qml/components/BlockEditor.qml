@@ -1038,6 +1038,7 @@ FocusScope {
         if (root.debugSearchUi) {
             console.log("SEARCHUI: BlockEditor.loadPage id=", id, "current=", pageId)
         }
+        clearCrossBlockSelection()
         // Save current page first if we have one
         if (pageId && pageId !== "" && pageId !== id) {
             saveBlocks()
@@ -1064,6 +1065,7 @@ FocusScope {
     }
 
     function clearPage() {
+        clearCrossBlockSelection()
         pendingRemoteRefresh = false
         dirty = false
         pageId = ""
