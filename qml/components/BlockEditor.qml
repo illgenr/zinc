@@ -1648,8 +1648,13 @@ FocusScope {
         }
 
         if ((mod & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            const direction = event.key === Qt.Key_Up ? -1 : 1
             event.accepted = true
-            keyboardExtendSelection(event.key === Qt.Key_Up ? -1 : 1)
+            if (shouldHandleShiftArrowAsBlockSelection(direction)) {
+                keyboardExtendSelection(direction)
+            } else {
+                keyboardSelectWithinCurrentLine(direction)
+            }
             return true
         }
 
@@ -1696,7 +1701,7 @@ FocusScope {
                 return true
             }
         }
-        if (event.key === Qt.Key_Delete && hasCrossBlockSelection) {
+        if ((event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && hasCrossBlockSelection) {
             event.accepted = true
             deleteCrossBlockSelection()
             return true
@@ -1713,6 +1718,64 @@ FocusScope {
         return (modifiers & navigationBlockingModifiers) === 0
     }
 
+    function shouldHandleShiftArrowAsBlockSelection(direction) {
+        if (hasCrossBlockSelection) return true
+
+        const state = activeCursorTargetState()
+        const tc = state.target
+        if (!tc || !("cursorPosition" in tc) || !("selectionStart" in tc) || !("selectionEnd" in tc)) {
+            return false
+        }
+
+        const textLen = ("text" in tc) ? (tc.text || "").length : 0
+        const a = Math.max(0, Math.min(tc.selectionStart, tc.selectionEnd))
+        const b = Math.max(0, Math.max(tc.selectionStart, tc.selectionEnd))
+        if (a === b) return false
+
+        if (direction < 0) {
+            return a <= 0
+        }
+        return b >= textLen
+    }
+
+    function lineBoundaryPosition(textControl, cursorPos, direction) {
+        if (!textControl || !("positionToRectangle" in textControl)) return cursorPos
+        const textLen = ("text" in textControl) ? (textControl.text || "").length : 0
+        const pos = Math.max(0, Math.min(cursorPos, textLen))
+        const cursorRect = textControl.positionToRectangle(pos)
+        const lineY = cursorRect.y
+
+        if (direction < 0) {
+            let p = pos
+            while (p > 0 && textControl.positionToRectangle(p - 1).y === lineY) {
+                p--
+            }
+            return p
+        }
+
+        let p = pos
+        while (p < textLen && textControl.positionToRectangle(p + 1).y === lineY) {
+            p++
+        }
+        return p
+    }
+
+    function keyboardSelectWithinCurrentLine(direction) {
+        finalizeTypingMacro()
+
+        const state = activeCursorTargetState()
+        const tc = state.target
+        if (!tc || !("cursorPosition" in tc) || !("select" in tc)) return
+
+        const textLen = ("text" in tc) ? (tc.text || "").length : 0
+        const cursorPos = Math.max(0, Math.min(tc.cursorPosition, textLen))
+        const boundary = lineBoundaryPosition(tc, cursorPos, direction)
+        tc.select(cursorPos, boundary)
+        keyboardSelecting = true
+        keyboardSelectionGuardTimer.restart()
+        scheduleEnsureFocusedCursorVisible()
+    }
+
     function keyboardExtendSelection(direction) {
         finalizeTypingMacro()
 
@@ -1726,21 +1789,28 @@ FocusScope {
         const tc = caretItem && caretItem.textControl ? caretItem.textControl : null
         if (!tc || !("cursorPosition" in tc) || !("positionToRectangle" in tc) || !("positionAt" in tc)) return
 
-        const caretPos = selectionFocusPos >= 0 ? selectionFocusPos : tc.cursorPosition
+        const textLen = (tc.text || "").length
+        const hasTextSelection = ("selectionStart" in tc) && ("selectionEnd" in tc) && tc.selectionStart !== tc.selectionEnd
+        const selectedStart = hasTextSelection ? Math.max(0, Math.min(tc.selectionStart, tc.selectionEnd)) : -1
+        const selectedEnd = hasTextSelection ? Math.max(0, Math.max(tc.selectionStart, tc.selectionEnd)) : -1
+        const caretPos = selectionFocusPos >= 0
+            ? selectionFocusPos
+            : (hasTextSelection ? (direction < 0 ? selectedStart : selectedEnd) : tc.cursorPosition)
 
         const selectionEmpty = selectionAnchorBlockIndex < 0 || selectionFocusBlockIndex < 0
         if (selectionEmpty) {
             selectionAnchorBlockIndex = caretIndex
             selectionFocusBlockIndex = caretIndex
-            selectionAnchorPos = caretPos
+            selectionAnchorPos = hasTextSelection ? (direction < 0 ? selectedEnd : selectedStart) : caretPos
             selectionFocusPos = caretPos
         }
 
         let nextIndex = caretIndex
         let nextPos = caretPos
+        const extendFromExistingTextSelection = hasTextSelection
 
         if (direction < 0) {
-            if (selectionEmpty) {
+            if (selectionEmpty && !extendFromExistingTextSelection) {
                 nextPos = 0
             } else if (caretIndex > 0) {
                 nextIndex = caretIndex - 1
@@ -1749,14 +1819,13 @@ FocusScope {
                 nextPos = 0
             }
         } else {
-            const len = (tc.text || "").length
-            if (selectionEmpty) {
-                nextPos = len
+            if (selectionEmpty && !extendFromExistingTextSelection) {
+                nextPos = textLen
             } else if (caretIndex < (count - 1)) {
                 nextIndex = caretIndex + 1
                 nextPos = 1e9
             } else {
-                nextPos = len
+                nextPos = textLen
             }
         }
 
