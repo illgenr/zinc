@@ -19,7 +19,7 @@ SettingsPage {
         }
 
         Text {
-            text: "Version 1.0.0"
+            text: "Version 1.1.0"
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeNormal
         }

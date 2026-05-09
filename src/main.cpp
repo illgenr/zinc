@@ -41,7 +41,7 @@ int main(int argc, char *argv[])
 
     // Set application metadata
     app.setApplicationName("Zinc");
-    app.setApplicationVersion("1.0.0");
+    app.setApplicationVersion("1.1.0");
     app.setOrganizationName("Zinc");
     app.setOrganizationDomain("zinc.local");
     app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/zinc/src/assets/icon.png")));
