@@ -90,4 +90,69 @@ SettingsPage {
             }
         }
     }
+
+    SettingsSection {
+        title: "Statistics"
+
+        SettingsRow {
+            label: "Status bar location"
+
+            SettingsComboBox {
+                id: statsBarLocationCombo
+                model: [
+                    { text: "Under page title", value: "title" },
+                    { text: "Bottom", value: "bottom" }
+                ]
+                textRole: "text"
+                valueRole: "value"
+                currentIndex: EditorPreferences.editorStatsBarLocation === "bottom" ? 1 : 0
+                onActivated: function(index) {
+                    EditorPreferences.editorStatsBarLocation = currentValue || "title"
+                }
+
+                Connections {
+                    target: EditorPreferences
+                    function onEditorStatsBarLocationChanged() {
+                        statsBarLocationCombo.currentIndex = EditorPreferences.editorStatsBarLocation === "bottom" ? 1 : 0
+                    }
+                }
+            }
+        }
+
+        SettingsRow {
+            label: "Display word count"
+
+            SettingsSwitch {
+                checked: EditorPreferences.showWordCount
+                onToggled: EditorPreferences.showWordCount = checked
+            }
+        }
+
+        SettingsRow {
+            label: "Display character count"
+
+            SettingsSwitch {
+                checked: EditorPreferences.showCharacterCount
+                onToggled: EditorPreferences.showCharacterCount = checked
+            }
+        }
+
+        SettingsRow {
+            label: "Display created date/time"
+
+            SettingsSwitch {
+                checked: EditorPreferences.showCreatedDateTime
+                onToggled: EditorPreferences.showCreatedDateTime = checked
+            }
+        }
+
+        SettingsRow {
+            label: "Display last updated date/time"
+
+            SettingsSwitch {
+                checked: EditorPreferences.showUpdatedDateTime
+                onToggled: EditorPreferences.showUpdatedDateTime = checked
+            }
+        }
+    }
 }

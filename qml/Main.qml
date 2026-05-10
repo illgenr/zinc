@@ -61,6 +61,19 @@ ApplicationWindow {
         return root.currentPage && root.currentPage.icon ? root.currentPage.icon : "📄"
     }
 
+    function currentPageFromPage(page, fallbackId) {
+        if (!page) return null
+        const id = page.pageId || page.id || fallbackId || ""
+        if (id === "") return null
+        return {
+            id: id,
+            title: page.title || "Untitled",
+            icon: page.icon || "📄",
+            createdAt: page.createdAt || "",
+            updatedAt: page.updatedAt || ""
+        }
+    }
+
     function setCurrentPageIcon(pageId, icon) {
         if (!pageId || pageId === "") return
         const nextIcon = icon && icon !== "" ? icon : "📄"
@@ -71,7 +84,9 @@ ApplicationWindow {
             root.currentPage = {
                 id: root.currentPage.id,
                 title: root.currentPage.title || "Untitled",
-                icon: nextIcon
+                icon: nextIcon,
+                createdAt: root.currentPage.createdAt || "",
+                updatedAt: root.currentPage.updatedAt || ""
             }
         }
         if (pageTree && pageTree.updatePageIconPreview) {
@@ -669,6 +684,8 @@ ApplicationWindow {
                 enabled: root.databaseActive
                 pageTitle: root.currentPage ? root.displayPageTitle(root.currentPage.id, root.currentPage.title) : ""
                 pageIcon: root.currentPageIcon()
+                pageCreatedAt: root.currentPage ? (root.currentPage.createdAt || "") : ""
+                pageUpdatedAt: root.currentPage ? (root.currentPage.updatedAt || "") : ""
                 availablePages: pageTree.getAllPages()
                 realtimeSyncEnabled: root.bothAutoSyncEnabled
                 debugSyncUi: root.debugSyncUi
@@ -1044,6 +1061,8 @@ ApplicationWindow {
                         enabled: root.databaseActive
                         pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
                         pageIcon: root.currentPageIcon()
+                        pageCreatedAt: currentPage ? (currentPage.createdAt || "") : ""
+                        pageUpdatedAt: currentPage ? (currentPage.updatedAt || "") : ""
                         availablePages: pageTree.getAllPages()
                         realtimeSyncEnabled: root.bothAutoSyncEnabled
                         debugSyncUi: root.debugSyncUi
@@ -1165,6 +1184,8 @@ ApplicationWindow {
                         enabled: root.databaseActive
                         pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
                         pageIcon: root.currentPageIcon()
+                        pageCreatedAt: currentPage ? (currentPage.createdAt || "") : ""
+                        pageUpdatedAt: currentPage ? (currentPage.updatedAt || "") : ""
                         availablePages: pageTree.getAllPages()
                         showRemoteCursor: root.bothAutoSyncEnabled
                         remoteCursors: appSyncController ? appSyncController.remoteCursors : []
@@ -2189,12 +2210,10 @@ ApplicationWindow {
             root.viewForwardHistory = []
         }
 
-        const title = page.title ? page.title : "Untitled"
-        const icon = page.icon ? page.icon : "📄"
         if (DataStore && DataStore.setLastViewedPageId) {
             DataStore.setLastViewedPageId(id)
         }
-        root.currentPage = { id: id, title: title, icon: icon }
+        root.currentPage = root.currentPageFromPage(page, id)
 
         if (shouldSyncSelection) {
             if (pageTree) pageTree.selectedPageId = id
@@ -2300,11 +2319,7 @@ ApplicationWindow {
         const removedPageId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
         const historyCandidate = root.resolveHistoryReplacementAfterRemoval(removedPageId)
         if (historyCandidate && historyCandidate.pageId) {
-            return {
-                id: historyCandidate.pageId,
-                title: historyCandidate.title || "Untitled",
-                icon: historyCandidate.icon || "📄"
-            }
+            return root.currentPageFromPage(historyCandidate, historyCandidate.pageId)
         }
         const pages = DataStore.getAllPages()
         if (!pages || pages.length === 0) return null
@@ -2312,11 +2327,7 @@ ApplicationWindow {
         const fallbackId = startupId && startupId !== "" ? startupId : (pages[0].pageId || "")
         if (!fallbackId || fallbackId === "") return null
         const page = DataStore.getPage ? DataStore.getPage(fallbackId) : null
-        return {
-            id: fallbackId,
-            title: page && page.title ? page.title : "Untitled",
-            icon: page && page.icon ? page.icon : "📄"
-        }
+        return root.currentPageFromPage(page, fallbackId)
     }
 
     Connections {
@@ -2336,12 +2347,11 @@ ApplicationWindow {
             if (root.currentPage && root.currentPage.id && root.currentPage.id !== "") {
                 const refreshed = DataStore ? DataStore.getPage(root.currentPage.id) : null
                 if (refreshed && refreshed.title !== undefined &&
-                    (refreshed.title !== root.currentPage.title || refreshed.icon !== root.currentPage.icon)) {
-                    root.currentPage = {
-                        id: root.currentPage.id,
-                        title: refreshed.title || "Untitled",
-                        icon: refreshed.icon || "📄"
-                    }
+                    (refreshed.title !== root.currentPage.title ||
+                     refreshed.icon !== root.currentPage.icon ||
+                     refreshed.createdAt !== root.currentPage.createdAt ||
+                     refreshed.updatedAt !== root.currentPage.updatedAt)) {
+                    root.currentPage = root.currentPageFromPage(refreshed, root.currentPage.id)
                 } else if (!refreshed) {
                     const replacement = root.resolveExistingPageAfterRemoval()
                     const replacementId = replacement && replacement.id ? replacement.id : ""

@@ -16,6 +16,8 @@ Item {
 
     property string pageTitle: ""
     property string pageIcon: "📄"
+    property string pageCreatedAt: ""
+    property string pageUpdatedAt: ""
     property string pageId: ""
     property bool fullWidth: false
     readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
@@ -36,6 +38,12 @@ Item {
     property var pendingDateInsertSpan: null
     property string titleEditingPageId: ""
     property string titleEditingOriginalTitle: ""
+    property int bodyWordCount: 0
+    property int bodyCharacterCount: 0
+    readonly property bool editorStatsVisible: EditorPreferences.showWordCount
+        || EditorPreferences.showCharacterCount
+        || EditorPreferences.showCreatedDateTime
+        || EditorPreferences.showUpdatedDateTime
 
     function remoteTitleCursorPos() {
         if (!remoteCursors || remoteCursors.length === 0 || !pageId || pageId === "") return -1
@@ -60,6 +68,56 @@ Item {
 
     function formatLocalDateTime(d) {
         return formatLocalDate(d) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    }
+
+    function parseLocalDateOrDateTime(s) {
+        const raw = (s || "").trim().replace("T", " ")
+        const parts = raw.split(" ")
+        const datePart = parts[0] || ""
+        const m = datePart.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/)
+        if (!m) return null
+        const y = parseInt(m[1], 10)
+        const mo = parseInt(m[2], 10) - 1
+        const d = parseInt(m[3], 10)
+        let h = 0
+        let min = 0
+        if (parts.length > 1) {
+            const tm = (parts[1] || "").match(/^(\\d{2}):(\\d{2})/)
+            if (tm) {
+                h = parseInt(tm[1], 10)
+                min = parseInt(tm[2], 10)
+            }
+        }
+        return new Date(y, mo, d, h, min)
+    }
+
+    function formatPageTimestamp(value) {
+        const raw = (value || "").trim()
+        if (raw === "") return ""
+        const parsed = parseLocalDateOrDateTime(raw)
+        if (!parsed) return raw
+        return formatLocalDateTime(parsed)
+    }
+
+    function shouldUpdateEditorStats() {
+        return visible && pageId !== "" && (EditorPreferences.showWordCount || EditorPreferences.showCharacterCount)
+    }
+
+    function countWords(text) {
+        const trimmed = (text || "").trim()
+        return trimmed === "" ? 0 : trimmed.split(/\s+/).length
+    }
+
+    function scheduleEditorStatsUpdate() {
+        if (!shouldUpdateEditorStats()) return
+        editorStatsTimer.restart()
+    }
+
+    function updateEditorStats() {
+        if (!shouldUpdateEditorStats()) return
+        const text = editor.text || ""
+        if (EditorPreferences.showCharacterCount) bodyCharacterCount = text.length
+        if (EditorPreferences.showWordCount) bodyWordCount = countWords(text)
     }
 
     function atNowShortcutRange(text, cursorPos) {
@@ -93,12 +151,15 @@ Item {
         }
         pageId = id
         loadFromStorage()
+        scheduleEditorStatsUpdate()
     }
     
     function clearPage() {
         pageId = ""
         editor.text = ""
         blockSpans = []
+        bodyWordCount = 0
+        bodyCharacterCount = 0
         parseTimer.stop()
         saveTimer.stop()
     }
@@ -124,6 +185,7 @@ Item {
             const markdown = DataStore ? DataStore.getPageContentMarkdown(pageId) : ""
             editor.text = stripHeaderIfPresent(markdown || "")
             parseTimer.restart()
+            scheduleEditorStatsUpdate()
         } catch (e) {
             console.log("MarkdownEditor: Error loading blocks:", e)
             editor.text = ""
@@ -140,6 +202,8 @@ Item {
     function saveBlocks() {
         if (!pageId || pageId === "") return
         try {
+            if (EditorPreferences.showCharacterCount) bodyCharacterCount = (editor.text || "").length
+            if (EditorPreferences.showWordCount) bodyWordCount = countWords(editor.text || "")
             if (DataStore) DataStore.savePageContentMarkdown(pageId, editor.text || "")
         } catch (e) {
             console.log("MarkdownEditor: Error saving blocks:", e)
@@ -194,10 +258,30 @@ Item {
         }
     }
 
+    Timer {
+        id: editorStatsTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.updateEditorStats()
+    }
+
+    Connections {
+        target: EditorPreferences
+
+        function onShowWordCountChanged() {
+            root.scheduleEditorStatsUpdate()
+        }
+
+        function onShowCharacterCountChanged() {
+            root.scheduleEditorStatsUpdate()
+        }
+    }
+
     function scheduleAutosave() {
         lastLocalEditMs = Date.now()
         saveTimer.restart()
         parseTimer.restart()
+        scheduleEditorStatsUpdate()
     }
 
     function textItem() {
@@ -274,7 +358,9 @@ Item {
     }
 
     Flickable {
+        id: flickable
         anchors.fill: parent
+        anchors.bottomMargin: bottomStatsBar.visible ? bottomStatsBar.height : 0
         contentWidth: width
         contentHeight: contentColumn.height + 200
         clip: true
@@ -402,6 +488,43 @@ Item {
                     }
                 }
             }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                Layout.leftMargin: ThemeManager.spacingSmall
+                Layout.rightMargin: ThemeManager.spacingSmall
+                Layout.bottomMargin: ThemeManager.spacingSmall
+                spacing: ThemeManager.spacingMedium
+                visible: root.editorStatsVisible && EditorPreferences.editorStatsBarLocation !== "bottom"
+
+                Text {
+                    visible: EditorPreferences.showWordCount
+                    text: bodyWordCount + " words"
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+
+                Text {
+                    visible: EditorPreferences.showCharacterCount
+                    text: bodyCharacterCount + " characters"
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+
+                Text {
+                    visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
+                    text: "Created " + root.formatPageTimestamp(root.pageCreatedAt)
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+
+                Text {
+                    visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
+                    text: "Updated " + root.formatPageTimestamp(root.pageUpdatedAt)
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
             }
 
             Item {
@@ -714,6 +837,57 @@ Item {
             } else if (command.type === "page") {
                 // Placeholder page link.
                 replaceWith("[Page](zinc://page/)")
+            }
+        }
+    }
+
+    Rectangle {
+        id: bottomStatsBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? bottomStatsFlow.implicitHeight + ThemeManager.spacingSmall : 0
+        visible: root.editorStatsVisible && EditorPreferences.editorStatsBarLocation === "bottom"
+        color: ThemeManager.surface
+        border.width: 1
+        border.color: ThemeManager.border
+        z: flickable.z + 2
+
+        Flow {
+            id: bottomStatsFlow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: ThemeManager.spacingMedium
+            anchors.rightMargin: ThemeManager.spacingMedium
+            spacing: ThemeManager.spacingMedium
+
+            Text {
+                visible: EditorPreferences.showWordCount
+                text: bodyWordCount + " words"
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showCharacterCount
+                text: bodyCharacterCount + " characters"
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
+                text: "Created " + root.formatPageTimestamp(root.pageCreatedAt)
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
+                text: "Updated " + root.formatPageTimestamp(root.pageUpdatedAt)
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
             }
         }
     }

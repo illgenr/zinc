@@ -11,6 +11,11 @@ Item {
     property int gutterPositionPx: 0
     property bool todoGreyCheckedItems: true
     property bool todoStrikethroughCheckedItems: true
+    property bool showWordCount: false
+    property bool showCharacterCount: false
+    property bool showCreatedDateTime: false
+    property bool showUpdatedDateTime: false
+    property string editorStatsBarLocation: "title"
 
     Loader {
         id: settingsLoader
@@ -20,6 +25,11 @@ Item {
             property int gutterPositionPx: 0
             property bool todoGreyCheckedItems: true
             property bool todoStrikethroughCheckedItems: true
+            property bool showWordCount: false
+            property bool showCharacterCount: false
+            property bool showCreatedDateTime: false
+            property bool showUpdatedDateTime: false
+            property string editorStatsBarLocation: "title"
         }
 
         onLoaded: {
@@ -27,6 +37,11 @@ Item {
                 root.gutterPositionPx = item.gutterPositionPx
                 root.todoGreyCheckedItems = item.todoGreyCheckedItems
                 root.todoStrikethroughCheckedItems = item.todoStrikethroughCheckedItems
+                root.showWordCount = item.showWordCount
+                root.showCharacterCount = item.showCharacterCount
+                root.showCreatedDateTime = item.showCreatedDateTime
+                root.showUpdatedDateTime = item.showUpdatedDateTime
+                root.editorStatsBarLocation = item.editorStatsBarLocation || "title"
             }
         }
     }
@@ -52,6 +67,37 @@ Item {
                 root.todoStrikethroughCheckedItems = settingsLoader.item.todoStrikethroughCheckedItems
             }
         }
+
+        function onShowWordCountChanged() {
+            if (root.showWordCount !== settingsLoader.item.showWordCount) {
+                root.showWordCount = settingsLoader.item.showWordCount
+            }
+        }
+
+        function onShowCharacterCountChanged() {
+            if (root.showCharacterCount !== settingsLoader.item.showCharacterCount) {
+                root.showCharacterCount = settingsLoader.item.showCharacterCount
+            }
+        }
+
+        function onShowCreatedDateTimeChanged() {
+            if (root.showCreatedDateTime !== settingsLoader.item.showCreatedDateTime) {
+                root.showCreatedDateTime = settingsLoader.item.showCreatedDateTime
+            }
+        }
+
+        function onShowUpdatedDateTimeChanged() {
+            if (root.showUpdatedDateTime !== settingsLoader.item.showUpdatedDateTime) {
+                root.showUpdatedDateTime = settingsLoader.item.showUpdatedDateTime
+            }
+        }
+
+        function onEditorStatsBarLocationChanged() {
+            const nextLocation = settingsLoader.item.editorStatsBarLocation || "title"
+            if (root.editorStatsBarLocation !== nextLocation) {
+                root.editorStatsBarLocation = nextLocation
+            }
+        }
     }
 
     Connections {
@@ -73,6 +119,36 @@ Item {
         function onTodoStrikethroughCheckedItemsChanged() {
             if (settingsLoader.item && settingsLoader.item.todoStrikethroughCheckedItems !== root.todoStrikethroughCheckedItems) {
                 settingsLoader.item.todoStrikethroughCheckedItems = root.todoStrikethroughCheckedItems
+            }
+        }
+
+        function onShowWordCountChanged() {
+            if (settingsLoader.item && settingsLoader.item.showWordCount !== root.showWordCount) {
+                settingsLoader.item.showWordCount = root.showWordCount
+            }
+        }
+
+        function onShowCharacterCountChanged() {
+            if (settingsLoader.item && settingsLoader.item.showCharacterCount !== root.showCharacterCount) {
+                settingsLoader.item.showCharacterCount = root.showCharacterCount
+            }
+        }
+
+        function onShowCreatedDateTimeChanged() {
+            if (settingsLoader.item && settingsLoader.item.showCreatedDateTime !== root.showCreatedDateTime) {
+                settingsLoader.item.showCreatedDateTime = root.showCreatedDateTime
+            }
+        }
+
+        function onShowUpdatedDateTimeChanged() {
+            if (settingsLoader.item && settingsLoader.item.showUpdatedDateTime !== root.showUpdatedDateTime) {
+                settingsLoader.item.showUpdatedDateTime = root.showUpdatedDateTime
+            }
+        }
+
+        function onEditorStatsBarLocationChanged() {
+            if (settingsLoader.item && settingsLoader.item.editorStatsBarLocation !== root.editorStatsBarLocation) {
+                settingsLoader.item.editorStatsBarLocation = root.editorStatsBarLocation
             }
         }
     }

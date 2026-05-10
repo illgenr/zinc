@@ -53,6 +53,13 @@ FocusScope {
         onTriggered: root.keyboardSelecting = false
     }
 
+    Timer {
+        id: editorStatsTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.updateEditorStats()
+    }
+
     property bool cursorMotionIndicatorActive: false
 
     Timer {
@@ -86,6 +93,35 @@ FocusScope {
 
     function formatLocalDateTime(d) {
         return formatLocalDate(d) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    }
+
+    function formatPageTimestamp(value) {
+        const raw = (value || "").trim()
+        if (raw === "") return ""
+        const parsed = parseLocalDateOrDateTime(raw)
+        if (!parsed) return raw
+        return formatLocalDateTime(parsed.date)
+    }
+
+    function shouldUpdateEditorStats() {
+        return visible && pageId !== "" && (EditorPreferences.showWordCount || EditorPreferences.showCharacterCount)
+    }
+
+    function countWords(text) {
+        const trimmed = (text || "").trim()
+        return trimmed === "" ? 0 : trimmed.split(/\s+/).length
+    }
+
+    function scheduleEditorStatsUpdate() {
+        if (!shouldUpdateEditorStats()) return
+        editorStatsTimer.restart()
+    }
+
+    function updateEditorStats() {
+        if (!shouldUpdateEditorStats()) return
+        const markdown = blockModel.serializeContentToMarkdown()
+        if (EditorPreferences.showCharacterCount) bodyCharacterCount = markdown.length
+        if (EditorPreferences.showWordCount) bodyWordCount = countWords(markdown)
     }
 
     function defaultKanbanContent() {
@@ -132,6 +168,8 @@ FocusScope {
     
     property string pageTitle: ""
     property string pageIcon: "📄"
+    property string pageCreatedAt: ""
+    property string pageUpdatedAt: ""
     property string pageId: ""
     property bool fullWidth: false
     readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
@@ -151,6 +189,12 @@ FocusScope {
     property bool debugSyncUi: false
     property string lastSavedMarkdown: ""
     property double lastSavedAtMs: 0
+    property int bodyWordCount: 0
+    property int bodyCharacterCount: 0
+    readonly property bool editorStatsVisible: EditorPreferences.showWordCount
+        || EditorPreferences.showCharacterCount
+        || EditorPreferences.showCreatedDateTime
+        || EditorPreferences.showUpdatedDateTime
     
     signal blockFocused(int index)
     signal cursorMoved(int blockIndex, int cursorPos)
@@ -1112,6 +1156,7 @@ FocusScope {
                 headingLevel: 0
             })
         }
+        scheduleEditorStatsUpdate()
     }
 
     function clearPage() {
@@ -1121,6 +1166,8 @@ FocusScope {
         pageId = ""
         blockModel.clearUndoStack()
         blockModel.clear()
+        bodyWordCount = 0
+        bodyCharacterCount = 0
     }
     
     function saveBlocks() {
@@ -1130,6 +1177,8 @@ FocusScope {
             const markdown = blockModel.serializeContentToMarkdown()
             lastSavedMarkdown = markdown
             lastSavedAtMs = Date.now()
+            if (EditorPreferences.showCharacterCount) bodyCharacterCount = markdown.length
+            if (EditorPreferences.showWordCount) bodyWordCount = countWords(markdown)
             if (DataStore) {
                 DataStore.savePageContentMarkdown(pageId, markdown)
                 if (debugSyncUi) {
@@ -1144,7 +1193,9 @@ FocusScope {
     
     function loadFromMarkdown(markdown) {
         blockModel.clear()
-        return blockModel.loadFromMarkdown(markdown || "")
+        const loaded = blockModel.loadFromMarkdown(markdown || "")
+        scheduleEditorStatsUpdate()
+        return loaded
     }
 
     function loadMarkdownFromStorage(id) {
@@ -1211,6 +1262,7 @@ FocusScope {
             console.log("SYNCUI: BlockEditor scheduleAutosave pageId=", pageId, "realtime=", realtimeSyncEnabled, "ts=", lastLocalEditMs)
         }
         saveTimer.restart()
+        scheduleEditorStatsUpdate()
     }
 
     function mergeBlocksFromStorage(options) {
@@ -1377,6 +1429,18 @@ FocusScope {
                 root._lastRemoteMergeMs = Date.now()
                 mergeBlocksFromStorage()
             }
+        }
+    }
+
+    Connections {
+        target: EditorPreferences
+
+        function onShowWordCountChanged() {
+            root.scheduleEditorStatsUpdate()
+        }
+
+        function onShowCharacterCountChanged() {
+            root.scheduleEditorStatsUpdate()
         }
     }
     
@@ -2147,6 +2211,7 @@ FocusScope {
         
         anchors.fill: parent
         anchors.topMargin: formatBarWrap.height
+        anchors.bottomMargin: bottomStatsBar.visible ? bottomStatsBar.height : 0
         contentWidth: width
         contentHeight: contentColumn.height + 200
         clip: true
@@ -2310,6 +2375,43 @@ FocusScope {
                     }
                 }
             }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                Layout.leftMargin: ThemeManager.spacingSmall
+                Layout.rightMargin: ThemeManager.spacingSmall
+                Layout.bottomMargin: ThemeManager.spacingSmall
+                spacing: ThemeManager.spacingMedium
+                visible: root.editorStatsVisible && EditorPreferences.editorStatsBarLocation !== "bottom"
+
+                Text {
+                    visible: EditorPreferences.showWordCount
+                    text: bodyWordCount + " words"
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+
+                Text {
+                    visible: EditorPreferences.showCharacterCount
+                    text: bodyCharacterCount + " characters"
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+
+                Text {
+                    visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
+                    text: "Created " + root.formatPageTimestamp(root.pageCreatedAt)
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+
+                Text {
+                    visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
+                    text: "Updated " + root.formatPageTimestamp(root.pageUpdatedAt)
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
             }
 
             // Blocks
@@ -2532,6 +2634,57 @@ FocusScope {
             Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: root.keyboardInset > 0 ? (root.keyboardInset + ThemeManager.spacingXLarge) : 0
+            }
+        }
+    }
+
+    Rectangle {
+        id: bottomStatsBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? bottomStatsFlow.implicitHeight + ThemeManager.spacingSmall : 0
+        visible: root.editorStatsVisible && EditorPreferences.editorStatsBarLocation === "bottom"
+        color: ThemeManager.surface
+        border.width: 1
+        border.color: ThemeManager.border
+        z: flickable.z + 2
+
+        Flow {
+            id: bottomStatsFlow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: ThemeManager.spacingMedium
+            anchors.rightMargin: ThemeManager.spacingMedium
+            spacing: ThemeManager.spacingMedium
+
+            Text {
+                visible: EditorPreferences.showWordCount
+                text: bodyWordCount + " words"
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showCharacterCount
+                text: bodyCharacterCount + " characters"
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
+                text: "Created " + root.formatPageTimestamp(root.pageCreatedAt)
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
+                text: "Updated " + root.formatPageTimestamp(root.pageUpdatedAt)
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
             }
         }
     }
