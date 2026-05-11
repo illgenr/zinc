@@ -111,6 +111,18 @@ TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][syn
     REQUIRE(main.contains(QStringLiteral("adoptPeerWorkspaceAndRepair(")));
 }
 
+TEST_CASE("QML: Main warns on sync compatibility mismatches", "[qml][sync][devices]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("function onPeerSchemaMismatch(deviceId, remoteDbSchemaVersion, localDbSchemaVersion, deviceName, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("repairRequiredDialog.titleText = \"Sync Blocked\"")));
+    REQUIRE(main.contains(QStringLiteral("Update both devices to compatible Zinc versions before syncing.")));
+    REQUIRE(main.contains(QStringLiteral("function onPeerClientVersionMismatch(deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("repairRequiredDialog.titleText = \"Sync Warning\"")));
+    REQUIRE(main.contains(QStringLiteral("Sync will continue, but behavior may differ.")));
+}
+
 TEST_CASE("QML: Main coalesces incoming snapshots before applying", "[qml][sync][performance]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());

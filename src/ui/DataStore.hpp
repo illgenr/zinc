@@ -27,6 +27,7 @@ public:
     ~DataStore() override;
     
     static DataStore* create(QQmlEngine* engine, QJSEngine*);
+    static constexpr int kCurrentSchemaVersion = 16;
     
     // Page operations
     Q_INVOKABLE QVariantList getAllPages();

@@ -12,6 +12,10 @@
 #include <memory>
 #include <set>
 
+#ifndef ZINC_DB_SCHEMA_VERSION
+#define ZINC_DB_SCHEMA_VERSION 16
+#endif
+
 namespace zinc::network {
 
 /**
@@ -124,6 +128,8 @@ public:
                              const QString& workspace_name);
 
     void setTrustedPeerIds(const std::set<Uuid>& device_ids);
+    void setCompatibilityInfo(const QString& client_version,
+                              int db_schema_version);
     
     /**
      * Disconnect from a peer.
@@ -166,6 +172,18 @@ signals:
                                const QString& device_name,
                                const QString& host,
                                uint16_t port);
+    void peerSchemaMismatch(const Uuid& device_id,
+                            int remote_db_schema_version,
+                            int local_db_schema_version,
+                            const QString& device_name,
+                            const QString& host,
+                            uint16_t port);
+    void peerClientVersionMismatch(const Uuid& device_id,
+                                   const QString& remote_client_version,
+                                   const QString& local_client_version,
+                                   const QString& device_name,
+                                   const QString& host,
+                                   uint16_t port);
     void peerApprovalRequired(const Uuid& device_id,
                               const QString& device_name,
                               const QString& host,
@@ -204,6 +222,8 @@ private:
     QString workspace_name_;
     Uuid device_id_;
     QString device_name_;
+    QString client_version_;
+    int db_schema_version_ = ZINC_DB_SCHEMA_VERSION;
     
     bool syncing_ = false;
     bool started_ = false;

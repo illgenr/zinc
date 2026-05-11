@@ -1564,16 +1564,18 @@ ApplicationWindow {
         id: repairRequiredDialog
         parent: Overlay.overlay
         modal: true
-        title: "Re-pair Required"
+        title: titleText
         standardButtons: Dialog.NoButton
 
         property string pairedDeviceId: ""
+        property string titleText: "Re-pair Required"
         property string details: ""
         property bool canRemovePairing: false
         property string suggestedWorkspaceName: ""
 
         onClosed: {
             pairedDeviceId = ""
+            titleText = "Re-pair Required"
             details = ""
             canRemovePairing = false
             suggestedWorkspaceName = ""
@@ -2531,6 +2533,7 @@ ApplicationWindow {
             repairPromptedUntilByDeviceId[expectedDeviceId] = Date.now() + 60000
 
             repairRequiredDialog.pairedDeviceId = expectedDeviceId
+            repairRequiredDialog.titleText = "Re-pair Required"
             repairRequiredDialog.canRemovePairing = true
             repairRequiredDialog.suggestedWorkspaceName = ""
             repairRequiredDialog.details =
@@ -2557,6 +2560,7 @@ ApplicationWindow {
             repairPromptedUntilByDeviceId[deviceId] = Date.now() + 60000
 
             repairRequiredDialog.pairedDeviceId = deviceId
+            repairRequiredDialog.titleText = "Re-pair Required"
             repairRequiredDialog.canRemovePairing = true
             repairRequiredDialog.suggestedWorkspaceName = remoteWorkspaceId || ""
             repairRequiredDialog.details =
@@ -2566,6 +2570,50 @@ ApplicationWindow {
                 "This workspace: " + (localWorkspaceId || "unknown") + "\n" +
                 "Endpoint: " + (host || "unknown") + ":" + (port || 0) + "\n\n" +
                 "Re-pair the devices to get back into the same workspace."
+            repairRequiredDialog.open()
+        }
+
+        function onPeerSchemaMismatch(deviceId, remoteDbSchemaVersion, localDbSchemaVersion, deviceName, host, port) {
+            console.log("SYNCUI: peerSchemaMismatch", deviceId, remoteDbSchemaVersion, localDbSchemaVersion, deviceName, host, port)
+            if (!deviceId || deviceId === "") return
+            blockedReconnectUntilByDeviceId[deviceId] = Date.now() + 60000
+
+            const promptedUntil = repairPromptedUntilByDeviceId[deviceId]
+            if (promptedUntil && Date.now() < promptedUntil) return
+            repairPromptedUntilByDeviceId[deviceId] = Date.now() + 60000
+
+            repairRequiredDialog.pairedDeviceId = deviceId
+            repairRequiredDialog.titleText = "Sync Blocked"
+            repairRequiredDialog.canRemovePairing = false
+            repairRequiredDialog.suggestedWorkspaceName = ""
+            repairRequiredDialog.details =
+                "Sync was blocked because the database schema versions do not match.\n\n" +
+                "Peer: " + deviceId + (deviceName ? (" (" + deviceName + ")") : "") + "\n" +
+                "Peer schema: v" + remoteDbSchemaVersion + "\n" +
+                "This schema: v" + localDbSchemaVersion + "\n" +
+                "Endpoint: " + (host || "unknown") + ":" + (port || 0) + "\n\n" +
+                "Update both devices to compatible Zinc versions before syncing."
+            repairRequiredDialog.open()
+        }
+
+        function onPeerClientVersionMismatch(deviceId, remoteClientVersion, localClientVersion, deviceName, host, port) {
+            console.log("SYNCUI: peerClientVersionMismatch", deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)
+            if (!deviceId || deviceId === "") return
+            const promptKey = "client-version:" + deviceId
+            const promptedUntil = repairPromptedUntilByDeviceId[promptKey]
+            if (promptedUntil && Date.now() < promptedUntil) return
+            repairPromptedUntilByDeviceId[promptKey] = Date.now() + 60000
+
+            repairRequiredDialog.pairedDeviceId = ""
+            repairRequiredDialog.titleText = "Sync Warning"
+            repairRequiredDialog.canRemovePairing = false
+            repairRequiredDialog.suggestedWorkspaceName = ""
+            repairRequiredDialog.details =
+                "The connected devices are running different Zinc versions. Sync will continue, but behavior may differ.\n\n" +
+                "Peer: " + deviceId + (deviceName ? (" (" + deviceName + ")") : "") + "\n" +
+                "Peer version: " + (remoteClientVersion || "unknown") + "\n" +
+                "This version: " + (localClientVersion || "unknown") + "\n" +
+                "Endpoint: " + (host || "unknown") + ":" + (port || 0)
             repairRequiredDialog.open()
         }
 

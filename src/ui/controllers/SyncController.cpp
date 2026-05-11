@@ -255,6 +255,7 @@ SyncController::SyncController(QObject* parent)
     snapshot_parse_pool_.setExpiryTimeout(-1);
 
     auto* data_store = DataStore::create(nullptr, nullptr);
+    sync_manager_->setCompatibilityInfo(QString{}, DataStore::kCurrentSchemaVersion);
     const auto refresh_trusted_peers = [this, data_store]() {
         sync_manager_->setTrustedPeerIds(trusted_peer_ids_from_store(data_store));
     };
@@ -407,6 +408,36 @@ SyncController::SyncController(QObject* parent)
                     QString::fromStdString(device_id.to_string()),
                     remote_workspace_name,
                     local_workspace_name,
+                    device_name,
+                    host,
+                    static_cast<int>(port));
+            });
+    connect(sync_manager_.get(), &network::SyncManager::peerSchemaMismatch,
+            this, [this](const Uuid& device_id,
+                         int remote_db_schema_version,
+                         int local_db_schema_version,
+                         const QString& device_name,
+                         const QString& host,
+                         uint16_t port) {
+                emit peerSchemaMismatch(
+                    QString::fromStdString(device_id.to_string()),
+                    remote_db_schema_version,
+                    local_db_schema_version,
+                    device_name,
+                    host,
+                    static_cast<int>(port));
+            });
+    connect(sync_manager_.get(), &network::SyncManager::peerClientVersionMismatch,
+            this, [this](const Uuid& device_id,
+                         const QString& remote_client_version,
+                         const QString& local_client_version,
+                         const QString& device_name,
+                         const QString& host,
+                         uint16_t port) {
+                emit peerClientVersionMismatch(
+                    QString::fromStdString(device_id.to_string()),
+                    remote_client_version,
+                    local_client_version,
                     device_name,
                     host,
                     static_cast<int>(port));

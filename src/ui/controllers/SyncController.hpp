@@ -142,6 +142,18 @@ signals:
                                const QString& deviceName,
                                const QString& host,
                                int port);
+    void peerSchemaMismatch(const QString& deviceId,
+                            int remoteDbSchemaVersion,
+                            int localDbSchemaVersion,
+                            const QString& deviceName,
+                            const QString& host,
+                            int port);
+    void peerClientVersionMismatch(const QString& deviceId,
+                                   const QString& remoteClientVersion,
+                                   const QString& localClientVersion,
+                                   const QString& deviceName,
+                                   const QString& host,
+                                   int port);
     void pairingRequestReceived(const QString& deviceId,
                                 const QString& deviceName,
                                 const QString& host,

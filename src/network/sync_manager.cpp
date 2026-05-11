@@ -12,6 +12,14 @@
 #include <QSettings>
 #include <algorithm>
 
+#ifndef ZINC_APP_VERSION
+#define ZINC_APP_VERSION "0.0.0"
+#endif
+
+#ifndef ZINC_DB_SCHEMA_VERSION
+#define ZINC_DB_SCHEMA_VERSION 16
+#endif
+
 namespace zinc::network {
 
 namespace {
@@ -61,6 +69,7 @@ SyncManager::SyncManager(QObject* parent)
     : QObject(parent)
     , discovery_(std::make_unique<DiscoveryService>(this))
     , server_(std::make_unique<TransportServer>(this))
+    , client_version_(QStringLiteral(ZINC_APP_VERSION))
 {
     connect(discovery_.get(), &DiscoveryService::peerDiscovered,
             this, &SyncManager::onPeerDiscovered);
@@ -73,6 +82,14 @@ SyncManager::SyncManager(QObject* parent)
     
     connect(server_.get(), &TransportServer::newConnection,
             this, &SyncManager::onNewConnection);
+}
+
+void SyncManager::setCompatibilityInfo(const QString& client_version,
+                                       int db_schema_version) {
+    client_version_ = client_version.trimmed().isEmpty()
+        ? QStringLiteral(ZINC_APP_VERSION)
+        : client_version.trimmed();
+    db_schema_version_ = db_schema_version;
 }
 
 SyncManager::~SyncManager() {
@@ -890,6 +907,8 @@ void SyncManager::sendHello(Connection& conn) const {
     obj["wsName"] = workspace_name_;
     obj["name"] = device_name_;
     obj["port"] = static_cast<int>(listeningPort());
+    obj["clientVersion"] = client_version_;
+    obj["dbSchemaVersion"] = db_schema_version_;
     const auto bytes = QJsonDocument(obj).toJson(QJsonDocument::Compact);
     const std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     conn.send(MessageType::Hello, payload);
@@ -926,6 +945,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         : obj.value("wsName").toString().trimmed();
     const auto name = obj.value("name").toString();
     const auto port = obj.value("port").toInt();
+    const auto remoteClientVersion = obj.value("clientVersion").toString().trimmed();
+    const auto remoteDbSchemaVersion = obj.value("dbSchemaVersion").toInt(-1);
 
     const auto remoteIdParsed = Uuid::parse(idStr.toStdString());
     if (!remoteIdParsed || remoteWorkspaceName.isEmpty()) {
@@ -954,10 +975,12 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
 
     const auto decision = decide_hello(device_id_,
                                        workspace_name_,
+                                       db_schema_version_,
                                        currentKey,
                                        allowRekey,
                                        remoteId,
-                                       remoteWorkspaceName);
+                                       remoteWorkspaceName,
+                                       remoteDbSchemaVersion);
     switch (decision.kind) {
         case HelloDecisionKind::DisconnectSelf: {
             if (sync_debug_enabled()) {
@@ -1000,6 +1023,24 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             conn.disconnect();
             return;
         }
+        case HelloDecisionKind::DisconnectSchemaMismatch: {
+            qInfo() << "SYNC: Hello database schema mismatch; disconnecting"
+                    << "remote_id=" << QString::fromStdString(remoteId.to_string())
+                    << "remote_schema=" << remoteDbSchemaVersion
+                    << "local_schema=" << db_schema_version_
+                    << "remote_name=" << name
+                    << "endpoint=" << helloHostStr
+                    << "port=" << helloPeerPort;
+            QMetaObject::invokeMethod(this, [this, remoteId, remoteDbSchemaVersion, localDbSchemaVersion = db_schema_version_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+                emit peerSchemaMismatch(remoteId, remoteDbSchemaVersion, localDbSchemaVersion, name, hostStr, peerPort);
+                emit error(QStringLiteral("Sync blocked: database schema mismatch with %1. Local schema v%2, peer schema v%3. Update both devices before syncing.")
+                               .arg(name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name)
+                               .arg(localDbSchemaVersion)
+                               .arg(remoteDbSchemaVersion));
+            }, Qt::QueuedConnection);
+            conn.disconnect();
+            return;
+        }
         case HelloDecisionKind::AcceptPairingBootstrap: {
             qInfo() << "SYNC: Hello workspace mismatch (pairing bootstrap allowed)"
                     << "remote_id=" << QString::fromStdString(remoteId.to_string())
@@ -1010,6 +1051,21 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         }
         case HelloDecisionKind::Accept:
             break;
+    }
+
+    if (!client_versions_match(client_version_, remoteClientVersion)) {
+        qInfo() << "SYNC: Hello client version mismatch; allowing with warning"
+                << "remote_id=" << QString::fromStdString(remoteId.to_string())
+                << "remote_client_version=" << remoteClientVersion
+                << "local_client_version=" << client_version_
+                << "remote_name=" << name;
+        QMetaObject::invokeMethod(this, [this, remoteId, remoteClientVersion, localClientVersion = client_version_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+            emit peerClientVersionMismatch(remoteId, remoteClientVersion, localClientVersion, name, hostStr, peerPort);
+            emit error(QStringLiteral("Sync warning: %1 is running Zinc %2 while this device is running Zinc %3. Sync will continue, but behavior may differ.")
+                           .arg(name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name,
+                                remoteClientVersion.isEmpty() ? QStringLiteral("unknown") : remoteClientVersion,
+                                localClientVersion.isEmpty() ? QStringLiteral("unknown") : localClientVersion));
+        }, Qt::QueuedConnection);
     }
 
     const auto dropPeerSafely = [this](const Uuid& id) {

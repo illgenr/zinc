@@ -238,6 +238,11 @@ target_link_libraries(zinc_network PUBLIC
     Qt6::Network
 )
 
+target_compile_definitions(zinc_network PRIVATE
+    ZINC_APP_VERSION="${PROJECT_VERSION}"
+    ZINC_DB_SCHEMA_VERSION=16
+)
+
 # UI library (Qt/QML bridge)
 add_library(zinc_ui STATIC
     src/ui/qml_types.hpp

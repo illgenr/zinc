@@ -114,6 +114,55 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     REQUIRE(b.connectedPeerCount() == 1);
 }
 
+TEST_CASE("SyncManager: database schema mismatch blocks handshake", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+    a.setCompatibilityInfo(QStringLiteral("1.1.0"), 16);
+    b.setCompatibilityInfo(QStringLiteral("1.1.0"), 17);
+
+    a.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device B"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool schemaMismatch = false;
+    bool peerConnected = false;
+    int remoteSchema = 0;
+    int localSchema = 0;
+    QObject::connect(&b, &zinc::network::SyncManager::peerSchemaMismatch,
+                     &b, [&](const zinc::Uuid& deviceId,
+                             int remoteDbSchemaVersion,
+                             int localDbSchemaVersion,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         schemaMismatch = deviceId == deviceA;
+                         remoteSchema = remoteDbSchemaVersion;
+                         localSchema = localDbSchemaVersion;
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
+                     &b, [&](const zinc::Uuid&) {
+                         peerConnected = true;
+                     });
+
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+
+    REQUIRE(spinUntil([&]() { return schemaMismatch; }, 5000));
+    REQUIRE(remoteSchema == 16);
+    REQUIRE(localSchema == 17);
+    REQUIRE_FALSE(peerConnected);
+    REQUIRE(b.connectedPeerCount() == 0);
+}
+
 TEST_CASE("SyncManager: pairing-only bootstrap does not auto-connect until approved", "[qml][sync]") {
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
@@ -243,6 +292,8 @@ TEST_CASE("SyncManager: stop defers live connection teardown during active snaps
 
     zinc::network::SyncManager a;
     zinc::network::SyncManager b;
+    a.setTrustedPeerIds({deviceB});
+    b.setTrustedPeerIds({deviceA});
 
     a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA);
     b.initialize(keysB, workspaceName, QStringLiteral("Device B"), deviceB);
