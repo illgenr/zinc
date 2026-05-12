@@ -249,13 +249,7 @@ Item {
         id: parseTimer
         interval: 120
         repeat: false
-        onTriggered: {
-            try {
-                blockSpans = MarkdownBlocks.parseWithSpans(editor.text || "")
-            } catch (e) {
-                blockSpans = []
-            }
-        }
+        onTriggered: root.parseMarkdownForCursorSync()
     }
 
     Timer {
@@ -282,6 +276,15 @@ Item {
         saveTimer.restart()
         parseTimer.restart()
         scheduleEditorStatsUpdate()
+    }
+
+    function parseMarkdownForCursorSync() {
+        try {
+            blockSpans = MarkdownBlocks.parseWithSpans(editor.text || "")
+        } catch (e) {
+            blockSpans = []
+        }
+        return true
     }
 
     function textItem() {
@@ -346,6 +349,53 @@ Item {
             if (pos >= b.start && pos <= b.end) return i
         }
         return -1
+    }
+
+    function renderedCursorPosForMarkdownSpan(span, absoluteCursorPos) {
+        if (!span) return -1
+        const raw = span.raw || ""
+        const content = span.content || ""
+        const rawPos = Math.max(0, Math.min((absoluteCursorPos === undefined ? span.start : absoluteCursorPos) - (span.start || 0),
+                                            raw.length))
+
+        if (span.blockType === "todo") {
+            const marker = raw.match(/^(\s*)-\s+\[[ xX]\]\s+/)
+            const markerLength = marker ? marker[0].length : 0
+            return Math.max(0, Math.min(rawPos - markerLength, content.length))
+        }
+
+        if (span.blockType === "heading") {
+            const marker = raw.match(/^#{1,3}\s+/)
+            const markerLength = marker ? marker[0].length : 0
+            return Math.max(0, Math.min(rawPos - markerLength, content.length))
+        }
+
+        return Math.max(0, Math.min(rawPos, content.length))
+    }
+
+    function markdownCursorPresenceAt(markdownCursorPos) {
+        if (!blockSpans || blockSpans.length === 0) {
+            parseMarkdownForCursorSync()
+        }
+        const pos = Math.max(0, Math.min(markdownCursorPos === undefined ? 0 : markdownCursorPos,
+                                         (editor.text || "").length))
+        for (let i = 0; i < blockSpans.length; i++) {
+            const span = blockSpans[i] || {}
+            const start = span.start === undefined ? 0 : span.start
+            const end = span.end === undefined ? start : span.end
+            if (pos >= start && pos <= end) {
+                return {
+                    blockIndex: i,
+                    cursorPos: renderedCursorPosForMarkdownSpan(span, pos)
+                }
+            }
+        }
+        return { blockIndex: -1, cursorPos: -1 }
+    }
+
+    function emitContentCursorMoved(markdownCursorPos) {
+        const mapped = markdownCursorPresenceAt(markdownCursorPos)
+        root.cursorMoved(mapped.blockIndex, mapped.cursorPos)
     }
 
     function currentLinePrefix() {
@@ -559,6 +609,12 @@ Item {
                     Component.onCompleted: ensureEditorPadding()
                     onWidthChanged: ensureEditorPadding()
                     onTextChanged: scheduleAutosave()
+                    onCursorPositionChanged: {
+                        if (activeFocus) root.emitContentCursorMoved(cursorPosition)
+                    }
+                    onActiveFocusChanged: {
+                        if (activeFocus) root.emitContentCursorMoved(cursorPosition)
+                    }
 
                     Timer {
                         id: slashTimer
