@@ -13,6 +13,7 @@
 #include <QTextStream>
 
 #include "ui/logging.hpp"
+#include "ui/process_signals.hpp"
 #include "ui/qml_types.hpp"
 #include "ui/AttachmentAsyncImageProvider.hpp"
 #include "ui/DataStore.hpp"
@@ -36,6 +37,8 @@ bool isGammaRayEnvironmentPresent() {
 
 int main(int argc, char *argv[])
 {
+    zinc::ui::install_process_signal_handlers();
+
     QGuiApplication app(argc, argv);
     app.styleHints()->setCursorFlashTime(500);
 

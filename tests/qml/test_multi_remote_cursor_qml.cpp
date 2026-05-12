@@ -23,6 +23,18 @@ TEST_CASE("QML: Block supports multiple remote cursor indicators", "[qml][cursor
     REQUIRE(blockQml.contains(QStringLiteral("function onRemoteCursorsChanged()")));
 }
 
+TEST_CASE("QML: Block refreshes remote cursor indicators after text layout moves", "[qml][cursor][sync]") {
+    const auto blockQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/Block.qml"));
+    REQUIRE(!blockQml.isEmpty());
+
+    REQUIRE(blockQml.contains(QStringLiteral("function scheduleRemoteCursorRefresh()")));
+    REQUIRE(blockQml.contains(QStringLiteral("function onXChanged() { root.scheduleRemoteCursorRefresh() }")));
+    REQUIRE(blockQml.contains(QStringLiteral("function onYChanged() { root.scheduleRemoteCursorRefresh() }")));
+    REQUIRE(blockQml.contains(QStringLiteral("function onWidthChanged() { root.scheduleRemoteCursorRefresh() }")));
+    REQUIRE(blockQml.contains(QStringLiteral("function onHeightChanged() { root.scheduleRemoteCursorRefresh() }")));
+    REQUIRE(blockQml.contains(QStringLiteral("onLoaded: root.scheduleRemoteCursorRefresh()")));
+}
+
 TEST_CASE("QML: Main passes remoteCursors into block editors", "[qml][cursor][sync]") {
     const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!mainQml.isEmpty());

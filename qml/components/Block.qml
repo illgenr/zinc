@@ -53,6 +53,17 @@ Item {
 
     property var activeRemoteCursors: []
 
+    Timer {
+        id: remoteCursorRefreshTimer
+        interval: 0
+        repeat: false
+        onTriggered: root.refreshRemoteCursorIndicator()
+    }
+
+    function scheduleRemoteCursorRefresh() {
+        remoteCursorRefreshTimer.restart()
+    }
+
     Item {
         id: remoteCursorLayer
         anchors.fill: parent
@@ -184,6 +195,8 @@ Item {
             id: blockLoader
 
             Layout.fillWidth: true
+
+            onLoaded: root.scheduleRemoteCursorRefresh()
 
             sourceComponent: {
                 switch (blockType) {
@@ -347,6 +360,11 @@ Item {
             root.refreshRemoteCursorIndicator()
             root.refreshLocalCursorIndicator()
         }
+
+        function onXChanged() { root.scheduleRemoteCursorRefresh() }
+        function onYChanged() { root.scheduleRemoteCursorRefresh() }
+        function onWidthChanged() { root.scheduleRemoteCursorRefresh() }
+        function onHeightChanged() { root.scheduleRemoteCursorRefresh() }
     }
 
     Connections {
@@ -364,13 +382,15 @@ Item {
     }
 
     Component.onCompleted: {
-        root.refreshRemoteCursorIndicator()
+        root.scheduleRemoteCursorRefresh()
         root.refreshLocalCursorIndicator()
     }
     onBlockIndexChanged: {
-        root.refreshRemoteCursorIndicator()
+        root.scheduleRemoteCursorRefresh()
         root.refreshLocalCursorIndicator()
     }
+    onWidthChanged: root.scheduleRemoteCursorRefresh()
+    onHeightChanged: root.scheduleRemoteCursorRefresh()
 
     // Block type components
     Component {

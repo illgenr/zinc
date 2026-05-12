@@ -249,6 +249,8 @@ add_library(zinc_ui STATIC
     src/ui/qml_types.cpp
     src/ui/logging.hpp
     src/ui/logging.cpp
+    src/ui/process_signals.hpp
+    src/ui/process_signals.cpp
     src/ui/cli/list_tree.hpp
     src/ui/cli/list_tree.cpp
     src/ui/cli/note.hpp
@@ -843,6 +845,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_task_marker_rendering_qml.cpp
                     tests/qml/test_block_render_style_qml.cpp
                     tests/qml/test_database_close_clears_ui_qml.cpp
+                    tests/qml/test_process_signals.cpp
 				    )
 
     qt_add_qml_module(zinc_qml_tests
