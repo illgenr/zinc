@@ -1053,18 +1053,25 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             break;
     }
 
-    if (!client_versions_match(client_version_, remoteClientVersion)) {
-        qInfo() << "SYNC: Hello client version mismatch; allowing with warning"
+    const bool remoteSchemaVersionMissing = remoteDbSchemaVersion <= 0;
+    if (!client_versions_match(client_version_, remoteClientVersion) || remoteSchemaVersionMissing) {
+        qInfo() << "SYNC: Hello compatibility warning; allowing"
                 << "remote_id=" << QString::fromStdString(remoteId.to_string())
                 << "remote_client_version=" << remoteClientVersion
                 << "local_client_version=" << client_version_
+                << "remote_schema=" << remoteDbSchemaVersion
+                << "local_schema=" << db_schema_version_
                 << "remote_name=" << name;
-        QMetaObject::invokeMethod(this, [this, remoteId, remoteClientVersion, localClientVersion = client_version_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+        QMetaObject::invokeMethod(this, [this, remoteId, remoteClientVersion, localClientVersion = client_version_, remoteSchemaVersionMissing, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
             emit peerClientVersionMismatch(remoteId, remoteClientVersion, localClientVersion, name, hostStr, peerPort);
-            emit error(QStringLiteral("Sync warning: %1 is running Zinc %2 while this device is running Zinc %3. Sync will continue, but behavior may differ.")
-                           .arg(name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name,
-                                remoteClientVersion.isEmpty() ? QStringLiteral("unknown") : remoteClientVersion,
-                                localClientVersion.isEmpty() ? QStringLiteral("unknown") : localClientVersion));
+            const auto peerName = name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name;
+            const auto peerVersion = remoteClientVersion.isEmpty() ? QStringLiteral("unknown") : remoteClientVersion;
+            const auto localVersion = localClientVersion.isEmpty() ? QStringLiteral("unknown") : localClientVersion;
+            const auto schemaNote = remoteSchemaVersionMissing
+                ? QStringLiteral(" The peer did not report database schema metadata, so Zinc could not verify schema compatibility.")
+                : QString{};
+            emit error(QStringLiteral("Sync warning: %1 is running Zinc %2 while this device is running Zinc %3.%4 Sync will continue, but behavior may differ.")
+                           .arg(peerName, peerVersion, localVersion, schemaNote));
         }, Qt::QueuedConnection);
     }
 

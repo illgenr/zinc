@@ -50,7 +50,8 @@ struct HelloDecision {
         return {HelloDecisionKind::DisconnectWorkspaceMismatch, QStringLiteral("Workspace mismatch")};
     }
 
-    if (local_db_schema_version <= 0 || remote_db_schema_version <= 0 ||
+    if (local_db_schema_version > 0 &&
+        remote_db_schema_version > 0 &&
         local_db_schema_version != remote_db_schema_version) {
         return {HelloDecisionKind::DisconnectSchemaMismatch, QStringLiteral("Database schema mismatch")};
     }

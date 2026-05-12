@@ -92,7 +92,7 @@ TEST_CASE("HelloPolicy: schema mismatch blocks sync", "[qml][sync]") {
     REQUIRE(decision.kind == HelloDecisionKind::DisconnectSchemaMismatch);
 }
 
-TEST_CASE("HelloPolicy: missing schema blocks sync", "[qml][sync]") {
+TEST_CASE("HelloPolicy: missing schema metadata does not block sync", "[qml][sync]") {
     const auto localDeviceId = Uuid::generate();
     const auto expectedPeerId = Uuid::generate();
     const auto decision = decide_hello(localDeviceId,
@@ -103,7 +103,7 @@ TEST_CASE("HelloPolicy: missing schema blocks sync", "[qml][sync]") {
                                        expectedPeerId,
                                        QStringLiteral("Shared Notes"),
                                        -1);
-    REQUIRE(decision.kind == HelloDecisionKind::DisconnectSchemaMismatch);
+    REQUIRE(decision.kind == HelloDecisionKind::Accept);
 }
 
 TEST_CASE("HelloPolicy: client version mismatch is detectable without blocking decision", "[qml][sync]") {

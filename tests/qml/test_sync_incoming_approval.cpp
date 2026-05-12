@@ -163,6 +163,57 @@ TEST_CASE("SyncManager: database schema mismatch blocks handshake", "[qml][sync]
     REQUIRE(b.connectedPeerCount() == 0);
 }
 
+TEST_CASE("SyncManager: missing remote schema metadata warns without blocking", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+    a.setCompatibilityInfo(QString{}, -1);
+    b.setCompatibilityInfo(QStringLiteral("1.1.0"), 16);
+    a.setTrustedPeerIds({deviceB});
+    b.setTrustedPeerIds({deviceA});
+
+    a.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device B"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool warningEmitted = false;
+    bool connected = false;
+    QObject::connect(&b, &zinc::network::SyncManager::peerClientVersionMismatch,
+                     &b, [&](const zinc::Uuid& deviceId,
+                             const QString&,
+                             const QString&,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         warningEmitted = deviceId == deviceA;
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
+                     &b, [&](const zinc::Uuid& deviceId) {
+                         connected = deviceId == deviceA;
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::peerApprovalRequired,
+                     &b, [&](const zinc::Uuid& deviceId,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         b.approvePeer(deviceId, true);
+                     });
+
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+
+    REQUIRE(spinUntil([&]() { return warningEmitted && connected; }, 5000));
+    REQUIRE(b.connectedPeerCount() == 1);
+}
+
 TEST_CASE("SyncManager: pairing-only bootstrap does not auto-connect until approved", "[qml][sync]") {
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
