@@ -1561,6 +1561,98 @@ ApplicationWindow {
     }
 
     Dialog {
+        id: updateAvailableDialog
+        parent: Overlay.overlay
+        modal: true
+        title: "Update available"
+        standardButtons: Dialog.NoButton
+        width: Math.min(parent ? parent.width - ThemeManager.spacingLarge * 2 : 420, 420)
+
+        ColumnLayout {
+            width: parent.width
+            spacing: ThemeManager.spacingMedium
+
+            Text {
+                Layout.fillWidth: true
+                text: "A newer Zinc desktop client is available."
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: "Current version: " + AutoUpdater.currentVersion + "\nLatest version: " + AutoUpdater.latestVersion
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: ThemeManager.spacingSmall
+
+                Button {
+                    text: "Download and install"
+                    onClicked: {
+                        AutoUpdater.downloadAndInstall()
+                        updateAvailableDialog.close()
+                    }
+                }
+
+                Button {
+                    text: "Ask later"
+                    onClicked: {
+                        AutoUpdater.askLater()
+                        updateAvailableDialog.close()
+                    }
+                }
+
+                Button {
+                    text: "Don't ask again"
+                    onClicked: {
+                        AutoUpdater.ignoreLatestVersion()
+                        updateAvailableDialog.close()
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: noUpdateDialog
+        parent: Overlay.overlay
+        modal: true
+        title: AutoUpdater.errorString.length > 0 ? "Update check failed" : "Zinc is up to date"
+        standardButtons: Dialog.Ok
+        width: Math.min(parent ? parent.width - ThemeManager.spacingLarge * 2 : 380, 380)
+
+        Text {
+            width: parent.width
+            text: AutoUpdater.errorString.length > 0
+                  ? AutoUpdater.errorString
+                  : "Current version: " + AutoUpdater.currentVersion
+            color: ThemeManager.text
+            font.pixelSize: ThemeManager.fontSizeNormal
+            wrapMode: Text.Wrap
+        }
+    }
+
+    Connections {
+        target: AutoUpdater
+
+        function onUpdateReady(manual) {
+            updateAvailableDialog.open()
+        }
+
+        function onUpdateCheckCompleted(manual) {
+            if (manual && !AutoUpdater.updateAvailable) {
+                noUpdateDialog.open()
+            }
+        }
+    }
+
+    Dialog {
         id: repairRequiredDialog
         parent: Overlay.overlay
         modal: true
@@ -1971,6 +2063,9 @@ ApplicationWindow {
         // Mobile list is updated via pagesChanged signal
         if (isMobile) {
             scheduleLater(root.applyStartupPageMobile)
+        }
+        if (!isMobile && AutoUpdater.supported && Qt.application.name !== "zinc_qml_tests") {
+            scheduleLater(function() { AutoUpdater.checkForUpdates(false) })
         }
         scheduleLater(root.enqueueOutstandingConflicts)
     }

@@ -1,11 +1,12 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 
 SettingsPage {
     function focusFirstControl() {
-        console.log("AboutSettingsPage focus: no interactive control")
-        return false
+        updateButton.forceActiveFocus()
+        return true
     }
 
     SettingsSection {
@@ -19,7 +20,7 @@ SettingsPage {
         }
 
         Text {
-            text: "Version 1.1.0"
+            text: "Version " + AutoUpdater.currentVersion
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeNormal
         }
@@ -27,6 +28,22 @@ SettingsPage {
         Text {
             Layout.fillWidth: true
             text: "A local-first, peer-to-peer note-taking app with real-time collaboration."
+            color: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+
+        SettingsButton {
+            id: updateButton
+            text: AutoUpdater.checking ? "Checking..." : "Check for updates"
+            enabled: AutoUpdater.supported && !AutoUpdater.checking
+            onClicked: AutoUpdater.checkForUpdates(true)
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: !AutoUpdater.supported || AutoUpdater.errorString.length > 0
+            text: !AutoUpdater.supported ? "Update checks are not available on this platform yet." : AutoUpdater.errorString
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap

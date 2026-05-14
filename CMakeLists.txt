@@ -249,6 +249,8 @@ add_library(zinc_ui STATIC
     src/ui/qml_types.cpp
     src/ui/logging.hpp
     src/ui/logging.cpp
+    src/ui/AutoUpdater.hpp
+    src/ui/AutoUpdater.cpp
     src/ui/process_signals.hpp
     src/ui/process_signals.cpp
     src/ui/cli/list_tree.hpp
@@ -334,7 +336,12 @@ target_link_libraries(zinc_ui PUBLIC
     zinc_core
     zinc_storage
     zinc_network
+    Qt6::Network
     Qt6::Quick
+)
+
+target_compile_definitions(zinc_ui PRIVATE
+    ZINC_APP_VERSION="${PROJECT_VERSION}"
 )
 
 target_sources(zinc_ui PRIVATE
@@ -352,7 +359,10 @@ qt_add_executable(appzinc
 )
 
 set_property(TARGET appzinc PROPERTY QT_ENABLE_QML_DEBUG FALSE)
-target_compile_definitions(appzinc PRIVATE $<$<CONFIG:Debug>:QT_QML_DEBUG>)
+target_compile_definitions(appzinc PRIVATE
+    ZINC_APP_VERSION="${PROJECT_VERSION}"
+    $<$<CONFIG:Debug>:QT_QML_DEBUG>
+)
 
 if(WIN32)
     set(ZINC_WINDOWS_ICON_PNG "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/icon.png")
@@ -846,6 +856,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_block_render_style_qml.cpp
                     tests/qml/test_database_close_clears_ui_qml.cpp
                     tests/qml/test_process_signals.cpp
+                    tests/qml/test_auto_updater.cpp
 				    )
 
     qt_add_qml_module(zinc_qml_tests

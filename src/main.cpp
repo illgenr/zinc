@@ -22,6 +22,10 @@
 #include "ui/cli/mutations.hpp"
 #include "crypto/keys.hpp"
 
+#ifndef ZINC_APP_VERSION
+#define ZINC_APP_VERSION "0.0.0"
+#endif
+
 namespace {
 bool isGammaRayEnvironmentPresent() {
     const auto env = QProcessEnvironment::systemEnvironment();
@@ -44,7 +48,7 @@ int main(int argc, char *argv[])
 
     // Set application metadata
     app.setApplicationName("Zinc");
-    app.setApplicationVersion("1.1.0");
+    app.setApplicationVersion(QStringLiteral(ZINC_APP_VERSION));
     app.setOrganizationName("Zinc");
     app.setOrganizationDomain("zinc.local");
     app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/zinc/src/assets/icon.png")));

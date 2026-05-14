@@ -21,11 +21,9 @@ trap 'rm -rf "${tmp_dir}"' EXIT
 
 mkdir -p \
   "${tmp_dir}/scripts" \
-  "${tmp_dir}/qml/dialogs/settings" \
   "${tmp_dir}/android" \
   "${tmp_dir}/install/wininstaller/config" \
-  "${tmp_dir}/install/wininstaller/packages/Zinc/meta" \
-  "${tmp_dir}/src"
+  "${tmp_dir}/install/wininstaller/packages/Zinc/meta"
 
 cp "${script_path}" "${tmp_dir}/scripts/update_version.sh"
 chmod +x "${tmp_dir}/scripts/update_version.sh"
@@ -40,16 +38,6 @@ EOF
 
 cat <<'EOF' > "${tmp_dir}/android/AndroidManifest.xml"
 <manifest android:versionCode="600" android:versionName="0.6.0"></manifest>
-EOF
-
-cat <<'EOF' > "${tmp_dir}/qml/dialogs/settings/AboutSettingsPage.qml"
-Text {
-    text: "Version 0.6.0"
-}
-EOF
-
-cat <<'EOF' > "${tmp_dir}/src/main.cpp"
-app.setApplicationVersion("0.1.0");
 EOF
 
 cat <<'EOF' > "${tmp_dir}/install/wininstaller/config/config.xml"
@@ -69,8 +57,6 @@ EOF
 assert_contains "${tmp_dir}/CMakeLists.txt" "project(zinc VERSION 1.2.3 LANGUAGES C CXX)"
 assert_contains "${tmp_dir}/android/AndroidManifest.xml" 'android:versionCode="10203"'
 assert_contains "${tmp_dir}/android/AndroidManifest.xml" 'android:versionName="1.2.3"'
-assert_contains "${tmp_dir}/qml/dialogs/settings/AboutSettingsPage.qml" 'text: "Version 1.2.3"'
-assert_contains "${tmp_dir}/src/main.cpp" 'app.setApplicationVersion("1.2.3");'
 assert_contains "${tmp_dir}/install/wininstaller/config/config.xml" "<Version>1.2.3</Version>"
 assert_contains "${tmp_dir}/install/wininstaller/packages/Zinc/meta/package.xml" "<Version>1.2.3</Version>"
 

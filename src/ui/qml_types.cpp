@@ -1,5 +1,6 @@
 #include "ui/qml_types.hpp"
 #include "ui/Clipboard.hpp"
+#include "ui/AutoUpdater.hpp"
 #include "ui/DataStore.hpp"
 #include "ui/Cmark.hpp"
 #include "ui/MarkdownBlocks.hpp"
@@ -31,6 +32,7 @@ void registerQmlTypes() {
     qmlRegisterSingletonType<SnapshotBuilder>("zinc", 1, 0, "SyncSnapshotBuilder", SnapshotBuilder::create);
     qmlRegisterSingletonType<TextDiff>("zinc", 1, 0, "TextDiff", TextDiff::create);
     qmlRegisterSingletonType<Clipboard>("zinc", 1, 0, "Clipboard", Clipboard::create);
+    qmlRegisterSingletonType<AutoUpdater>("zinc", 1, 0, "AutoUpdater", AutoUpdater::create);
 	qmlRegisterSingletonType<MarkdownBlocks>("zinc", 1, 0, "MarkdownBlocks", MarkdownBlocks::create);
 	qmlRegisterSingletonType<Cmark>("zinc", 1, 0, "Cmark", Cmark::create);
 	qmlRegisterSingletonType<InlineFormatting>("zinc", 1, 0, "InlineFormatting", InlineFormatting::create);
