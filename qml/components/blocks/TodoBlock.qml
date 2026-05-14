@@ -129,12 +129,16 @@ Item {
         
         // Checkbox
         Rectangle {
+            id: checkbox
+            objectName: "todoCheckbox_" + root.blockIndex
+
             width: 18
             height: 18
             radius: ThemeManager.radiusSmall
             color: isChecked ? ThemeManager.accent : "transparent"
             border.width: isChecked ? 0 : 2
-            border.color: ThemeManager.border
+            border.color: activeFocus ? ThemeManager.accent : ThemeManager.border
+            focus: false
             
             Text {
                 anchors.centerIn: parent
@@ -149,6 +153,30 @@ Item {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.checkedToggled()
+            }
+
+            onActiveFocusChanged: {
+                if (activeFocus) root.blockFocused()
+            }
+
+            Keys.onPressed: function(event) {
+                if (event.modifiers !== 0) return
+                if (event.key === Qt.Key_Space) {
+                    event.accepted = true
+                    root.checkedToggled()
+                    return
+                }
+                if (event.key === Qt.Key_Right) {
+                    event.accepted = true
+                    textEdit.forceActiveFocus()
+                    textEdit.cursorPosition = 0
+                    return
+                }
+                if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) &&
+                    root.editor &&
+                    root.editor.navigateFromTodoCheckbox) {
+                    event.accepted = root.editor.navigateFromTodoCheckbox(root.blockIndex, event.key)
+                }
             }
         }
         
@@ -373,6 +401,12 @@ Item {
                         event.accepted = true
                         root.editor.focusBlockAt(nav.targetIndex, nav.targetPos)
                     }
+                } else if (event.modifiers === 0 &&
+                           event.key === Qt.Key_Left &&
+                           cursorPosition === 0 &&
+                           selectionStart === selectionEnd) {
+                    event.accepted = true
+                    checkbox.forceActiveFocus()
                 } else if (event.key === Qt.Key_Backspace &&
                            cursorPosition === 0 &&
                            selectionStart === selectionEnd &&
@@ -480,5 +514,6 @@ Item {
     }
 
     property alias textControl: textEdit
+    property alias checkboxControl: checkbox
     property var remoteCursorTextControl: root.showRendered ? rendered : textEdit
 }

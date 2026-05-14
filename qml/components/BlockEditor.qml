@@ -2554,6 +2554,7 @@ FocusScope {
                     
                     onBlockCheckedToggled: {
                         model.checked = !model.checked
+                        scheduleAutosave()
                     }
                     
                     onBlockCollapseToggled: {
@@ -3053,6 +3054,30 @@ FocusScope {
     function blockItemAt(idx) {
         if (idx < 0 || idx >= blockRepeater.count) return null
         return blockRepeater.itemAt(idx)
+    }
+
+    function focusTodoCheckboxAt(idx) {
+        const item = blockItemAt(idx)
+        const checkbox = item && item.todoCheckboxControl ? item.todoCheckboxControl : null
+        if (!checkbox) return false
+        checkbox.forceActiveFocus()
+        return true
+    }
+
+    function navigateFromTodoCheckbox(blockIndex, key) {
+        const direction = key === Qt.Key_Up ? -1 : (key === Qt.Key_Down ? 1 : 0)
+        if (direction === 0) return false
+
+        const targetIndex = blockIndex + direction
+        if (targetIndex < 0 || targetIndex >= blockModel.count) return false
+
+        const target = blockModel.get(targetIndex)
+        if (target && target.blockType === "todo") {
+            return focusTodoCheckboxAt(targetIndex)
+        }
+
+        focusBlockAt(targetIndex, direction < 0 ? -1 : 0)
+        return true
     }
 
     function adjacentBlockNavigation(blockIndex, key, cursorPos, textLen) {

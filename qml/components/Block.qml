@@ -18,6 +18,7 @@ Item {
     property int headingLevel: 1
     property var editor: null
     property var textControl: (blockLoader.item && blockLoader.item.textControl) ? blockLoader.item.textControl : null
+    property var todoCheckboxControl: (blockLoader.item && ("checkboxControl" in blockLoader.item)) ? blockLoader.item.checkboxControl : null
     property var remoteCursorTextControl: (blockLoader.item && ("remoteCursorTextControl" in blockLoader.item)) ? blockLoader.item.remoteCursorTextControl : textControl
     property var blockControl: blockLoader.item
     property var inlineRuns: (blockLoader.item && ("inlineRuns" in blockLoader.item)) ? blockLoader.item.inlineRuns : []
