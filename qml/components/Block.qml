@@ -118,9 +118,10 @@ Item {
             const pos = Math.max(0, Math.min(cursorPos, textLen))
             const rect = cursorControl.positionToRectangle(pos)
             const p = cursorControl.mapToItem(root, rect.x, rect.y)
+            const controlOrigin = cursorControl.mapToItem(root, 0, 0)
             const h = rect.height > 0 ? rect.height : cursorControl.cursorRectangle.height
             entries.push({
-                x: p.x + (slotIndex * 3),
+                x: Math.max(p.x, controlOrigin.x) + (slotIndex * 3),
                 y: p.y,
                 height: h
             })

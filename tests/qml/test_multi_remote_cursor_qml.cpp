@@ -29,6 +29,8 @@ TEST_CASE("QML: Block refreshes remote cursor indicators after text layout moves
 
     REQUIRE(blockQml.contains(QStringLiteral("property var remoteCursorTextControl")));
     REQUIRE(blockQml.contains(QStringLiteral("const cursorControl = root.remoteCursorTextControl")));
+    REQUIRE(blockQml.contains(QStringLiteral("const controlOrigin = cursorControl.mapToItem(root, 0, 0)")));
+    REQUIRE(blockQml.contains(QStringLiteral("x: Math.max(p.x, controlOrigin.x) + (slotIndex * 3)")));
     REQUIRE(blockQml.contains(QStringLiteral("function scheduleRemoteCursorRefresh()")));
     REQUIRE(blockQml.contains(QStringLiteral("function onXChanged() { root.scheduleRemoteCursorRefresh() }")));
     REQUIRE(blockQml.contains(QStringLiteral("function onYChanged() { root.scheduleRemoteCursorRefresh() }")));
