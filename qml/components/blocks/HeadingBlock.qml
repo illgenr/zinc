@@ -435,4 +435,5 @@ Item {
     }
 
     property alias textControl: textEdit
+    property var remoteCursorTextControl: root.showRendered ? rendered : textEdit
 }

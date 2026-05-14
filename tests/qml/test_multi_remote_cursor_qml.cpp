@@ -27,12 +27,31 @@ TEST_CASE("QML: Block refreshes remote cursor indicators after text layout moves
     const auto blockQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/Block.qml"));
     REQUIRE(!blockQml.isEmpty());
 
+    REQUIRE(blockQml.contains(QStringLiteral("property var remoteCursorTextControl")));
+    REQUIRE(blockQml.contains(QStringLiteral("const cursorControl = root.remoteCursorTextControl")));
     REQUIRE(blockQml.contains(QStringLiteral("function scheduleRemoteCursorRefresh()")));
     REQUIRE(blockQml.contains(QStringLiteral("function onXChanged() { root.scheduleRemoteCursorRefresh() }")));
     REQUIRE(blockQml.contains(QStringLiteral("function onYChanged() { root.scheduleRemoteCursorRefresh() }")));
     REQUIRE(blockQml.contains(QStringLiteral("function onWidthChanged() { root.scheduleRemoteCursorRefresh() }")));
     REQUIRE(blockQml.contains(QStringLiteral("function onHeightChanged() { root.scheduleRemoteCursorRefresh() }")));
     REQUIRE(blockQml.contains(QStringLiteral("onLoaded: root.scheduleRemoteCursorRefresh()")));
+}
+
+TEST_CASE("QML: rendered text blocks expose visible controls for remote cursor geometry", "[qml][cursor][sync]") {
+    const auto paragraphQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/blocks/ParagraphBlock.qml"));
+    const auto todoQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/blocks/TodoBlock.qml"));
+    const auto headingQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/blocks/HeadingBlock.qml"));
+    const auto quoteQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/blocks/QuoteBlock.qml"));
+
+    REQUIRE(!paragraphQml.isEmpty());
+    REQUIRE(!todoQml.isEmpty());
+    REQUIRE(!headingQml.isEmpty());
+    REQUIRE(!quoteQml.isEmpty());
+
+    REQUIRE(paragraphQml.contains(QStringLiteral("property var remoteCursorTextControl: root.showRendered ? rendered : textEdit")));
+    REQUIRE(todoQml.contains(QStringLiteral("property var remoteCursorTextControl: root.showRendered ? rendered : textEdit")));
+    REQUIRE(headingQml.contains(QStringLiteral("property var remoteCursorTextControl: root.showRendered ? rendered : textEdit")));
+    REQUIRE(quoteQml.contains(QStringLiteral("property var remoteCursorTextControl: root.showRendered ? rendered : textEdit")));
 }
 
 TEST_CASE("QML: Main passes remoteCursors into block editors", "[qml][cursor][sync]") {

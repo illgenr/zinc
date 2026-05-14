@@ -18,6 +18,7 @@ Item {
     property int headingLevel: 1
     property var editor: null
     property var textControl: (blockLoader.item && blockLoader.item.textControl) ? blockLoader.item.textControl : null
+    property var remoteCursorTextControl: (blockLoader.item && ("remoteCursorTextControl" in blockLoader.item)) ? blockLoader.item.remoteCursorTextControl : textControl
     property var blockControl: blockLoader.item
     property var inlineRuns: (blockLoader.item && ("inlineRuns" in blockLoader.item)) ? blockLoader.item.inlineRuns : []
     property var typingAttrs: (blockLoader.item && ("typingAttrs" in blockLoader.item)) ? blockLoader.item.typingAttrs : ({})
@@ -95,7 +96,8 @@ Item {
     }
 
     function refreshRemoteCursorIndicator() {
-        if (!root.editor || !root.textControl) {
+        const cursorControl = root.remoteCursorTextControl
+        if (!root.editor || !cursorControl) {
             root.activeRemoteCursors = []
             return
         }
@@ -108,15 +110,15 @@ Item {
             return
         }
 
-        const textLen = (root.textControl.text || "").length
+        const textLen = (cursorControl.text || "").length
         const entries = []
 
         const addEntry = function(cursorPos, slotIndex) {
             if (cursorPos < 0) return
             const pos = Math.max(0, Math.min(cursorPos, textLen))
-            const rect = root.textControl.positionToRectangle(pos)
-            const p = root.textControl.mapToItem(root, rect.x, rect.y)
-            const h = rect.height > 0 ? rect.height : root.textControl.cursorRectangle.height
+            const rect = cursorControl.positionToRectangle(pos)
+            const p = cursorControl.mapToItem(root, rect.x, rect.y)
+            const h = rect.height > 0 ? rect.height : cursorControl.cursorRectangle.height
             entries.push({
                 x: p.x + (slotIndex * 3),
                 y: p.y,
@@ -361,6 +363,17 @@ Item {
             root.refreshLocalCursorIndicator()
         }
 
+        function onXChanged() { root.scheduleRemoteCursorRefresh() }
+        function onYChanged() { root.scheduleRemoteCursorRefresh() }
+        function onWidthChanged() { root.scheduleRemoteCursorRefresh() }
+        function onHeightChanged() { root.scheduleRemoteCursorRefresh() }
+    }
+
+    Connections {
+        target: root.remoteCursorTextControl
+        enabled: root.remoteCursorTextControl !== null && root.remoteCursorTextControl !== root.textControl
+
+        function onTextChanged() { root.scheduleRemoteCursorRefresh() }
         function onXChanged() { root.scheduleRemoteCursorRefresh() }
         function onYChanged() { root.scheduleRemoteCursorRefresh() }
         function onWidthChanged() { root.scheduleRemoteCursorRefresh() }
