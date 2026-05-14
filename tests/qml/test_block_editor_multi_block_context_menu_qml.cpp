@@ -172,6 +172,58 @@ std::unique_ptr<QObject> createKeyboardSelectionHost(QQmlEngine& engine) {
     return std::unique_ptr<QObject>(component.create());
 }
 
+std::unique_ptr<QObject> createMultilineKeyboardSelectionHost(QQmlEngine& engine, const QString& blockType) {
+    QQmlComponent component(&engine);
+    const QString qml = QStringLiteral(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 900\n"
+        "    height: 700\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "    function blockTextControl(index) {\n"
+        "        const block = editor.blockItemAt(index)\n"
+        "        return block && block.textControl ? block.textControl : null\n"
+        "    }\n"
+        "    function blockSelectionStart(index) {\n"
+        "        const tc = blockTextControl(index)\n"
+        "        return tc ? tc.selectionStart : -1\n"
+        "    }\n"
+        "    function blockSelectionEnd(index) {\n"
+        "        const tc = blockTextControl(index)\n"
+        "        return tc ? tc.selectionEnd : -1\n"
+        "    }\n"
+        "    function blockCursorPosition(index) {\n"
+        "        const tc = blockTextControl(index)\n"
+        "        return tc ? tc.cursorPosition : -1\n"
+        "    }\n"
+        "    function blockText(index) {\n"
+        "        const tc = blockTextControl(index)\n"
+        "        return tc ? tc.text : \"\"\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.renderBlocksWhenNotFocused = false\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"alpha\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"b\", blockType: \"%1\", content: \"one\\ntwo\\nthree\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"c\", blockType: \"paragraph\", content: \"omega\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "    }\n"
+        "}\n").arg(blockType);
+    component.setData(qml.toUtf8(), QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorMultilineKeyboardSelectionHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    return std::unique_ptr<QObject>(component.create());
+}
+
 } // namespace
 
 TEST_CASE("QML: BlockEditor defines multi-block context menu actions", "[qml][blockeditor][contextmenu]") {
@@ -495,4 +547,75 @@ TEST_CASE("QML: BlockEditor first Shift+Down selects within current block before
     REQUIRE(editor->property("hasCrossBlockSelection").toBool());
     REQUIRE(editor->property("selectionStartBlockIndex").toInt() == 1);
     REQUIRE(editor->property("selectionEndBlockIndex").toInt() == 2);
+}
+
+TEST_CASE("QML: BlockEditor Shift+Up and Shift+Down select multiline text before block range selection",
+          "[qml][blockeditor][selection]") {
+    registerTypesOnce();
+
+    const QStringList blockTypes{
+        QStringLiteral("paragraph"),
+        QStringLiteral("quote"),
+        QStringLiteral("code"),
+    };
+
+    for (const auto& blockType : blockTypes) {
+        QQmlEngine engine;
+        auto root = createMultilineKeyboardSelectionHost(engine, blockType);
+        REQUIRE(root);
+
+        auto* window = requireWindow(root.get());
+        window->show();
+        QTest::qWait(150);
+
+        auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+        REQUIRE(editor);
+
+        const bool focusedForUp = QMetaObject::invokeMethod(
+            editor,
+            "focusBlockAt",
+            Q_ARG(QVariant, 1),
+            Q_ARG(QVariant, 7));
+        REQUIRE(focusedForUp);
+        QTest::qWait(50);
+        QVariant cursorPosition;
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blockCursorPosition", Q_RETURN_ARG(QVariant, cursorPosition), Q_ARG(QVariant, 1)));
+        REQUIRE(cursorPosition.toInt() == 7);
+
+        QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+        QTest::qWait(80);
+
+        QVariant selectionStart;
+        QVariant selectionEnd;
+        QVariant blockText;
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blockText", Q_RETURN_ARG(QVariant, blockText), Q_ARG(QVariant, 1)));
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blockSelectionStart", Q_RETURN_ARG(QVariant, selectionStart), Q_ARG(QVariant, 1)));
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blockSelectionEnd", Q_RETURN_ARG(QVariant, selectionEnd), Q_ARG(QVariant, 1)));
+        INFO("blockType=" << blockType.toStdString());
+        INFO("blockText=" << blockText.toString().toStdString());
+        REQUIRE(editor->property("hasCrossBlockSelection").toBool() == false);
+        REQUIRE(selectionStart.toInt() == 3);
+        REQUIRE(selectionEnd.toInt() == 7);
+
+        const bool cleared = QMetaObject::invokeMethod(editor, "clearCrossBlockSelection");
+        REQUIRE(cleared);
+        const bool focusedForDown = QMetaObject::invokeMethod(
+            editor,
+            "focusBlockAt",
+            Q_ARG(QVariant, 1),
+            Q_ARG(QVariant, 4));
+        REQUIRE(focusedForDown);
+        QTest::qWait(50);
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blockCursorPosition", Q_RETURN_ARG(QVariant, cursorPosition), Q_ARG(QVariant, 1)));
+        REQUIRE(cursorPosition.toInt() == 4);
+
+        QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+        QTest::qWait(80);
+
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blockSelectionStart", Q_RETURN_ARG(QVariant, selectionStart), Q_ARG(QVariant, 1)));
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blockSelectionEnd", Q_RETURN_ARG(QVariant, selectionEnd), Q_ARG(QVariant, 1)));
+        REQUIRE(editor->property("hasCrossBlockSelection").toBool() == false);
+        REQUIRE(selectionStart.toInt() == 4);
+        REQUIRE(selectionEnd.toInt() == 8);
+    }
 }

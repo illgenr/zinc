@@ -266,6 +266,7 @@ Item {
         selectByMouse: true
         persistentSelection: true
         visible: !root.showRendered
+        Keys.priority: Keys.BeforeItem
 
         InlineRichTextHighlighter {
             document: textEdit.textDocument
@@ -326,15 +327,6 @@ Item {
             if (root._syncingFromModel) return
             root.typingAttrs = InlineRichText.attrsAt(root.inlineRuns || [], cursorPosition)
         }
-
-        Keys.onShortcutOverride: function(event) {
-            if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
-                    event.accepted = true
-                }
-            }
-        }
-        
         Keys.onReturnPressed: function(event) {
             if (event.modifiers & Qt.ControlModifier) {
                 event.accepted = root.activateLink(root.linkInfoAt(cursorPosition))
@@ -351,7 +343,9 @@ Item {
         
         Keys.onPressed: function(event) {
             if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                // Handled via Keys.onShortcutOverride to avoid duplicate handling.
+                if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
+                    event.accepted = true
+                }
                 return
             }
             if ((event.modifiers & Qt.ControlModifier) &&

@@ -279,15 +279,6 @@ Item {
                 root.selected = false
             }
         }
-
-        Keys.onShortcutOverride: function(event) {
-            if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
-                    event.accepted = true
-                }
-            }
-        }
-
         Keys.onReturnPressed: function(event) {
             event.accepted = true
             root.enterPressed()
@@ -295,7 +286,9 @@ Item {
 
         Keys.onPressed: function(event) {
             if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                // Handled via Keys.onShortcutOverride to avoid duplicate handling.
+                if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
+                    event.accepted = true
+                }
                 return
             }
             if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {

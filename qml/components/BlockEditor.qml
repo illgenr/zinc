@@ -1765,13 +1765,17 @@ FocusScope {
 
         if ((mod & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
             const direction = event.key === Qt.Key_Up ? -1 : 1
-            event.accepted = true
             if (shouldHandleShiftArrowAsBlockSelection(direction)) {
+                event.accepted = true
                 keyboardExtendSelection(direction)
-            } else {
-                keyboardSelectWithinCurrentLine(direction)
+                return true
             }
-            return true
+            if (shouldHandleShiftArrowAsSingleLineSelection()) {
+                event.accepted = true
+                keyboardSelectSingleLineBoundary(direction)
+                return true
+            }
+            return false
         }
 
         if (ctrl && event.key === Qt.Key_Z) {
@@ -1919,38 +1923,24 @@ FocusScope {
         return b >= textLen
     }
 
-    function lineBoundaryPosition(textControl, cursorPos, direction) {
-        if (!textControl || !("positionToRectangle" in textControl)) return cursorPos
-        const textLen = ("text" in textControl) ? (textControl.text || "").length : 0
-        const pos = Math.max(0, Math.min(cursorPos, textLen))
-        const cursorRect = textControl.positionToRectangle(pos)
-        const lineY = cursorRect.y
-
-        if (direction < 0) {
-            let p = pos
-            while (p > 0 && textControl.positionToRectangle(p - 1).y === lineY) {
-                p--
-            }
-            return p
-        }
-
-        let p = pos
-        while (p < textLen && textControl.positionToRectangle(p + 1).y === lineY) {
-            p++
-        }
-        return p
+    function shouldHandleShiftArrowAsSingleLineSelection() {
+        const state = activeCursorTargetState()
+        const tc = state.target
+        if (!tc || !("text" in tc) || !("selectionStart" in tc) || !("selectionEnd" in tc)) return false
+        if (tc.selectionStart !== tc.selectionEnd) return false
+        return (tc.text || "").indexOf("\n") < 0
     }
 
-    function keyboardSelectWithinCurrentLine(direction) {
+    function keyboardSelectSingleLineBoundary(direction) {
         finalizeTypingMacro()
 
         const state = activeCursorTargetState()
         const tc = state.target
-        if (!tc || !("cursorPosition" in tc) || !("select" in tc)) return
+        if (!tc || !("cursorPosition" in tc) || !("text" in tc) || !("select" in tc)) return
 
-        const textLen = ("text" in tc) ? (tc.text || "").length : 0
+        const textLen = (tc.text || "").length
         const cursorPos = Math.max(0, Math.min(tc.cursorPosition, textLen))
-        const boundary = lineBoundaryPosition(tc, cursorPos, direction)
+        const boundary = direction < 0 ? 0 : textLen
         tc.select(cursorPos, boundary)
         keyboardSelecting = true
         keyboardSelectionGuardTimer.restart()
