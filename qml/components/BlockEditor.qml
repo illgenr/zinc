@@ -1817,7 +1817,8 @@ FocusScope {
                                                 state.target && ("text" in state.target) ? (state.target.text || "").length : 0)
             if (nav && nav.handled) {
                 event.accepted = true
-                focusBlockAt(nav.targetIndex, nav.targetPos)
+                if (nav.targetTitle) focusTitleAtEnd()
+                else focusBlockAt(nav.targetIndex, nav.targetPos)
                 return true
             }
         }
@@ -2300,6 +2301,7 @@ FocusScope {
                 // Page title
                 TextEdit {
                     id: titleInput
+                    objectName: "titleInput"
 
                     width: parent.width
                     height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
@@ -2377,6 +2379,11 @@ FocusScope {
                     if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         event.accepted = true
                         scheduleLater(() => root.focusContent())
+                        return
+                    }
+                    if (isPlainArrowNavigationModifier(event.modifiers) && event.key === Qt.Key_Down) {
+                        event.accepted = true
+                        scheduleLater(() => root.focusBlockAtDeferred(0, 0))
                         return
                     }
                 }
@@ -3100,6 +3107,9 @@ FocusScope {
         const atTopLine = rect.y <= 0.5
         const atBottomLine = (rect.y + rect.height) >= (contentH - 0.5)
 
+        if (key === Qt.Key_Up && idx === 0 && atTopLine) {
+            return { handled: true, targetIndex: -1, targetPos: -1, targetTitle: true }
+        }
         if (key === Qt.Key_Up && idx > 0 && atTopLine) {
             const targetIndex = idx - 1
             const targetItem = blockRepeater.itemAt(targetIndex)
@@ -3142,6 +3152,11 @@ FocusScope {
 
     function focusBlockAtEnd(idx) {
         focusBlockAt(idx, -1)
+    }
+
+    function focusTitleAtEnd() {
+        titleInput.forceActiveFocus()
+        titleInput.cursorPosition = titleInput.text.length
     }
 
     function activeCursorTargetState() {
