@@ -8,8 +8,15 @@ Dialog {
 
     property var conflict: ({})
     readonly property string pageId: (conflict && conflict.pageId) ? conflict.pageId : ""
-    readonly property string localTitle: (conflict && conflict.localTitle) ? conflict.localTitle : "This device"
-    readonly property string remoteTitle: (conflict && conflict.remoteTitle) ? conflict.remoteTitle : "Other device"
+    readonly property string localTitle: (conflict && conflict.localTitle) ? conflict.localTitle : ""
+    readonly property string remoteTitle: (conflict && conflict.remoteTitle) ? conflict.remoteTitle : ""
+    readonly property string pageName: {
+        if (localTitle !== "" && remoteTitle !== "" && localTitle !== remoteTitle) return localTitle + " / " + remoteTitle
+        if (localTitle !== "") return localTitle
+        if (remoteTitle !== "") return remoteTitle
+        return "Untitled"
+    }
+    readonly property string conflictMessage: "This note (" + pageName + ") was edited on both devices since the last sync. The other device is " + remoteDeviceName + ". Choose which version to keep, or try an automatic merge."
     readonly property string localDeviceName: (conflict && conflict.localDeviceName) ? conflict.localDeviceName : "This device"
     readonly property string remoteDeviceName: (conflict && conflict.remoteDeviceName) ? conflict.remoteDeviceName : "Other device"
 
@@ -184,7 +191,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: ThemeManager.textSecondary
-            text: "This note was edited on both devices since the last sync. The other device is " + remoteDeviceName + ". Choose which version to keep, or try an automatic merge."
+            text: root.conflictMessage
         }
 
         TabBar {

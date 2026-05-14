@@ -28,3 +28,12 @@ TEST_CASE("QML: SyncConflictDialog footer buttons use themed colors", "[qml][syn
     REQUIRE(qml.contains(QStringLiteral(": ThemeManager.surface")));
     REQUIRE(qml.contains(QStringLiteral("border.color: parent.visualFocus ? ThemeManager.accent : ThemeManager.border")));
 }
+
+TEST_CASE("QML: SyncConflictDialog identifies the conflicted page", "[qml][sync][dialog]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/SyncConflictDialog.qml"));
+    REQUIRE(!qml.isEmpty());
+
+    REQUIRE(qml.contains(QStringLiteral("readonly property string pageName")));
+    REQUIRE(qml.contains(QStringLiteral("readonly property string conflictMessage")));
+    REQUIRE(qml.contains(QStringLiteral("root.conflictMessage")));
+}
