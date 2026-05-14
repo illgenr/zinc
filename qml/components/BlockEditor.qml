@@ -1826,6 +1826,10 @@ FocusScope {
             deleteCrossBlockSelection()
             return true
         }
+        if (event.key === Qt.Key_Backspace && mod === 0 && convertFocusedPopulatedTodoToParagraphAtStart()) {
+            event.accepted = true
+            return true
+        }
         if (event.key === Qt.Key_Backspace && mod === 0 && mergeFocusedBlockIntoPreviousAtStart()) {
             event.accepted = true
             return true
@@ -1867,6 +1871,18 @@ FocusScope {
         if (state.index <= 0 || state.cursorPosition !== 0) return false
         if (state.selectionStart !== state.selectionEnd) return false
         return mergeBlockIntoPrevious(state.index)
+    }
+
+    function convertFocusedPopulatedTodoToParagraphAtStart() {
+        const state = activeTextBlockCursorState()
+        if (state.index < 0 || state.cursorPosition !== 0) return false
+        if (state.selectionStart !== state.selectionEnd) return false
+
+        const row = blockModel.get(state.index)
+        if (!row || row.blockType !== "todo") return false
+        if ((row.content || "").length === 0) return false
+
+        return convertTodoToParagraphAt(state.index, 0)
     }
 
     function mergeBlockIntoPrevious(blockIndex) {

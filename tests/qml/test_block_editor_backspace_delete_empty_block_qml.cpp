@@ -3,6 +3,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QStringList>
 #include <QTest>
@@ -174,7 +175,7 @@ TEST_CASE("QML: Backspace at start of paragraph merges content into previous blo
     REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
 }
 
-TEST_CASE("QML: Backspace at start of todo block merges content into previous block",
+TEST_CASE("QML: Backspace at start of populated todo block converts it to paragraph",
           "[qml][blockeditor][backspace][todo]") {
     registerTypesOnce();
 
@@ -225,18 +226,28 @@ TEST_CASE("QML: Backspace at start of todo block merges content into previous bl
     QTest::keyClick(window, Qt::Key_Backspace);
     QTest::qWait(150);
 
-    QVariantMap row;
+    QVariantMap previousRow;
     const bool got = QMetaObject::invokeMethod(
         blockModel,
         "get",
-        Q_RETURN_ARG(QVariantMap, row),
+        Q_RETURN_ARG(QVariantMap, previousRow),
         Q_ARG(int, 0));
     REQUIRE(got);
-    REQUIRE(blockModel->property("count").toInt() == 2);
-    REQUIRE(row.value(QStringLiteral("blockType")).toString() == QStringLiteral("paragraph"));
-    REQUIRE(row.value(QStringLiteral("content")).toString() == QStringLiteral("BeforeBuy milk"));
-    REQUIRE(row.value(QStringLiteral("checked")).toBool() == false);
-    REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
+    QVariantMap convertedRow;
+    const bool gotConverted = QMetaObject::invokeMethod(
+        blockModel,
+        "get",
+        Q_RETURN_ARG(QVariantMap, convertedRow),
+        Q_ARG(int, 1));
+    REQUIRE(gotConverted);
+    REQUIRE(blockModel->property("count").toInt() == 3);
+    REQUIRE(previousRow.value(QStringLiteral("content")).toString() == QStringLiteral("Before"));
+    REQUIRE(convertedRow.value(QStringLiteral("blockType")).toString() == QStringLiteral("paragraph"));
+    REQUIRE(convertedRow.value(QStringLiteral("content")).toString() == QStringLiteral("Buy milk"));
+    REQUIRE(convertedRow.value(QStringLiteral("checked")).toBool() == false);
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 1);
+    REQUIRE(window->activeFocusItem());
+    REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == 0);
 }
 
 TEST_CASE("QML: Backspace in empty todo block deletes it and keeps cursor in previous block",
