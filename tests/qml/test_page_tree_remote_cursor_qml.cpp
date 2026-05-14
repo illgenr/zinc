@@ -111,6 +111,14 @@ TEST_CASE("QML: PageTree context menu exposes template creation actions", "[qml]
     REQUIRE(pageTreeQml.contains(QStringLiteral("searchPlaceholderText: \"Search templates...\"")));
 }
 
+TEST_CASE("QML: PagePickerDialog renders page icons when provided", "[qml][pagepicker][template]") {
+    const auto dialogQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/PagePickerDialog.qml"));
+    REQUIRE(!dialogQml.isEmpty());
+    REQUIRE(dialogQml.contains(QStringLiteral("function pageIcon(page)")));
+    REQUIRE(dialogQml.contains(QStringLiteral("page && page.icon")));
+    REQUIRE(dialogQml.contains(QStringLiteral("text: root.pageIcon(modelData)")));
+}
+
 TEST_CASE("QML: PageTree notebook context menu does not reserve template action gap", "[qml][pagetree][menu][template][spacing]") {
     const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
     REQUIRE(!pageTreeQml.isEmpty());

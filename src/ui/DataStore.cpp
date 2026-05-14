@@ -2889,6 +2889,10 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
         return {};
     }
 
+    const auto templateIcon = normalize_page_icon(templatePage.value(QStringLiteral("icon")));
+    if (templateIcon != kDefaultPageIcon) {
+        setPageIcon(pageId, templateIcon);
+    }
     savePageContentMarkdown(pageId, getPageContentMarkdown(templatePageId));
 
     const auto templateBlocks = getBlocksForPage(templatePageId);

@@ -6,7 +6,7 @@ import zinc
 Dialog {
     id: root
     
-    property var pages: []  // Array of {pageId, title, depth}
+    property var pages: []  // Array of {pageId, title, depth, icon}
     property string dialogTitle: "Link to Page"
     property string dialogIcon: "🔗"
     property string searchPlaceholderText: "Search pages..."
@@ -112,6 +112,11 @@ Dialog {
             filteredPages = pages.filter(p => p.title.toLowerCase().includes(filter))
         }
     }
+
+    function pageIcon(page) {
+        const icon = page && page.icon ? (page.icon + "").trim() : ""
+        return icon.length > 0 ? icon : (page && page.depth > 0 ? "📑" : "📄")
+    }
     
     contentItem: ListView {
         id: pagesList
@@ -130,7 +135,7 @@ Dialog {
                 spacing: ThemeManager.spacingSmall
                 
                 Text {
-                    text: modelData.depth > 0 ? "📑" : "📄"
+                    text: root.pageIcon(modelData)
                     font.pixelSize: 16
                 }
                 

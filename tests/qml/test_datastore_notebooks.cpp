@@ -279,6 +279,7 @@ TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml]
                                              0);
     REQUIRE_FALSE(templateId.isEmpty());
 
+    store.setPageIcon(templateId, QStringLiteral("🧭"));
     store.savePageContentMarkdown(templateId, QStringLiteral("# Heading\n\nTemplate body"));
 
     QVariantList blocks;
@@ -321,6 +322,7 @@ TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml]
     REQUIRE(clonedPage.value(QStringLiteral("title")).toString() == QStringLiteral("Meeting Copy"));
     REQUIRE(clonedPage.value(QStringLiteral("parentId")).toString() == templateId);
     REQUIRE(clonedPage.value(QStringLiteral("notebookId")).toString().isEmpty());
+    REQUIRE(clonedPage.value(QStringLiteral("icon")).toString() == QStringLiteral("🧭"));
     REQUIRE(clonedPage.value(QStringLiteral("depth")).toInt() == 1);
     REQUIRE(clonedPage.value(QStringLiteral("contentMarkdown")).toString() == QStringLiteral("# Heading\n\nTemplate body"));
 
