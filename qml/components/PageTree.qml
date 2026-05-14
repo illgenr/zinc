@@ -2538,6 +2538,22 @@ Item {
         menu.popup()
     }
 
+    function openContextMenuForCurrentRow() {
+        if (!root.enableContextMenu) return false
+        const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+        if (idx < 0 || idx >= pageModel.count || !rowVisible(idx)) return false
+        const row = pageModel.get(idx)
+        if (!row) return false
+        root.ensureContextTargetSelected(
+            row.kind || "page",
+            row.pageId || "",
+            row.notebookId || "",
+            idx
+        )
+        root.openContextMenu(row.kind || "page", row.pageId || "", row.notebookId || "", row.title || "")
+        return true
+    }
+
     function requestDeleteNotebook(notebookId, title) {
         if (!notebookId || notebookId === "") return
         root._pendingDeleteNotebookId = notebookId
@@ -2909,6 +2925,11 @@ Item {
             }
 
             Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Menu ||
+                    (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                    event.accepted = root.openContextMenuForCurrentRow()
+                    return
+                }
                 if (event.key === Qt.Key_Down) {
                     event.accepted = true
                     const from = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)

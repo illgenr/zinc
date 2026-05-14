@@ -16,6 +16,8 @@ FocusScope {
     }
     readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
     readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
+    property var textEditContextTarget: null
+    property int textEditContextBlockIndex: -1
 
     // Keep undo/redo centralized (avoid per-TextEdit undo stacks).
     Shortcut { sequences: ["Ctrl+Z", "Meta+Z"]; onActivated: root.performUndo() }
@@ -778,6 +780,57 @@ FocusScope {
     function openCrossBlockContextMenuAt(editorX, editorY) {
         if (!hasCrossBlockSelection) return
         multiBlockContextMenu.popup(editorX, editorY)
+    }
+
+    function textControlHasSelection(control) {
+        return control &&
+            ("selectionStart" in control) &&
+            ("selectionEnd" in control) &&
+            control.selectionStart !== control.selectionEnd
+    }
+
+    function openTextContextMenuForBlock(blockIndex, textControl, localX, localY) {
+        const tc = textControl || ((blockItemAt(blockIndex) && blockItemAt(blockIndex).textControl)
+            ? blockItemAt(blockIndex).textControl
+            : null)
+        if (!tc) return false
+
+        currentBlockIndex = blockIndex
+        textEditContextTarget = tc
+        textEditContextBlockIndex = blockIndex
+        tc.forceActiveFocus()
+
+        if (localX !== undefined && localY !== undefined && "positionAt" in tc && "cursorPosition" in tc) {
+            const pos = tc.positionAt(localX, localY)
+            const hasSelection = textControlHasSelection(tc)
+            const start = hasSelection ? Math.min(tc.selectionStart, tc.selectionEnd) : -1
+            const end = hasSelection ? Math.max(tc.selectionStart, tc.selectionEnd) : -1
+            if (!hasSelection || pos < start || pos > end) {
+                tc.cursorPosition = Math.max(0, pos)
+            }
+        }
+
+        if (localX !== undefined && localY !== undefined && "mapToItem" in tc) {
+            const p = tc.mapToItem(root, localX, localY)
+            textEditContextMenu.popup(p.x, p.y)
+        } else {
+            textEditContextMenu.popup()
+        }
+        return true
+    }
+
+    function openTextContextMenuForFocusedBlock() {
+        const state = activeTextBlockCursorState()
+        const tc = state.target
+        if (!tc) return false
+
+        let localX = undefined
+        let localY = undefined
+        if ("cursorRectangle" in tc) {
+            localX = tc.cursorRectangle.x
+            localY = tc.cursorRectangle.y + tc.cursorRectangle.height
+        }
+        return openTextContextMenuForBlock(state.index, tc, localX, localY)
     }
 
     function pasteFromClipboard(atIndex) {
@@ -1763,6 +1816,12 @@ FocusScope {
             root.armCursorMotionIndicator()
         }
 
+        if (event.key === Qt.Key_Menu ||
+            (event.key === Qt.Key_F10 && (mod & Qt.ShiftModifier))) {
+            event.accepted = openTextContextMenuForFocusedBlock()
+            return event.accepted
+        }
+
         if ((mod & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
             const direction = event.key === Qt.Key_Up ? -1 : 1
             if (shouldHandleShiftArrowAsBlockSelection(direction)) {
@@ -1858,13 +1917,14 @@ FocusScope {
             const start = ("selectionStart" in tc) ? tc.selectionStart : tc.cursorPosition
             const end = ("selectionEnd" in tc) ? tc.selectionEnd : tc.cursorPosition
             return {
+                target: tc,
                 index: i,
                 cursorPosition: tc.cursorPosition,
                 selectionStart: start,
                 selectionEnd: end,
             }
         }
-        return { index: -1, cursorPosition: -1, selectionStart: -1, selectionEnd: -1 }
+        return { target: null, index: -1, cursorPosition: -1, selectionStart: -1, selectionEnd: -1 }
     }
 
     function mergeFocusedBlockIntoPreviousAtStart() {
@@ -2765,6 +2825,56 @@ FocusScope {
             text: "Delete"
             enabled: root.hasCrossBlockSelection
             onTriggered: root.deleteCrossBlockSelection()
+        }
+    }
+
+    Menu {
+        id: textEditContextMenu
+        objectName: "textEditContextMenu"
+
+        readonly property bool hasTarget: root.textEditContextTarget !== null
+        readonly property bool hasSelection: root.textControlHasSelection(root.textEditContextTarget)
+
+        MenuItem {
+            text: "Cut"
+            enabled: textEditContextMenu.hasTarget && textEditContextMenu.hasSelection
+            onTriggered: {
+                if (root.textEditContextTarget && "cut" in root.textEditContextTarget) {
+                    root.textEditContextTarget.cut()
+                }
+            }
+        }
+
+        MenuItem {
+            text: "Copy"
+            enabled: textEditContextMenu.hasTarget && textEditContextMenu.hasSelection
+            onTriggered: {
+                if (root.textEditContextTarget && "copy" in root.textEditContextTarget) {
+                    root.textEditContextTarget.copy()
+                }
+            }
+        }
+
+        MenuItem {
+            text: "Paste"
+            enabled: textEditContextMenu.hasTarget
+            onTriggered: {
+                if (root.textEditContextTarget && "paste" in root.textEditContextTarget) {
+                    root.textEditContextTarget.paste()
+                }
+            }
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: "Select all"
+            enabled: textEditContextMenu.hasTarget
+            onTriggered: {
+                if (root.textEditContextTarget && "selectAll" in root.textEditContextTarget) {
+                    root.textEditContextTarget.selectAll()
+                }
+            }
         }
     }
     

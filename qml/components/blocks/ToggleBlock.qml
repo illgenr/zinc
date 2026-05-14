@@ -79,6 +79,15 @@ Item {
 	            selectByMouse: true
 	            persistentSelection: true
 
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: function(eventPoint) {
+                        if (root.editor && root.editor.openTextContextMenuForBlock) {
+                            root.editor.openTextContextMenuForBlock(root.blockIndex, textEdit, eventPoint.position.x, eventPoint.position.y)
+                        }
+                    }
+                }
+
                 InlineRichTextHighlighter {
                     document: textEdit.textDocument
                     runs: root.inlineRuns

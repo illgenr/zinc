@@ -111,6 +111,15 @@ Rectangle {
             tabStopDistance: 40
             Keys.priority: Keys.BeforeItem
 
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: function(eventPoint) {
+                    if (root.editor && root.editor.openTextContextMenuForBlock) {
+                        root.editor.openTextContextMenuForBlock(root.blockIndex, codeEdit, eventPoint.position.x, eventPoint.position.y)
+                    }
+                }
+            }
+
             // Placeholder
             Text {
                 text: "// Enter code here"

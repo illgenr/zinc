@@ -98,6 +98,15 @@ TEST_CASE("QML: PageTree context menu exposes expand and collapse all actions", 
     REQUIRE(pageTreeQml.contains(QStringLiteral("text: \"Expand all\"")));
 }
 
+TEST_CASE("QML: PageTree handles keyboard context menu key", "[qml][pagetree][menu][keyboard]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function openContextMenuForCurrentRow()")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("event.key === Qt.Key_Menu")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("openContextMenuForCurrentRow()")));
+}
+
 TEST_CASE("QML: PageTree context menu exposes template creation actions", "[qml][pagetree][menu][template]") {
     const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
     REQUIRE(!pageTreeQml.isEmpty());

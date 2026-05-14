@@ -238,6 +238,29 @@ TEST_CASE("QML: BlockEditor defines multi-block context menu actions", "[qml][bl
     REQUIRE(qml.contains(QStringLiteral("function deleteCrossBlockSelection()")));
 }
 
+TEST_CASE("QML: BlockEditor defines text editing context menu actions", "[qml][blockeditor][contextmenu]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
+    REQUIRE(!qml.isEmpty());
+
+    REQUIRE(qml.contains(QStringLiteral("id: textEditContextMenu")));
+    REQUIRE(qml.contains(QStringLiteral("objectName: \"textEditContextMenu\"")));
+    REQUIRE(qml.contains(QStringLiteral("function openTextContextMenuForBlock")));
+    REQUIRE(qml.contains(QStringLiteral("function openTextContextMenuForFocusedBlock")));
+    REQUIRE(qml.contains(QStringLiteral("textEditContextMenu.popup")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Cut\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Copy\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Paste\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Select all\"")));
+}
+
+TEST_CASE("QML: BlockEditor handles keyboard context menu key", "[qml][blockeditor][contextmenu]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
+    REQUIRE(!qml.isEmpty());
+
+    REQUIRE(qml.contains(QStringLiteral("event.key === Qt.Key_Menu")));
+    REQUIRE(qml.contains(QStringLiteral("openTextContextMenuForFocusedBlock()")));
+}
+
 TEST_CASE("QML: BlockEditor copy/paste debug logs are gated by debug-ui", "[qml][blockeditor][clipboard]") {
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
     REQUIRE(!qml.isEmpty());
@@ -354,6 +377,43 @@ TEST_CASE("QML: BlockEditor context menu opens near requested cursor point", "[q
     const int menuY = menu->property("y").toInt();
     REQUIRE(menuX >= targetX - 24);
     REQUIRE(menuY >= targetY - 24);
+}
+
+TEST_CASE("QML: BlockEditor text context menu opens for a block text control", "[qml][blockeditor][contextmenu]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createHost(engine);
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* menu = root->findChild<QObject*>(QStringLiteral("textEditContextMenu"));
+    REQUIRE(menu);
+
+    QVariant textControl;
+    REQUIRE(QMetaObject::invokeMethod(root.get(),
+                                      "blockTextControl",
+                                      Q_RETURN_ARG(QVariant, textControl),
+                                      Q_ARG(QVariant, 1)));
+    REQUIRE(textControl.value<QObject*>() != nullptr);
+
+    QVariant opened;
+    REQUIRE(QMetaObject::invokeMethod(editor,
+                                      "openTextContextMenuForBlock",
+                                      Q_RETURN_ARG(QVariant, opened),
+                                      Q_ARG(QVariant, 1),
+                                      Q_ARG(QVariant, textControl),
+                                      Q_ARG(QVariant, 12),
+                                      Q_ARG(QVariant, 8)));
+    REQUIRE(opened.toBool());
+    QTest::qWait(50);
+
+    REQUIRE(menu->property("visible").toBool());
 }
 
 TEST_CASE("QML: BlockEditor clears block selection when loading another page",

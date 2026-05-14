@@ -278,7 +278,12 @@ Item {
             onTapped: function(eventPoint) {
                 const pos = textEdit.positionAt(eventPoint.position.x, eventPoint.position.y)
                 const link = root.linkInfoAt(pos)
-                if (!link || !link.href || link.href === "") return
+                if (!link || !link.href || link.href === "") {
+                    if (root.editor && root.editor.openTextContextMenuForBlock) {
+                        root.editor.openTextContextMenuForBlock(root.blockIndex, textEdit, eventPoint.position.x, eventPoint.position.y)
+                    }
+                    return
+                }
                 textEdit.forceActiveFocus()
                 textEdit.cursorPosition = Math.max(link.start || 0, Math.min(pos, link.end || pos))
                 root.currentLinkHref = link.href || ""
