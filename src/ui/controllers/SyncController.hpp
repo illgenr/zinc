@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <QQmlEngine>
+#include <QHash>
 #include <QVariantList>
 #include <map>
 #include <optional>
@@ -196,12 +197,16 @@ private:
                            const QString& deviceName,
                            bool persist_settings,
                            bool use_persisted_device_id);
+    void clearDiscoveredPeerFailures(const QString& deviceId);
+    void recordDiscoveredPeerFailure(const QString& deviceId);
+    bool removeDiscoveredPeer(const QString& deviceId);
     std::unique_ptr<network::SyncManager> sync_manager_;
     QThreadPool snapshot_parse_pool_;
     bool configured_ = false;
     QString workspace_name_;
     QString device_name_;
     QVariantList discovered_peers_;
+    QHash<QString, int> discovered_peer_failure_counts_;
     std::map<Uuid, SyncPresence> remote_presences_;
     QPointer<QObject> data_store_;
     QPointer<SyncInboundCoordinator> inbound_coordinator_;

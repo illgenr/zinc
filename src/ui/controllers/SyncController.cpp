@@ -39,6 +39,7 @@ constexpr const char* kSettingsDeviceId = "sync/device_id";
 constexpr const char* kSettingsWorkspaceName = "sync/workspace_name";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
 constexpr qsizetype kPatchPreviewMaxChars = 512;
+constexpr int kDiscoveredPeerFailureThreshold = 3;
 
 void persist_setting(QSettings& settings, const char* key, const QVariant& value) {
     settings.setValue(QString::fromLatin1(key), value);
@@ -272,6 +273,7 @@ SyncController::SyncController(QObject* parent)
                const QString& host,
                int port) {
             if (deviceId.isEmpty()) return;
+            clearDiscoveredPeerFailures(deviceId);
 
             QVariantMap device;
             device["deviceId"] = deviceId;
@@ -314,6 +316,7 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::peerConnected,
             this, [this](const Uuid& device_id) {
+                clearDiscoveredPeerFailures(QString::fromStdString(device_id.to_string()));
                 if (outbound_coordinator_) {
                     outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
                     outbound_coordinator_->handlePeerConnected(QString::fromStdString(device_id.to_string()));
@@ -324,6 +327,7 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::peerDisconnected,
             this, [this](const Uuid& device_id) {
+                recordDiscoveredPeerFailure(QString::fromStdString(device_id.to_string()));
                 if (outbound_coordinator_) {
                     outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
                 }
@@ -561,6 +565,52 @@ SyncController::~SyncController() {
     }
     snapshot_parse_pool_.waitForDone();
     sync_manager_.reset();
+}
+
+void SyncController::clearDiscoveredPeerFailures(const QString& deviceId) {
+    if (deviceId.isEmpty()) {
+        return;
+    }
+    discovered_peer_failure_counts_.remove(deviceId);
+}
+
+void SyncController::recordDiscoveredPeerFailure(const QString& deviceId) {
+    if (deviceId.isEmpty()) {
+        return;
+    }
+
+    const auto hasDiscoveredPeer = std::any_of(
+        discovered_peers_.cbegin(),
+        discovered_peers_.cend(),
+        [&deviceId](const QVariant& entry) {
+            return entry.toMap().value(QStringLiteral("deviceId")).toString() == deviceId;
+        });
+    if (!hasDiscoveredPeer) {
+        clearDiscoveredPeerFailures(deviceId);
+        return;
+    }
+
+    const auto failures = discovered_peer_failure_counts_.value(deviceId, 0) + 1;
+    if (failures < kDiscoveredPeerFailureThreshold) {
+        discovered_peer_failure_counts_.insert(deviceId, failures);
+        return;
+    }
+
+    removeDiscoveredPeer(deviceId);
+}
+
+bool SyncController::removeDiscoveredPeer(const QString& deviceId) {
+    clearDiscoveredPeerFailures(deviceId);
+    for (auto i = 0; i < discovered_peers_.size(); ++i) {
+        const auto existing = discovered_peers_[i].toMap();
+        if (existing.value(QStringLiteral("deviceId")).toString() != deviceId) {
+            continue;
+        }
+        discovered_peers_.removeAt(i);
+        emit discoveredPeersChanged();
+        return true;
+    }
+    return false;
 }
 
 void SyncController::handleIncomingPageSnapshot(const QByteArray& payload, const QJsonObject& parsed) {
@@ -930,6 +980,7 @@ bool SyncController::configureInternal(const QString& workspaceId,
     }
     configured_ = true;
     discovered_peers_.clear();
+    discovered_peer_failure_counts_.clear();
     emit discoveredPeersChanged();
     emit configuredChanged();
     emit workspaceNameChanged();

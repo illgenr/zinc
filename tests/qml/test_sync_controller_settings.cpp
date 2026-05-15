@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QSettings>
+#include <QTcpServer>
 #include <functional>
 
 #include "network/loopback_sync_transport.hpp"
@@ -142,4 +143,47 @@ TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][syn
     REQUIRE(rawArguments.size() == 1);
     const auto rawPayload = rawArguments.constFirst().toString();
     REQUIRE(rawPayload.contains(QStringLiteral("\"workspaceProposal\":\"Workspace1\"")));
+}
+
+TEST_CASE("SyncController: stale discovered peers are removed after repeated connection failures", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    REQUIRE(controller.configureTransientEphemeral(QStringLiteral("Shared Notes"),
+                                                   QStringLiteral("Desktop")));
+
+    auto* manager = controller.findChild<zinc::network::SyncManager*>();
+    REQUIRE(manager != nullptr);
+
+    QTcpServer server;
+    REQUIRE(server.listen(QHostAddress::LocalHost, 0));
+    const auto closedPort = server.serverPort();
+    server.close();
+
+    const auto peerId = zinc::Uuid::generate();
+    const auto peerIdText = QString::fromStdString(peerId.to_string());
+    zinc::network::PeerInfo peer{
+        .device_id = peerId,
+        .device_name = QStringLiteral("Laptop"),
+        .host = QHostAddress::LocalHost,
+        .port = static_cast<uint16_t>(closedPort),
+        .workspace_name = QStringLiteral("Shared Notes"),
+        .protocol_version = zinc::network::DiscoveryService::PROTOCOL_VERSION
+    };
+
+    manager->peerDiscovered(peer);
+    REQUIRE(controller.discoveredPeers().size() == 1);
+
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        QSignalSpy disconnectedSpy(&controller, &zinc::ui::SyncController::peerDisconnected);
+        controller.connectToPeer(peerIdText, QStringLiteral("127.0.0.1"), closedPort);
+        REQUIRE(spinUntil([&disconnectedSpy]() { return disconnectedSpy.count() == 1; }, 1000));
+        REQUIRE(controller.discoveredPeers().size() == 1);
+    }
+
+    QSignalSpy changedSpy(&controller, &zinc::ui::SyncController::discoveredPeersChanged);
+    QSignalSpy disconnectedSpy(&controller, &zinc::ui::SyncController::peerDisconnected);
+    controller.connectToPeer(peerIdText, QStringLiteral("127.0.0.1"), closedPort);
+
+    REQUIRE(spinUntil([&disconnectedSpy]() { return disconnectedSpy.count() == 1; }, 1000));
+    REQUIRE(spinUntil([&controller]() { return controller.discoveredPeers().isEmpty(); }, 1000));
+    REQUIRE(changedSpy.count() >= 1);
 }
