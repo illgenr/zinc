@@ -12,6 +12,7 @@ Rectangle {
     property int blockIndex: -1
     property bool multiBlockSelectionActive: false
     property bool copyFeedbackVisible: false
+    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
     
     signal contentEdited(string newContent)
     signal languageEdited(string newLanguage)
@@ -23,6 +24,12 @@ Rectangle {
     border.width: 1
     border.color: ThemeManager.codeBorder
     radius: ThemeManager.radiusSmall
+
+    function openContextMenuAt(localX, localY) {
+        if (root.editor && root.editor.openTextContextMenuForBlock) {
+            root.editor.openTextContextMenuForBlock(root.blockIndex, codeEdit, localX, localY)
+        }
+    }
     
     ColumnLayout {
         anchors.fill: parent
@@ -112,11 +119,19 @@ Rectangle {
             Keys.priority: Keys.BeforeItem
 
             TapHandler {
+                enabled: !root._mobilePlatform
                 acceptedButtons: Qt.RightButton
                 onTapped: function(eventPoint) {
-                    if (root.editor && root.editor.openTextContextMenuForBlock) {
-                        root.editor.openTextContextMenuForBlock(root.blockIndex, codeEdit, eventPoint.position.x, eventPoint.position.y)
-                    }
+                    root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+                }
+            }
+
+            TapHandler {
+                enabled: root._mobilePlatform
+                acceptedButtons: Qt.LeftButton
+                longPressThreshold: 900
+                onLongPressed: function(eventPoint) {
+                    root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
                 }
             }
 

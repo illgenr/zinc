@@ -26,6 +26,7 @@ Item {
     property var inlineRuns: []
     property var typingAttrs: ({})
     property string currentLinkHref: ""
+    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     property string _lastAppliedMarkup: ""
     property string _lastPlainText: ""
@@ -100,6 +101,23 @@ Item {
 
     function editLinkAt(pos) {
         return applyEditorState(InlineRichText.replaceLinkWithMarkdown(textEdit.text || "", root.inlineRuns || [], pos))
+    }
+
+    function openContextMenuAt(localX, localY) {
+        const pos = textEdit.positionAt(localX, localY)
+        const link = root.linkInfoAt(pos)
+        if (!link || !link.href || link.href === "") {
+            if (root.editor && root.editor.openTextContextMenuForBlock) {
+                root.editor.openTextContextMenuForBlock(root.blockIndex, textEdit, localX, localY)
+            }
+            return
+        }
+        textEdit.forceActiveFocus()
+        textEdit.cursorPosition = Math.max(link.start || 0, Math.min(pos, link.end || pos))
+        root.currentLinkHref = link.href || ""
+        linkContextMenu.x = localX
+        linkContextMenu.y = localY
+        linkContextMenu.open()
     }
 
     implicitHeight: Math.max((showRendered ? rendered.implicitHeight : textEdit.contentHeight) + ThemeManager.spacingSmall * 2, 40)
@@ -228,22 +246,19 @@ Item {
         }
 
         TapHandler {
+            enabled: !root._mobilePlatform
             acceptedButtons: Qt.RightButton
             onTapped: function(eventPoint) {
-                const pos = textEdit.positionAt(eventPoint.position.x, eventPoint.position.y)
-                const link = root.linkInfoAt(pos)
-                if (!link || !link.href || link.href === "") {
-                    if (root.editor && root.editor.openTextContextMenuForBlock) {
-                        root.editor.openTextContextMenuForBlock(root.blockIndex, textEdit, eventPoint.position.x, eventPoint.position.y)
-                    }
-                    return
-                }
-                textEdit.forceActiveFocus()
-                textEdit.cursorPosition = Math.max(link.start || 0, Math.min(pos, link.end || pos))
-                root.currentLinkHref = link.href || ""
-                linkContextMenu.x = eventPoint.position.x
-                linkContextMenu.y = eventPoint.position.y
-                linkContextMenu.open()
+                root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+            }
+        }
+
+        TapHandler {
+            enabled: root._mobilePlatform
+            acceptedButtons: Qt.LeftButton
+            longPressThreshold: 900
+            onLongPressed: function(eventPoint) {
+                root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
             }
         }
         

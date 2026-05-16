@@ -40,6 +40,7 @@ Item {
     property var boardColumns: []
     property int columnCount: 0
     property bool wrapColumns: true
+    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
     property string boardName: "Kanban"
     property int contextColumnIndex: -1
     property string lastSerializedContent: ""
@@ -1164,8 +1165,22 @@ Item {
                                     }
 
                                     TapHandler {
+                                        enabled: !root._mobilePlatform
                                         acceptedButtons: Qt.RightButton
                                         onTapped: function(eventPoint) {
+                                            root.contextColumnIndex = columnPanel.index
+                                            const p = this.parent.mapToItem(root, eventPoint.position.x, eventPoint.position.y)
+                                            columnMenu.x = p.x
+                                            columnMenu.y = p.y
+                                            columnMenu.open()
+                                        }
+                                    }
+
+                                    TapHandler {
+                                        enabled: root._mobilePlatform
+                                        acceptedButtons: Qt.LeftButton
+                                        longPressThreshold: 900
+                                        onLongPressed: function(eventPoint) {
                                             root.contextColumnIndex = columnPanel.index
                                             const p = this.parent.mapToItem(root, eventPoint.position.x, eventPoint.position.y)
                                             columnMenu.x = p.x
@@ -1275,6 +1290,7 @@ Item {
                                                 }
 
                                                 TapHandler {
+                                                    enabled: !root._mobilePlatform
                                                     acceptedButtons: Qt.RightButton
                                                     onTapped: function(eventPoint) {
                                                         cardFrame.openCardMenuAtPoint(eventPoint)
@@ -1282,7 +1298,7 @@ Item {
                                                 }
 
                                                 TapHandler {
-                                                    enabled: AndroidUtils.isAndroid()
+                                                    enabled: root._mobilePlatform
                                                     acceptedButtons: Qt.LeftButton
                                                     longPressThreshold: 900
                                                     onTapped: function(eventPoint) {

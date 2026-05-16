@@ -234,6 +234,7 @@ Item {
             MouseArea {
                 id: selectionGutter
                 anchors.fill: parent
+                enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
                 hoverEnabled: true
                 cursorShape: Qt.IBeamCursor
                 preventStealing: true
@@ -322,6 +323,7 @@ Item {
     MouseArea {
         id: multiSelectContextMenuMouse
         anchors.fill: parent
+        enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
         acceptedButtons: Qt.RightButton
         z: 10
 

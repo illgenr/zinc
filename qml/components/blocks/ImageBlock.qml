@@ -16,6 +16,7 @@ Item {
     property bool selected: false
     property bool resizing: false
     property bool pendingResizeEmit: false
+    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     signal contentEdited(string newContent)
     signal enterPressed()
@@ -224,8 +225,16 @@ Item {
                 }
 
                 TapHandler {
+                    enabled: !root._mobilePlatform
                     acceptedButtons: Qt.RightButton
                     onTapped: contextMenu.popup()
+                }
+
+                TapHandler {
+                    enabled: root._mobilePlatform
+                    acceptedButtons: Qt.LeftButton
+                    longPressThreshold: 900
+                    onLongPressed: contextMenu.popup()
                 }
 
                 DragHandler {

@@ -296,6 +296,9 @@ Notes
 
 ## Packaging
 
+### Linux
+Appimage instruction
+
 ### Windows
 
 The build-release/bin directory can be zipped and deployed as a portable program.
@@ -305,6 +308,24 @@ cd .\install\wininstaller
 robocopy ..\..\build\build-release\bin .\packages\Zinc\data /MIR
 Copy-Item ..\..\LICENSES\GPL-3.0.txt .\packages\Zinc\meta\GPL-3.0.txt -Force
 C:\Qt\Tools\QtInstallerFramework\4.10\bin\binarycreator.exe --offline-only -c .\config\config.xml -t C:\Qt\Tools\QtInstallerFramework\4.10\bin\installerbase.exe -p .\packages .\ZincInstaller.exe
+
+### MacOS
+Release build and harden
+
+### Android
+    Create an aab bundle for release
+
+cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" -DCMAKE_FIND_ROOT_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" -DQT_HOST_PATH=/home/raleigh/Qt/6.10.1/gcc_64 -DANDROID_SDK_ROOT=/home/raleigh/Android/Sdk -DANDROID_NDK=/home/raleigh/Android/Sdk/ndk/28.2.13676358 -DQT_ANDROID_ABIS="arm64-v8a"  -DCMAKE_TOOLCHAIN_FILE=/home/raleigh/Android/Sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24  .. && cmake --build . --target aab --parallel
+
+cp ./android-build/build/outputs/bundle/release/android-build-release.aab \ 
+     ./android-build/build/outputs/bundle/release/android-build-release-signed.aab 
+
+jarsigner \                                    
+    -keystore ~/.android/upload.keystore \
+    -sigalg SHA256withRSA \
+    -digestalg SHA-256 \
+    ./android-build/build/outputs/bundle/release/android-build-release-signed.aab \
+    upload
 
 # Agent Expectations
 

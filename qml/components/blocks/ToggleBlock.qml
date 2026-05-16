@@ -19,6 +19,7 @@ Item {
 
     property var inlineRuns: []
     property var typingAttrs: ({})
+    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     property string _lastAppliedMarkup: ""
     property string _lastPlainText: ""
@@ -40,6 +41,12 @@ Item {
 
     onContentChanged: _syncFromMarkup()
     Component.onCompleted: _syncFromMarkup()
+
+    function openContextMenuAt(localX, localY) {
+        if (root.editor && root.editor.openTextContextMenuForBlock) {
+            root.editor.openTextContextMenuForBlock(root.blockIndex, textEdit, localX, localY)
+        }
+    }
     
     implicitHeight: Math.max(rowLayout.height + ThemeManager.spacingSmall * 2, 32)
     
@@ -80,11 +87,19 @@ Item {
 	            persistentSelection: true
 
                 TapHandler {
+                    enabled: !root._mobilePlatform
                     acceptedButtons: Qt.RightButton
                     onTapped: function(eventPoint) {
-                        if (root.editor && root.editor.openTextContextMenuForBlock) {
-                            root.editor.openTextContextMenuForBlock(root.blockIndex, textEdit, eventPoint.position.x, eventPoint.position.y)
-                        }
+                        root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+                    }
+                }
+
+                TapHandler {
+                    enabled: root._mobilePlatform
+                    acceptedButtons: Qt.LeftButton
+                    longPressThreshold: 900
+                    onLongPressed: function(eventPoint) {
+                        root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
                     }
                 }
 

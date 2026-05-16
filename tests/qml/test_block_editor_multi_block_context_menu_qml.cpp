@@ -261,6 +261,61 @@ TEST_CASE("QML: BlockEditor handles keyboard context menu key", "[qml][blockedit
     REQUIRE(qml.contains(QStringLiteral("openTextContextMenuForFocusedBlock()")));
 }
 
+TEST_CASE("QML: text block context menus use desktop right click and mobile long press",
+          "[qml][blockeditor][contextmenu][mobile]") {
+    const QStringList blockFiles = {
+        QStringLiteral(":/qt/qml/zinc/qml/components/blocks/ParagraphBlock.qml"),
+        QStringLiteral(":/qt/qml/zinc/qml/components/blocks/HeadingBlock.qml"),
+        QStringLiteral(":/qt/qml/zinc/qml/components/blocks/QuoteBlock.qml"),
+        QStringLiteral(":/qt/qml/zinc/qml/components/blocks/TodoBlock.qml"),
+        QStringLiteral(":/qt/qml/zinc/qml/components/blocks/ToggleBlock.qml"),
+        QStringLiteral(":/qt/qml/zinc/qml/components/blocks/CodeBlock.qml"),
+    };
+
+    for (const auto& path : blockFiles) {
+        const auto qml = readAllText(path);
+        INFO(path.toStdString());
+        REQUIRE(!qml.isEmpty());
+        REQUIRE(qml.contains(QStringLiteral("readonly property bool _mobilePlatform: Qt.platform.os === \"android\" || Qt.platform.os === \"ios\"")));
+        REQUIRE(qml.contains(QStringLiteral("enabled: !root._mobilePlatform")));
+        REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.RightButton")));
+        REQUIRE(qml.contains(QStringLiteral("enabled: root._mobilePlatform")));
+        REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.LeftButton")));
+        REQUIRE(qml.contains(QStringLiteral("onLongPressed: function(eventPoint)")));
+    }
+}
+
+TEST_CASE("QML: block gutter selection stays desktop-only so mobile touch can scroll",
+          "[qml][blockeditor][mobile][gutter]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/Block.qml"));
+    REQUIRE(!qml.isEmpty());
+
+    REQUIRE(qml.contains(QStringLiteral("id: selectionGutter")));
+    REQUIRE(qml.contains(QStringLiteral("enabled: Qt.platform.os !== \"android\" && Qt.platform.os !== \"ios\"")));
+    REQUIRE(qml.contains(QStringLiteral("id: multiSelectContextMenuMouse")));
+    REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.RightButton")));
+}
+
+TEST_CASE("QML: non-text block context menus avoid mobile right-tap activation",
+          "[qml][blockeditor][contextmenu][mobile]") {
+    const QStringList blockFiles = {
+        QStringLiteral(":/qt/qml/zinc/qml/components/blocks/ImageBlock.qml"),
+        QStringLiteral(":/qt/qml/zinc/qml/components/blocks/KanbanBlock.qml"),
+    };
+
+    for (const auto& path : blockFiles) {
+        const auto qml = readAllText(path);
+        INFO(path.toStdString());
+        REQUIRE(!qml.isEmpty());
+        REQUIRE(qml.contains(QStringLiteral("readonly property bool _mobilePlatform: Qt.platform.os === \"android\" || Qt.platform.os === \"ios\"")));
+        REQUIRE(qml.contains(QStringLiteral("enabled: !root._mobilePlatform")));
+        REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.RightButton")));
+        REQUIRE(qml.contains(QStringLiteral("enabled: root._mobilePlatform")));
+        REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.LeftButton")));
+        REQUIRE(qml.contains(QStringLiteral("onLongPressed")));
+    }
+}
+
 TEST_CASE("QML: BlockEditor copy/paste debug logs are gated by debug-ui", "[qml][blockeditor][clipboard]") {
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
     REQUIRE(!qml.isEmpty());
