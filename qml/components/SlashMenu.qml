@@ -39,6 +39,7 @@ Popup {
         { type: "date", label: "Date", description: "Insert a date", icon: "📅" },
         { type: "datetime", label: "Date/Time", description: "Insert a date with optional time", icon: "🕒" },
         { type: "now", label: "Now", description: "Insert current date and time", icon: "⏱" },
+        { type: "chat", label: "Chat", description: "Ask an LLM about this page", icon: "AI" },
         { type: "image", label: "Image", description: "Upload an image", icon: "🖼" },
         { type: "columns", count: 2, label: "2 columns", description: "Side-by-side columns", icon: "▦" },
         { type: "columns", count: 3, label: "3 columns", description: "Three columns", icon: "▦" },

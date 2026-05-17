@@ -73,6 +73,7 @@ public:
     // QML ListModel-like helpers used by BlockEditor.qml
     Q_INVOKABLE QVariantMap get(int index) const;
     Q_INVOKABLE void setProperty(int index, const QString& property, const QVariant& value);
+    Q_INVOKABLE void setPropertyWithoutUndo(int index, const QString& property, const QVariant& value);
     Q_INVOKABLE void insert(int index, const QVariantMap& block);
     Q_INVOKABLE void append(const QVariantMap& block);
     Q_INVOKABLE void remove(int index, int count = 1);

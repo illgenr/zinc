@@ -136,6 +136,73 @@ FocusScope {
         })
     }
 
+    function defaultChatContent() {
+        return JSON.stringify({ prompt: "", responseBlockId: "", status: "" })
+    }
+
+    function currentPageMarkdown() {
+        return blockModel.serializeContentToMarkdown()
+    }
+
+    function blockIndexForId(blockId) {
+        if (!blockId || blockId === "") return -1
+        for (let i = 0; i < blockModel.count; i++) {
+            if (blockModel.blockId(i) === blockId) return i
+        }
+        return -1
+    }
+
+    function chatOutputBlockId(chatBlockIndex, existingBlockId) {
+        const existingIndex = blockIndexForId(existingBlockId)
+        if (existingIndex >= 0) return existingBlockId
+
+        const responseBlock = {
+            blockId: generateUuid(),
+            blockType: "paragraph",
+            content: "",
+            depth: 0,
+            checked: false,
+            collapsed: false,
+            language: "",
+            headingLevel: 0
+        }
+        blockModel.insert(Math.min(blockModel.count, chatBlockIndex + 1), responseBlock)
+        return responseBlock.blockId
+    }
+
+    function updateChatOutputBlock(blockId, content) {
+        const idx = blockIndexForId(blockId)
+        if (idx < 0) return
+        blockModel.setPropertyWithoutUndo(idx, "blockType", "paragraph")
+        blockModel.setPropertyWithoutUndo(idx, "content", content || "")
+    }
+
+    function finishChatOutputBlock(blockId, content) {
+        updateChatOutputBlock(blockId, content)
+        scheduleAutosave()
+    }
+
+    function createChatInputBlockAfter(blockId) {
+        const idx = blockIndexForId(blockId)
+        if (idx < 0) return ""
+        const next = blockModel.get(idx + 1)
+        if (next && next.blockType === "chat") return next.blockId || ""
+
+        const inputBlock = {
+            blockId: generateUuid(),
+            blockType: "chat",
+            content: defaultChatContent(),
+            depth: 0,
+            checked: false,
+            collapsed: false,
+            language: "",
+            headingLevel: 0
+        }
+        blockModel.insert(Math.min(blockModel.count, idx + 1), inputBlock)
+        scheduleAutosave()
+        return inputBlock.blockId
+    }
+
     function parseLocalDateOrDateTime(s) {
         const raw = (s || "").trim().replace("T", " ")
         const parts = raw.split(" ")
@@ -2955,6 +3022,11 @@ FocusScope {
                     if (!inline) {
                         blockModel.setProperty(idx, "blockType", "kanban")
                         blockModel.setProperty(idx, "content", defaultKanbanContent())
+                    }
+                } else if (command.type === "chat") {
+                    if (!inline) {
+                        blockModel.setProperty(idx, "blockType", "chat")
+                        blockModel.setProperty(idx, "content", defaultChatContent())
                     }
                 } else {
                     // Transform current block

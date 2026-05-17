@@ -175,6 +175,20 @@ std::optional<QString> parse_kanban(const QString& line) {
     return QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
 }
 
+std::optional<QString> parse_chat(const QString& line) {
+    static const QRegularExpression re(
+        R"(^<!--\s*zinc-chat\s+v1\s+(.+?)\s*-->\s*$)");
+    const auto m = re.match(line);
+    if (!m.hasMatch()) return std::nullopt;
+    const auto json = m.captured(1).trimmed();
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(json.toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        return std::nullopt;
+    }
+    return QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
+}
+
 bool is_bulleted_list_item(const QString& line) {
     static const QRegularExpression bulletRe(R"(^\s*-\s+(?!\[).+$)");
     return bulletRe.match(line).hasMatch();
@@ -235,6 +249,11 @@ QString MarkdownBlocks::serialize(const QVariantList& blocks) const {
         } else if (type == "kanban") {
             const auto json = content.trimmed().isEmpty() ? default_kanban_json() : content.trimmed();
             emit_block(QStringLiteral("<!-- zinc-kanban v1 %1 -->").arg(json));
+        } else if (type == "chat") {
+            const auto json = content.trimmed().isEmpty()
+                                  ? QStringLiteral(R"({"prompt":"","response":"","status":""})")
+                                  : content.trimmed();
+            emit_block(QStringLiteral("<!-- zinc-chat v1 %1 -->").arg(json));
         } else if (type == "quote") {
             const auto lines = content.split('\n');
             QStringList quoted;
@@ -305,6 +324,11 @@ QString MarkdownBlocks::serializeContent(const QVariantList& blocks) const {
         } else if (type == "kanban") {
             const auto json = content.trimmed().isEmpty() ? default_kanban_json() : content.trimmed();
             emit_block(QStringLiteral("<!-- zinc-kanban v1 %1 -->").arg(json));
+        } else if (type == "chat") {
+            const auto json = content.trimmed().isEmpty()
+                                  ? QStringLiteral(R"({"prompt":"","response":"","status":""})")
+                                  : content.trimmed();
+            emit_block(QStringLiteral("<!-- zinc-chat v1 %1 -->").arg(json));
         } else if (type == "quote") {
             const auto lines = content.split('\n');
             QStringList quoted;
@@ -406,6 +430,12 @@ QVariantList MarkdownBlocks::parse(const QString& markdown) const {
         if (auto kanban = parse_kanban(line)) {
             emit_paragraph(paragraph);
             blocks.append(make_block("kanban", *kanban));
+            continue;
+        }
+
+        if (auto chat = parse_chat(line)) {
+            emit_paragraph(paragraph);
+            blocks.append(make_block("chat", *chat));
             continue;
         }
 
@@ -570,6 +600,12 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
 
         if (auto kanban = parse_kanban(lines[i].view)) {
             addBlock(make_block("kanban", *kanban), blockStartOffset, lines[i].end);
+            i = i + 1;
+            continue;
+        }
+
+        if (auto chat = parse_chat(lines[i].view)) {
+            addBlock(make_block("chat", *chat), blockStartOffset, lines[i].end);
             i = i + 1;
             continue;
         }

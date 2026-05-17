@@ -14,6 +14,7 @@
 #include "ui/models/SearchResultModel.hpp"
 #include "ui/controllers/EditorController.hpp"
 #include "ui/controllers/SyncController.hpp"
+#include "ui/controllers/LlmController.hpp"
 #include "ui/TextDiff.hpp"
 #include "ui/controllers/PairingController.hpp"
 #include "ui/controllers/DeveloperConsoleController.hpp"
@@ -55,6 +56,7 @@ void registerQmlTypes() {
     // Controllers
     qmlRegisterType<EditorController>("Zinc", 1, 0, "EditorController");
     qmlRegisterType<SyncController>("Zinc", 1, 0, "SyncController");
+    qmlRegisterType<LlmController>("zinc", 1, 0, "LlmController");
     qmlRegisterType<PairingController>("Zinc", 1, 0, "PairingController");
     qmlRegisterType<DeveloperConsoleController>("Zinc", 1, 0, "DeveloperConsoleController");
 }

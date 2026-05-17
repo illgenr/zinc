@@ -295,6 +295,8 @@ add_library(zinc_ui STATIC
     src/ui/controllers/SyncOutboundCoordinator.cpp
     src/ui/controllers/DeveloperConsoleController.hpp
     src/ui/controllers/DeveloperConsoleController.cpp
+    src/ui/controllers/LlmController.hpp
+    src/ui/controllers/LlmController.cpp
     src/ui/controllers/PairingController.hpp
     src/ui/controllers/PairingController.cpp
     src/platform/android/android_utils.hpp
@@ -398,6 +400,7 @@ set(ZINC_QML_FILES
     qml/sync/SyncPreferences.qml
     qml/sync/SnapshotBuilder.js
     qml/editor/EditorPreferences.qml
+    qml/llm/LlmPreferences.qml
     qml/preferences/GeneralPreferences.qml
     qml/preferences/ShortcutPreferences.qml
     qml/components/MarkdownEditor.qml
@@ -419,6 +422,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/ImageBlock.qml
 	    qml/components/blocks/ColumnsBlock.qml
 	    qml/components/blocks/KanbanBlock.qml
+	    qml/components/blocks/ChatBlock.qml
 	    qml/components/blocks/CodeBlock.qml
 	    qml/components/blocks/QuoteBlock.qml
 	    qml/components/blocks/DividerBlock.qml
@@ -439,6 +443,7 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/GeneralSettingsPage.qml
     qml/dialogs/settings/EditorSettingsPage.qml
     qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml
+    qml/dialogs/settings/LlmSettingsPage.qml
     qml/dialogs/settings/SyncSettingsPage.qml
     qml/dialogs/settings/DevicesSettingsPage.qml
     qml/dialogs/settings/DataSettingsPage.qml
@@ -455,6 +460,7 @@ set(ZINC_QML_FILES
 set_source_files_properties(qml/theme/ThemeManager.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/sync/SyncPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/editor/EditorPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/llm/LlmPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/preferences/GeneralPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/preferences/ShortcutPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
@@ -821,6 +827,8 @@ if(ZINC_BUILD_TESTS)
                 tests/qml/test_loopback_sync_transport.cpp
                 tests/qml/test_sync_settings_page_qml.cpp
                 tests/qml/test_sync_incoming_approval.cpp
+                tests/qml/test_llm_controller.cpp
+                tests/qml/test_llm_settings_qml.cpp
 		        tests/qml/test_sync_buttons_qml.cpp
                 tests/qml/test_main_sync_relay_qml.cpp
                 tests/qml/test_main_reconnect_qml.cpp

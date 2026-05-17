@@ -40,6 +40,7 @@ TEST_CASE("MarkdownBlocks: serialize/parse round-trip", "[qml][markdown]") {
     blocks.append(block("image", R"({"src":"file:///tmp/example.png","w":320,"h":240})"));
     blocks.append(block("columns", R"({"cols":["Left","Right"]})"));
     blocks.append(block("kanban", R"({"columns":[{"title":"Todo","cards":["A"]},{"title":"Doing","cards":[]},{"title":"Done","cards":["B"]}]})"));
+    blocks.append(block("chat", R"({"prompt":"Summarize","response":"Done","status":""})"));
     blocks.append(block("quote", "A\nB"));
     blocks.append(block("code", "int main() {\n  return 0;\n}", 0, false, false, "cpp"));
     blocks.append(block("divider", ""));
@@ -70,6 +71,12 @@ TEST_CASE("MarkdownBlocks: serialize/parse round-trip", "[qml][markdown]") {
             REQUIRE(bDoc.isObject());
             REQUIRE(aDoc.object() == bDoc.object());
         } else if (b.value("blockType").toString() == QStringLiteral("kanban")) {
+            const auto aDoc = QJsonDocument::fromJson(a.value("content").toString().toUtf8());
+            const auto bDoc = QJsonDocument::fromJson(b.value("content").toString().toUtf8());
+            REQUIRE(aDoc.isObject());
+            REQUIRE(bDoc.isObject());
+            REQUIRE(aDoc.object() == bDoc.object());
+        } else if (b.value("blockType").toString() == QStringLiteral("chat")) {
             const auto aDoc = QJsonDocument::fromJson(a.value("content").toString().toUtf8());
             const auto bDoc = QJsonDocument::fromJson(b.value("content").toString().toUtf8());
             REQUIRE(aDoc.isObject());

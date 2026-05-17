@@ -209,6 +209,7 @@ Item {
                     case "image": return imageComponent
                     case "columns": return columnsComponent
                     case "kanban": return kanbanComponent
+                    case "chat": return chatComponent
                     case "code": return codeComponent
                     case "quote": return quoteComponent
                     case "divider": return dividerComponent
@@ -494,6 +495,17 @@ Item {
             onContentEdited: (newContent) => root.contentEdited(newContent)
             onEnterPressed: root.blockEnterPressed()
             onBackspaceOnEmpty: root.blockBackspaceOnEmpty()
+            onBlockFocused: root.blockFocused()
+        }
+    }
+
+    Component {
+        id: chatComponent
+        ChatBlock {
+            content: root.content
+            editor: root.editor
+            blockIndex: root.blockIndex
+            onContentEdited: (newContent) => root.contentEdited(newContent)
             onBlockFocused: root.blockFocused()
         }
     }

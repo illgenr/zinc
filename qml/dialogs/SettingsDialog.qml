@@ -315,7 +315,7 @@ Dialog {
 
     function openDevicesTab() {
         // Devices tab index matches tabModel ordering.
-        settingsTabs.currentIndex = 4
+        settingsTabs.currentIndex = 5
     }
     function openManualAddDialog() {
         manualAddDialog.hostText = ""
@@ -627,6 +627,7 @@ Dialog {
         { label: "General", icon: "⚙️" },
         { label: "Editor", icon: "✍️" },
         { label: "Shortcuts", icon: "⌨️" },
+        { label: "LLM", icon: "AI" },
         { label: "Sync", icon: "🔄" },
         { label: "Devices", icon: "📱" },
         //{ label: "Security", icon: "🔒" },
@@ -742,6 +743,7 @@ Dialog {
                 SettingsPages.GeneralSettingsPage {}
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
+                SettingsPages.LlmSettingsPage {}
                 SettingsPages.SyncSettingsPage { syncController: root.syncController }
                 SettingsPages.DevicesSettingsPage {
                     pairedDevicesModel: pairedDevicesModel
@@ -865,6 +867,7 @@ Dialog {
                 SettingsPages.GeneralSettingsPage {}
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
+                SettingsPages.LlmSettingsPage {}
                 SettingsPages.SyncSettingsPage { syncController: root.syncController }
                 SettingsPages.DevicesSettingsPage {
                     pairedDevicesModel: pairedDevicesModel

@@ -91,6 +91,7 @@ TEST_CASE("QML: SlashMenu includes Date and Now commands", "[qml]") {
     REQUIRE(commandsContainLabel(commands, QStringLiteral("Date/Time")));
     REQUIRE(commandsContainLabel(commands, QStringLiteral("Now")));
     REQUIRE(commandsContainLabel(commands, QStringLiteral("Numbered list")));
+    REQUIRE(commandsContainLabel(commands, QStringLiteral("Chat")));
 }
 
 TEST_CASE("QML: SlashMenu mobile layout avoids keyboard and respects theme", "[qml]") {

@@ -298,6 +298,91 @@ TEST_CASE("QML: BlockEditor kanban slash command seeds default board JSON", "[qm
     REQUIRE(cols.size() >= 3);
 }
 
+TEST_CASE("QML: BlockEditor chat slash command creates a chat block", "[qml][blockeditor][slashmenu]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 900\n"
+        "    height: 700\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({\n"
+        "            blockId: \"a\",\n"
+        "            blockType: \"paragraph\",\n"
+        "            content: \"\",\n"
+        "            depth: 0,\n"
+        "            checked: false,\n"
+        "            collapsed: false,\n"
+        "            language: \"\",\n"
+        "            headingLevel: 0\n"
+        "        })\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorSlashChatHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    auto* slashMenu = root->findChild<QObject*>(QStringLiteral("slashMenu"));
+    REQUIRE(slashMenu);
+
+    editor->setProperty("pendingSlashInline", false);
+    editor->setProperty("pendingSlashBlockIndex", 0);
+    editor->setProperty("pendingSlashReplaceStart", 0);
+    editor->setProperty("pendingSlashReplaceEnd", 0);
+    slashMenu->setProperty("currentBlockIndex", 0);
+
+    QVariantMap command;
+    command.insert(QStringLiteral("type"), QStringLiteral("chat"));
+    command.insert(QStringLiteral("label"), QStringLiteral("Chat"));
+
+    const bool fired = QMetaObject::invokeMethod(
+        slashMenu,
+        "commandSelected",
+        Q_ARG(QVariant, command));
+    REQUIRE(fired);
+    QTest::qWait(80);
+
+    QVariantMap row;
+    const bool got = QMetaObject::invokeMethod(
+        blockModel,
+        "get",
+        Q_RETURN_ARG(QVariantMap, row),
+        Q_ARG(int, 0));
+    REQUIRE(got);
+
+    REQUIRE(row.value(QStringLiteral("blockType")).toString() == QStringLiteral("chat"));
+    const auto doc = QJsonDocument::fromJson(row.value(QStringLiteral("content")).toString().toUtf8());
+    REQUIRE(doc.isObject());
+    REQUIRE(doc.object().value(QStringLiteral("prompt")).toString().isEmpty());
+    REQUIRE(doc.object().value(QStringLiteral("response")).toString().isEmpty());
+}
+
 TEST_CASE("QML: BlockEditor inline slash block commands transform the current block", "[qml][blockeditor][slashmenu]") {
     registerTypesOnce();
 

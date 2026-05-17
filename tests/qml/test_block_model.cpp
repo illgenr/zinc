@@ -59,6 +59,17 @@ TEST_CASE("BlockModel: supports ListModel-like mutation APIs", "[qml][model]") {
     REQUIRE(model.count() == 0);
 }
 
+TEST_CASE("BlockModel: setPropertyWithoutUndo updates content outside undo stack", "[qml][model]") {
+    zinc::ui::BlockModel model;
+    model.append(block("a", "paragraph", "Hello"));
+
+    const auto undoIndex = model.undoIndex();
+    model.setPropertyWithoutUndo(0, QStringLiteral("content"), QStringLiteral("Generated"));
+
+    REQUIRE(model.get(0).value("content").toString() == QStringLiteral("Generated"));
+    REQUIRE(model.undoIndex() == undoIndex);
+}
+
 TEST_CASE("BlockModel: markdown load/save matches MarkdownBlocks", "[qml][model][markdown]") {
     zinc::ui::MarkdownBlocks codec;
 

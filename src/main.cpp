@@ -154,6 +154,11 @@ int main(int argc, char *argv[])
         QStringLiteral("Enable kanban block debug logging."));
     parser.addOption(debugKanbanOption);
 
+    const QCommandLineOption debugNetworkApiOption(
+        QStringList{QStringLiteral("debug-network-api")},
+        QStringLiteral("Enable network API call debug logging (also sets ZINC_DEBUG_NETWORK_API=1)."));
+    parser.addOption(debugNetworkApiOption);
+
     parser.addPositionalArgument(QStringLiteral("command"),
                                  QStringLiteral("Command to run (e.g. 'list')."));
     parser.process(app);
@@ -174,6 +179,8 @@ int main(int argc, char *argv[])
         parser.isSet(debugWindowGeometryOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_WINDOW_GEOMETRY");
     const bool debugKanban =
         parser.isSet(debugKanbanOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_KANBAN");
+    const bool debugNetworkApi =
+        parser.isSet(debugNetworkApiOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_NETWORK_API");
 
     if (debugAttachments) {
         qputenv("ZINC_DEBUG_ATTACHMENTS", "1");
@@ -193,6 +200,9 @@ int main(int argc, char *argv[])
     }
     if (debugKanban) {
         qputenv("ZINC_DEBUG_KANBAN", "1");
+    }
+    if (debugNetworkApi) {
+        qputenv("ZINC_DEBUG_NETWORK_API", "1");
     }
 
     const bool gammaRayMode = isGammaRayEnvironmentPresent();
