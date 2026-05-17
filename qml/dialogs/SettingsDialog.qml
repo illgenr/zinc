@@ -17,9 +17,12 @@ Dialog {
     signal pairDeviceRequested()
     signal manualDeviceAddRequested(string host, int port, string deviceId, string deviceName)
     property var syncController: null
+    property bool developerConsoleEnabled: false
     property bool focusDebugLogging: true
     property bool connectProbeDebugLogging: true
     property var connectProbePending: null
+
+    signal developerConsoleToggleRequested(bool enabled)
 
     function logConnectProbe(eventName, details) {
         if (!connectProbeDebugLogging) return
@@ -628,6 +631,7 @@ Dialog {
         { label: "Devices", icon: "📱" },
         //{ label: "Security", icon: "🔒" },
         { label: "Data", icon: "💾" },
+        { label: "Developer", icon: "🛠️" },
         { label: "About", icon: "ℹ️" }
     ]
     
@@ -781,6 +785,12 @@ Dialog {
                     isMobile: root.isMobile
                     onResetAllDataRequested: resetConfirmDialog.open()
                 }
+                SettingsPages.DeveloperSettingsPage {
+                    developerConsoleEnabled: root.developerConsoleEnabled
+                    onDeveloperConsoleToggleRequested: function(enabled) {
+                        root.developerConsoleToggleRequested(enabled)
+                    }
+                }
                 SettingsPages.AboutSettingsPage {}
             }
         }
@@ -897,6 +907,12 @@ Dialog {
                 SettingsPages.DataSettingsPage {
                     isMobile: root.isMobile
                     onResetAllDataRequested: resetConfirmDialog.open()
+                }
+                SettingsPages.DeveloperSettingsPage {
+                    developerConsoleEnabled: root.developerConsoleEnabled
+                    onDeveloperConsoleToggleRequested: function(enabled) {
+                        root.developerConsoleToggleRequested(enabled)
+                    }
                 }
                 SettingsPages.AboutSettingsPage {}
             }

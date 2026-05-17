@@ -42,6 +42,8 @@ ApplicationWindow {
     property var pendingCursorPersist: null
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
     property bool editorFullWidth: false
+    property bool developerConsoleVisible: false
+    property bool developerConsolePoppedOut: false
     property var viewBackHistory: []
     property var viewForwardHistory: []
     readonly property bool pairingFlowActive: pairingDialog && pairingDialog.visible
@@ -136,6 +138,13 @@ ApplicationWindow {
         }
 
         onSyncingChanged: console.log("SYNC: syncing=", appSyncController.syncing, "peerCount=", appSyncController.peerCount)
+    }
+
+    DeveloperConsoleController {
+        id: developerConsoleController
+        dataStore: DataStore
+        readWholeLogFile: GeneralPreferences.developerConsoleReadWholeLogFile
+        logTailLineCount: GeneralPreferences.developerConsoleLogTailLineCount
     }
     
     // Detect mobile (Android) vs desktop
@@ -434,6 +443,13 @@ ApplicationWindow {
         sequence: ShortcutPreferences.openSettingsShortcut
         onActivated: settingsDialog.open()
     }
+
+    Shortcut {
+        enabled: root.databaseActive
+        context: Qt.ApplicationShortcut
+        sequence: "F12"
+        onActivated: developerConsoleVisible = !developerConsoleVisible
+    }
     
     // Mobile layout using StackView
     StackView {
@@ -680,7 +696,10 @@ ApplicationWindow {
             
             BlockEditor {
                 id: mobileBlockEditor
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: mobileDeveloperConsole.visible ? mobileDeveloperConsole.top : parent.bottom
                 enabled: root.databaseActive
                 pageTitle: root.currentPage ? root.displayPageTitle(root.currentPage.id, root.currentPage.title) : ""
                 pageIcon: root.currentPageIcon()
@@ -812,6 +831,20 @@ ApplicationWindow {
                     if (root.debugSyncUi) console.log("SYNCUI: mobileBlockEditor contentSaved -> scheduleOutgoingSnapshot pageId=", pageId)
                     root.scheduleOutgoingSnapshot()
                 }
+            }
+
+            DeveloperConsolePane {
+                id: mobileDeveloperConsole
+                objectName: "mobileDeveloperConsole"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Math.min(parent.height * 0.45, 280)
+                maximumPaneHeight: parent.height * 0.75
+                controller: developerConsoleController
+                visible: root.developerConsoleVisible && !root.developerConsolePoppedOut
+                onPopOutRequested: function(popOut) { root.developerConsolePoppedOut = popOut }
+                onCloseRequested: root.developerConsoleVisible = false
             }
             
             PagePickerDialog {
@@ -1036,7 +1069,10 @@ ApplicationWindow {
 
             Item {
                 id: editorContent
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: desktopDeveloperConsole.visible ? desktopDeveloperConsole.top : parent.bottom
 
                 readonly property int editorHeaderActionsFirstRowWidth: editorHeaderActions.implicitWidth
                     + ThemeManager.spacingSmall * 2
@@ -1348,6 +1384,48 @@ ApplicationWindow {
                     }
                 }
             }
+
+            DeveloperConsolePane {
+                id: desktopDeveloperConsole
+                objectName: "desktopDeveloperConsole"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Math.min(parent.height * 0.35, 280)
+                maximumPaneHeight: parent.height * 0.75
+                controller: developerConsoleController
+                visible: root.developerConsoleVisible && !root.developerConsolePoppedOut
+                onPopOutRequested: function(popOut) { root.developerConsolePoppedOut = popOut }
+                onCloseRequested: root.developerConsoleVisible = false
+            }
+        }
+    }
+
+    Window {
+        id: developerConsoleWindow
+        title: "Zinc Developer Console"
+        width: 900
+        height: 520
+        minimumWidth: 520
+        minimumHeight: 260
+        visible: root.developerConsoleVisible && root.developerConsolePoppedOut
+        color: ThemeManager.background
+
+        onClosing: function(close) {
+            root.developerConsoleVisible = false
+            root.developerConsolePoppedOut = false
+        }
+
+        DeveloperConsolePane {
+            anchors.fill: parent
+            controller: developerConsoleController
+            resizable: false
+            poppedOut: true
+            onPopOutRequested: function(popOut) { root.developerConsolePoppedOut = popOut }
+            onCloseRequested: {
+                root.developerConsoleVisible = false
+                root.developerConsolePoppedOut = false
+            }
         }
     }
     
@@ -1533,6 +1611,11 @@ ApplicationWindow {
     SettingsDialog {
         id: settingsDialog
         syncController: appSyncController
+        developerConsoleEnabled: root.developerConsoleVisible
+
+        onDeveloperConsoleToggleRequested: function(enabled) {
+            root.developerConsoleVisible = enabled
+        }
         
         onPairDeviceRequested: {
             pairingDialog.open()

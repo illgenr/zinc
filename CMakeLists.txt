@@ -293,6 +293,8 @@ add_library(zinc_ui STATIC
     src/ui/controllers/SyncInboundCoordinator.cpp
     src/ui/controllers/SyncOutboundCoordinator.hpp
     src/ui/controllers/SyncOutboundCoordinator.cpp
+    src/ui/controllers/DeveloperConsoleController.hpp
+    src/ui/controllers/DeveloperConsoleController.cpp
     src/ui/controllers/PairingController.hpp
     src/ui/controllers/PairingController.cpp
     src/platform/android/android_utils.hpp
@@ -407,6 +409,7 @@ set(ZINC_QML_FILES
     qml/components/ScrollMath.js
 	    qml/components/Block.qml
 	    qml/components/SyncButtons.qml
+	    qml/components/DeveloperConsolePane.qml
 	    qml/components/DesktopSidebarActions.qml
 	    qml/components/MobileSidebarActions.qml
 	    qml/components/blocks/ParagraphBlock.qml
@@ -439,6 +442,7 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/SyncSettingsPage.qml
     qml/dialogs/settings/DevicesSettingsPage.qml
     qml/dialogs/settings/DataSettingsPage.qml
+    qml/dialogs/settings/DeveloperSettingsPage.qml
     qml/dialogs/settings/AboutSettingsPage.qml
     qml/dialogs/PagePickerDialog.qml
     qml/dialogs/ShortcutsDialog.qml
@@ -858,6 +862,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_database_close_clears_ui_qml.cpp
                     tests/qml/test_process_signals.cpp
                     tests/qml/test_auto_updater.cpp
+                    tests/qml/test_developer_console_controller.cpp
 				    )
 
     qt_add_qml_module(zinc_qml_tests

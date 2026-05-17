@@ -16,6 +16,7 @@
 #include "ui/controllers/SyncController.hpp"
 #include "ui/TextDiff.hpp"
 #include "ui/controllers/PairingController.hpp"
+#include "ui/controllers/DeveloperConsoleController.hpp"
 #include "platform/android/android_utils.hpp"
 
 namespace zinc::ui {
@@ -55,6 +56,7 @@ void registerQmlTypes() {
     qmlRegisterType<EditorController>("Zinc", 1, 0, "EditorController");
     qmlRegisterType<SyncController>("Zinc", 1, 0, "SyncController");
     qmlRegisterType<PairingController>("Zinc", 1, 0, "PairingController");
+    qmlRegisterType<DeveloperConsoleController>("Zinc", 1, 0, "DeveloperConsoleController");
 }
 
 } // namespace zinc::ui

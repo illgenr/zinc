@@ -24,6 +24,10 @@ Item {
     property bool loggingEnabled: true
     // Maximum retained log size in megabytes.
     property int logSizeMb: 5
+    // Developer console log viewer tails recent lines by default.
+    property bool developerConsoleReadWholeLogFile: false
+    // Number of recent lines to read when the developer console is in tail mode.
+    property int developerConsoleLogTailLineCount: 500
     // Max number of page ids retained in each view-history stack.
     property int viewHistoryDepth: 50
     property string logLocation: {
@@ -44,6 +48,8 @@ Item {
             property string pageTreeLeftClickFocusBehavior: "editor"
             property bool loggingEnabled: true
             property int logSizeMb: 5
+            property bool developerConsoleReadWholeLogFile: false
+            property int developerConsoleLogTailLineCount: 500
             property int viewHistoryDepth: 50
         }
 
@@ -57,6 +63,8 @@ Item {
                 root.pageTreeLeftClickFocusBehavior = item.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
                 root.loggingEnabled = item.loggingEnabled
                 root.logSizeMb = item.logSizeMb
+                root.developerConsoleReadWholeLogFile = item.developerConsoleReadWholeLogFile
+                root.developerConsoleLogTailLineCount = Math.max(1, item.developerConsoleLogTailLineCount || 500)
                 root.viewHistoryDepth = Math.max(1, item.viewHistoryDepth || 50)
             }
         }
@@ -114,6 +122,19 @@ Item {
         function onLogSizeMbChanged() {
             if (root.logSizeMb !== settingsLoader.item.logSizeMb) {
                 root.logSizeMb = settingsLoader.item.logSizeMb
+            }
+        }
+
+        function onDeveloperConsoleReadWholeLogFileChanged() {
+            if (root.developerConsoleReadWholeLogFile !== settingsLoader.item.developerConsoleReadWholeLogFile) {
+                root.developerConsoleReadWholeLogFile = settingsLoader.item.developerConsoleReadWholeLogFile
+            }
+        }
+
+        function onDeveloperConsoleLogTailLineCountChanged() {
+            const normalized = Math.max(1, settingsLoader.item.developerConsoleLogTailLineCount || 500)
+            if (root.developerConsoleLogTailLineCount !== normalized) {
+                root.developerConsoleLogTailLineCount = normalized
             }
         }
 
@@ -180,6 +201,20 @@ Item {
         function onLogSizeMbChanged() {
             if (settingsLoader.item && settingsLoader.item.logSizeMb !== root.logSizeMb) {
                 settingsLoader.item.logSizeMb = root.logSizeMb
+            }
+        }
+
+        function onDeveloperConsoleReadWholeLogFileChanged() {
+            if (settingsLoader.item
+                    && settingsLoader.item.developerConsoleReadWholeLogFile !== root.developerConsoleReadWholeLogFile) {
+                settingsLoader.item.developerConsoleReadWholeLogFile = root.developerConsoleReadWholeLogFile
+            }
+        }
+
+        function onDeveloperConsoleLogTailLineCountChanged() {
+            if (settingsLoader.item
+                    && settingsLoader.item.developerConsoleLogTailLineCount !== root.developerConsoleLogTailLineCount) {
+                settingsLoader.item.developerConsoleLogTailLineCount = Math.max(1, root.developerConsoleLogTailLineCount || 500)
             }
         }
 
