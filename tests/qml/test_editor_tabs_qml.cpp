@@ -37,7 +37,7 @@ TEST_CASE("QML: editor exposes open-tab shortcut and menu actions", "[qml][edito
 
     REQUIRE(shortcuts.contains(QStringLiteral("property string openCurrentPageInNewTabShortcut: \"Ctrl+T\"")));
     REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.openCurrentPageInNewTabShortcut")));
-    REQUIRE(main.contains(QStringLiteral("onActivated: root.openCurrentPageInNewTab()")));
+    REQUIRE(main.contains(QStringLiteral("onActivated: root.openCurrentPageInActiveWindow()")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorOpenTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorOpenTabMenuItem\"")));
     REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: \"Open current page in new tab\" }")));
@@ -67,17 +67,38 @@ TEST_CASE("QML: editor tabs can pop out and return", "[qml][editor][tabs][window
     REQUIRE(main.contains(QStringLiteral("function closePoppedEditorTab(tabId)")));
     REQUIRE(main.contains(QStringLiteral("function moveEditorTabToPoppedWindow(tabId, targetTabId)")));
     REQUIRE(main.contains(QStringLiteral("function moveMainEditorTabBefore(tabId, beforeTabId)")));
-    REQUIRE(main.contains(QStringLiteral("function openPoppedPageInNewTab(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("function openPoppedPageInNewTab(pageId, windowId)")));
+    REQUIRE(main.contains(QStringLiteral("function openCurrentPageInActiveWindow()")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorPopOutTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorPopOutTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorWindowRepeater\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorWindowDropArea\"")));
     REQUIRE(main.contains(QStringLiteral("DropArea")));
-    REQUIRE(main.contains(QStringLiteral("root.popOutEditorTab(modelData.tabId)")));
-    REQUIRE(main.contains(QStringLiteral("root.popInEditorTab(modelData.tabId)")));
+    REQUIRE(main.contains(QStringLiteral("function finishMainEditorTabDrag(tabId, title, insideTabBar, insertIndex)")));
+    REQUIRE(main.contains(QStringLiteral("root.popInEditorTab(poppedEditorWindow.activeTab.tabId)")));
     REQUIRE(main.contains(QStringLiteral("root.closePoppedEditorTab(modelData.tabId)")));
-    REQUIRE(main.contains(QStringLiteral("pressAndHoldInterval: 250")));
-    REQUIRE(main.contains(QStringLiteral("onPressAndHold: editorTabDelegate.draggingAfterHold = true")));
+    REQUIRE(main.contains(QStringLiteral("readonly property int editorTabDragThresholdPx: 8")));
+    REQUIRE(main.contains(QStringLiteral("drag.threshold: root.editorTabDragThresholdPx")));
+    REQUIRE(main.contains(QStringLiteral("function editorTabDragThresholdReached(mouseArea, mouse)")));
+    REQUIRE(main.contains(QStringLiteral("function editorTabInsertIndexAtX(tabRow, localX)")));
+    REQUIRE(main.contains(QStringLiteral("function moveMainEditorTabToIndex(tabId, insertIndex)")));
+    REQUIRE(main.contains(QStringLiteral("function previewMainEditorTabDrop(tabId, tabRow, localX)")));
+    REQUIRE(main.contains(QStringLiteral("id: editorTabDragProxy")));
+    REQUIRE(!main.contains(QStringLiteral("drag.target: editorTabDelegate")));
+    REQUIRE(!main.contains(QStringLiteral("pressAndHoldInterval: 250")));
+    REQUIRE(!main.contains(QStringLiteral("onPressAndHold:")));
+}
+
+TEST_CASE("QML: editor tab drop targets stay available for secondary windows", "[qml][editor][tabs][window]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("objectName: \"editorTabBar\"")));
+    REQUIRE(main.contains(QStringLiteral("Layout.preferredHeight: root.shouldShowEditorTabDropTarget ? editorTabFlow.implicitHeight + ThemeManager.spacingSmall : 0")));
+    REQUIRE(main.contains(QStringLiteral("visible: root.shouldShowEditorTabDropTarget")));
+    REQUIRE(main.contains(QStringLiteral("readonly property bool shouldShowEditorTabDropTarget: root.editorTabsVisible || root.poppedEditorTabs.length > 0")));
+    REQUIRE(main.contains(QStringLiteral("function popInEditorTabAtIndex(tabId, insertIndex)")));
+    REQUIRE(main.contains(QStringLiteral("root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, drop.x - editorTabFlow.x))")));
 }
 
 TEST_CASE("QML: popped editor windows expose editor controls", "[qml][editor][tabs][window]") {
@@ -90,7 +111,9 @@ TEST_CASE("QML: popped editor windows expose editor controls", "[qml][editor][ta
     REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorFullWidthMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorOpenTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorPopInMenuItem\"")));
-    REQUIRE(main.contains(QStringLiteral("root.openPoppedPageInNewTab(modelData.pageId)")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorTabButton\"")));
+    REQUIRE(main.contains(QStringLiteral("root.openPoppedPageInNewTab(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.windowModel.windowId)")));
+    REQUIRE(main.contains(QStringLiteral("root.activatePoppedEditorTab(poppedEditorWindow.windowModel.windowId, modelData.tabId)")));
     REQUIRE(main.contains(QStringLiteral("MarkdownEditor")));
 }
 

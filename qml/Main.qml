@@ -45,6 +45,11 @@ ApplicationWindow {
     property string activeEditorTabId: ""
     property var poppedEditorTabs: []
     readonly property bool editorTabsVisible: root.editorTabs.length >= 2
+    readonly property bool shouldShowEditorTabDropTarget: root.editorTabsVisible || root.poppedEditorTabs.length > 0
+    readonly property int editorTabDragThresholdPx: 8
+    property string draggingEditorTabId: ""
+    property int draggingEditorTabOriginalIndex: -1
+    property string activeSecondaryEditorWindowId: ""
     property bool editorTabLayoutRestored: false
     property bool developerConsoleVisible: false
     property bool developerConsolePoppedOut: false
@@ -102,6 +107,74 @@ ApplicationWindow {
             mobilePageTree.updatePageIconPreview(pageId, nextIcon)
         }
         root.scheduleOutgoingSnapshot()
+    }
+
+    function editorTabDragThresholdReached(mouseArea, mouse) {
+        const dx = mouse.x - mouseArea.pressX
+        const dy = mouse.y - mouseArea.pressY
+        return (dx * dx + dy * dy) >= root.editorTabDragThresholdPx * root.editorTabDragThresholdPx
+    }
+
+    function editorTabInsertIndexAtX(tabRow, localX) {
+        const children = tabRow ? (tabRow.children || []) : []
+        let index = 0
+        for (let i = 0; i < children.length; i++) {
+            const child = children[i]
+            if (!child || child.objectName !== "editorTabDelegate" || !child.visible) continue
+            if (child.width <= 0) continue
+            if (localX < child.x + child.width / 2) return index
+            index += 1
+        }
+        return index
+    }
+
+    function previewMainEditorTabDrop(tabId, tabRow, localX) {
+        return root.moveMainEditorTabToIndex(tabId, root.editorTabInsertIndexAtX(tabRow, localX))
+    }
+
+    function debugUiLog() {
+        if (!root.debugUi) return
+        console.log.apply(console, ["DEBUG_UI:"].concat(Array.prototype.slice.call(arguments)))
+    }
+
+    function resetMainEditorTabDrag() {
+        root.draggingEditorTabId = ""
+        root.draggingEditorTabOriginalIndex = -1
+        if (typeof editorTabDragProxy === "undefined" || !editorTabDragProxy) return
+        editorTabDragProxy.dragTabId = ""
+        editorTabDragProxy.dragTitle = ""
+        editorTabDragProxy.dragIcon = "📄"
+    }
+
+    function beginMainEditorTabDrag(tabId, title) {
+        if (root.draggingEditorTabId !== "") return false
+        root.draggingEditorTabId = tabId
+        root.draggingEditorTabOriginalIndex = root.indexOfEditorTab(root.editorTabs || [], tabId)
+        root.debugUiLog("main tab picked up", title)
+        return true
+    }
+
+    function finishMainEditorTabDrag(tabId, title, insideTabBar, insertIndex) {
+        if (!tabId || tabId === "") {
+            root.resetMainEditorTabDrag()
+            return false
+        }
+        if (!insideTabBar) {
+            root.debugUiLog("main tab popped out", title)
+            const popped = root.popOutEditorTab(tabId)
+            root.resetMainEditorTabDrag()
+            return popped
+        }
+        const beforeIndex = root.indexOfEditorTab(root.editorTabs || [], tabId)
+        const moved = root.moveMainEditorTabToIndex(tabId, insertIndex)
+        const afterIndex = root.indexOfEditorTab(root.editorTabs || [], tabId)
+        if (moved) {
+            root.debugUiLog("main tab moved", title, "from", beforeIndex, "to", afterIndex)
+        } else {
+            root.debugUiLog("main tab returned", title)
+        }
+        root.resetMainEditorTabDrag()
+        return true
     }
 
     function requestMobilePagesListRefresh() {
@@ -165,6 +238,13 @@ ApplicationWindow {
     readonly property int windowGeometryPersistDebounceMs: 120
     readonly property bool uiLayoutPersistenceEnabled: Qt.application.name !== "zinc_qml_tests"
     property int pageTreeSidebarWidth: ThemeManager.sidebarWidth
+
+    onActiveChanged: {
+        if (active) {
+            root.activeSecondaryEditorWindowId = ""
+            root.debugUiLog("active editor window", "main")
+        }
+    }
 
     Settings {
         id: windowPositionSettings
@@ -450,7 +530,7 @@ ApplicationWindow {
         enabled: root.databaseActive && root.currentPage !== null
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.openCurrentPageInNewTabShortcut
-        onActivated: root.openCurrentPageInNewTab()
+        onActivated: root.openCurrentPageInActiveWindow()
     }
 
     Shortcut {
@@ -1237,14 +1317,67 @@ ApplicationWindow {
                         id: editorTabDropArea
                         objectName: "editorTabBar"
                         Layout.fillWidth: true
-                        Layout.preferredHeight: root.editorTabsVisible ? editorTabFlow.implicitHeight + ThemeManager.spacingSmall : 0
+                        Layout.preferredHeight: root.shouldShowEditorTabDropTarget ? editorTabFlow.implicitHeight + ThemeManager.spacingSmall : 0
                         Layout.maximumHeight: Layout.preferredHeight
-                        visible: root.editorTabsVisible
+                        visible: root.shouldShowEditorTabDropTarget
                         keys: ["zinc-editor-tab"]
+
+                        Rectangle {
+                            id: editorTabDragProxy
+                            property string dragTabId: ""
+                            property string dragTitle: ""
+                            property string dragIcon: "📄"
+                            parent: Overlay.overlay
+                            width: 32
+                            height: 32
+                            radius: ThemeManager.radiusSmall
+                            color: ThemeManager.surfaceActive
+                            border.width: 1
+                            border.color: ThemeManager.accent
+                            opacity: root.draggingEditorTabId !== "" ? 1 : 0
+                            z: 1000000
+                            Drag.active: root.draggingEditorTabId !== ""
+                            Drag.keys: ["zinc-editor-tab"]
+                            Drag.supportedActions: Qt.MoveAction
+                            Drag.hotSpot.x: width / 2
+                            Drag.hotSpot.y: height / 2
+                            Drag.mimeData: { "text/plain": dragTabId }
+                            Drag.onDragFinished: function(dropAction) {
+                                root.debugUiLog("main tab drag finished", dragTitle || dragTabId, "action", dropAction)
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: ThemeManager.spacingSmall
+                                anchors.rightMargin: ThemeManager.spacingSmall
+                                spacing: ThemeManager.spacingSmall
+
+                                Text {
+                                    text: editorTabDragProxy.dragIcon
+                                    color: ThemeManager.text
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: editorTabDragProxy.dragTitle
+                                    color: ThemeManager.text
+                                    elide: Text.ElideRight
+                                    font.pixelSize: ThemeManager.fontSizeSmall
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                            }
+                        }
+
+                        onPositionChanged: function(drop) {
+                            if (!drop.hasText) return
+                        }
 
                         onDropped: function(drop) {
                             if (!drop.hasText) return
-                            root.popInEditorTab(drop.text)
+                            if (drop.text === root.draggingEditorTabId) return
+                            root.debugUiLog("main tab dropped from Qt drop", editorTabDragProxy.dragTitle || drop.text)
+                            root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, drop.x - editorTabFlow.x))
                         }
 
                         Rectangle {
@@ -1254,7 +1387,7 @@ ApplicationWindow {
                             border.color: ThemeManager.border
                         }
 
-                        Flow {
+                        Row {
                             id: editorTabFlow
                             anchors.left: parent.left
                             anchors.right: parent.right
@@ -1267,51 +1400,72 @@ ApplicationWindow {
 
                                 delegate: Rectangle {
                                     id: editorTabDelegate
-                                    property bool draggingAfterHold: false
-                                    width: Math.min(220, Math.max(112, tabRow.implicitWidth + ThemeManager.spacingMedium))
+                                    objectName: "editorTabDelegate"
+                                    property bool draggingAfterThreshold: false
+                                    property real normalWidth: Math.min(220, Math.max(112, tabRow.implicitWidth + ThemeManager.spacingMedium))
+                                    opacity: modelData.tabId === root.draggingEditorTabId ? 0 : 1
+                                    width: modelData.tabId === root.draggingEditorTabId ? 0 : normalWidth
                                     height: 32
                                     radius: ThemeManager.radiusSmall
                                     color: modelData.tabId === root.activeEditorTabId ? ThemeManager.surfaceActive : ThemeManager.background
                                     border.width: 1
                                     border.color: modelData.tabId === root.activeEditorTabId ? ThemeManager.accent : ThemeManager.border
 
-                                    Drag.active: draggingAfterHold && tabMouse.drag.active
-                                    Drag.keys: ["zinc-editor-tab"]
-                                    Drag.supportedActions: Qt.MoveAction
-                                    Drag.hotSpot.x: width / 2
-                                    Drag.hotSpot.y: height / 2
-                                    Drag.mimeData: { "text/plain": modelData.tabId }
-                                    Drag.onDragFinished: function(dropAction) {
-                                        if (dropAction === Qt.IgnoreAction) {
-                                            root.popOutEditorTab(modelData.tabId)
-                                        }
-                                    }
-
-                                    DropArea {
-                                        anchors.fill: parent
-                                        keys: ["zinc-editor-tab"]
-                                        onDropped: function(drop) {
-                                            if (!drop.hasText) return
-                                            root.moveMainEditorTabBefore(drop.text, modelData.tabId)
-                                        }
-                                    }
-
                                     MouseArea {
                                         id: tabMouse
+                                        property real pressX: 0
+                                        property real pressY: 0
+                                        z: 10
                                         anchors.fill: parent
                                         acceptedButtons: Qt.LeftButton
-                                        drag.target: editorTabDelegate
-                                        drag.threshold: editorTabDelegate.draggingAfterHold ? 0 : 100000
-                                        pressAndHoldInterval: 250
-                                        onPressAndHold: editorTabDelegate.draggingAfterHold = true
+                                        drag.target: editorTabDragProxy
+                                        drag.threshold: root.editorTabDragThresholdPx
+                                        onPressed: function(mouse) {
+                                            pressX = mouse.x
+                                            pressY = mouse.y
+                                            const mapped = tabMouse.mapToItem(editorTabDragProxy.parent, mouse.x, mouse.y)
+                                            editorTabDragProxy.x = mapped.x
+                                            editorTabDragProxy.y = mapped.y
+                                            editorTabDragProxy.width = editorTabDelegate.width
+                                            editorTabDragProxy.height = editorTabDelegate.height
+                                            editorTabDragProxy.dragTabId = modelData.tabId
+                                            editorTabDragProxy.dragTitle = root.displayPageTitle(modelData.pageId, modelData.title)
+                                            editorTabDragProxy.dragIcon = modelData.icon || "📄"
+                                            editorTabDelegate.draggingAfterThreshold = false
+                                        }
+                                        onPositionChanged: function(mouse) {
+                                            if (tabMouse.pressed && root.editorTabDragThresholdReached(tabMouse, mouse)
+                                                    && !editorTabDelegate.draggingAfterThreshold
+                                                    && root.beginMainEditorTabDrag(modelData.tabId, editorTabDragProxy.dragTitle)) {
+                                                editorTabDelegate.draggingAfterThreshold = true
+                                            }
+                                            if (editorTabDelegate.draggingAfterThreshold) {
+                                                const proxyPos = tabMouse.mapToItem(editorTabDragProxy.parent, mouse.x, mouse.y)
+                                                editorTabDragProxy.x = proxyPos.x - editorTabDragProxy.width / 2
+                                                editorTabDragProxy.y = proxyPos.y - editorTabDragProxy.height / 2
+                                            }
+                                        }
                                         onReleased: {
-                                            if (editorTabDelegate.draggingAfterHold) {
-                                                editorTabDelegate.draggingAfterHold = false
-                                                editorTabDelegate.x = 0
-                                                editorTabDelegate.y = 0
+                                            if (editorTabDelegate.draggingAfterThreshold) {
+                                                const dropPos = tabMouse.mapToItem(editorTabDropArea, mouse.x, mouse.y)
+                                                const insideTabBar = dropPos.x >= 0 && dropPos.x <= editorTabDropArea.width
+                                                    && dropPos.y >= 0 && dropPos.y <= editorTabDropArea.height
+                                                const rowPos = tabMouse.mapToItem(editorTabFlow, mouse.x, mouse.y)
+                                                const insertIndex = root.editorTabInsertIndexAtX(editorTabFlow, rowPos.x)
+                                                root.finishMainEditorTabDrag(editorTabDragProxy.dragTabId,
+                                                    editorTabDragProxy.dragTitle,
+                                                    insideTabBar,
+                                                    insertIndex)
+                                                editorTabDelegate.draggingAfterThreshold = false
                                                 return
                                             }
+                                            root.resetMainEditorTabDrag()
                                             root.activateEditorTab(modelData.tabId)
+                                        }
+                                        onCanceled: {
+                                            editorTabDelegate.draggingAfterThreshold = false
+                                            root.debugUiLog("main tab drag canceled", editorTabDragProxy.dragTitle)
+                                            root.resetMainEditorTabDrag()
                                         }
                                     }
 
@@ -1735,20 +1889,36 @@ ApplicationWindow {
 
         delegate: Window {
             id: poppedEditorWindow
+            property var windowModel: root.normalizedPoppedEditorWindow(modelData)
+            property var activeTab: root.activePoppedEditorTab(windowModel)
             width: 900
             height: 640
             minimumWidth: 420
             minimumHeight: 360
             visible: true
             color: ThemeManager.background
-            title: root.displayPageTitle(modelData.pageId, modelData.title) + " - Zinc"
+            title: activeTab ? root.displayPageTitle(activeTab.pageId, activeTab.title) + " - Zinc" : "Zinc"
 
             onClosing: function(close) {
-                root.closePoppedEditorTab(modelData.tabId)
+                if (windowModel) root.closePoppedEditorWindow(windowModel.windowId)
+            }
+
+            onActiveChanged: {
+                if (active && windowModel) {
+                    root.activeSecondaryEditorWindowId = windowModel.windowId
+                    root.debugUiLog("active editor window", "secondary", windowModel.windowId)
+                }
+            }
+
+            onActiveTabChanged: {
+                if (!activeTab) return
+                root.debugUiLog("secondary active tab", windowModel ? windowModel.windowId : "", activeTab.tabId)
+                if (poppedBlockEditor && poppedBlockEditor.loadPage) poppedBlockEditor.loadPage(activeTab.pageId)
+                if (poppedMarkdownEditor && poppedMarkdownEditor.loadPage) poppedMarkdownEditor.loadPage(activeTab.pageId)
             }
 
             function switchPoppedEditorMode() {
-                const pageId = modelData.pageId || ""
+                const pageId = activeTab && activeTab.pageId ? activeTab.pageId : ""
                 if (root.editorMode === 0) {
                     if (poppedBlockEditor && poppedBlockEditor.flushIfDirty) poppedBlockEditor.flushIfDirty()
                     root.persistEditorMode(1)
@@ -1768,7 +1938,9 @@ ApplicationWindow {
 
                 onDropped: function(drop) {
                     if (!drop.hasText) return
-                    root.moveEditorTabToPoppedWindow(drop.text, modelData.tabId)
+                    const target = poppedEditorWindow.activeTab
+                    if (!target) return
+                    root.moveEditorTabToPoppedWindow(drop.text, target.tabId)
                 }
 
                 ColumnLayout {
@@ -1777,45 +1949,107 @@ ApplicationWindow {
 
                     Rectangle {
                         id: poppedTabHeader
-                        property bool draggingAfterHold: false
                         Layout.fillWidth: true
                         Layout.preferredHeight: 44
                         color: ThemeManager.surface
                         border.width: 1
                         border.color: ThemeManager.border
 
-                        Drag.active: draggingAfterHold && poppedHeaderMouse.drag.active
-                        Drag.keys: ["zinc-editor-tab"]
-                        Drag.supportedActions: Qt.MoveAction
-                        Drag.mimeData: { "text/plain": modelData.tabId }
-
-                        MouseArea {
-                            id: poppedHeaderMouse
-                            anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton
-                            drag.target: poppedTabHeader
-                            drag.threshold: poppedTabHeader.draggingAfterHold ? 0 : 100000
-                            pressAndHoldInterval: 250
-                            onPressAndHold: poppedTabHeader.draggingAfterHold = true
-                            onReleased: {
-                                if (!poppedTabHeader.draggingAfterHold) return
-                                poppedTabHeader.draggingAfterHold = false
-                                poppedTabHeader.x = 0
-                                poppedTabHeader.y = 0
-                            }
-                        }
-
                         RowLayout {
                             anchors.fill: parent
                             anchors.margins: ThemeManager.spacingSmall
                             spacing: ThemeManager.spacingSmall
 
-                            Text {
+                            Row {
+                                id: poppedTabRow
                                 Layout.fillWidth: true
-                                text: (modelData.icon || "📄") + " " + root.displayPageTitle(modelData.pageId, modelData.title)
-                                color: ThemeManager.text
-                                elide: Text.ElideRight
-                                font.pixelSize: ThemeManager.fontSizeNormal
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: ThemeManager.spacingSmall
+
+                                Repeater {
+                                    model: poppedEditorWindow.windowModel ? poppedEditorWindow.windowModel.tabs : []
+
+                                    delegate: Rectangle {
+                                        id: poppedTabButton
+                                        objectName: "poppedEditorTabButton"
+                                        property bool draggingAfterThreshold: false
+                                        width: Math.min(220, Math.max(112, poppedTabButtonRow.implicitWidth + ThemeManager.spacingMedium))
+                                        height: 32
+                                        radius: ThemeManager.radiusSmall
+                                        color: modelData.tabId === poppedEditorWindow.windowModel.activeTabId ? ThemeManager.surfaceActive : ThemeManager.background
+                                        border.width: 1
+                                        border.color: modelData.tabId === poppedEditorWindow.windowModel.activeTabId ? ThemeManager.accent : ThemeManager.border
+
+                                        Drag.active: draggingAfterThreshold && poppedTabMouse.drag.active
+                                        Drag.keys: ["zinc-editor-tab"]
+                                        Drag.supportedActions: Qt.MoveAction
+                                        Drag.hotSpot.x: width / 2
+                                        Drag.hotSpot.y: height / 2
+                                        Drag.mimeData: { "text/plain": modelData.tabId }
+
+                                        MouseArea {
+                                            id: poppedTabMouse
+                                            property real pressX: 0
+                                            property real pressY: 0
+                                            anchors.fill: parent
+                                            acceptedButtons: Qt.LeftButton
+                                            drag.target: poppedTabButton
+                                            drag.threshold: root.editorTabDragThresholdPx
+                                            onPressed: function(mouse) {
+                                                pressX = mouse.x
+                                                pressY = mouse.y
+                                                poppedTabButton.draggingAfterThreshold = false
+                                                root.debugUiLog("secondary tab press", modelData.tabId, "window", poppedEditorWindow.windowModel.windowId)
+                                            }
+                                            onPositionChanged: function(mouse) {
+                                                if (poppedTabMouse.pressed && root.editorTabDragThresholdReached(poppedTabMouse, mouse)) {
+                                                    poppedTabButton.draggingAfterThreshold = true
+                                                }
+                                            }
+                                            onReleased: {
+                                                if (poppedTabButton.draggingAfterThreshold) {
+                                                    poppedTabButton.draggingAfterThreshold = false
+                                                    poppedTabButton.x = 0
+                                                    poppedTabButton.y = 0
+                                                    return
+                                                }
+                                                root.activatePoppedEditorTab(poppedEditorWindow.windowModel.windowId, modelData.tabId)
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            id: poppedTabButtonRow
+                                            anchors.fill: parent
+                                            anchors.leftMargin: ThemeManager.spacingSmall
+                                            anchors.rightMargin: ThemeManager.spacingSmall
+                                            spacing: ThemeManager.spacingSmall
+
+                                            Text {
+                                                text: modelData.icon || "📄"
+                                                color: ThemeManager.text
+                                                Layout.alignment: Qt.AlignVCenter
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                                color: ThemeManager.text
+                                                elide: Text.ElideRight
+                                                font.pixelSize: ThemeManager.fontSizeSmall
+                                                Layout.alignment: Qt.AlignVCenter
+                                            }
+
+                                            ToolButton {
+                                                enabled: root.draggingEditorTabId === ""
+                                                z: 11
+                                                width: 24
+                                                height: 24
+                                                text: "×"
+                                                onClicked: root.closePoppedEditorTab(modelData.tabId)
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             ToolButton {
@@ -1872,20 +2106,22 @@ ApplicationWindow {
                                     MenuItem {
                                         objectName: "poppedEditorOpenTabMenuItem"
                                         text: "Open in new tab"
-                                        enabled: modelData.pageId !== ""
-                                        onTriggered: root.openPoppedPageInNewTab(modelData.pageId)
+                                        enabled: poppedEditorWindow.activeTab && poppedEditorWindow.activeTab.pageId !== ""
+                                        onTriggered: root.openPoppedPageInNewTab(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.windowModel.windowId)
                                     }
 
                                     MenuItem {
                                         objectName: "poppedEditorPopInMenuItem"
                                         text: "Pop tab in"
-                                        onTriggered: root.popInEditorTab(modelData.tabId)
+                                        enabled: !!poppedEditorWindow.activeTab
+                                        onTriggered: root.popInEditorTab(poppedEditorWindow.activeTab.tabId)
                                     }
 
                                     MenuItem {
                                         objectName: "poppedEditorCloseWindowMenuItem"
                                         text: "Close editor window"
-                                        onTriggered: root.closePoppedEditorTab(modelData.tabId)
+                                        enabled: !!poppedEditorWindow.windowModel
+                                        onTriggered: root.closePoppedEditorWindow(poppedEditorWindow.windowModel.windowId)
                                     }
                                 }
                             }
@@ -1902,10 +2138,10 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             enabled: root.databaseActive
-                            pageTitle: root.displayPageTitle(modelData.pageId, modelData.title)
-                            pageIcon: modelData.icon || "📄"
-                            pageCreatedAt: modelData.createdAt || ""
-                            pageUpdatedAt: modelData.updatedAt || ""
+                            pageTitle: poppedEditorWindow.activeTab ? root.displayPageTitle(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.activeTab.title) : ""
+                            pageIcon: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.icon || "📄") : "📄"
+                            pageCreatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.createdAt || "") : ""
+                            pageUpdatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.updatedAt || "") : ""
                             availablePages: pageTree.getAllPages()
                             realtimeSyncEnabled: root.bothAutoSyncEnabled
                             debugSyncUi: root.debugSyncUi
@@ -1919,10 +2155,10 @@ ApplicationWindow {
                             remoteCursors: appSyncController ? appSyncController.remoteCursors : []
                             fullWidth: root.editorFullWidth
 
-                            Component.onCompleted: loadPage(modelData.pageId)
+                            Component.onCompleted: if (poppedEditorWindow.activeTab) loadPage(poppedEditorWindow.activeTab.pageId)
 
                             onTitleEdited: function(newTitle) {
-                                root.previewPageTitleInTrees(modelData.pageId, newTitle)
+                                if (poppedEditorWindow.activeTab) root.previewPageTitleInTrees(poppedEditorWindow.activeTab.pageId, newTitle)
                             }
 
                             onTitleEditingFinished: function(pageId, newTitle) {
@@ -1943,10 +2179,10 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             enabled: root.databaseActive
-                            pageTitle: root.displayPageTitle(modelData.pageId, modelData.title)
-                            pageIcon: modelData.icon || "📄"
-                            pageCreatedAt: modelData.createdAt || ""
-                            pageUpdatedAt: modelData.updatedAt || ""
+                            pageTitle: poppedEditorWindow.activeTab ? root.displayPageTitle(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.activeTab.title) : ""
+                            pageIcon: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.icon || "📄") : "📄"
+                            pageCreatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.createdAt || "") : ""
+                            pageUpdatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.updatedAt || "") : ""
                             availablePages: pageTree.getAllPages()
                             debugSearchUi: root.debugSearchUi
                             debugSyncUi: root.debugSyncUi
@@ -1954,10 +2190,10 @@ ApplicationWindow {
                             remoteCursors: appSyncController ? appSyncController.remoteCursors : []
                             fullWidth: root.editorFullWidth
 
-                            Component.onCompleted: loadPage(modelData.pageId)
+                            Component.onCompleted: if (poppedEditorWindow.activeTab) loadPage(poppedEditorWindow.activeTab.pageId)
 
                             onTitleEdited: function(newTitle) {
-                                root.previewPageTitleInTrees(modelData.pageId, newTitle)
+                                if (poppedEditorWindow.activeTab) root.previewPageTitleInTrees(poppedEditorWindow.activeTab.pageId, newTitle)
                             }
 
                             onTitleEditingFinished: function(pageId, newTitle) {
@@ -1975,19 +2211,25 @@ ApplicationWindow {
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: ShortcutPreferences.closeEditorTabShortcut
-                onActivated: root.closePoppedEditorTab(modelData.tabId)
+                onActivated: {
+                    if (poppedEditorWindow.activeTab) root.closePoppedEditorTab(poppedEditorWindow.activeTab.tabId)
+                }
             }
 
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: ShortcutPreferences.previousEditorTabShortcut
-                onActivated: root.cycleEditorTabs(-1)
+                onActivated: {
+                    if (poppedEditorWindow.windowModel) root.cyclePoppedEditorTabs(poppedEditorWindow.windowModel.windowId, -1)
+                }
             }
 
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: ShortcutPreferences.nextEditorTabShortcut
-                onActivated: root.cycleEditorTabs(1)
+                onActivated: {
+                    if (poppedEditorWindow.windowModel) root.cyclePoppedEditorTabs(poppedEditorWindow.windowModel.windowId, 1)
+                }
             }
         }
     }
@@ -2917,6 +3159,65 @@ ApplicationWindow {
         }
     }
 
+    function poppedEditorWindowForTab(tab) {
+        if (!tab) return null
+        return {
+            windowId: "popped-" + tab.tabId,
+            activeTabId: tab.tabId,
+            tabs: [tab]
+        }
+    }
+
+    function normalizedPoppedEditorWindow(entry) {
+        if (!entry) return null
+        if (entry.tabs) return entry
+        return root.poppedEditorWindowForTab(entry)
+    }
+
+    function poppedWindowTabs(windowEntry) {
+        const normalized = root.normalizedPoppedEditorWindow(windowEntry)
+        return normalized && normalized.tabs ? normalized.tabs : []
+    }
+
+    function activePoppedEditorTab(windowEntry) {
+        const normalized = root.normalizedPoppedEditorWindow(windowEntry)
+        const tabs = root.poppedWindowTabs(normalized)
+        if (tabs.length === 0) return null
+        for (let i = 0; i < tabs.length; i++) {
+            if (tabs[i] && tabs[i].tabId === normalized.activeTabId) return tabs[i]
+        }
+        return tabs[0]
+    }
+
+    function updatePoppedEditorWindow(windowId, tabs, activeTabId) {
+        const windows = root.poppedEditorTabs || []
+        const out = []
+        let updated = false
+        for (let i = 0; i < windows.length; i++) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (!win || win.windowId !== windowId) {
+                if (win) out.push(win)
+                continue
+            }
+            updated = true
+            if (tabs.length > 0) {
+                out.push({
+                    windowId: win.windowId,
+                    activeTabId: activeTabId || tabs[0].tabId,
+                    tabs: tabs
+                })
+            }
+        }
+        if (!updated && tabs.length > 0) {
+            out.push({
+                windowId: windowId,
+                activeTabId: activeTabId || tabs[0].tabId,
+                tabs: tabs
+            })
+        }
+        root.poppedEditorTabs = out
+    }
+
     function activeEditorTabIndex() {
         const tabs = root.editorTabs || []
         for (let i = 0; i < tabs.length; i++) {
@@ -2981,12 +3282,47 @@ ApplicationWindow {
         return root.openPageInNewTab(pageId)
     }
 
-    function openPoppedPageInNewTab(pageId) {
+    function openCurrentPageInActiveWindow() {
+        if (root.activeSecondaryEditorWindowId !== "") {
+            const tab = root.activePoppedEditorTabByWindowId(root.activeSecondaryEditorWindowId)
+            const pageId = tab && tab.pageId ? tab.pageId : ""
+            root.debugUiLog("open tab shortcut", "secondary", root.activeSecondaryEditorWindowId, pageId)
+            return pageId !== "" && root.openPoppedPageInNewTab(pageId, root.activeSecondaryEditorWindowId)
+        }
+        root.debugUiLog("open tab shortcut", "main")
+        return root.openCurrentPageInNewTab()
+    }
+
+    function activePoppedEditorTabByWindowId(windowId) {
+        const windows = root.poppedEditorTabs || []
+        for (let i = 0; i < windows.length; i++) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (win && win.windowId === windowId) return root.activePoppedEditorTab(win)
+        }
+        return null
+    }
+
+    function openPoppedPageInNewTab(pageId, windowId) {
         const page = root.pageById(pageId)
         if (!page) return false
         const tab = root.editorTabForPage(page, pageId)
         if (!tab) return false
-        root.poppedEditorTabs = (root.poppedEditorTabs || []).concat([tab])
+        const targetWindowId = windowId || root.activeSecondaryEditorWindowId || ""
+        if (targetWindowId !== "") {
+            const windows = root.poppedEditorTabs || []
+            for (let i = 0; i < windows.length; i++) {
+                const win = root.normalizedPoppedEditorWindow(windows[i])
+                if (!win || win.windowId !== targetWindowId) continue
+                root.updatePoppedEditorWindow(win.windowId, (win.tabs || []).concat([tab]), tab.tabId)
+                root.activeSecondaryEditorWindowId = win.windowId
+                root.debugUiLog("open secondary tab", tab.tabId, "window", win.windowId)
+                return true
+            }
+        }
+        const newWindow = root.poppedEditorWindowForTab(tab)
+        root.poppedEditorTabs = (root.poppedEditorTabs || []).concat([newWindow])
+        root.activeSecondaryEditorWindowId = newWindow.windowId
+        root.debugUiLog("open new secondary window", newWindow.windowId, tab.tabId)
         return true
     }
 
@@ -3053,8 +3389,11 @@ ApplicationWindow {
             }
         }
         if (!target) return false
-        root.poppedEditorTabs = (root.poppedEditorTabs || []).concat([target])
+        const poppedWindow = root.poppedEditorWindowForTab(target)
+        root.poppedEditorTabs = (root.poppedEditorTabs || []).concat([poppedWindow])
+        root.activeSecondaryEditorWindowId = poppedWindow.windowId
         root.editorTabs = remaining
+        root.debugUiLog("pop out tab", tabId, "window", poppedWindow.windowId)
         if (root.activeEditorTabId === tabId) {
             const next = remaining.length > 0 ? remaining[Math.min(tabs.length - 1, remaining.length - 1)] : null
             if (next) {
@@ -3072,39 +3411,60 @@ ApplicationWindow {
     }
 
     function popInEditorTab(tabId) {
-        const popped = root.poppedEditorTabs || []
-        let target = null
-        const remaining = []
-        for (let i = 0; i < popped.length; i++) {
-            const tab = popped[i]
-            if (tab && tab.tabId === tabId) {
-                target = tab
-            } else {
-                remaining.push(tab)
-            }
-        }
+        return root.popInEditorTabAtIndex(tabId, (root.editorTabs || []).length)
+    }
+
+    function popInEditorTabAtIndex(tabId, insertIndex) {
+        const removed = root.removePoppedEditorTab(tabId)
+        const target = removed.tab
         if (!target) return false
-        root.poppedEditorTabs = remaining
-        root.editorTabs = (root.editorTabs || []).concat([target])
+        root.editorTabs = root.insertTabAt(root.editorTabs || [], target, insertIndex)
         root.activeEditorTabId = target.tabId
+        root.debugUiLog("pop in tab", tabId, "index", insertIndex)
         return root.setCurrentPageFromEditorTab(target)
     }
 
     function closePoppedEditorTab(tabId) {
-        const popped = root.poppedEditorTabs || []
-        const remaining = []
+        const removed = root.removePoppedEditorTab(tabId)
+        root.debugUiLog("close popped tab", tabId, "removed", !!removed.tab)
+        return !!removed.tab
+    }
+
+    function closePoppedEditorWindow(windowId) {
+        const windows = root.poppedEditorTabs || []
+        const out = []
         let removed = false
-        for (let i = 0; i < popped.length; i++) {
-            const tab = popped[i]
-            if (tab && tab.tabId === tabId) {
+        for (let i = 0; i < windows.length; i++) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (win && win.windowId === windowId) {
                 removed = true
-            } else {
-                remaining.push(tab)
+            } else if (win) {
+                out.push(win)
             }
         }
-        if (!removed) return false
-        root.poppedEditorTabs = remaining
+        root.poppedEditorTabs = out
+        if (root.activeSecondaryEditorWindowId === windowId) root.activeSecondaryEditorWindowId = ""
+        root.debugUiLog("close popped window", windowId, "removed", removed)
+        return removed
+    }
+
+    function activatePoppedEditorTab(windowId, tabId) {
+        const win = root.poppedEditorWindowById(windowId)
+        if (!win || root.indexOfEditorTab(win.tabs || [], tabId) < 0) return false
+        root.updatePoppedEditorWindow(windowId, win.tabs || [], tabId)
+        root.activeSecondaryEditorWindowId = windowId
+        root.debugUiLog("activate secondary tab", tabId, "window", windowId)
         return true
+    }
+
+    function cyclePoppedEditorTabs(windowId, direction) {
+        const win = root.poppedEditorWindowById(windowId)
+        if (!win || !win.tabs || win.tabs.length <= 1) return false
+        let idx = root.indexOfEditorTab(win.tabs, win.activeTabId)
+        if (idx < 0) idx = 0
+        const delta = direction < 0 ? -1 : 1
+        const next = win.tabs[(idx + delta + win.tabs.length) % win.tabs.length]
+        return next ? root.activatePoppedEditorTab(windowId, next.tabId) : false
     }
 
     function removeEditorTabFromList(source, tabId) {
@@ -3119,6 +3479,55 @@ ApplicationWindow {
             }
         }
         return { tab: target, remaining: remaining }
+    }
+
+    function removePoppedEditorTab(tabId) {
+        let target = null
+        let sourceWindowId = ""
+        const windows = root.poppedEditorTabs || []
+        const remainingWindows = []
+        for (let i = 0; i < windows.length; i++) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (!win) continue
+            const result = root.removeEditorTabFromList(win.tabs || [], tabId)
+            if (result.tab) {
+                target = result.tab
+                sourceWindowId = win.windowId
+                if (result.remaining.length > 0) {
+                    const nextActive = win.activeTabId === tabId
+                        ? result.remaining[0].tabId
+                        : win.activeTabId
+                    remainingWindows.push({
+                        windowId: win.windowId,
+                        activeTabId: nextActive,
+                        tabs: result.remaining
+                    })
+                }
+            } else {
+                remainingWindows.push(win)
+            }
+        }
+        root.poppedEditorTabs = remainingWindows
+        if (root.activeSecondaryEditorWindowId === sourceWindowId && !root.poppedEditorWindowById(sourceWindowId)) {
+            root.activeSecondaryEditorWindowId = ""
+        }
+        return { tab: target, windowId: sourceWindowId }
+    }
+
+    function poppedEditorWindowById(windowId) {
+        const windows = root.poppedEditorTabs || []
+        for (let i = 0; i < windows.length; i++) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (win && win.windowId === windowId) return win
+        }
+        return null
+    }
+
+    function indexOfEditorTab(source, tabId) {
+        for (let i = 0; i < source.length; i++) {
+            if (source[i] && source[i].tabId === tabId) return i
+        }
+        return -1
     }
 
     function insertTabBefore(source, tab, beforeTabId) {
@@ -3136,6 +3545,17 @@ ApplicationWindow {
         return out
     }
 
+    function insertTabAt(source, tab, insertIndex) {
+        const out = []
+        const index = Math.max(0, Math.min(source.length, insertIndex))
+        for (let i = 0; i < source.length; i++) {
+            if (i === index) out.push(tab)
+            out.push(source[i])
+        }
+        if (index >= source.length) out.push(tab)
+        return out
+    }
+
     function moveMainEditorTabBefore(tabId, beforeTabId) {
         if (!tabId || tabId === "" || !beforeTabId || beforeTabId === "" || tabId === beforeTabId) return false
 
@@ -3145,39 +3565,62 @@ ApplicationWindow {
             return true
         }
 
-        const poppedResult = root.removeEditorTabFromList(root.poppedEditorTabs || [], tabId)
+        const poppedResult = root.removePoppedEditorTab(tabId)
         if (!poppedResult.tab) return false
-        root.poppedEditorTabs = poppedResult.remaining
         root.editorTabs = root.insertTabBefore(root.editorTabs || [], poppedResult.tab, beforeTabId)
         root.activeEditorTabId = poppedResult.tab.tabId
         return root.setCurrentPageFromEditorTab(poppedResult.tab)
+    }
+
+    function moveMainEditorTabToIndex(tabId, insertIndex) {
+        if (!tabId || tabId === "") return false
+
+        const mainResult = root.removeEditorTabFromList(root.editorTabs || [], tabId)
+        if (!mainResult.tab) return false
+
+        const fromIndex = root.indexOfEditorTab(root.editorTabs || [], tabId)
+        const adjustedIndex = fromIndex >= 0 && insertIndex > fromIndex ? insertIndex - 1 : insertIndex
+        const clampedIndex = Math.max(0, Math.min(mainResult.remaining.length, adjustedIndex))
+        if (fromIndex === clampedIndex) return false
+
+        root.editorTabs = root.insertTabAt(mainResult.remaining, mainResult.tab, clampedIndex)
+        return true
     }
 
     function moveEditorTabToPoppedWindow(tabId, targetTabId) {
         if (!tabId || tabId === "" || !targetTabId || targetTabId === "" || tabId === targetTabId) return false
 
         const mainResult = root.removeEditorTabFromList(root.editorTabs || [], tabId)
-        const poppedSource = mainResult.tab ? (root.poppedEditorTabs || []) : root.removeEditorTabFromList(root.poppedEditorTabs || [], tabId).remaining
-        const draggedResult = mainResult.tab
-            ? mainResult
-            : root.removeEditorTabFromList(root.poppedEditorTabs || [], tabId)
-        if (!draggedResult.tab) return false
-
-        const targetResult = root.removeEditorTabFromList(poppedSource, targetTabId)
-        if (!targetResult.tab) return false
-
+        let draggedTab = mainResult.tab
         if (mainResult.tab) {
-            root.poppedEditorTabs = targetResult.remaining.concat([draggedResult.tab])
-            root.editorTabs = mainResult.remaining.concat([targetResult.tab])
+            root.editorTabs = mainResult.remaining
             if (root.activeEditorTabId === tabId) {
-                root.activeEditorTabId = targetResult.tab.tabId
-                root.setCurrentPageFromEditorTab(targetResult.tab)
+                const next = root.editorTabs.length > 0 ? root.editorTabs[Math.min(0, root.editorTabs.length - 1)] : null
+                if (next) root.activateEditorTab(next.tabId)
+                else root.activeEditorTabId = ""
             }
+        } else {
+            const removed = root.removePoppedEditorTab(tabId)
+            draggedTab = removed.tab
+        }
+        if (!draggedTab) return false
+
+        const windows = root.poppedEditorTabs || []
+        for (let i = 0; i < windows.length; i++) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (!win) continue
+            const targetIndex = root.indexOfEditorTab(win.tabs || [], targetTabId)
+            if (targetIndex < 0) continue
+            root.updatePoppedEditorWindow(win.windowId, root.insertTabAt(win.tabs || [], draggedTab, targetIndex), draggedTab.tabId)
+            root.activeSecondaryEditorWindowId = win.windowId
+            root.debugUiLog("move tab to secondary window", tabId, "target", targetTabId, "window", win.windowId)
             return true
         }
 
-        root.poppedEditorTabs = targetResult.remaining.concat([draggedResult.tab, targetResult.tab])
-        root.editorTabs = root.editorTabs || []
+        const newWindow = root.poppedEditorWindowForTab(draggedTab)
+        root.poppedEditorTabs = (root.poppedEditorTabs || []).concat([newWindow])
+        root.activeSecondaryEditorWindowId = newWindow.windowId
+        root.debugUiLog("move tab to new secondary window", tabId, newWindow.windowId)
         return true
     }
 
@@ -3201,7 +3644,20 @@ ApplicationWindow {
             return out
         }
         root.editorTabs = refreshList(root.editorTabs || [])
-        root.poppedEditorTabs = refreshList(root.poppedEditorTabs || [])
+        const refreshedWindows = []
+        const windows = root.poppedEditorTabs || []
+        for (let i = 0; i < windows.length; i++) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (!win) continue
+            const tabs = refreshList(win.tabs || [])
+            if (tabs.length === 0) continue
+            refreshedWindows.push({
+                windowId: win.windowId,
+                activeTabId: root.indexOfEditorTab(tabs, win.activeTabId) >= 0 ? win.activeTabId : tabs[0].tabId,
+                tabs: tabs
+            })
+        }
+        root.poppedEditorTabs = refreshedWindows
     }
 
     function serializableEditorTabs(source) {
@@ -3226,10 +3682,24 @@ ApplicationWindow {
         }
         const layout = {
             main: root.serializableEditorTabs(root.editorTabs || []),
-            popped: root.serializableEditorTabs(root.poppedEditorTabs || [])
+            popped: root.serializablePoppedEditorWindows(root.poppedEditorTabs || [])
         }
         editorTabLayoutSettings.setValue("layout", JSON.stringify(layout))
         editorTabLayoutSettings.sync()
+    }
+
+    function serializablePoppedEditorWindows(source) {
+        const out = []
+        const windows = source || []
+        for (let i = 0; i < windows.length; i++) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (!win) continue
+            out.push({
+                activeTabId: win.activeTabId || "",
+                tabs: root.serializableEditorTabs(win.tabs || [])
+            })
+        }
+        return out
     }
 
     function tabFromSavedLayoutEntry(entry) {
@@ -3262,8 +3732,29 @@ ApplicationWindow {
         }
         const popped = parsed.popped || []
         for (let j = 0; j < popped.length; j++) {
-            const poppedTab = root.tabFromSavedLayoutEntry(popped[j])
-            if (poppedTab) restoredPopped.push(poppedTab)
+            const entry = popped[j]
+            if (entry && entry.tabs) {
+                const windowTabs = []
+                let activePoppedTabId = ""
+                for (let k = 0; k < entry.tabs.length; k++) {
+                    const tab = root.tabFromSavedLayoutEntry(entry.tabs[k])
+                    if (!tab) continue
+                    windowTabs.push(tab)
+                    if (entry.tabs[k].active || entry.activeTabId === entry.tabs[k].tabId) {
+                        activePoppedTabId = tab.tabId
+                    }
+                }
+                if (windowTabs.length > 0) {
+                    restoredPopped.push({
+                        windowId: "popped-restored-" + j + "-" + Date.now(),
+                        activeTabId: activePoppedTabId || windowTabs[0].tabId,
+                        tabs: windowTabs
+                    })
+                }
+            } else {
+                const poppedTab = root.tabFromSavedLayoutEntry(entry)
+                if (poppedTab) restoredPopped.push(root.poppedEditorWindowForTab(poppedTab))
+            }
         }
         if (restoredMain.length === 0 && restoredPopped.length === 0) return false
         root.editorTabs = restoredMain
