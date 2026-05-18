@@ -41,6 +41,11 @@ ApplicationWindow {
     property var pendingCursorPersist: null
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
     property bool editorFullWidth: false
+    property var editorTabs: []
+    property string activeEditorTabId: ""
+    property var poppedEditorTabs: []
+    readonly property bool editorTabsVisible: root.editorTabs.length >= 2
+    property bool editorTabLayoutRestored: false
     property bool developerConsoleVisible: false
     property bool developerConsolePoppedOut: false
     property var viewBackHistory: []
@@ -169,6 +174,11 @@ ApplicationWindow {
     Settings {
         id: uiLayoutSettings
         category: "UILayout"
+    }
+
+    Settings {
+        id: editorTabLayoutSettings
+        category: "EditorTabs"
     }
 
     function normalizedPageTreeSidebarWidth(value) {
@@ -437,6 +447,34 @@ ApplicationWindow {
     }
 
     Shortcut {
+        enabled: root.databaseActive && root.currentPage !== null
+        context: Qt.ApplicationShortcut
+        sequence: ShortcutPreferences.openCurrentPageInNewTabShortcut
+        onActivated: root.openCurrentPageInNewTab()
+    }
+
+    Shortcut {
+        enabled: root.databaseActive && root.currentPage !== null
+        context: Qt.ApplicationShortcut
+        sequence: ShortcutPreferences.closeEditorTabShortcut
+        onActivated: root.closeActiveEditorTab()
+    }
+
+    Shortcut {
+        enabled: root.databaseActive && root.editorTabs.length > 1
+        context: Qt.ApplicationShortcut
+        sequence: ShortcutPreferences.previousEditorTabShortcut
+        onActivated: root.cycleEditorTabs(-1)
+    }
+
+    Shortcut {
+        enabled: root.databaseActive && root.editorTabs.length > 1
+        context: Qt.ApplicationShortcut
+        sequence: ShortcutPreferences.nextEditorTabShortcut
+        onActivated: root.cycleEditorTabs(1)
+    }
+
+    Shortcut {
         enabled: !isMobile
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.openSettingsShortcut
@@ -573,6 +611,10 @@ ApplicationWindow {
                             openMobileEditor: true
                         })
                     }
+
+                    onOpenPageInNewTabRequested: function(pageId) {
+                        root.openPageInNewTab(pageId)
+                    }
                 }
 
                 Connections {
@@ -690,17 +732,112 @@ ApplicationWindow {
                                 checked: root.editorFullWidth
                                 onTriggered: root.persistEditorFullWidth(!root.editorFullWidth)
                             }
+
+                            MenuItem {
+                                objectName: "mobileEditorOpenTabMenuItem"
+                                text: "Open in new tab"
+                                enabled: root.currentPage !== null
+                                onTriggered: root.openCurrentPageInNewTab()
+                            }
+
+                            MenuItem {
+                                objectName: "mobileEditorPopOutTabMenuItem"
+                                text: "Pop tab out"
+                                enabled: root.currentPage !== null
+                                onTriggered: root.popOutActiveEditorTab()
+                            }
                         }
                     }
                 }
             }
             
-            BlockEditor {
-                id: mobileBlockEditor
+            ColumnLayout {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: mobileDeveloperConsole.visible ? mobileDeveloperConsole.top : parent.bottom
+                spacing: 0
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: root.editorTabsVisible ? mobileEditorTabFlow.implicitHeight + ThemeManager.spacingSmall : 0
+                    Layout.maximumHeight: Layout.preferredHeight
+                    visible: root.editorTabsVisible
+                    color: ThemeManager.surface
+                    border.width: 1
+                    border.color: ThemeManager.border
+
+                    Flow {
+                        id: mobileEditorTabFlow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.margins: ThemeManager.spacingSmall
+                        spacing: ThemeManager.spacingSmall
+
+                        Repeater {
+                            model: root.editorTabs
+
+                            delegate: Rectangle {
+                                width: Math.min(parent.width, Math.max(112, mobileTabRow.implicitWidth + ThemeManager.spacingMedium))
+                                height: 34
+                                radius: ThemeManager.radiusSmall
+                                color: modelData.tabId === root.activeEditorTabId ? ThemeManager.surfaceActive : ThemeManager.background
+                                border.width: 1
+                                border.color: modelData.tabId === root.activeEditorTabId ? ThemeManager.accent : ThemeManager.border
+
+                                RowLayout {
+                                    id: mobileTabRow
+                                    anchors.fill: parent
+                                    anchors.leftMargin: ThemeManager.spacingSmall
+                                    anchors.rightMargin: ThemeManager.spacingSmall
+                                    spacing: ThemeManager.spacingSmall
+
+                                    Text {
+                                        text: modelData.icon || "📄"
+                                        color: ThemeManager.text
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                        color: ThemeManager.text
+                                        elide: Text.ElideRight
+                                        font.pixelSize: ThemeManager.fontSizeSmall
+                                    }
+
+                                    ToolButton {
+                                        width: 24
+                                        height: 24
+                                        text: "×"
+                                        contentItem: Text {
+                                            text: parent.text
+                                            color: ThemeManager.textSecondary
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        background: Rectangle {
+                                            radius: ThemeManager.radiusSmall
+                                            color: parent.hovered ? ThemeManager.surfaceHover : "transparent"
+                                        }
+                                        onClicked: root.closeEditorTab(modelData.tabId)
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton
+                                    onClicked: root.activateEditorTab(modelData.tabId)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                BlockEditor {
+                id: mobileBlockEditor
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 enabled: root.databaseActive
                 pageTitle: root.currentPage ? root.displayPageTitle(root.currentPage.id, root.currentPage.title) : ""
                 pageIcon: root.currentPageIcon()
@@ -835,6 +972,7 @@ ApplicationWindow {
                     if (root.debugSyncUi) console.log("SYNCUI: mobileBlockEditor contentSaved -> scheduleOutgoingSnapshot pageId=", pageId)
                     root.scheduleOutgoingSnapshot()
                 }
+            }
             }
 
             DeveloperConsolePane {
@@ -1047,6 +1185,10 @@ ApplicationWindow {
                             openMobileEditor: true
                         })
                     }
+
+                    onOpenPageInNewTabRequested: function(pageId) {
+                        root.openPageInNewTab(pageId)
+                    }
                     
                     onPagesChanged: {
                         root.requestMobilePagesListRefresh()
@@ -1087,15 +1229,146 @@ ApplicationWindow {
                     && editorHeaderActionsFirstRowWidth > 0
                     && width < editorHeaderActionsFirstRowWidth + 400 + ThemeManager.spacingMedium
 
-                StackLayout {
-                    id: editorStack
+                ColumnLayout {
                     anchors.fill: parent
-                    currentIndex: root.editorMode === 1 ? 1 : 0
+                    spacing: 0
 
-                    BlockEditor {
-                        id: blockEditor
+                    DropArea {
+                        id: editorTabDropArea
+                        objectName: "editorTabBar"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: root.editorTabsVisible ? editorTabFlow.implicitHeight + ThemeManager.spacingSmall : 0
+                        Layout.maximumHeight: Layout.preferredHeight
+                        visible: root.editorTabsVisible
+                        keys: ["zinc-editor-tab"]
+
+                        onDropped: function(drop) {
+                            if (!drop.hasText) return
+                            root.popInEditorTab(drop.text)
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: ThemeManager.surface
+                            border.width: 1
+                            border.color: ThemeManager.border
+                        }
+
+                        Flow {
+                            id: editorTabFlow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: ThemeManager.spacingSmall
+                            spacing: ThemeManager.spacingSmall
+
+                            Repeater {
+                                model: root.editorTabs
+
+                                delegate: Rectangle {
+                                    id: editorTabDelegate
+                                    property bool draggingAfterHold: false
+                                    width: Math.min(220, Math.max(112, tabRow.implicitWidth + ThemeManager.spacingMedium))
+                                    height: 32
+                                    radius: ThemeManager.radiusSmall
+                                    color: modelData.tabId === root.activeEditorTabId ? ThemeManager.surfaceActive : ThemeManager.background
+                                    border.width: 1
+                                    border.color: modelData.tabId === root.activeEditorTabId ? ThemeManager.accent : ThemeManager.border
+
+                                    Drag.active: draggingAfterHold && tabMouse.drag.active
+                                    Drag.keys: ["zinc-editor-tab"]
+                                    Drag.supportedActions: Qt.MoveAction
+                                    Drag.hotSpot.x: width / 2
+                                    Drag.hotSpot.y: height / 2
+                                    Drag.mimeData: { "text/plain": modelData.tabId }
+                                    Drag.onDragFinished: function(dropAction) {
+                                        if (dropAction === Qt.IgnoreAction) {
+                                            root.popOutEditorTab(modelData.tabId)
+                                        }
+                                    }
+
+                                    DropArea {
+                                        anchors.fill: parent
+                                        keys: ["zinc-editor-tab"]
+                                        onDropped: function(drop) {
+                                            if (!drop.hasText) return
+                                            root.moveMainEditorTabBefore(drop.text, modelData.tabId)
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: tabMouse
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.LeftButton
+                                        drag.target: editorTabDelegate
+                                        drag.threshold: editorTabDelegate.draggingAfterHold ? 0 : 100000
+                                        pressAndHoldInterval: 250
+                                        onPressAndHold: editorTabDelegate.draggingAfterHold = true
+                                        onReleased: {
+                                            if (editorTabDelegate.draggingAfterHold) {
+                                                editorTabDelegate.draggingAfterHold = false
+                                                editorTabDelegate.x = 0
+                                                editorTabDelegate.y = 0
+                                                return
+                                            }
+                                            root.activateEditorTab(modelData.tabId)
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        id: tabRow
+                                        anchors.fill: parent
+                                        anchors.leftMargin: ThemeManager.spacingSmall
+                                        anchors.rightMargin: ThemeManager.spacingSmall
+                                        spacing: ThemeManager.spacingSmall
+
+                                        Text {
+                                            text: modelData.icon || "📄"
+                                            color: ThemeManager.text
+                                            Layout.alignment: Qt.AlignVCenter
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                            color: ThemeManager.text
+                                            elide: Text.ElideRight
+                                            font.pixelSize: ThemeManager.fontSizeSmall
+                                            Layout.alignment: Qt.AlignVCenter
+                                        }
+
+                                        ToolButton {
+                                            width: 22
+                                            height: 22
+                                            text: "×"
+                                            contentItem: Text {
+                                                text: parent.text
+                                                color: ThemeManager.textSecondary
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                            background: Rectangle {
+                                                radius: ThemeManager.radiusSmall
+                                                color: parent.hovered ? ThemeManager.surfaceHover : "transparent"
+                                            }
+                                            onClicked: root.closeEditorTab(modelData.tabId)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    StackLayout {
+                        id: editorStack
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        currentIndex: root.editorMode === 1 ? 1 : 0
+
+                        BlockEditor {
+                            id: blockEditor
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
                         topLeftReservedWidth: ThemeManager.spacingMedium
                         topRightReservedWidth: editorContent.editorHeaderActionsUnderFormatBar
                             ? ThemeManager.spacingMedium
@@ -1285,6 +1558,7 @@ ApplicationWindow {
                         }
                     }
                 }
+                }
 
                 Flow {
                     id: editorHeaderActions
@@ -1391,6 +1665,20 @@ ApplicationWindow {
                                 checked: root.editorFullWidth
                                 onTriggered: root.persistEditorFullWidth(!root.editorFullWidth)
                             }
+
+                            MenuItem {
+                                objectName: "desktopEditorOpenTabMenuItem"
+                                text: "Open in new tab"
+                                enabled: root.currentPage !== null
+                                onTriggered: root.openCurrentPageInNewTab()
+                            }
+
+                            MenuItem {
+                                objectName: "desktopEditorPopOutTabMenuItem"
+                                text: "Pop tab out"
+                                enabled: root.currentPage !== null
+                                onTriggered: root.popOutActiveEditorTab()
+                            }
                         }
                     }
                 }
@@ -1436,6 +1724,270 @@ ApplicationWindow {
             onCloseRequested: {
                 root.developerConsoleVisible = false
                 root.developerConsolePoppedOut = false
+            }
+        }
+    }
+
+    Instantiator {
+        id: poppedEditorWindowRepeater
+        objectName: "poppedEditorWindowRepeater"
+        model: root.poppedEditorTabs
+
+        delegate: Window {
+            id: poppedEditorWindow
+            width: 900
+            height: 640
+            minimumWidth: 420
+            minimumHeight: 360
+            visible: true
+            color: ThemeManager.background
+            title: root.displayPageTitle(modelData.pageId, modelData.title) + " - Zinc"
+
+            onClosing: function(close) {
+                root.closePoppedEditorTab(modelData.tabId)
+            }
+
+            function switchPoppedEditorMode() {
+                const pageId = modelData.pageId || ""
+                if (root.editorMode === 0) {
+                    if (poppedBlockEditor && poppedBlockEditor.flushIfDirty) poppedBlockEditor.flushIfDirty()
+                    root.persistEditorMode(1)
+                    if (pageId && poppedMarkdownEditor && poppedMarkdownEditor.loadPage) poppedMarkdownEditor.loadPage(pageId)
+                    return
+                }
+                if (poppedMarkdownEditor && poppedMarkdownEditor.saveBlocks) poppedMarkdownEditor.saveBlocks()
+                root.persistEditorMode(0)
+                if (pageId && poppedBlockEditor && poppedBlockEditor.loadPage) poppedBlockEditor.loadPage(pageId)
+            }
+
+            DropArea {
+                id: poppedEditorWindowDropArea
+                objectName: "poppedEditorWindowDropArea"
+                anchors.fill: parent
+                keys: ["zinc-editor-tab"]
+
+                onDropped: function(drop) {
+                    if (!drop.hasText) return
+                    root.moveEditorTabToPoppedWindow(drop.text, modelData.tabId)
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+
+                    Rectangle {
+                        id: poppedTabHeader
+                        property bool draggingAfterHold: false
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 44
+                        color: ThemeManager.surface
+                        border.width: 1
+                        border.color: ThemeManager.border
+
+                        Drag.active: draggingAfterHold && poppedHeaderMouse.drag.active
+                        Drag.keys: ["zinc-editor-tab"]
+                        Drag.supportedActions: Qt.MoveAction
+                        Drag.mimeData: { "text/plain": modelData.tabId }
+
+                        MouseArea {
+                            id: poppedHeaderMouse
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            drag.target: poppedTabHeader
+                            drag.threshold: poppedTabHeader.draggingAfterHold ? 0 : 100000
+                            pressAndHoldInterval: 250
+                            onPressAndHold: poppedTabHeader.draggingAfterHold = true
+                            onReleased: {
+                                if (!poppedTabHeader.draggingAfterHold) return
+                                poppedTabHeader.draggingAfterHold = false
+                                poppedTabHeader.x = 0
+                                poppedTabHeader.y = 0
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: ThemeManager.spacingSmall
+                            spacing: ThemeManager.spacingSmall
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: (modelData.icon || "📄") + " " + root.displayPageTitle(modelData.pageId, modelData.title)
+                                color: ThemeManager.text
+                                elide: Text.ElideRight
+                                font.pixelSize: ThemeManager.fontSizeNormal
+                            }
+
+                            ToolButton {
+                                objectName: "poppedEditorModeToggleButton"
+                                text: root.editorModeToggleLabel()
+                                enabled: root.databaseActive
+                                contentItem: Text {
+                                    text: parent.text
+                                    color: ThemeManager.text
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
+                                background: Rectangle {
+                                    radius: ThemeManager.radiusSmall
+                                    color: parent.pressed ? ThemeManager.surfaceActive
+                                           : parent.hovered ? ThemeManager.surfaceHover
+                                                            : "transparent"
+                                }
+                                onClicked: poppedEditorWindow.switchPoppedEditorMode()
+                            }
+
+                            ToolButton {
+                                objectName: "poppedEditorMenuButton"
+                                text: "⋯"
+                                enabled: root.databaseActive
+                                contentItem: Text {
+                                    text: parent.text
+                                    color: ThemeManager.text
+                                    font.pixelSize: 20
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                background: Rectangle {
+                                    radius: ThemeManager.radiusSmall
+                                    color: parent.pressed ? ThemeManager.surfaceActive
+                                           : parent.hovered ? ThemeManager.surfaceHover
+                                                            : "transparent"
+                                }
+                                onClicked: poppedEditorOptionsMenu.popup()
+
+                                Menu {
+                                    id: poppedEditorOptionsMenu
+                                    objectName: "poppedEditorOptionsMenu"
+
+                                    MenuItem {
+                                        objectName: "poppedEditorFullWidthMenuItem"
+                                        text: "Full-width view"
+                                        checkable: true
+                                        checked: root.editorFullWidth
+                                        onTriggered: root.persistEditorFullWidth(!root.editorFullWidth)
+                                    }
+
+                                    MenuItem {
+                                        objectName: "poppedEditorOpenTabMenuItem"
+                                        text: "Open in new tab"
+                                        enabled: modelData.pageId !== ""
+                                        onTriggered: root.openPoppedPageInNewTab(modelData.pageId)
+                                    }
+
+                                    MenuItem {
+                                        objectName: "poppedEditorPopInMenuItem"
+                                        text: "Pop tab in"
+                                        onTriggered: root.popInEditorTab(modelData.tabId)
+                                    }
+
+                                    MenuItem {
+                                        objectName: "poppedEditorCloseWindowMenuItem"
+                                        text: "Close editor window"
+                                        onTriggered: root.closePoppedEditorTab(modelData.tabId)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    StackLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        currentIndex: root.editorMode === 1 ? 1 : 0
+
+                        BlockEditor {
+                            id: poppedBlockEditor
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            enabled: root.databaseActive
+                            pageTitle: root.displayPageTitle(modelData.pageId, modelData.title)
+                            pageIcon: modelData.icon || "📄"
+                            pageCreatedAt: modelData.createdAt || ""
+                            pageUpdatedAt: modelData.updatedAt || ""
+                            availablePages: pageTree.getAllPages()
+                            realtimeSyncEnabled: root.bothAutoSyncEnabled
+                            debugSyncUi: root.debugSyncUi
+                            debugSearchUi: root.debugSearchUi
+                            debugUi: root.debugUi
+                            debugKanban: developerConsoleController.debugKanban
+                            showRemoteCursor: root.bothAutoSyncEnabled
+                            remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
+                            remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
+                            remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
+                            remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                            fullWidth: root.editorFullWidth
+
+                            Component.onCompleted: loadPage(modelData.pageId)
+
+                            onTitleEdited: function(newTitle) {
+                                root.previewPageTitleInTrees(modelData.pageId, newTitle)
+                            }
+
+                            onTitleEditingFinished: function(pageId, newTitle) {
+                                root.commitPageTitleInTrees(pageId, newTitle)
+                            }
+
+                            onPageIconSelected: function(pageId, icon) {
+                                root.setCurrentPageIcon(pageId, icon)
+                            }
+
+                            onContentSaved: function(pageId) {
+                                root.scheduleOutgoingSnapshot()
+                            }
+                        }
+
+                        MarkdownEditor {
+                            id: poppedMarkdownEditor
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            enabled: root.databaseActive
+                            pageTitle: root.displayPageTitle(modelData.pageId, modelData.title)
+                            pageIcon: modelData.icon || "📄"
+                            pageCreatedAt: modelData.createdAt || ""
+                            pageUpdatedAt: modelData.updatedAt || ""
+                            availablePages: pageTree.getAllPages()
+                            debugSearchUi: root.debugSearchUi
+                            debugSyncUi: root.debugSyncUi
+                            showRemoteCursor: root.bothAutoSyncEnabled
+                            remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                            fullWidth: root.editorFullWidth
+
+                            Component.onCompleted: loadPage(modelData.pageId)
+
+                            onTitleEdited: function(newTitle) {
+                                root.previewPageTitleInTrees(modelData.pageId, newTitle)
+                            }
+
+                            onTitleEditingFinished: function(pageId, newTitle) {
+                                root.commitPageTitleInTrees(pageId, newTitle)
+                            }
+
+                            onPageIconSelected: function(pageId, icon) {
+                                root.setCurrentPageIcon(pageId, icon)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Shortcut {
+                context: Qt.WindowShortcut
+                sequence: ShortcutPreferences.closeEditorTabShortcut
+                onActivated: root.closePoppedEditorTab(modelData.tabId)
+            }
+
+            Shortcut {
+                context: Qt.WindowShortcut
+                sequence: ShortcutPreferences.previousEditorTabShortcut
+                onActivated: root.cycleEditorTabs(-1)
+            }
+
+            Shortcut {
+                context: Qt.WindowShortcut
+                sequence: ShortcutPreferences.nextEditorTabShortcut
+                onActivated: root.cycleEditorTabs(1)
             }
         }
     }
@@ -2352,6 +2904,382 @@ ApplicationWindow {
         return !!root.pageById(pageId)
     }
 
+    function editorTabForPage(page, fallbackId) {
+        const id = page && (page.pageId || page.id || fallbackId) ? (page.pageId || page.id || fallbackId) : ""
+        if (id === "") return null
+        return {
+            tabId: "tab-" + id + "-" + Date.now() + "-" + Math.floor(Math.random() * 1000000),
+            pageId: id,
+            title: page.title || "Untitled",
+            icon: page.icon || "📄",
+            createdAt: page.createdAt || "",
+            updatedAt: page.updatedAt || ""
+        }
+    }
+
+    function activeEditorTabIndex() {
+        const tabs = root.editorTabs || []
+        for (let i = 0; i < tabs.length; i++) {
+            if (tabs[i] && tabs[i].tabId === root.activeEditorTabId) return i
+        }
+        return tabs.length > 0 ? 0 : -1
+    }
+
+    function setCurrentPageFromEditorTab(tab) {
+        if (!tab || !tab.pageId || tab.pageId === "") return false
+        const page = root.pageById(tab.pageId)
+        if (!page) return false
+        root.currentPage = root.currentPageFromPage(page, tab.pageId)
+        if (pageTree) pageTree.selectedPageId = tab.pageId
+        if (typeof mobilePageTree !== "undefined" && mobilePageTree) mobilePageTree.selectedPageId = tab.pageId
+        if (isMobile) {
+            if (mobileBlockEditor && mobileBlockEditor.loadPage) mobileBlockEditor.loadPage(tab.pageId)
+        } else {
+            root.loadCurrentPageInActiveEditor(tab.pageId)
+        }
+        return true
+    }
+
+    function setActiveEditorTabPage(pageId) {
+        const page = root.pageById(pageId)
+        if (!page) return
+        const tabs = (root.editorTabs || []).slice()
+        let idx = root.activeEditorTabIndex()
+        if (idx < 0) {
+            const tab = root.editorTabForPage(page, pageId)
+            if (!tab) return
+            root.editorTabs = [tab]
+            root.activeEditorTabId = tab.tabId
+            return
+        }
+        const current = tabs[idx] || ({})
+        tabs[idx] = {
+            tabId: current.tabId || root.editorTabForPage(page, pageId).tabId,
+            pageId: pageId,
+            title: page.title || "Untitled",
+            icon: page.icon || "📄",
+            createdAt: page.createdAt || "",
+            updatedAt: page.updatedAt || ""
+        }
+        root.editorTabs = tabs
+        root.activeEditorTabId = tabs[idx].tabId
+    }
+
+    function openPageInNewTab(pageId) {
+        const page = root.pageById(pageId)
+        if (!page) return false
+        const tab = root.editorTabForPage(page, pageId)
+        if (!tab) return false
+        root.editorTabs = (root.editorTabs || []).concat([tab])
+        root.activeEditorTabId = tab.tabId
+        return root.setCurrentPageFromEditorTab(tab)
+    }
+
+    function openCurrentPageInNewTab() {
+        const pageId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
+        if (pageId === "") return false
+        return root.openPageInNewTab(pageId)
+    }
+
+    function openPoppedPageInNewTab(pageId) {
+        const page = root.pageById(pageId)
+        if (!page) return false
+        const tab = root.editorTabForPage(page, pageId)
+        if (!tab) return false
+        root.poppedEditorTabs = (root.poppedEditorTabs || []).concat([tab])
+        return true
+    }
+
+    function activateEditorTab(tabId) {
+        const tabs = root.editorTabs || []
+        for (let i = 0; i < tabs.length; i++) {
+            const tab = tabs[i]
+            if (!tab || tab.tabId !== tabId) continue
+            root.activeEditorTabId = tabId
+            return root.setCurrentPageFromEditorTab(tab)
+        }
+        return false
+    }
+
+    function closeEditorTab(tabId) {
+        const tabs = root.editorTabs || []
+        if (tabs.length <= 1) return
+        let removedIndex = -1
+        const remaining = []
+        for (let i = 0; i < tabs.length; i++) {
+            if (tabs[i] && tabs[i].tabId === tabId) {
+                removedIndex = i
+            } else {
+                remaining.push(tabs[i])
+            }
+        }
+        if (removedIndex < 0) return
+        root.editorTabs = remaining
+        if (tabId === root.activeEditorTabId) {
+            const next = remaining[Math.min(removedIndex, remaining.length - 1)]
+            if (next) root.activateEditorTab(next.tabId)
+        }
+    }
+
+    function closeActiveEditorTab() {
+        if (!root.activeEditorTabId || root.activeEditorTabId === "") return false
+        const tabs = root.editorTabs || []
+        if (tabs.length <= 1) return false
+        root.closeEditorTab(root.activeEditorTabId)
+        return true
+    }
+
+    function cycleEditorTabs(direction) {
+        const tabs = root.editorTabs || []
+        if (tabs.length <= 1) return false
+        let idx = root.activeEditorTabIndex()
+        if (idx < 0) idx = 0
+        const delta = direction < 0 ? -1 : 1
+        const nextIndex = (idx + delta + tabs.length) % tabs.length
+        const next = tabs[nextIndex]
+        return next ? root.activateEditorTab(next.tabId) : false
+    }
+
+    function popOutEditorTab(tabId) {
+        const tabs = root.editorTabs || []
+        let target = null
+        const remaining = []
+        for (let i = 0; i < tabs.length; i++) {
+            const tab = tabs[i]
+            if (tab && tab.tabId === tabId) {
+                target = tab
+            } else {
+                remaining.push(tab)
+            }
+        }
+        if (!target) return false
+        root.poppedEditorTabs = (root.poppedEditorTabs || []).concat([target])
+        root.editorTabs = remaining
+        if (root.activeEditorTabId === tabId) {
+            const next = remaining.length > 0 ? remaining[Math.min(tabs.length - 1, remaining.length - 1)] : null
+            if (next) {
+                root.activateEditorTab(next.tabId)
+            } else {
+                root.activeEditorTabId = ""
+            }
+        }
+        return true
+    }
+
+    function popOutActiveEditorTab() {
+        if (!root.activeEditorTabId || root.activeEditorTabId === "") return false
+        return root.popOutEditorTab(root.activeEditorTabId)
+    }
+
+    function popInEditorTab(tabId) {
+        const popped = root.poppedEditorTabs || []
+        let target = null
+        const remaining = []
+        for (let i = 0; i < popped.length; i++) {
+            const tab = popped[i]
+            if (tab && tab.tabId === tabId) {
+                target = tab
+            } else {
+                remaining.push(tab)
+            }
+        }
+        if (!target) return false
+        root.poppedEditorTabs = remaining
+        root.editorTabs = (root.editorTabs || []).concat([target])
+        root.activeEditorTabId = target.tabId
+        return root.setCurrentPageFromEditorTab(target)
+    }
+
+    function closePoppedEditorTab(tabId) {
+        const popped = root.poppedEditorTabs || []
+        const remaining = []
+        let removed = false
+        for (let i = 0; i < popped.length; i++) {
+            const tab = popped[i]
+            if (tab && tab.tabId === tabId) {
+                removed = true
+            } else {
+                remaining.push(tab)
+            }
+        }
+        if (!removed) return false
+        root.poppedEditorTabs = remaining
+        return true
+    }
+
+    function removeEditorTabFromList(source, tabId) {
+        let target = null
+        const remaining = []
+        for (let i = 0; i < source.length; i++) {
+            const tab = source[i]
+            if (tab && tab.tabId === tabId) {
+                target = tab
+            } else {
+                remaining.push(tab)
+            }
+        }
+        return { tab: target, remaining: remaining }
+    }
+
+    function insertTabBefore(source, tab, beforeTabId) {
+        const out = []
+        let inserted = false
+        for (let i = 0; i < source.length; i++) {
+            const current = source[i]
+            if (!inserted && current && current.tabId === beforeTabId) {
+                out.push(tab)
+                inserted = true
+            }
+            out.push(current)
+        }
+        if (!inserted) out.push(tab)
+        return out
+    }
+
+    function moveMainEditorTabBefore(tabId, beforeTabId) {
+        if (!tabId || tabId === "" || !beforeTabId || beforeTabId === "" || tabId === beforeTabId) return false
+
+        const mainResult = root.removeEditorTabFromList(root.editorTabs || [], tabId)
+        if (mainResult.tab) {
+            root.editorTabs = root.insertTabBefore(mainResult.remaining, mainResult.tab, beforeTabId)
+            return true
+        }
+
+        const poppedResult = root.removeEditorTabFromList(root.poppedEditorTabs || [], tabId)
+        if (!poppedResult.tab) return false
+        root.poppedEditorTabs = poppedResult.remaining
+        root.editorTabs = root.insertTabBefore(root.editorTabs || [], poppedResult.tab, beforeTabId)
+        root.activeEditorTabId = poppedResult.tab.tabId
+        return root.setCurrentPageFromEditorTab(poppedResult.tab)
+    }
+
+    function moveEditorTabToPoppedWindow(tabId, targetTabId) {
+        if (!tabId || tabId === "" || !targetTabId || targetTabId === "" || tabId === targetTabId) return false
+
+        const mainResult = root.removeEditorTabFromList(root.editorTabs || [], tabId)
+        const poppedSource = mainResult.tab ? (root.poppedEditorTabs || []) : root.removeEditorTabFromList(root.poppedEditorTabs || [], tabId).remaining
+        const draggedResult = mainResult.tab
+            ? mainResult
+            : root.removeEditorTabFromList(root.poppedEditorTabs || [], tabId)
+        if (!draggedResult.tab) return false
+
+        const targetResult = root.removeEditorTabFromList(poppedSource, targetTabId)
+        if (!targetResult.tab) return false
+
+        if (mainResult.tab) {
+            root.poppedEditorTabs = targetResult.remaining.concat([draggedResult.tab])
+            root.editorTabs = mainResult.remaining.concat([targetResult.tab])
+            if (root.activeEditorTabId === tabId) {
+                root.activeEditorTabId = targetResult.tab.tabId
+                root.setCurrentPageFromEditorTab(targetResult.tab)
+            }
+            return true
+        }
+
+        root.poppedEditorTabs = targetResult.remaining.concat([draggedResult.tab, targetResult.tab])
+        root.editorTabs = root.editorTabs || []
+        return true
+    }
+
+    function refreshEditorTabsFromStorage() {
+        function refreshList(source) {
+            const out = []
+            for (let i = 0; i < source.length; i++) {
+                const tab = source[i]
+                if (!tab || !tab.pageId) continue
+                const page = root.pageById(tab.pageId)
+                if (!page) continue
+                out.push({
+                    tabId: tab.tabId,
+                    pageId: tab.pageId,
+                    title: page.title || "Untitled",
+                    icon: page.icon || "📄",
+                    createdAt: page.createdAt || "",
+                    updatedAt: page.updatedAt || ""
+                })
+            }
+            return out
+        }
+        root.editorTabs = refreshList(root.editorTabs || [])
+        root.poppedEditorTabs = refreshList(root.poppedEditorTabs || [])
+    }
+
+    function serializableEditorTabs(source) {
+        const out = []
+        const tabs = source || []
+        for (let i = 0; i < tabs.length; i++) {
+            const tab = tabs[i]
+            if (!tab || !tab.pageId) continue
+            out.push({
+                pageId: tab.pageId,
+                active: tab.tabId === root.activeEditorTabId
+            })
+        }
+        return out
+    }
+
+    function persistEditorTabLayout() {
+        if (!GeneralPreferences.saveEditorTabLayoutOnClose) {
+            editorTabLayoutSettings.setValue("layout", "")
+            editorTabLayoutSettings.sync()
+            return
+        }
+        const layout = {
+            main: root.serializableEditorTabs(root.editorTabs || []),
+            popped: root.serializableEditorTabs(root.poppedEditorTabs || [])
+        }
+        editorTabLayoutSettings.setValue("layout", JSON.stringify(layout))
+        editorTabLayoutSettings.sync()
+    }
+
+    function tabFromSavedLayoutEntry(entry) {
+        if (!entry || !entry.pageId) return null
+        const page = root.pageById(entry.pageId)
+        return page ? root.editorTabForPage(page, entry.pageId) : null
+    }
+
+    function restoreEditorTabLayoutIfEnabled() {
+        if (root.editorTabLayoutRestored) return false
+        root.editorTabLayoutRestored = true
+        if (!GeneralPreferences.saveEditorTabLayoutOnClose) return false
+        const raw = editorTabLayoutSettings.value("layout", "")
+        if (!raw || raw === "") return false
+        let parsed = null
+        try {
+            parsed = JSON.parse(raw)
+        } catch (e) {
+            return false
+        }
+        const restoredMain = []
+        const restoredPopped = []
+        let activeTabId = ""
+        const main = parsed.main || []
+        for (let i = 0; i < main.length; i++) {
+            const tab = root.tabFromSavedLayoutEntry(main[i])
+            if (!tab) continue
+            restoredMain.push(tab)
+            if (main[i].active) activeTabId = tab.tabId
+        }
+        const popped = parsed.popped || []
+        for (let j = 0; j < popped.length; j++) {
+            const poppedTab = root.tabFromSavedLayoutEntry(popped[j])
+            if (poppedTab) restoredPopped.push(poppedTab)
+        }
+        if (restoredMain.length === 0 && restoredPopped.length === 0) return false
+        root.editorTabs = restoredMain
+        root.poppedEditorTabs = restoredPopped
+        if (restoredMain.length > 0) {
+            const tabToActivate = activeTabId !== ""
+                ? restoredMain.find(function(tab) { return tab.tabId === activeTabId })
+                : restoredMain[0]
+            if (tabToActivate) {
+                root.activeEditorTabId = tabToActivate.tabId
+                root.setCurrentPageFromEditorTab(tabToActivate)
+            }
+        }
+        return true
+    }
+
     function sanitizedHistoryStack(stack) {
         const source = stack || []
         const seen = ({})
@@ -2405,6 +3333,7 @@ ApplicationWindow {
         if (DataStore && DataStore.setLastViewedPageId) {
             DataStore.setLastViewedPageId(id)
         }
+        root.setActiveEditorTabPage(id)
         root.currentPage = root.currentPageFromPage(page, id)
 
         if (shouldSyncSelection) {
@@ -2479,6 +3408,7 @@ ApplicationWindow {
         const pages = pageTree ? pageTree.getAllPages() : []
         if (!pages || pages.length === 0) return
         startupPageAppliedDesktop = true
+        if (root.restoreEditorTabLayoutIfEnabled()) return
         const startupId = DataStore ? DataStore.resolveStartupPageId(pages) : ""
         if (DataStore && DataStore.resolveStartupCursorHint) {
             root.pendingStartupCursorHint = DataStore.resolveStartupCursorHint(startupId)
@@ -2495,6 +3425,10 @@ ApplicationWindow {
         if (!pages || pages.length === 0) return
         const startupId = DataStore.resolveStartupPageId(pages)
         if (!startupId || startupId === "") return
+        if (root.restoreEditorTabLayoutIfEnabled()) {
+            startupPageAppliedMobile = true
+            return
+        }
         if (DataStore.resolveStartupCursorHint) {
             root.pendingStartupCursorHint = DataStore.resolveStartupCursorHint(startupId)
         }
@@ -2536,6 +3470,7 @@ ApplicationWindow {
         function onPagesChanged() {
             const t0 = root.debugSyncUi ? Date.now() : 0
             root.pruneViewHistoryStacks()
+            root.refreshEditorTabsFromStorage()
             if (root.currentPage && root.currentPage.id && root.currentPage.id !== "") {
                 const refreshed = DataStore ? DataStore.getPage(root.currentPage.id) : null
                 if (refreshed && refreshed.title !== undefined &&
@@ -3046,6 +3981,7 @@ ApplicationWindow {
         if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: closing -> flush settings")
         root.persistPageTreeSidebarWidth()
         root.persistWindowGeometry()
+        root.persistEditorTabLayout()
         uiLayoutSettings.sync()
         windowPositionSettings.sync()
     }

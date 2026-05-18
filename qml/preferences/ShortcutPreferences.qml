@@ -17,6 +17,10 @@ Item {
     property string focusDocumentEndShortcut: "Ctrl+End"
     property string navigateBackShortcut: "Ctrl+Alt+Left"
     property string navigateForwardShortcut: "Ctrl+Alt+Right"
+    property string openCurrentPageInNewTabShortcut: "Ctrl+T"
+    property string closeEditorTabShortcut: "Ctrl+W"
+    property string previousEditorTabShortcut: "Ctrl+PgUp"
+    property string nextEditorTabShortcut: "Ctrl+PgDown"
 
     property string boldShortcut: "Ctrl+B"
     property string italicShortcut: "Ctrl+I"
@@ -39,6 +43,10 @@ Item {
             property string focusDocumentEndShortcut: "Ctrl+End"
             property string navigateBackShortcut: "Ctrl+Alt+Left"
             property string navigateForwardShortcut: "Ctrl+Alt+Right"
+            property string openCurrentPageInNewTabShortcut: "Ctrl+T"
+            property string closeEditorTabShortcut: "Ctrl+W"
+            property string previousEditorTabShortcut: "Ctrl+PgUp"
+            property string nextEditorTabShortcut: "Ctrl+PgDown"
 
             property string boldShortcut: "Ctrl+B"
             property string italicShortcut: "Ctrl+I"
@@ -58,6 +66,10 @@ Item {
             root.focusDocumentEndShortcut = item.focusDocumentEndShortcut
             root.navigateBackShortcut = item.navigateBackShortcut
             root.navigateForwardShortcut = item.navigateForwardShortcut
+            root.openCurrentPageInNewTabShortcut = item.openCurrentPageInNewTabShortcut
+            root.closeEditorTabShortcut = item.closeEditorTabShortcut
+            root.previousEditorTabShortcut = item.previousEditorTabShortcut
+            root.nextEditorTabShortcut = item.nextEditorTabShortcut
             root.boldShortcut = item.boldShortcut
             root.italicShortcut = item.italicShortcut
             root.underlineShortcut = item.underlineShortcut
@@ -77,6 +89,10 @@ Item {
         if (root.focusDocumentEndShortcut !== settingsLoader.item.focusDocumentEndShortcut) root.focusDocumentEndShortcut = settingsLoader.item.focusDocumentEndShortcut
         if (root.navigateBackShortcut !== settingsLoader.item.navigateBackShortcut) root.navigateBackShortcut = settingsLoader.item.navigateBackShortcut
         if (root.navigateForwardShortcut !== settingsLoader.item.navigateForwardShortcut) root.navigateForwardShortcut = settingsLoader.item.navigateForwardShortcut
+        if (root.openCurrentPageInNewTabShortcut !== settingsLoader.item.openCurrentPageInNewTabShortcut) root.openCurrentPageInNewTabShortcut = settingsLoader.item.openCurrentPageInNewTabShortcut
+        if (root.closeEditorTabShortcut !== settingsLoader.item.closeEditorTabShortcut) root.closeEditorTabShortcut = settingsLoader.item.closeEditorTabShortcut
+        if (root.previousEditorTabShortcut !== settingsLoader.item.previousEditorTabShortcut) root.previousEditorTabShortcut = settingsLoader.item.previousEditorTabShortcut
+        if (root.nextEditorTabShortcut !== settingsLoader.item.nextEditorTabShortcut) root.nextEditorTabShortcut = settingsLoader.item.nextEditorTabShortcut
         if (root.boldShortcut !== settingsLoader.item.boldShortcut) root.boldShortcut = settingsLoader.item.boldShortcut
         if (root.italicShortcut !== settingsLoader.item.italicShortcut) root.italicShortcut = settingsLoader.item.italicShortcut
         if (root.underlineShortcut !== settingsLoader.item.underlineShortcut) root.underlineShortcut = settingsLoader.item.underlineShortcut
@@ -95,6 +111,10 @@ Item {
         if (settingsLoader.item.focusDocumentEndShortcut !== root.focusDocumentEndShortcut) settingsLoader.item.focusDocumentEndShortcut = root.focusDocumentEndShortcut
         if (settingsLoader.item.navigateBackShortcut !== root.navigateBackShortcut) settingsLoader.item.navigateBackShortcut = root.navigateBackShortcut
         if (settingsLoader.item.navigateForwardShortcut !== root.navigateForwardShortcut) settingsLoader.item.navigateForwardShortcut = root.navigateForwardShortcut
+        if (settingsLoader.item.openCurrentPageInNewTabShortcut !== root.openCurrentPageInNewTabShortcut) settingsLoader.item.openCurrentPageInNewTabShortcut = root.openCurrentPageInNewTabShortcut
+        if (settingsLoader.item.closeEditorTabShortcut !== root.closeEditorTabShortcut) settingsLoader.item.closeEditorTabShortcut = root.closeEditorTabShortcut
+        if (settingsLoader.item.previousEditorTabShortcut !== root.previousEditorTabShortcut) settingsLoader.item.previousEditorTabShortcut = root.previousEditorTabShortcut
+        if (settingsLoader.item.nextEditorTabShortcut !== root.nextEditorTabShortcut) settingsLoader.item.nextEditorTabShortcut = root.nextEditorTabShortcut
         if (settingsLoader.item.boldShortcut !== root.boldShortcut) settingsLoader.item.boldShortcut = root.boldShortcut
         if (settingsLoader.item.italicShortcut !== root.italicShortcut) settingsLoader.item.italicShortcut = root.italicShortcut
         if (settingsLoader.item.underlineShortcut !== root.underlineShortcut) settingsLoader.item.underlineShortcut = root.underlineShortcut
@@ -114,6 +134,10 @@ Item {
         function onFocusDocumentEndShortcutChanged() { root.syncRootFromSettings() }
         function onNavigateBackShortcutChanged() { root.syncRootFromSettings() }
         function onNavigateForwardShortcutChanged() { root.syncRootFromSettings() }
+        function onOpenCurrentPageInNewTabShortcutChanged() { root.syncRootFromSettings() }
+        function onCloseEditorTabShortcutChanged() { root.syncRootFromSettings() }
+        function onPreviousEditorTabShortcutChanged() { root.syncRootFromSettings() }
+        function onNextEditorTabShortcutChanged() { root.syncRootFromSettings() }
         function onBoldShortcutChanged() { root.syncRootFromSettings() }
         function onItalicShortcutChanged() { root.syncRootFromSettings() }
         function onUnderlineShortcutChanged() { root.syncRootFromSettings() }
@@ -133,6 +157,10 @@ Item {
         function onFocusDocumentEndShortcutChanged() { root.syncSettingsFromRoot() }
         function onNavigateBackShortcutChanged() { root.syncSettingsFromRoot() }
         function onNavigateForwardShortcutChanged() { root.syncSettingsFromRoot() }
+        function onOpenCurrentPageInNewTabShortcutChanged() { root.syncSettingsFromRoot() }
+        function onCloseEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
+        function onPreviousEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
+        function onNextEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onBoldShortcutChanged() { root.syncSettingsFromRoot() }
         function onItalicShortcutChanged() { root.syncSettingsFromRoot() }
         function onUnderlineShortcutChanged() { root.syncSettingsFromRoot() }

@@ -16,6 +16,10 @@ SettingsPage {
         { key: "focusDocumentEndShortcut", label: "Focus document end" },
         { key: "navigateBackShortcut", label: "Navigate back" },
         { key: "navigateForwardShortcut", label: "Navigate forward" },
+        { key: "openCurrentPageInNewTabShortcut", label: "Open current page in new tab" },
+        { key: "closeEditorTabShortcut", label: "Close tab" },
+        { key: "previousEditorTabShortcut", label: "Previous tab" },
+        { key: "nextEditorTabShortcut", label: "Next tab" },
         { key: "boldShortcut", label: "Bold (hybrid editor)" },
         { key: "italicShortcut", label: "Italic (hybrid editor)" },
         { key: "underlineShortcut", label: "Underline (hybrid editor)" },
@@ -42,6 +46,10 @@ SettingsPage {
         case "focusDocumentEndShortcut": return ShortcutPreferences.focusDocumentEndShortcut
         case "navigateBackShortcut": return ShortcutPreferences.navigateBackShortcut
         case "navigateForwardShortcut": return ShortcutPreferences.navigateForwardShortcut
+        case "openCurrentPageInNewTabShortcut": return ShortcutPreferences.openCurrentPageInNewTabShortcut
+        case "closeEditorTabShortcut": return ShortcutPreferences.closeEditorTabShortcut
+        case "previousEditorTabShortcut": return ShortcutPreferences.previousEditorTabShortcut
+        case "nextEditorTabShortcut": return ShortcutPreferences.nextEditorTabShortcut
         case "boldShortcut": return ShortcutPreferences.boldShortcut
         case "italicShortcut": return ShortcutPreferences.italicShortcut
         case "underlineShortcut": return ShortcutPreferences.underlineShortcut
@@ -62,6 +70,10 @@ SettingsPage {
         case "focusDocumentEndShortcut": ShortcutPreferences.focusDocumentEndShortcut = sequence; break
         case "navigateBackShortcut": ShortcutPreferences.navigateBackShortcut = sequence; break
         case "navigateForwardShortcut": ShortcutPreferences.navigateForwardShortcut = sequence; break
+        case "openCurrentPageInNewTabShortcut": ShortcutPreferences.openCurrentPageInNewTabShortcut = sequence; break
+        case "closeEditorTabShortcut": ShortcutPreferences.closeEditorTabShortcut = sequence; break
+        case "previousEditorTabShortcut": ShortcutPreferences.previousEditorTabShortcut = sequence; break
+        case "nextEditorTabShortcut": ShortcutPreferences.nextEditorTabShortcut = sequence; break
         case "boldShortcut": ShortcutPreferences.boldShortcut = sequence; break
         case "italicShortcut": ShortcutPreferences.italicShortcut = sequence; break
         case "underlineShortcut": ShortcutPreferences.underlineShortcut = sequence; break

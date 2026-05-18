@@ -108,6 +108,16 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: "Save editor tab layout"
+
+            SettingsSwitch {
+                id: saveEditorTabLayoutSwitch
+                checked: GeneralPreferences.saveEditorTabLayoutOnClose
+                onToggled: GeneralPreferences.saveEditorTabLayoutOnClose = checked
+            }
+        }
+
+        SettingsRow {
             label: "Page tree title display"
 
             SettingsComboBox {

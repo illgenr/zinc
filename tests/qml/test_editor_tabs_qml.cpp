@@ -1,0 +1,133 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <QFile>
+#include <QString>
+
+namespace {
+
+QString readAllText(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    return QString::fromUtf8(file.readAll());
+}
+
+} // namespace
+
+TEST_CASE("QML: editor tabs stay hidden until multiple tabs are open", "[qml][editor][tabs]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property var editorTabs: []")));
+    REQUIRE(main.contains(QStringLiteral("readonly property bool editorTabsVisible: root.editorTabs.length >= 2")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"editorTabBar\"")));
+    REQUIRE(main.contains(QStringLiteral("visible: root.editorTabsVisible")));
+    REQUIRE(main.contains(QStringLiteral("function openPageInNewTab(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("function openCurrentPageInNewTab()")));
+}
+
+TEST_CASE("QML: editor exposes open-tab shortcut and menu actions", "[qml][editor][tabs][shortcuts]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto shortcuts = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/ShortcutPreferences.qml"));
+    const auto shortcutDialog = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml"));
+    REQUIRE(!main.isEmpty());
+    REQUIRE(!shortcuts.isEmpty());
+    REQUIRE(!shortcutDialog.isEmpty());
+
+    REQUIRE(shortcuts.contains(QStringLiteral("property string openCurrentPageInNewTabShortcut: \"Ctrl+T\"")));
+    REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.openCurrentPageInNewTabShortcut")));
+    REQUIRE(main.contains(QStringLiteral("onActivated: root.openCurrentPageInNewTab()")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorOpenTabMenuItem\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorOpenTabMenuItem\"")));
+    REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: \"Open current page in new tab\" }")));
+}
+
+TEST_CASE("QML: PageTree context menu can open pages in a new tab", "[qml][pagetree][tabs]") {
+    const auto pageTree = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!pageTree.isEmpty());
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(pageTree.contains(QStringLiteral("signal openPageInNewTabRequested(string pageId)")));
+    REQUIRE(pageTree.contains(QStringLiteral("objectName: \"pageTreeOpenInNewTabMenuItem\"")));
+    REQUIRE(pageTree.contains(QStringLiteral("text: \"Open in new tab\"")));
+    REQUIRE(pageTree.contains(QStringLiteral("root.openPageInNewTabRequested(pageContextMenu.targetPageId)")));
+    REQUIRE(main.contains(QStringLiteral("onOpenPageInNewTabRequested: function(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("root.openPageInNewTab(pageId)")));
+}
+
+TEST_CASE("QML: editor tabs can pop out and return", "[qml][editor][tabs][window]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property var poppedEditorTabs: []")));
+    REQUIRE(main.contains(QStringLiteral("function popOutActiveEditorTab()")));
+    REQUIRE(main.contains(QStringLiteral("function popInEditorTab(tabId)")));
+    REQUIRE(main.contains(QStringLiteral("function closePoppedEditorTab(tabId)")));
+    REQUIRE(main.contains(QStringLiteral("function moveEditorTabToPoppedWindow(tabId, targetTabId)")));
+    REQUIRE(main.contains(QStringLiteral("function moveMainEditorTabBefore(tabId, beforeTabId)")));
+    REQUIRE(main.contains(QStringLiteral("function openPoppedPageInNewTab(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorPopOutTabMenuItem\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorPopOutTabMenuItem\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorWindowRepeater\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorWindowDropArea\"")));
+    REQUIRE(main.contains(QStringLiteral("DropArea")));
+    REQUIRE(main.contains(QStringLiteral("root.popOutEditorTab(modelData.tabId)")));
+    REQUIRE(main.contains(QStringLiteral("root.popInEditorTab(modelData.tabId)")));
+    REQUIRE(main.contains(QStringLiteral("root.closePoppedEditorTab(modelData.tabId)")));
+    REQUIRE(main.contains(QStringLiteral("pressAndHoldInterval: 250")));
+    REQUIRE(main.contains(QStringLiteral("onPressAndHold: editorTabDelegate.draggingAfterHold = true")));
+}
+
+TEST_CASE("QML: popped editor windows expose editor controls", "[qml][editor][tabs][window]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorModeToggleButton\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorMenuButton\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorOptionsMenu\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorFullWidthMenuItem\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorOpenTabMenuItem\"")));
+    REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorPopInMenuItem\"")));
+    REQUIRE(main.contains(QStringLiteral("root.openPoppedPageInNewTab(modelData.pageId)")));
+    REQUIRE(main.contains(QStringLiteral("MarkdownEditor")));
+}
+
+TEST_CASE("QML: editor exposes tab close and cycle shortcuts", "[qml][editor][tabs][shortcuts]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto shortcuts = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/ShortcutPreferences.qml"));
+    const auto shortcutDialog = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml"));
+    const auto settingsPage = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml"));
+    REQUIRE(!main.isEmpty());
+    REQUIRE(!shortcuts.isEmpty());
+    REQUIRE(!shortcutDialog.isEmpty());
+    REQUIRE(!settingsPage.isEmpty());
+
+    REQUIRE(shortcuts.contains(QStringLiteral("property string closeEditorTabShortcut: \"Ctrl+W\"")));
+    REQUIRE(shortcuts.contains(QStringLiteral("property string previousEditorTabShortcut: \"Ctrl+PgUp\"")));
+    REQUIRE(shortcuts.contains(QStringLiteral("property string nextEditorTabShortcut: \"Ctrl+PgDown\"")));
+    REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.closeEditorTabShortcut")));
+    REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.previousEditorTabShortcut")));
+    REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.nextEditorTabShortcut")));
+    REQUIRE(main.contains(QStringLiteral("function closeActiveEditorTab()")));
+    REQUIRE(main.contains(QStringLiteral("function cycleEditorTabs(direction)")));
+    REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.closeEditorTabShortcut, desc: \"Close tab\" }")));
+    REQUIRE(settingsPage.contains(QStringLiteral("{ key: \"closeEditorTabShortcut\", label: \"Close tab\" }")));
+}
+
+TEST_CASE("QML: General preferences can persist editor tab layout", "[qml][editor][tabs][settings]") {
+    const auto prefs = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/GeneralPreferences.qml"));
+    const auto page = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!prefs.isEmpty());
+    REQUIRE(!page.isEmpty());
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(prefs.contains(QStringLiteral("property bool saveEditorTabLayoutOnClose: false")));
+    REQUIRE(page.contains(QStringLiteral("id: saveEditorTabLayoutSwitch")));
+    REQUIRE(page.contains(QStringLiteral("GeneralPreferences.saveEditorTabLayoutOnClose")));
+    REQUIRE(main.contains(QStringLiteral("id: editorTabLayoutSettings")));
+    REQUIRE(main.contains(QStringLiteral("function persistEditorTabLayout()")));
+    REQUIRE(main.contains(QStringLiteral("function restoreEditorTabLayoutIfEnabled()")));
+}

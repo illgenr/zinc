@@ -67,6 +67,7 @@ Item {
     signal pageActivatedByKeyboard(string pageId, string title)
     signal editorFocusRequested()
     signal newNotebookRequested()
+    signal openPageInNewTabRequested(string pageId)
 
     property bool _dragActive: false
     property real _dragY: 0
@@ -3455,6 +3456,15 @@ Item {
             }
 
             MenuSeparator {}
+
+            MenuItem {
+                objectName: "pageTreeOpenInNewTabMenuItem"
+                text: "Open in new tab"
+                visible: pageContextMenu.targetKind === "page"
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetPageId !== ""
+                onTriggered: root.openPageInNewTabRequested(pageContextMenu.targetPageId)
+            }
 
             MenuItem {
                 text: pageContextMenu.targetKind === "notebook" ? "New page in notebook" : "Add sub-page"

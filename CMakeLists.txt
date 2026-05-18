@@ -861,6 +861,7 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_startup_cursor_settings.cpp
 		        tests/qml/test_editor_mode_settings.cpp
 		        tests/qml/test_editor_full_width_qml.cpp
+		        tests/qml/test_editor_tabs_qml.cpp
 		        tests/qml/test_keyboard_shortcuts_settings_qml.cpp
 		        tests/qml/test_formatting_shortcuts_qml.cpp
 		        tests/qml/test_pairing_dialog_qml.cpp

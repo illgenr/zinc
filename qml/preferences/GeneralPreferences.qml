@@ -12,6 +12,8 @@ Item {
     property bool jumpToNewPageOnCreate: true
     // If enabled on desktop, restore the previous window position on launch.
     property bool rememberWindowPositionOnStartup: true
+    // If enabled, save open editor tabs/windows when the app closes and restore them on launch.
+    property bool saveEditorTabLayoutOnClose: false
     // Future settings toggle: page-tree keyboard typeahead title matching mode.
     property bool pageTreeTypeaheadCaseSensitive: false
     // Delay before the page-tree keyboard typeahead query resets.
@@ -42,6 +44,7 @@ Item {
             category: "General"
             property bool jumpToNewPageOnCreate: true
             property bool rememberWindowPositionOnStartup: true
+            property bool saveEditorTabLayoutOnClose: false
             property bool pageTreeTypeaheadCaseSensitive: false
             property int pageTreeTypeaheadTimeoutMs: 700
             property string pageTreeTitleDisplayMode: "wrap"
@@ -57,6 +60,7 @@ Item {
             if (item) {
                 root.jumpToNewPageOnCreate = item.jumpToNewPageOnCreate
                 root.rememberWindowPositionOnStartup = item.rememberWindowPositionOnStartup
+                root.saveEditorTabLayoutOnClose = item.saveEditorTabLayoutOnClose
                 root.pageTreeTypeaheadCaseSensitive = item.pageTreeTypeaheadCaseSensitive
                 root.pageTreeTypeaheadTimeoutMs = Math.max(100, item.pageTreeTypeaheadTimeoutMs || 700)
                 root.pageTreeTitleDisplayMode = item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
@@ -83,6 +87,12 @@ Item {
         function onRememberWindowPositionOnStartupChanged() {
             if (root.rememberWindowPositionOnStartup !== settingsLoader.item.rememberWindowPositionOnStartup) {
                 root.rememberWindowPositionOnStartup = settingsLoader.item.rememberWindowPositionOnStartup
+            }
+        }
+
+        function onSaveEditorTabLayoutOnCloseChanged() {
+            if (root.saveEditorTabLayoutOnClose !== settingsLoader.item.saveEditorTabLayoutOnClose) {
+                root.saveEditorTabLayoutOnClose = settingsLoader.item.saveEditorTabLayoutOnClose
             }
         }
 
@@ -160,6 +170,13 @@ Item {
             if (settingsLoader.item
                     && settingsLoader.item.rememberWindowPositionOnStartup !== root.rememberWindowPositionOnStartup) {
                 settingsLoader.item.rememberWindowPositionOnStartup = root.rememberWindowPositionOnStartup
+            }
+        }
+
+        function onSaveEditorTabLayoutOnCloseChanged() {
+            if (settingsLoader.item
+                    && settingsLoader.item.saveEditorTabLayoutOnClose !== root.saveEditorTabLayoutOnClose) {
+                settingsLoader.item.saveEditorTabLayoutOnClose = root.saveEditorTabLayoutOnClose
             }
         }
 
