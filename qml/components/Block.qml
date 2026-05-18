@@ -16,6 +16,7 @@ Item {
     property bool collapsed: false
     property string language: ""
     property int headingLevel: 1
+    property bool debugKanban: false
     property var editor: null
     property var textControl: (blockLoader.item && blockLoader.item.textControl) ? blockLoader.item.textControl : null
     property var todoCheckboxControl: (blockLoader.item && ("checkboxControl" in blockLoader.item)) ? blockLoader.item.checkboxControl : null
@@ -492,6 +493,7 @@ Item {
             content: root.content
             editor: root.editor
             blockIndex: root.blockIndex
+            debugKanban: root.debugKanban
             onContentEdited: (newContent) => root.contentEdited(newContent)
             onEnterPressed: root.blockEnterPressed()
             onBackspaceOnEmpty: root.blockBackspaceOnEmpty()

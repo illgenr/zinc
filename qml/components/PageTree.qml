@@ -38,8 +38,8 @@ Item {
     property string templatesNotebookName: "Templates"
     property string titleDisplayMode: GeneralPreferences.pageTreeTitleDisplayMode
     property string leftClickFocusBehavior: GeneralPreferences.pageTreeLeftClickFocusBehavior
-    readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
-    readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
+    property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
+    property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
         || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
     property int typeaheadTimeoutMs: GeneralPreferences.pageTreeTypeaheadTimeoutMs

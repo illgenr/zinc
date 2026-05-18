@@ -14,6 +14,17 @@ Rectangle {
     property int minimumPaneHeight: 160
     property int maximumPaneHeight: 520
     property real resizeStartHeight: 0
+    property bool debugFlagsExpanded: false
+    readonly property var debugFlags: [
+        { label: "Attachments", flag: "--debug-attachments" },
+        { label: "Sync", flag: "--debug-sync" },
+        { label: "UI", flag: "--debug-ui" },
+        { label: "Search UI", flag: "--debug-search-ui" },
+        { label: "Sync UI", flag: "--debug-sync-ui" },
+        { label: "Window geometry", flag: "--debug-window-geometry" },
+        { label: "Kanban", flag: "--debug-kanban" },
+        { label: "Network API", flag: "--debug-network-api" }
+    ]
 
     signal closeRequested()
     signal popOutRequested(bool popOut)
@@ -72,6 +83,10 @@ Rectangle {
     DeveloperConsoleController {
         id: localConsoleController
         dataStore: DataStore
+    }
+
+    Component.onCompleted: {
+        root.activeController.initializeDebugFlagsFromArguments(Qt.application.arguments)
     }
 
     Timer {
@@ -185,6 +200,28 @@ Rectangle {
             }
 
             ToolButton {
+                id: debugFlagsToggle
+                width: 118
+                height: 32
+                visible: tabBar.currentIndex === 1
+                text: (root.debugFlagsExpanded ? "▾ " : "▸ ") + "Debug flags"
+                onClicked: root.debugFlagsExpanded = !root.debugFlagsExpanded
+                contentItem: Text {
+                    text: debugFlagsToggle.text
+                    color: ThemeManager.text
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+                background: Rectangle {
+                    color: debugFlagsToggle.hovered ? ThemeManager.surfaceHover : ThemeManager.surface
+                    border.color: ThemeManager.border
+                    radius: ThemeManager.radiusSmall
+                }
+            }
+
+            ToolButton {
                 text: root.poppedOut ? "↙" : "↗"
                 width: 32
                 height: 32
@@ -293,6 +330,58 @@ Rectangle {
 
             ColumnLayout {
                 spacing: ThemeManager.spacingSmall
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: ThemeManager.spacingSmall
+                    Layout.rightMargin: ThemeManager.spacingSmall
+                    Layout.topMargin: ThemeManager.spacingSmall
+                    spacing: ThemeManager.spacingTiny
+
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: visible ? childrenRect.height : 0
+                        visible: root.debugFlagsExpanded
+                        spacing: ThemeManager.spacingSmall
+
+                        Repeater {
+                            model: root.debugFlags
+
+                            CheckBox {
+                                id: debugFlagCheck
+                                width: Math.min(190, Math.max(130, implicitWidth + ThemeManager.spacingSmall))
+                                height: 30
+                                text: modelData.label
+                                checked: root.activeController.debugFlagRevision >= 0
+                                    && root.activeController.debugFlagEnabled(modelData.flag)
+                                onToggled: root.activeController.setDebugFlagEnabled(modelData.flag, checked)
+                                contentItem: Text {
+                                    text: debugFlagCheck.text
+                                    color: ThemeManager.text
+                                    verticalAlignment: Text.AlignVCenter
+                                    leftPadding: debugFlagCheck.indicator.width + debugFlagCheck.spacing
+                                    elide: Text.ElideRight
+                                }
+                                indicator: Rectangle {
+                                    implicitWidth: 18
+                                    implicitHeight: 18
+                                    x: debugFlagCheck.leftPadding
+                                    y: parent.height / 2 - height / 2
+                                    radius: ThemeManager.radiusSmall
+                                    color: debugFlagCheck.checked ? ThemeManager.accent : ThemeManager.background
+                                    border.color: debugFlagCheck.activeFocus ? ThemeManager.accent : ThemeManager.border
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: debugFlagCheck.checked ? "✓" : ""
+                                        color: "white"
+                                        font.pixelSize: ThemeManager.fontSizeSmall
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 ScrollView {
                     id: logScroll

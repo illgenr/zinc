@@ -14,8 +14,9 @@ FocusScope {
         if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
         Qt.callLater(callback)
     }
-    readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
-    readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
+    property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
+    property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
+    property bool debugKanban: Qt.application.arguments.indexOf("--debug-kanban") !== -1
     property var textEditContextTarget: null
     property int textEditContextBlockIndex: -1
 
@@ -2572,6 +2573,7 @@ FocusScope {
                     collapsed: model.collapsed
                     language: model.language
                     headingLevel: model.headingLevel
+                    debugKanban: root.debugKanban
                     
                     onContentEdited: function(newContent) {
                         const item = blockRepeater.itemAt(index)

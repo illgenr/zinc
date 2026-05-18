@@ -235,4 +235,12 @@ QString default_log_file_path() {
     return compute_log_file_path();
 }
 
+void flush_file_logging() {
+    auto& s = state();
+    QMutexLocker lock(&s.mu);
+    if (s.file.isOpen()) {
+        s.file.flush();
+    }
+}
+
 } // namespace zinc::ui

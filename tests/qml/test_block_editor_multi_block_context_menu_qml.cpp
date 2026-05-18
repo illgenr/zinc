@@ -320,7 +320,7 @@ TEST_CASE("QML: BlockEditor copy/paste debug logs are gated by debug-ui", "[qml]
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
     REQUIRE(!qml.isEmpty());
 
-    REQUIRE(qml.contains(QStringLiteral("readonly property bool debugUi: Qt.application.arguments.indexOf(\"--debug-ui\") !== -1")));
+    REQUIRE(qml.contains(QStringLiteral("property bool debugUi: Qt.application.arguments.indexOf(\"--debug-ui\") !== -1")));
     REQUIRE(qml.contains(QStringLiteral("function logCopyPaste(eventName, details)")));
     REQUIRE(qml.contains(QStringLiteral("if (!root.debugUi) return")));
     REQUIRE(qml.contains(QStringLiteral("DEBUG_UI: BlockEditor copyPaste")));

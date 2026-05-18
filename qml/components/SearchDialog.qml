@@ -7,7 +7,7 @@ Popup {
     id: root
     
     signal resultSelected(string pageId, string blockId, int blockIndex)
-    readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
+    property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
     
     anchors.centerIn: parent
 

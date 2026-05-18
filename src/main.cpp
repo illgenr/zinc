@@ -171,6 +171,8 @@ int main(int argc, char *argv[])
         parser.isSet(debugAttachmentsOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_ATTACHMENTS");
     const bool debugSync =
         parser.isSet(debugSyncOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC");
+    const bool debugUi =
+        parser.isSet(debugUiOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_UI");
     const bool debugSearchUi =
         parser.isSet(debugSearchUiOption) || qEnvironmentVariableIsSet("ZINC_DEBUG_SEARCH_UI");
     const bool debugSyncUi =
@@ -188,6 +190,9 @@ int main(int argc, char *argv[])
     }
     if (debugSync) {
         qputenv("ZINC_DEBUG_SYNC", "1");
+    }
+    if (debugUi) {
+        qputenv("ZINC_DEBUG_UI", "1");
     }
     if (debugSearchUi) {
         qputenv("ZINC_DEBUG_SEARCH_UI", "1");
@@ -358,6 +363,9 @@ int main(int argc, char *argv[])
     }
     if (debugSync) {
         qInfo() << "Zinc: sync debug enabled";
+    }
+    if (debugUi) {
+        qInfo() << "Zinc: UI debug enabled";
     }
     if (debugSearchUi) {
         qInfo() << "Zinc: search UI debug enabled";

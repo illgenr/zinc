@@ -3,11 +3,38 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSettings>
+#include <QSignalSpy>
 #include <QString>
 
 #include "ui/DataStore.hpp"
 #include "ui/controllers/DeveloperConsoleController.hpp"
 #include "ui/logging.hpp"
+
+namespace {
+
+class ScopedEnvVar {
+public:
+    explicit ScopedEnvVar(const char* name)
+        : name_(name)
+        , had_(qEnvironmentVariableIsSet(name))
+        , old_(qEnvironmentVariable(name)) {}
+
+    ~ScopedEnvVar() {
+        if (had_) {
+            qputenv(name_, old_.toUtf8());
+        } else {
+            qunsetenv(name_);
+        }
+    }
+
+private:
+    const char* name_;
+    bool had_;
+    QString old_;
+};
+
+} // namespace
 
 TEST_CASE("DeveloperConsoleController runs existing CLI commands", "[qml][developer-console]") {
     zinc::ui::DataStore store;
@@ -82,6 +109,106 @@ TEST_CASE("DeveloperConsoleController can tail log output", "[qml][developer-con
     REQUIRE(controller.logText() == QStringLiteral("one\ntwo\nthree\n"));
 }
 
+TEST_CASE("DeveloperConsoleController toggles debug flags through environment variables", "[qml][developer-console]") {
+    ScopedEnvVar attachments("ZINC_DEBUG_ATTACHMENTS");
+    ScopedEnvVar sync("ZINC_DEBUG_SYNC");
+    qunsetenv("ZINC_DEBUG_ATTACHMENTS");
+    qputenv("ZINC_DEBUG_SYNC", "1");
+
+    zinc::ui::DeveloperConsoleController controller;
+    REQUIRE_FALSE(controller.debugAttachments());
+    REQUIRE(controller.debugSync());
+    REQUIRE_FALSE(qEnvironmentVariableIsSet("ZINC_DEBUG_ATTACHMENTS"));
+
+    QSignalSpy attachmentsSpy(&controller, &zinc::ui::DeveloperConsoleController::debugAttachmentsChanged);
+    controller.setDebugAttachments(true);
+    REQUIRE(controller.debugAttachments());
+    REQUIRE(qEnvironmentVariable("ZINC_DEBUG_ATTACHMENTS") == QStringLiteral("1"));
+    REQUIRE(attachmentsSpy.count() == 1);
+
+    controller.setDebugAttachments(false);
+    REQUIRE_FALSE(controller.debugAttachments());
+    REQUIRE_FALSE(qEnvironmentVariableIsSet("ZINC_DEBUG_ATTACHMENTS"));
+    REQUIRE(attachmentsSpy.count() == 2);
+
+    QSignalSpy syncSpy(&controller, &zinc::ui::DeveloperConsoleController::debugSyncChanged);
+    controller.setDebugSync(false);
+    REQUIRE_FALSE(controller.debugSync());
+    REQUIRE_FALSE(qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC"));
+    REQUIRE(syncSpy.count() == 1);
+}
+
+TEST_CASE("DeveloperConsoleController logs debug flag changes", "[qml][developer-console]") {
+    ScopedEnvVar sync("ZINC_DEBUG_SYNC");
+    qunsetenv("ZINC_DEBUG_SYNC");
+
+    const auto logPath = zinc::ui::default_log_file_path();
+    REQUIRE(!logPath.isEmpty());
+    QSettings().setValue(QStringLiteral("General/loggingEnabled"), true);
+    zinc::ui::install_file_logging();
+
+    zinc::ui::DeveloperConsoleController controller;
+    controller.setDebugSync(true);
+    REQUIRE(controller.logText().contains(QStringLiteral("Zinc: --debug-sync enabled")));
+}
+
+TEST_CASE("DeveloperConsoleController initializes debug flags from CLI arguments", "[qml][developer-console]") {
+    ScopedEnvVar search("ZINC_DEBUG_SEARCH_UI");
+    qunsetenv("ZINC_DEBUG_SEARCH_UI");
+
+    zinc::ui::DeveloperConsoleController controller;
+    REQUIRE_FALSE(controller.debugSearchUi());
+
+    controller.initializeDebugFlagsFromArguments({QStringLiteral("zinc"), QStringLiteral("--debug-search-ui")});
+    REQUIRE(controller.debugSearchUi());
+    REQUIRE(qEnvironmentVariable("ZINC_DEBUG_SEARCH_UI") == QStringLiteral("1"));
+}
+
+TEST_CASE("DeveloperConsoleController filters debug log lines by active flags", "[qml][developer-console]") {
+    ScopedEnvVar search("ZINC_DEBUG_SEARCH_UI");
+    qunsetenv("ZINC_DEBUG_SEARCH_UI");
+
+    const auto logPath = zinc::ui::default_log_file_path();
+    REQUIRE(!logPath.isEmpty());
+    REQUIRE(QDir().mkpath(QFileInfo(logPath).absolutePath()));
+
+    QFile logFile(logPath);
+    REQUIRE(logFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+    logFile.write("normal line\n");
+    logFile.write("2026 I default SEARCHUI: hidden search detail\n");
+    logFile.close();
+
+    zinc::ui::DeveloperConsoleController controller;
+    controller.setReadWholeLogFile(true);
+    controller.refreshLog();
+    REQUIRE(controller.logText().contains(QStringLiteral("normal line")));
+    REQUIRE_FALSE(controller.logText().contains(QStringLiteral("SEARCHUI: hidden search detail")));
+
+    controller.setDebugSearchUi(true);
+    REQUIRE(controller.logText().contains(QStringLiteral("SEARCHUI: hidden search detail")));
+}
+
+TEST_CASE("DeveloperConsoleController keeps existing log text on transient empty refresh", "[qml][developer-console]") {
+    const auto logPath = zinc::ui::default_log_file_path();
+    REQUIRE(!logPath.isEmpty());
+    REQUIRE(QDir().mkpath(QFileInfo(logPath).absolutePath()));
+
+    QFile logFile(logPath);
+    REQUIRE(logFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+    logFile.write("stable line\n");
+    logFile.close();
+
+    zinc::ui::DeveloperConsoleController controller;
+    controller.setReadWholeLogFile(true);
+    controller.refreshLog();
+    REQUIRE(controller.logText().contains(QStringLiteral("stable line")));
+
+    REQUIRE(logFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+    logFile.close();
+    controller.refreshLog();
+    REQUIRE(controller.logText().contains(QStringLiteral("stable line")));
+}
+
 TEST_CASE("Developer console QML is wired into Main with tabs and F12 toggle", "[qml][developer-console]") {
     QFile mainFile(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(mainFile.open(QIODevice::ReadOnly | QIODevice::Text));
@@ -126,6 +253,11 @@ TEST_CASE("Developer console QML is wired into Main with tabs and F12 toggle", "
     REQUIRE(pane.contains(QStringLiteral("Qt.Key_End")));
     REQUIRE(pane.contains(QStringLiteral("CheckBox")));
     REQUIRE(pane.contains(QStringLiteral("text: \"Auto-refresh\"")));
+    REQUIRE(pane.contains(QStringLiteral("Debug flags")));
+    REQUIRE(pane.contains(QStringLiteral("debugFlagsExpanded")));
+    REQUIRE(pane.contains(QStringLiteral("initializeDebugFlagsFromArguments(Qt.application.arguments)")));
+    REQUIRE(pane.contains(QStringLiteral("setDebugFlagEnabled")));
+    REQUIRE(pane.contains(QStringLiteral("debugFlagEnabled")));
     REQUIRE(pane.contains(QStringLiteral("color: ThemeManager.text")));
 
     QFile settingsDialogFile(QStringLiteral(":/qt/qml/zinc/qml/dialogs/SettingsDialog.qml"));

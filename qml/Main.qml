@@ -35,10 +35,9 @@ ApplicationWindow {
     property var pendingStartupCursorHint: null
     property int pendingSearchBlockIndex: -1
     property string pendingSearchBlockId: ""
-    readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
-    readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
-    readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
-        || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
+    readonly property bool debugSearchUi: developerConsoleController.debugSearchUi
+    readonly property bool debugUi: developerConsoleController.debugUi
+    readonly property bool debugSyncUi: developerConsoleController.debugSyncUi
     property var pendingCursorPersist: null
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
     property bool editorFullWidth: false
@@ -154,7 +153,7 @@ ApplicationWindow {
     readonly property bool syncDisabled: Qt.application.arguments.indexOf("--no-sync") !== -1 || gammaRaySafeModeEnabled
     readonly property bool databaseActive: DataStore && DataStore.schemaVersion >= 0
     readonly property bool windowPositionPersistenceEnabled: Qt.application.name !== "zinc_qml_tests"
-    readonly property bool debugWindowGeometry: Qt.application.arguments.indexOf("--debug-window-geometry") !== -1
+    readonly property bool debugWindowGeometry: developerConsoleController.debugWindowGeometry
     readonly property string windowPlatformPlugin: (Qt.platform && Qt.platform.pluginName) ? Qt.platform.pluginName : ""
     property bool windowGeometryPersistenceStarted: false
     property bool windowGeometryRestoreInProgress: false
@@ -553,6 +552,8 @@ ApplicationWindow {
                     objectName: "mobilePageTree"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    debugUi: root.debugUi
+                    debugSyncUi: root.debugSyncUi
                     remoteCursors: appSyncController ? appSyncController.remoteCursors : []
                     showNewPageButton: false
                     showNewNotebookButton: false
@@ -708,6 +709,9 @@ ApplicationWindow {
                 availablePages: pageTree.getAllPages()
                 realtimeSyncEnabled: root.bothAutoSyncEnabled
                 debugSyncUi: root.debugSyncUi
+                debugSearchUi: root.debugSearchUi
+                debugUi: root.debugUi
+                debugKanban: developerConsoleController.debugKanban
                 showRemoteCursor: root.bothAutoSyncEnabled
                 remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
                 remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
@@ -1017,6 +1021,8 @@ ApplicationWindow {
                     objectName: "pageTree"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    debugUi: root.debugUi
+                    debugSyncUi: root.debugSyncUi
                     remoteCursors: appSyncController ? appSyncController.remoteCursors : []
                     visible: !sidebarCollapsed
                     showNewPageButton: false
@@ -1102,6 +1108,9 @@ ApplicationWindow {
                         availablePages: pageTree.getAllPages()
                         realtimeSyncEnabled: root.bothAutoSyncEnabled
                         debugSyncUi: root.debugSyncUi
+                        debugSearchUi: root.debugSearchUi
+                        debugUi: root.debugUi
+                        debugKanban: developerConsoleController.debugKanban
                         showRemoteCursor: root.bothAutoSyncEnabled
                         remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
                         remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
@@ -1223,6 +1232,8 @@ ApplicationWindow {
                         pageCreatedAt: currentPage ? (currentPage.createdAt || "") : ""
                         pageUpdatedAt: currentPage ? (currentPage.updatedAt || "") : ""
                         availablePages: pageTree.getAllPages()
+                        debugSearchUi: root.debugSearchUi
+                        debugSyncUi: root.debugSyncUi
                         showRemoteCursor: root.bothAutoSyncEnabled
                         remoteCursors: appSyncController ? appSyncController.remoteCursors : []
                         fullWidth: root.editorFullWidth
@@ -1432,6 +1443,7 @@ ApplicationWindow {
     // Dialogs
     SearchDialog {
         id: searchDialog
+        debugSearchUi: root.debugSearchUi
         
         onResultSelected: function(pageId, blockId, blockIndex) {
             const page = DataStore ? DataStore.getPage(pageId) : null

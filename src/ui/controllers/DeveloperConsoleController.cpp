@@ -7,8 +7,12 @@
 #include "ui/logging.hpp"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCoreApplication>
+#include <QDebug>
+#include <QLoggingCategory>
 #include <QProcess>
 #include <QStringList>
 #include <algorithm>
@@ -20,6 +24,51 @@ struct ParsedCommand {
     QString name;
     QStringList args;
 };
+
+struct DebugFlag {
+    const char* cliFlag;
+    const char* envName;
+};
+
+constexpr DebugFlag kDebugFlags[] = {
+    {"--debug-attachments", "ZINC_DEBUG_ATTACHMENTS"},
+    {"--debug-sync", "ZINC_DEBUG_SYNC"},
+    {"--debug-ui", "ZINC_DEBUG_UI"},
+    {"--debug-search-ui", "ZINC_DEBUG_SEARCH_UI"},
+    {"--debug-sync-ui", "ZINC_DEBUG_SYNC_UI"},
+    {"--debug-window-geometry", "ZINC_DEBUG_WINDOW_GEOMETRY"},
+    {"--debug-kanban", "ZINC_DEBUG_KANBAN"},
+    {"--debug-network-api", "ZINC_DEBUG_NETWORK_API"},
+};
+
+[[nodiscard]] const DebugFlag* find_debug_flag(const QString& cliFlag) {
+    for (const auto& flag : kDebugFlags) {
+        if (cliFlag == QString::fromLatin1(flag.cliFlag)) return &flag;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] bool debug_flag_initially_enabled(const DebugFlag& flag) {
+    return QCoreApplication::arguments().contains(QString::fromLatin1(flag.cliFlag))
+        || qEnvironmentVariableIsSet(flag.envName);
+}
+
+[[nodiscard]] bool debug_flag_enabled_in_arguments(const DebugFlag& flag, const QStringList& arguments) {
+    return arguments.contains(QString::fromLatin1(flag.cliFlag)) || qEnvironmentVariableIsSet(flag.envName);
+}
+
+void set_debug_env(const DebugFlag& flag, const bool enabled) {
+    if (enabled) {
+        qputenv(flag.envName, "1");
+    } else {
+        qunsetenv(flag.envName);
+    }
+
+    if (QString::fromLatin1(flag.cliFlag) == QStringLiteral("--debug-attachments")) {
+        QLoggingCategory::setFilterRules(QStringLiteral("zinc.attachments.debug=%1\n").arg(enabled ? QStringLiteral("true")
+                                                                                                    : QStringLiteral("false")));
+    }
+}
 
 [[nodiscard]] bool take_flag(QStringList& args, const QString& flag) {
     const auto index = args.indexOf(flag);
@@ -84,9 +133,91 @@ struct ParsedCommand {
     return text;
 }
 
+[[nodiscard]] bool line_matches_disabled_debug_flag(const QString& line,
+                                                    const bool debugAttachments,
+                                                    const bool debugSync,
+                                                    const bool debugUi,
+                                                    const bool debugSearchUi,
+                                                    const bool debugSyncUi,
+                                                    const bool debugWindowGeometry,
+                                                    const bool debugKanban,
+                                                    const bool debugNetworkApi) {
+    if (!debugAttachments && (line.contains(QStringLiteral("zinc.attachments")) ||
+                              line.contains(QStringLiteral("AttachmentAsyncImageProvider:")))) {
+        return true;
+    }
+    if (!debugSync && line.contains(QStringLiteral("[SYNC_PROFILE]"))) {
+        return true;
+    }
+    if (!debugUi && (line.contains(QStringLiteral("DEBUG_UI:")) ||
+                     line.contains(QStringLiteral("SIDEBAR_RESIZE:")))) {
+        return true;
+    }
+    if (!debugSearchUi && line.contains(QStringLiteral("SEARCHUI:"))) {
+        return true;
+    }
+    if (!debugSyncUi && (line.contains(QStringLiteral("SYNCUI:")) ||
+                         line.contains(QStringLiteral("SYNC_PROFILE:")) ||
+                         line.contains(QStringLiteral("[SYNC_PROFILE]")))) {
+        return true;
+    }
+    if (!debugWindowGeometry && line.contains(QStringLiteral("WINDOW_GEOMETRY:"))) {
+        return true;
+    }
+    if (!debugKanban && line.contains(QStringLiteral("KANBAN:"))) {
+        return true;
+    }
+    if (!debugNetworkApi && line.contains(QStringLiteral("zinc.network.api"))) {
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] QString filtered_log_text(const QString& text,
+                                        const bool debugAttachments,
+                                        const bool debugSync,
+                                        const bool debugUi,
+                                        const bool debugSearchUi,
+                                        const bool debugSyncUi,
+                                        const bool debugWindowGeometry,
+                                        const bool debugKanban,
+                                        const bool debugNetworkApi) {
+    if (text.isEmpty()) return {};
+
+    QString out;
+    const auto lines = text.split(QLatin1Char('\n'), Qt::KeepEmptyParts);
+    for (auto i = 0; i < lines.size(); ++i) {
+        const auto& line = lines.at(i);
+        if (!line_matches_disabled_debug_flag(line,
+                                              debugAttachments,
+                                              debugSync,
+                                              debugUi,
+                                              debugSearchUi,
+                                              debugSyncUi,
+                                              debugWindowGeometry,
+                                              debugKanban,
+                                              debugNetworkApi)) {
+            out += line;
+            if (i < lines.size() - 1) {
+                out += QLatin1Char('\n');
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
 
-DeveloperConsoleController::DeveloperConsoleController(QObject* parent) : QObject(parent) {}
+DeveloperConsoleController::DeveloperConsoleController(QObject* parent)
+    : QObject(parent)
+    , debugAttachments_(debug_flag_initially_enabled(kDebugFlags[0]))
+    , debugSync_(debug_flag_initially_enabled(kDebugFlags[1]))
+    , debugUi_(debug_flag_initially_enabled(kDebugFlags[2]))
+    , debugSearchUi_(debug_flag_initially_enabled(kDebugFlags[3]))
+    , debugSyncUi_(debug_flag_initially_enabled(kDebugFlags[4]))
+    , debugWindowGeometry_(debug_flag_initially_enabled(kDebugFlags[5]))
+    , debugKanban_(debug_flag_initially_enabled(kDebugFlags[6]))
+    , debugNetworkApi_(debug_flag_initially_enabled(kDebugFlags[7])) {}
 
 DataStore* DeveloperConsoleController::dataStore() const {
     return dataStore_;
@@ -129,6 +260,106 @@ void DeveloperConsoleController::setLogTailLineCount(int lineCount) {
     if (!readWholeLogFile_) {
         refreshLog();
     }
+}
+
+bool DeveloperConsoleController::debugAttachments() const {
+    return debugAttachments_;
+}
+
+void DeveloperConsoleController::setDebugAttachments(bool enabled) {
+    if (debugAttachments_ == enabled) return;
+    debugAttachments_ = enabled;
+    setDebugFlag(QStringLiteral("--debug-attachments"), enabled);
+    bumpDebugFlagRevision();
+    emit debugAttachmentsChanged();
+}
+
+bool DeveloperConsoleController::debugSync() const {
+    return debugSync_;
+}
+
+void DeveloperConsoleController::setDebugSync(bool enabled) {
+    if (debugSync_ == enabled) return;
+    debugSync_ = enabled;
+    setDebugFlag(QStringLiteral("--debug-sync"), enabled);
+    bumpDebugFlagRevision();
+    emit debugSyncChanged();
+}
+
+bool DeveloperConsoleController::debugUi() const {
+    return debugUi_;
+}
+
+void DeveloperConsoleController::setDebugUi(bool enabled) {
+    if (debugUi_ == enabled) return;
+    debugUi_ = enabled;
+    setDebugFlag(QStringLiteral("--debug-ui"), enabled);
+    bumpDebugFlagRevision();
+    emit debugUiChanged();
+}
+
+bool DeveloperConsoleController::debugSearchUi() const {
+    return debugSearchUi_;
+}
+
+void DeveloperConsoleController::setDebugSearchUi(bool enabled) {
+    if (debugSearchUi_ == enabled) return;
+    debugSearchUi_ = enabled;
+    setDebugFlag(QStringLiteral("--debug-search-ui"), enabled);
+    bumpDebugFlagRevision();
+    emit debugSearchUiChanged();
+}
+
+bool DeveloperConsoleController::debugSyncUi() const {
+    return debugSyncUi_;
+}
+
+void DeveloperConsoleController::setDebugSyncUi(bool enabled) {
+    if (debugSyncUi_ == enabled) return;
+    debugSyncUi_ = enabled;
+    setDebugFlag(QStringLiteral("--debug-sync-ui"), enabled);
+    bumpDebugFlagRevision();
+    emit debugSyncUiChanged();
+}
+
+bool DeveloperConsoleController::debugWindowGeometry() const {
+    return debugWindowGeometry_;
+}
+
+void DeveloperConsoleController::setDebugWindowGeometry(bool enabled) {
+    if (debugWindowGeometry_ == enabled) return;
+    debugWindowGeometry_ = enabled;
+    setDebugFlag(QStringLiteral("--debug-window-geometry"), enabled);
+    bumpDebugFlagRevision();
+    emit debugWindowGeometryChanged();
+}
+
+bool DeveloperConsoleController::debugKanban() const {
+    return debugKanban_;
+}
+
+void DeveloperConsoleController::setDebugKanban(bool enabled) {
+    if (debugKanban_ == enabled) return;
+    debugKanban_ = enabled;
+    setDebugFlag(QStringLiteral("--debug-kanban"), enabled);
+    bumpDebugFlagRevision();
+    emit debugKanbanChanged();
+}
+
+bool DeveloperConsoleController::debugNetworkApi() const {
+    return debugNetworkApi_;
+}
+
+void DeveloperConsoleController::setDebugNetworkApi(bool enabled) {
+    if (debugNetworkApi_ == enabled) return;
+    debugNetworkApi_ = enabled;
+    setDebugFlag(QStringLiteral("--debug-network-api"), enabled);
+    bumpDebugFlagRevision();
+    emit debugNetworkApiChanged();
+}
+
+int DeveloperConsoleController::debugFlagRevision() const {
+    return debugFlagRevision_;
 }
 
 int DeveloperConsoleController::runCommand(const QString& commandText) {
@@ -232,13 +463,96 @@ void DeveloperConsoleController::clearConsole() {
 }
 
 void DeveloperConsoleController::refreshLog() {
-    QFile file(default_log_file_path());
-    auto nextText = file.open(QIODevice::ReadOnly | QIODevice::Text)
-        ? QString::fromUtf8(file.readAll())
-        : QString{};
+    const auto path = default_log_file_path();
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return;
+    }
+
+    auto nextText = QString::fromUtf8(file.readAll());
+    if (nextText.isEmpty() && !rawLogText_.isEmpty() && QFileInfo(path).exists()) {
+        return;
+    }
     if (!readWholeLogFile_) {
         nextText = tail_lines(nextText, logTailLineCount_);
     }
+    if (rawLogText_ == nextText) {
+        updateLogTextFromRaw();
+        return;
+    }
+    rawLogText_ = nextText;
+    updateLogTextFromRaw();
+}
+
+bool DeveloperConsoleController::debugFlagEnabled(const QString& cliFlag) const {
+    if (cliFlag == QStringLiteral("--debug-attachments")) return debugAttachments_;
+    if (cliFlag == QStringLiteral("--debug-sync")) return debugSync_;
+    if (cliFlag == QStringLiteral("--debug-ui")) return debugUi_;
+    if (cliFlag == QStringLiteral("--debug-search-ui")) return debugSearchUi_;
+    if (cliFlag == QStringLiteral("--debug-sync-ui")) return debugSyncUi_;
+    if (cliFlag == QStringLiteral("--debug-window-geometry")) return debugWindowGeometry_;
+    if (cliFlag == QStringLiteral("--debug-kanban")) return debugKanban_;
+    if (cliFlag == QStringLiteral("--debug-network-api")) return debugNetworkApi_;
+    return false;
+}
+
+void DeveloperConsoleController::setDebugFlagEnabled(const QString& cliFlag, bool enabled) {
+    if (cliFlag == QStringLiteral("--debug-attachments")) {
+        setDebugAttachments(enabled);
+    } else if (cliFlag == QStringLiteral("--debug-sync")) {
+        setDebugSync(enabled);
+    } else if (cliFlag == QStringLiteral("--debug-ui")) {
+        setDebugUi(enabled);
+    } else if (cliFlag == QStringLiteral("--debug-search-ui")) {
+        setDebugSearchUi(enabled);
+    } else if (cliFlag == QStringLiteral("--debug-sync-ui")) {
+        setDebugSyncUi(enabled);
+    } else if (cliFlag == QStringLiteral("--debug-window-geometry")) {
+        setDebugWindowGeometry(enabled);
+    } else if (cliFlag == QStringLiteral("--debug-kanban")) {
+        setDebugKanban(enabled);
+    } else if (cliFlag == QStringLiteral("--debug-network-api")) {
+        setDebugNetworkApi(enabled);
+    }
+}
+
+void DeveloperConsoleController::initializeDebugFlagsFromArguments(const QStringList& arguments) {
+    setDebugAttachments(debug_flag_enabled_in_arguments(kDebugFlags[0], arguments));
+    setDebugSync(debug_flag_enabled_in_arguments(kDebugFlags[1], arguments));
+    setDebugUi(debug_flag_enabled_in_arguments(kDebugFlags[2], arguments));
+    setDebugSearchUi(debug_flag_enabled_in_arguments(kDebugFlags[3], arguments));
+    setDebugSyncUi(debug_flag_enabled_in_arguments(kDebugFlags[4], arguments));
+    setDebugWindowGeometry(debug_flag_enabled_in_arguments(kDebugFlags[5], arguments));
+    setDebugKanban(debug_flag_enabled_in_arguments(kDebugFlags[6], arguments));
+    setDebugNetworkApi(debug_flag_enabled_in_arguments(kDebugFlags[7], arguments));
+}
+
+void DeveloperConsoleController::setDebugFlag(const QString& cliFlag, bool enabled) {
+    if (const auto* flag = find_debug_flag(cliFlag)) {
+        set_debug_env(*flag, enabled);
+        qInfo().noquote() << QStringLiteral("Zinc: %1 %2")
+                                 .arg(cliFlag, enabled ? QStringLiteral("enabled") : QStringLiteral("disabled"));
+        flush_file_logging();
+        refreshLog();
+    }
+}
+
+void DeveloperConsoleController::bumpDebugFlagRevision() {
+    ++debugFlagRevision_;
+    emit debugFlagRevisionChanged();
+    updateLogTextFromRaw();
+}
+
+void DeveloperConsoleController::updateLogTextFromRaw() {
+    const auto nextText = filtered_log_text(rawLogText_,
+                                            debugAttachments_,
+                                            debugSync_,
+                                            debugUi_,
+                                            debugSearchUi_,
+                                            debugSyncUi_,
+                                            debugWindowGeometry_,
+                                            debugKanban_,
+                                            debugNetworkApi_);
     if (logText_ == nextText) return;
     logText_ = nextText;
     emit logTextChanged();

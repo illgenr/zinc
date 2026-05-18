@@ -24,7 +24,7 @@ TEST_CASE("QML: Main relays incoming snapshots after applying updates", "[qml][s
     REQUIRE(main.contains(QStringLiteral("applyIncomingEnabled: !(pairingDialog && pairingDialog.visible)")));
     REQUIRE(main.contains(QStringLiteral("localAutoSyncEnabled: SyncPreferences.autoSyncEnabled")));
     REQUIRE(main.contains(QStringLiteral("pairingFlowActive: root.pairingFlowActive")));
-    REQUIRE(main.contains(QStringLiteral("debugSyncUiEnabled")));
+    REQUIRE(main.contains(QStringLiteral("developerConsoleController.debugSyncUi")));
     REQUIRE(!main.contains(QStringLiteral("onIncomingSnapshotsApplied: function() {")));
 }
 
