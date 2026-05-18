@@ -18,6 +18,7 @@ This repository uses CMake + Ninja for native builds and CMake (Android toolchai
 - `adb` on PATH (usually via Android SDK platform-tools)
 - Qt Android kit installed at: `~/Qt/6.10.1/android_arm64_v8a`
 - Qt host tools installed at: `~/Qt/6.10.1/gcc_64`
+- Android OpenSSL 3 libraries installed under `~/Android/Sdk/android_openssl/ssl_3/<ABI>/` for HTTPS support (`libcrypto_3.so`, `libssl_3.so`)
 
 ## Repository Layout Conventions
 
@@ -174,6 +175,13 @@ If Qt host tools aren’t found, confirm:
 -DQT_HOST_PATH=/home/raleigh/Qt/6.10.1/gcc_64
 
 If Android NDK mismatch errors appear, verify the toolchain file path and NDK version.
+
+If HTTPS requests fail on device with TLS initialization errors, verify Android OpenSSL is present at:
+
+```bash
+ls ~/Android/Sdk/android_openssl/ssl_3/arm64-v8a/libcrypto_3.so \
+   ~/Android/Sdk/android_openssl/ssl_3/arm64-v8a/libssl_3.so
+```
 
 Android Launcher Icon Assets
 

@@ -97,6 +97,11 @@ TEST_CASE("QML: Chat block routes responses below the prompt", "[qml][llm]") {
     REQUIRE(qml.contains(QStringLiteral("promptRow.width - sendButton.implicitWidth")));
     REQUIRE(qml.contains(QStringLiteral("border.width: promptText.activeFocus ? 1 : 0")));
     REQUIRE(qml.contains(QStringLiteral("visible: root.controlsActive")));
+    REQUIRE(qml.contains(QStringLiteral("readonly property bool narrowLayout")));
+    REQUIRE(qml.contains(QStringLiteral("color: root.controlsActive ? ThemeManager.surface : \"transparent\"")));
+    REQUIRE(qml.contains(QStringLiteral("color: promptText.activeFocus ? ThemeManager.surfaceHover : \"transparent\"")));
+    REQUIRE(qml.contains(QStringLiteral("leftPadding: ThemeManager.spacingSmall")));
+    REQUIRE(qml.contains(QStringLiteral("width: root.narrowLayout ? promptRow.width : implicitWidth")));
 }
 
 TEST_CASE("QML: LLM preferences default to creating the next input", "[qml][llm]") {

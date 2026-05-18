@@ -19,6 +19,7 @@ Item {
     signal blockFocused()
 
     readonly property bool controlsActive: promptText.activeFocus || sendButton.activeFocus || sendButton.hovered
+    readonly property bool narrowLayout: width < 420 || Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     function parseContent() {
         if ((content || "").trim() === "") {
@@ -119,7 +120,7 @@ Item {
         width: parent.width
         implicitHeight: layout.implicitHeight + ThemeManager.spacingMedium * 2
         radius: ThemeManager.radiusMedium
-        color: ThemeManager.surface
+        color: root.controlsActive ? ThemeManager.surface : "transparent"
         border.width: root.controlsActive ? 1 : 0
         border.color: root.controlsActive ? ThemeManager.border : "transparent"
 
@@ -137,15 +138,20 @@ Item {
                 TextArea {
                     id: promptText
                     objectName: "chatPromptInput"
-                    width: sendButton.visible && promptRow.width >= 360
+                    width: sendButton.visible && !root.narrowLayout && promptRow.width >= 360
                         ? Math.max(180, promptRow.width - sendButton.implicitWidth - promptRow.spacing)
                         : promptRow.width
+                    implicitHeight: Math.max(44, contentHeight + topPadding + bottomPadding)
                     text: root.prompt
                     placeholderText: "Ask about this page..."
                     wrapMode: TextEdit.Wrap
                     color: ThemeManager.text
                     placeholderTextColor: ThemeManager.textMuted
                     selectByMouse: true
+                    leftPadding: ThemeManager.spacingSmall
+                    rightPadding: ThemeManager.spacingSmall
+                    topPadding: ThemeManager.spacingSmall
+                    bottomPadding: ThemeManager.spacingSmall
                     onActiveFocusChanged: if (activeFocus) root.blockFocused()
                     onTextChanged: if (text !== root.prompt) {
                         root.prompt = text
@@ -162,7 +168,7 @@ Item {
 
                     background: Rectangle {
                         radius: ThemeManager.radiusSmall
-                        color: ThemeManager.surfaceHover
+                        color: promptText.activeFocus ? ThemeManager.surfaceHover : "transparent"
                         border.width: promptText.activeFocus ? 1 : 0
                         border.color: promptText.activeFocus ? ThemeManager.accent : "transparent"
                     }
@@ -172,6 +178,7 @@ Item {
                     id: sendButton
                     text: "Send"
                     visible: root.controlsActive
+                    width: root.narrowLayout ? promptRow.width : implicitWidth
                     enabled: promptText.text.trim().length > 0 && root.status !== "Sending..." && root.status !== "Streaming..."
                     onClicked: root.sendPrompt()
 

@@ -494,6 +494,28 @@ endif()
 
 if(ANDROID)
     set_property(TARGET appzinc PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android")
+    set(ZINC_ANDROID_ABI "${CMAKE_ANDROID_ARCH_ABI}")
+    if(NOT ZINC_ANDROID_ABI)
+        set(ZINC_ANDROID_ABI "${ANDROID_ABI}")
+    endif()
+    set(ZINC_ANDROID_OPENSSL_ROOT
+        "$ENV{ANDROID_SDK_ROOT}/android_openssl/ssl_3"
+        CACHE PATH "Android OpenSSL root containing ABI subdirectories with libcrypto_3.so and libssl_3.so")
+    if(NOT EXISTS "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libcrypto_3.so")
+        set(ZINC_ANDROID_OPENSSL_ROOT
+            "/home/raleigh/Android/Sdk/android_openssl/ssl_3"
+            CACHE PATH "Android OpenSSL root containing ABI subdirectories with libcrypto_3.so and libssl_3.so" FORCE)
+    endif()
+    if(EXISTS "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libcrypto_3.so"
+            AND EXISTS "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libssl_3.so")
+        set_property(TARGET appzinc APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+            "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libcrypto_3.so"
+            "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libssl_3.so")
+    else()
+        message(WARNING
+            "Android OpenSSL libraries were not found under "
+            "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}; HTTPS requests may fail on device.")
+    endif()
 endif()
 
 if(IOS)
