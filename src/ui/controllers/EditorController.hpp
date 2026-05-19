@@ -3,6 +3,7 @@
 #include "ui/models/BlockModel.hpp"
 #include "core/commands.hpp"
 #include <QObject>
+#include <QPoint>
 #include <QQmlEngine>
 #include <QStringList>
 
@@ -62,6 +63,11 @@ public:
     Q_INVOKABLE void selectPrevious();
     Q_INVOKABLE void focusBlock(int index);
 
+    // Pointer helpers
+    Q_INVOKABLE QPoint cursorGlobalPosition() const;
+    Q_INVOKABLE bool cursorIsOverWindow(QObject* windowObject) const;
+    Q_INVOKABLE bool cursorIsInsideWindow(QObject* windowObject) const;
+
 signals:
     void selectedIndexChanged();
     void slashMenuVisibleChanged();
@@ -81,4 +87,3 @@ private:
 };
 
 } // namespace zinc::ui
-

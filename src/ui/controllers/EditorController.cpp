@@ -1,5 +1,10 @@
 #include "ui/controllers/EditorController.hpp"
 
+#include <QCursor>
+#include <QGuiApplication>
+#include <QRectF>
+#include <QWindow>
+
 namespace zinc::ui {
 
 EditorController::EditorController(QObject* parent)
@@ -160,6 +165,46 @@ void EditorController::focusBlock(int index) {
     }
 }
 
+QPoint EditorController::cursorGlobalPosition() const {
+    return QCursor::pos();
+}
+
+bool EditorController::cursorIsOverWindow(QObject* windowObject) const {
+    auto* window = qobject_cast<QWindow*>(windowObject);
+    if (!window) return false;
+
+    return QGuiApplication::topLevelAt(QCursor::pos()) == window;
+}
+
+bool EditorController::cursorIsInsideWindow(QObject* windowObject) const {
+    auto* window = qobject_cast<QWindow*>(windowObject);
+    if (!window) return false;
+
+    const auto cursor = QCursor::pos();
+    const auto local = window->mapFromGlobal(cursor);
+    if (QRect(QPoint(0, 0), window->size()).contains(local)) {
+        return true;
+    }
+
+    const auto geometry = window->geometry();
+    if (geometry.contains(cursor)) {
+        return true;
+    }
+
+    const auto dpr = window->devicePixelRatio();
+    if (dpr <= 1.0) return false;
+
+    const QRectF scaledSizeBounds(QPointF(geometry.x(), geometry.y()),
+                                  QSizeF(geometry.width() * dpr, geometry.height() * dpr));
+    if (scaledSizeBounds.contains(QPointF(cursor))) {
+        return true;
+    }
+
+    const QRectF scaledBounds(QPointF(geometry.x() * dpr, geometry.y() * dpr),
+                              QSizeF(geometry.width() * dpr, geometry.height() * dpr));
+    return scaledBounds.contains(QPointF(cursor));
+}
+
 void EditorController::updateSlashMenuItems() {
     filtered_commands_ = commands::CommandRegistry::filter(slash_filter_.toStdString());
     
@@ -172,4 +217,3 @@ void EditorController::updateSlashMenuItems() {
 }
 
 } // namespace zinc::ui
-

@@ -101,6 +101,33 @@ TEST_CASE("QML: editor tab drop targets stay available for secondary windows", "
     REQUIRE(main.contains(QStringLiteral("root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, drop.x - editorTabFlow.x))")));
 }
 
+TEST_CASE("QML: editor tab drags route cross-window drops from global release position", "[qml][editor][tabs][window]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("function poppedEditorWindowIdAtGlobalPoint(globalX, globalY)")));
+    REQUIRE(main.contains(QStringLiteral("function globalPointInMainEditorTabBar(globalX, globalY)")));
+    REQUIRE(main.contains(QStringLiteral("function moveEditorTabToPoppedWindowById(tabId, targetWindowId)")));
+    REQUIRE(main.contains(QStringLiteral("EditorController")));
+    REQUIRE(main.contains(QStringLiteral("function currentCursorGlobalPoint(fallbackItem, fallbackX, fallbackY)")));
+    REQUIRE(main.contains(QStringLiteral("editorPointerController.cursorGlobalPosition()")));
+    REQUIRE(main.contains(QStringLiteral("property var poppedEditorWindowObjects: ({})")));
+    REQUIRE(main.contains(QStringLiteral("function rememberPoppedEditorWindowObject(windowId, windowObject)")));
+    REQUIRE(main.contains(QStringLiteral("root.rememberPoppedEditorWindowObject(windowModel.windowId, poppedEditorWindow)")));
+    REQUIRE(main.contains(QStringLiteral("editorPointerController.cursorIsOverWindow(windowObject)")));
+    REQUIRE(main.contains(QStringLiteral("editorPointerController.cursorIsInsideWindow(windowObject)")));
+    REQUIRE(main.contains(QStringLiteral("Qt.WindowTransparentForInput")));
+    REQUIRE(main.contains(QStringLiteral("property var poppedEditorWindowGlobalBounds: ({})")));
+    REQUIRE(main.contains(QStringLiteral("function rememberPoppedEditorWindowGlobalBounds(windowId, x, y, width, height)")));
+    REQUIRE(main.contains(QStringLiteral("poppedEditorWindowDropArea.mapToGlobal(0, 0)")));
+    REQUIRE(main.contains(QStringLiteral("root.debugUiLog(\"tab hit-test secondary window\"")));
+    REQUIRE(main.contains(QStringLiteral("root.poppedEditorTabs = out")));
+    REQUIRE(main.contains(QStringLiteral("const target = root.poppedEditorWindowById(targetWindowId)\n        if (!target) return false\n\n        const mainResult")));
+    REQUIRE(main.contains(QStringLiteral("appRoot.moveEditorTabToPoppedWindowById(editorTabDragProxy.dragTabId, targetWindowId)")));
+    REQUIRE(main.contains(QStringLiteral("root.popInEditorTabAtIndex(modelData.tabId, root.editorTabInsertIndexAtX(editorTabFlow, local.x))")));
+    REQUIRE(!main.contains(QStringLiteral("Drag.dragType: Drag.Automatic")));
+}
+
 TEST_CASE("QML: popped editor windows expose editor controls", "[qml][editor][tabs][window]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());

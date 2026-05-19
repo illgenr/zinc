@@ -48,10 +48,14 @@ ApplicationWindow {
     readonly property bool shouldShowEditorTabDropTarget: root.editorTabsVisible || root.poppedEditorTabs.length > 0
     readonly property int editorTabDragThresholdPx: 8
     property string draggingEditorTabId: ""
+    property string draggingEditorTabTitle: ""
+    property string draggingEditorTabIcon: "📄"
     property int draggingEditorTabOriginalIndex: -1
     property bool mainEditorTabDropHandled: false
     property int poppedEditorRevision: 0
     property var poppedEditorWindowGeometry: ({})
+    property var poppedEditorWindowGlobalBounds: ({})
+    property var poppedEditorWindowObjects: ({})
     property string activeSecondaryEditorWindowId: ""
     property bool editorTabLayoutRestored: false
     property bool developerConsoleVisible: false
@@ -131,6 +135,14 @@ ApplicationWindow {
         return index
     }
 
+    function currentCursorGlobalPoint(fallbackItem, fallbackX, fallbackY) {
+        if (editorPointerController && editorPointerController.cursorGlobalPosition) {
+            const pos = editorPointerController.cursorGlobalPosition()
+            if (pos) return ({ x: pos.x, y: pos.y })
+        }
+        return fallbackItem ? fallbackItem.mapToGlobal(fallbackX, fallbackY) : ({ x: 0, y: 0 })
+    }
+
     function previewMainEditorTabDrop(tabId, tabRow, localX) {
         return root.moveMainEditorTabToIndex(tabId, root.editorTabInsertIndexAtX(tabRow, localX))
     }
@@ -147,6 +159,21 @@ ApplicationWindow {
         root.poppedEditorWindowGeometry = next
     }
 
+    function rememberPoppedEditorWindowGlobalBounds(windowId, x, y, width, height) {
+        if (!windowId || windowId === "") return
+        const next = Object.assign({}, root.poppedEditorWindowGlobalBounds || {})
+        next[windowId] = { x: x, y: y, width: width, height: height }
+        root.poppedEditorWindowGlobalBounds = next
+    }
+
+    function rememberPoppedEditorWindowObject(windowId, windowObject) {
+        if (!windowId || windowId === "") return
+        const next = Object.assign({}, root.poppedEditorWindowObjects || {})
+        if (windowObject) next[windowId] = windowObject
+        else delete next[windowId]
+        root.poppedEditorWindowObjects = next
+    }
+
     function poppedEditorWindowGeometryFor(windowId) {
         const values = root.poppedEditorWindowGeometry || {}
         return values[windowId] || ({ width: 900, height: 640 })
@@ -154,6 +181,8 @@ ApplicationWindow {
 
     function resetMainEditorTabDrag() {
         root.draggingEditorTabId = ""
+        root.draggingEditorTabTitle = ""
+        root.draggingEditorTabIcon = "📄"
         root.draggingEditorTabOriginalIndex = -1
         root.mainEditorTabDropHandled = false
         if (typeof editorTabDragProxy === "undefined" || !editorTabDragProxy) return
@@ -165,6 +194,7 @@ ApplicationWindow {
     function beginMainEditorTabDrag(tabId, title) {
         if (root.draggingEditorTabId !== "") return false
         root.draggingEditorTabId = tabId
+        root.draggingEditorTabTitle = title
         root.draggingEditorTabOriginalIndex = root.indexOfEditorTab(root.editorTabs || [], tabId)
         root.mainEditorTabDropHandled = false
         root.debugUiLog("main tab picked up", title)
@@ -243,6 +273,10 @@ ApplicationWindow {
         dataStore: DataStore
         readWholeLogFile: GeneralPreferences.developerConsoleReadWholeLogFile
         logTailLineCount: GeneralPreferences.developerConsoleLogTailLineCount
+    }
+
+    EditorController {
+        id: editorPointerController
     }
     
     // Detect mobile (Android) vs desktop
@@ -1403,7 +1437,9 @@ ApplicationWindow {
                             if (!drop.hasText) return
                             if (drop.text === root.draggingEditorTabId) return
                             root.debugUiLog("main tab dropped from Qt drop", editorTabDragProxy.dragTitle || drop.text)
-                            root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, drop.x - editorTabFlow.x))
+                            if (root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, drop.x - editorTabFlow.x))) {
+                                drop.accept(Qt.MoveAction)
+                            }
                         }
 
                         Rectangle {
@@ -1458,6 +1494,7 @@ ApplicationWindow {
                                             editorTabDragProxy.dragTabId = modelData.tabId
                                             editorTabDragProxy.dragTitle = root.displayPageTitle(modelData.pageId, modelData.title)
                                             editorTabDragProxy.dragIcon = modelData.icon || "📄"
+                                            root.draggingEditorTabIcon = editorTabDragProxy.dragIcon
                                             editorTabDragWindow.x = global.x - editorTabDelegate.width / 2
                                             editorTabDragWindow.y = global.y - editorTabDelegate.height / 2
                                             editorTabDragWindow.width = editorTabDelegate.width
@@ -1472,31 +1509,48 @@ ApplicationWindow {
                                             }
                                             if (editorTabDelegate.draggingAfterThreshold) {
                                                 const proxyPos = tabMouse.mapToItem(editorTabDragProxy.parent, mouse.x, mouse.y)
-                                                const global = tabMouse.mapToGlobal(mouse.x, mouse.y)
+                                                const global = root.currentCursorGlobalPoint(tabMouse, mouse.x, mouse.y)
                                                 editorTabDragProxy.x = proxyPos.x - editorTabDragProxy.width / 2
                                                 editorTabDragProxy.y = proxyPos.y - editorTabDragProxy.height / 2
                                                 editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
                                                 editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
                                             }
                                         }
-                                        onReleased: {
+                                        onReleased: function(mouse) {
+                                            const appRoot = root
                                             if (editorTabDelegate.draggingAfterThreshold) {
-                                                const dropPos = tabMouse.mapToItem(editorTabDropArea, mouse.x, mouse.y)
-                                                const insideTabBar = dropPos.x >= 0 && dropPos.x <= editorTabDropArea.width
-                                                    && dropPos.y >= 0 && dropPos.y <= editorTabDropArea.height
-                                                const rowPos = tabMouse.mapToItem(editorTabFlow, mouse.x, mouse.y)
-                                                const insertIndex = root.editorTabInsertIndexAtX(editorTabFlow, rowPos.x)
-                                                root.finishMainEditorTabDrag(editorTabDragProxy.dragTabId,
-                                                    editorTabDragProxy.dragTitle,
-                                                    insideTabBar,
-                                                    insertIndex)
+                                                const global = appRoot.currentCursorGlobalPoint(tabMouse, mouse.x, mouse.y)
+                                                const insideTabBar = appRoot.globalPointInMainEditorTabBar(global.x, global.y)
+                                                const local = appRoot.globalPointToMainEditorTabFlow(global.x, global.y)
+                                                const insertIndex = appRoot.editorTabInsertIndexAtX(editorTabFlow, local.x)
+                                                appRoot.debugUiLog("main tab release", editorTabDragProxy.dragTitle,
+                                                    "global", global.x, global.y,
+                                                    "insideMainTabBar", insideTabBar,
+                                                    "insertIndex", insertIndex)
+                                                if (insideTabBar) {
+                                                    appRoot.finishMainEditorTabDrag(editorTabDragProxy.dragTabId,
+                                                        editorTabDragProxy.dragTitle,
+                                                        true,
+                                                        insertIndex)
+                                                } else {
+                                                    const targetWindowId = appRoot.poppedEditorWindowIdAtGlobalPoint(global.x, global.y)
+                                                    if (targetWindowId !== "") {
+                                                        appRoot.moveEditorTabToPoppedWindowById(editorTabDragProxy.dragTabId, targetWindowId)
+                                                        appRoot.resetMainEditorTabDrag()
+                                                    } else {
+                                                        appRoot.finishMainEditorTabDrag(editorTabDragProxy.dragTabId,
+                                                            editorTabDragProxy.dragTitle,
+                                                            false,
+                                                            insertIndex)
+                                                    }
+                                                }
                                                 editorTabDelegate.draggingAfterThreshold = false
                                                 return
                                             }
-                                            root.resetMainEditorTabDrag()
-                                            root.activateEditorTab(modelData.tabId)
+                                            appRoot.resetMainEditorTabDrag()
+                                            appRoot.activateEditorTab(modelData.tabId)
                                         }
-                                        onCanceled: {
+                                        onCanceled: function() {
                                             editorTabDelegate.draggingAfterThreshold = false
                                             root.debugUiLog("main tab drag canceled", editorTabDragProxy.dragTitle)
                                             root.resetMainEditorTabDrag()
@@ -1918,7 +1972,7 @@ ApplicationWindow {
 
     Window {
         id: editorTabDragWindow
-        flags: Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+        flags: Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowTransparentForInput
         visible: root.draggingEditorTabId !== ""
         color: "transparent"
 
@@ -1936,14 +1990,14 @@ ApplicationWindow {
                 spacing: ThemeManager.spacingSmall
 
                 Text {
-                    text: editorTabDragProxy.dragIcon
+                    text: root.draggingEditorTabIcon
                     color: ThemeManager.text
                     Layout.alignment: Qt.AlignVCenter
                 }
 
                 Text {
                     Layout.fillWidth: true
-                    text: editorTabDragProxy.dragTitle
+                    text: root.draggingEditorTabTitle
                     color: ThemeManager.text
                     elide: Text.ElideRight
                     font.pixelSize: ThemeManager.fontSizeSmall
@@ -1965,16 +2019,10 @@ ApplicationWindow {
                 root.poppedEditorRevision
                 return root.activePoppedEditorTab(windowModel)
             }
-            x: {
-                const geometry = root.poppedEditorWindowGeometryFor(windowModel ? windowModel.windowId : "")
-                return geometry.x === undefined ? 0 : geometry.x
-            }
-            y: {
-                const geometry = root.poppedEditorWindowGeometryFor(windowModel ? windowModel.windowId : "")
-                return geometry.y === undefined ? 0 : geometry.y
-            }
-            width: root.poppedEditorWindowGeometryFor(windowModel ? windowModel.windowId : "").width
-            height: root.poppedEditorWindowGeometryFor(windowModel ? windowModel.windowId : "").height
+            x: 0
+            y: 0
+            width: 900
+            height: 640
             minimumWidth: 420
             minimumHeight: 360
             visible: true
@@ -1982,7 +2030,10 @@ ApplicationWindow {
             title: activeTab ? root.displayPageTitle(activeTab.pageId, activeTab.title) + " - Zinc" : "Zinc"
 
             onClosing: function(close) {
-                if (windowModel) root.closePoppedEditorWindow(windowModel.windowId)
+                if (windowModel) {
+                    root.rememberPoppedEditorWindowObject(windowModel.windowId, null)
+                    root.closePoppedEditorWindow(windowModel.windowId)
+                }
             }
 
             function rememberGeometry() {
@@ -1990,11 +2041,38 @@ ApplicationWindow {
                 root.rememberPoppedEditorWindowGeometry(windowModel.windowId, x, y, width, height)
             }
 
-            Component.onCompleted: rememberGeometry()
-            onXChanged: rememberGeometry()
-            onYChanged: rememberGeometry()
-            onWidthChanged: rememberGeometry()
-            onHeightChanged: rememberGeometry()
+            function rememberGlobalBounds() {
+                if (!windowModel || !poppedEditorWindowDropArea) return
+                const topLeft = poppedEditorWindowDropArea.mapToGlobal(0, 0)
+                root.rememberPoppedEditorWindowGlobalBounds(windowModel.windowId,
+                    topLeft.x,
+                    topLeft.y,
+                    poppedEditorWindowDropArea.width,
+                    poppedEditorWindowDropArea.height)
+                root.debugUiLog("secondary window bounds", windowModel.windowId,
+                    "window", x, y, width, height,
+                    "global", topLeft.x, topLeft.y, poppedEditorWindowDropArea.width, poppedEditorWindowDropArea.height)
+            }
+
+            function rememberWindowState() {
+                rememberGeometry()
+                root.scheduleLater(rememberGlobalBounds)
+            }
+
+            Component.onCompleted: {
+                const geometry = root.poppedEditorWindowGeometryFor(windowModel ? windowModel.windowId : "")
+                if (geometry.x !== undefined) x = geometry.x
+                if (geometry.y !== undefined) y = geometry.y
+                width = geometry.width || 900
+                height = geometry.height || 640
+                if (windowModel) root.rememberPoppedEditorWindowObject(windowModel.windowId, poppedEditorWindow)
+                rememberWindowState()
+            }
+            Component.onDestruction: if (windowModel) root.rememberPoppedEditorWindowObject(windowModel.windowId, null)
+            onXChanged: rememberWindowState()
+            onYChanged: rememberWindowState()
+            onWidthChanged: rememberWindowState()
+            onHeightChanged: rememberWindowState()
 
             onActiveChanged: {
                 if (active && windowModel) {
@@ -2034,6 +2112,7 @@ ApplicationWindow {
                     const target = poppedEditorWindow.activeTab
                     if (!target) return
                     if (root.moveEditorTabToPoppedWindow(drop.text, target.tabId)) {
+                        drop.accept(Qt.MoveAction)
                         root.mainEditorTabDropHandled = true
                         root.debugUiLog("tab dropped into secondary window", root.tabLogTitle(target))
                         root.resetMainEditorTabDrag()
@@ -2098,31 +2177,47 @@ ApplicationWindow {
                                             onPressed: function(mouse) {
                                                 pressX = mouse.x
                                                 pressY = mouse.y
-                                                editorTabDragProxy.dragTabId = modelData.tabId
-                                                editorTabDragProxy.dragTitle = root.displayPageTitle(modelData.pageId, modelData.title)
-                                                editorTabDragProxy.dragIcon = modelData.icon || "📄"
+                                                root.draggingEditorTabTitle = root.displayPageTitle(modelData.pageId, modelData.title)
+                                                root.draggingEditorTabIcon = modelData.icon || "📄"
                                                 poppedTabButton.draggingAfterThreshold = false
                                             }
                                             onPositionChanged: function(mouse) {
                                                 if (poppedTabMouse.pressed && root.editorTabDragThresholdReached(poppedTabMouse, mouse)
                                                         && !poppedTabButton.draggingAfterThreshold) {
                                                     poppedTabButton.draggingAfterThreshold = true
-                                                    root.debugUiLog("secondary tab picked up", editorTabDragProxy.dragTitle)
+                                                    root.beginMainEditorTabDrag(modelData.tabId, root.draggingEditorTabTitle)
+                                                    const global = root.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
+                                                    editorTabDragWindow.width = poppedTabButton.width
+                                                    editorTabDragWindow.height = poppedTabButton.height
+                                                    editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
+                                                    editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
+                                                    root.debugUiLog("secondary tab picked up", root.draggingEditorTabTitle)
+                                                }
+                                                if (poppedTabButton.draggingAfterThreshold) {
+                                                    const global = root.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
+                                                    editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
+                                                    editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
                                                 }
                                             }
-                                            onReleased: {
+                                            onReleased: function(mouse) {
                                                 if (poppedTabButton.draggingAfterThreshold) {
+                                                    const global = root.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
+                                                    if (root.globalPointInMainEditorTabBar(global.x, global.y)) {
+                                                        const local = root.globalPointToMainEditorTabFlow(global.x, global.y)
+                                                        root.popInEditorTabAtIndex(modelData.tabId, root.editorTabInsertIndexAtX(editorTabFlow, local.x))
+                                                    } else {
+                                                        const targetWindowId = root.poppedEditorWindowIdAtGlobalPoint(global.x, global.y)
+                                                        if (targetWindowId !== "" && targetWindowId !== poppedEditorWindow.windowModel.windowId) {
+                                                            root.moveEditorTabToPoppedWindowById(modelData.tabId, targetWindowId)
+                                                        }
+                                                    }
                                                     poppedTabButton.draggingAfterThreshold = false
                                                     poppedTabButton.x = 0
                                                     poppedTabButton.y = 0
-                                                    editorTabDragProxy.dragTabId = ""
-                                                    editorTabDragProxy.dragTitle = ""
-                                                    editorTabDragProxy.dragIcon = "📄"
+                                                    root.resetMainEditorTabDrag()
                                                     return
                                                 }
-                                                editorTabDragProxy.dragTabId = ""
-                                                editorTabDragProxy.dragTitle = ""
-                                                editorTabDragProxy.dragIcon = "📄"
+                                                root.resetMainEditorTabDrag()
                                                 root.activatePoppedEditorTab(poppedEditorWindow.windowModel.windowId, modelData.tabId)
                                             }
                                         }
@@ -3332,10 +3427,15 @@ ApplicationWindow {
             }
             updated = true
             if (tabs.length > 0) {
-                win.activeTabId = activeTabId || tabs[0].tabId
-                win.tabs = tabs
-                root.poppedEditorRevision += 1
-                return
+                out.push({
+                    windowId: win.windowId,
+                    activeTabId: activeTabId || tabs[0].tabId,
+                    windowWidth: win.windowWidth || 900,
+                    windowHeight: win.windowHeight || 640,
+                    windowX: win.windowX,
+                    windowY: win.windowY,
+                    tabs: tabs
+                })
             }
         }
         if (!updated && tabs.length > 0) {
@@ -3348,6 +3448,7 @@ ApplicationWindow {
             })
         }
         root.poppedEditorTabs = out
+        root.poppedEditorRevision += 1
     }
 
     function activeEditorTabIndex() {
@@ -3692,6 +3793,64 @@ ApplicationWindow {
         return out
     }
 
+    function globalPointInItem(item, globalX, globalY) {
+        if (!item || !item.visible) return false
+        const topLeft = item.mapToGlobal(0, 0)
+        return globalX >= topLeft.x && globalX <= topLeft.x + item.width
+            && globalY >= topLeft.y && globalY <= topLeft.y + item.height
+    }
+
+    function globalPointInMainEditorTabBar(globalX, globalY) {
+        if (typeof editorTabDropArea === "undefined") return false
+        return root.globalPointInItem(editorTabDropArea, globalX, globalY)
+    }
+
+    function globalPointToMainEditorTabFlow(globalX, globalY) {
+        if (typeof editorTabFlow === "undefined") return ({ x: 0, y: 0 })
+        const topLeft = editorTabFlow.mapToGlobal(0, 0)
+        return ({ x: globalX - topLeft.x, y: globalY - topLeft.y })
+    }
+
+    function poppedEditorWindowIdAtGlobalPoint(globalX, globalY) {
+        const windows = root.poppedEditorTabs || []
+        const bounds = root.poppedEditorWindowGlobalBounds || {}
+        const windowObjects = root.poppedEditorWindowObjects || {}
+        root.debugUiLog("tab global release", globalX, globalY, "secondary windows", windows.length)
+        for (let i = windows.length - 1; i >= 0; i--) {
+            const win = root.normalizedPoppedEditorWindow(windows[i])
+            if (!win || !win.windowId) continue
+            const windowObject = windowObjects[win.windowId]
+            const cursorOverWindow = editorPointerController && editorPointerController.cursorIsOverWindow
+                ? editorPointerController.cursorIsOverWindow(windowObject)
+                : false
+            const cursorInsideWindow = editorPointerController && editorPointerController.cursorIsInsideWindow
+                ? editorPointerController.cursorIsInsideWindow(windowObject)
+                : false
+            root.debugUiLog("tab top-level hit-test secondary window", win.windowId,
+                "registered", !!windowObject,
+                "cursorOver", cursorOverWindow,
+                "cursorInside", cursorInsideWindow)
+            if (cursorOverWindow || cursorInsideWindow) return win.windowId
+
+            const geometry = bounds[win.windowId] || root.poppedEditorWindowGeometryFor(win.windowId)
+            if (geometry.x === undefined || geometry.y === undefined) {
+                root.debugUiLog("tab hit-test skipped secondary window", win.windowId, "missing bounds")
+                continue
+            }
+            const width = geometry.width || 900
+            const height = geometry.height || 640
+            const contains = globalX >= geometry.x && globalX <= geometry.x + width
+                && globalY >= geometry.y && globalY <= geometry.y + height
+            root.debugUiLog("tab hit-test secondary window", win.windowId,
+                "bounds", geometry.x, geometry.y, width, height,
+                "contains", contains)
+            if (contains) {
+                return win.windowId
+            }
+        }
+        return ""
+    }
+
     function moveMainEditorTabBefore(tabId, beforeTabId) {
         if (!tabId || tabId === "" || !beforeTabId || beforeTabId === "" || tabId === beforeTabId) return false
 
@@ -3757,6 +3916,33 @@ ApplicationWindow {
         root.poppedEditorTabs = (root.poppedEditorTabs || []).concat([newWindow])
         root.activeSecondaryEditorWindowId = newWindow.windowId
         root.debugUiLog("move tab to new secondary window", root.tabLogTitle(draggedTab))
+        return true
+    }
+
+    function moveEditorTabToPoppedWindowById(tabId, targetWindowId) {
+        if (!tabId || tabId === "" || !targetWindowId || targetWindowId === "") return false
+
+        const target = root.poppedEditorWindowById(targetWindowId)
+        if (!target) return false
+
+        const mainResult = root.removeEditorTabFromList(root.editorTabs || [], tabId)
+        let draggedTab = mainResult.tab
+        if (mainResult.tab) {
+            root.editorTabs = mainResult.remaining
+            if (root.activeEditorTabId === tabId) {
+                const next = root.editorTabs.length > 0 ? root.editorTabs[0] : null
+                if (next) root.activateEditorTab(next.tabId)
+                else root.activeEditorTabId = ""
+            }
+        } else {
+            const removed = root.removePoppedEditorTab(tabId)
+            draggedTab = removed.tab
+        }
+        if (!draggedTab) return false
+
+        root.updatePoppedEditorWindow(targetWindowId, (target.tabs || []).concat([draggedTab]), draggedTab.tabId)
+        root.activeSecondaryEditorWindowId = targetWindowId
+        root.debugUiLog("move tab to secondary window", root.tabLogTitle(draggedTab))
         return true
     }
 
