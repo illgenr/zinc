@@ -2,6 +2,8 @@
 
 #include <QCursor>
 #include <QGuiApplication>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QRectF>
 #include <QWindow>
 
@@ -203,6 +205,22 @@ bool EditorController::cursorIsInsideWindow(QObject* windowObject) const {
     const QRectF scaledBounds(QPointF(geometry.x() * dpr, geometry.y() * dpr),
                               QSizeF(geometry.width() * dpr, geometry.height() * dpr));
     return scaledBounds.contains(QPointF(cursor));
+}
+
+QPointF EditorController::cursorPositionInItem(QObject* itemObject) const {
+    auto* item = qobject_cast<QQuickItem*>(itemObject);
+    if (!item || !item->window()) return {};
+
+    const auto windowPoint = item->window()->mapFromGlobal(QCursor::pos());
+    return item->mapFromScene(QPointF(windowPoint));
+}
+
+bool EditorController::cursorIsInsideItem(QObject* itemObject) const {
+    auto* item = qobject_cast<QQuickItem*>(itemObject);
+    if (!item || !item->isVisible()) return false;
+
+    const auto local = cursorPositionInItem(item);
+    return QRectF(0, 0, item->width(), item->height()).contains(local);
 }
 
 void EditorController::updateSlashMenuItems() {
