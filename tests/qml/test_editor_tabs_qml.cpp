@@ -40,6 +40,7 @@ TEST_CASE("QML: editor exposes open-tab shortcut and menu actions", "[qml][edito
     REQUIRE(main.contains(QStringLiteral("onActivated: root.openCurrentPageInActiveWindow()")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorOpenTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorOpenTabMenuItem\"")));
+    REQUIRE(main.contains(QStringLiteral("text: \"New tab\"")));
     REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: \"Open current page in new tab\" }")));
 }
 
@@ -70,7 +71,7 @@ TEST_CASE("QML: editor tabs can pop out and return", "[qml][editor][tabs][window
     REQUIRE(main.contains(QStringLiteral("function openPoppedPageInNewTab(pageId, windowId)")));
     REQUIRE(main.contains(QStringLiteral("function openCurrentPageInActiveWindow()")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorPopOutTabMenuItem\"")));
-    REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorPopOutTabMenuItem\"")));
+    REQUIRE(!main.contains(QStringLiteral("objectName: \"mobileEditorPopOutTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorWindowRepeater\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"poppedEditorWindowDropArea\"")));
     REQUIRE(main.contains(QStringLiteral("DropArea")));
@@ -87,6 +88,39 @@ TEST_CASE("QML: editor tabs can pop out and return", "[qml][editor][tabs][window
     REQUIRE(!main.contains(QStringLiteral("drag.target: editorTabDelegate")));
     REQUIRE(!main.contains(QStringLiteral("pressAndHoldInterval: 250")));
     REQUIRE(!main.contains(QStringLiteral("onPressAndHold:")));
+}
+
+TEST_CASE("QML: mobile editor tab switching reloads active editor content", "[qml][editor][tabs][mobile]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("function loadPageInMobileEditor(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("function loadCurrentPageInMobileEditor(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("property var mobileEditorPageItem: null")));
+    REQUIRE(main.contains(QStringLiteral("root.mobileEditorPageItem = mobileEditorPage")));
+    REQUIRE(main.contains(QStringLiteral("function onCurrentPageChanged()")));
+    REQUIRE(main.contains(QStringLiteral("mobileEditorPage.loadPageInMobileEditor(root.currentPage.id)")));
+    REQUIRE(main.contains(QStringLiteral("root.mobileEditorPageItem.loadPageInMobileEditor(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("mobileStack.currentItem.loadPageInMobileEditor(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("root.loadCurrentPageInMobileEditor(tab.pageId)")));
+    REQUIRE(main.contains(QStringLiteral("root.loadCurrentPageInMobileEditor(id)")));
+}
+
+TEST_CASE("QML: mobile editor tabs allow closing and persist layout on app background", "[qml][editor][tabs][mobile]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("id: mobileTabRow")));
+    REQUIRE(main.contains(QStringLiteral("z: 2")));
+    REQUIRE(main.contains(QStringLiteral("onClicked: root.closeEditorTab(modelData.tabId)")));
+    REQUIRE(main.contains(QStringLiteral("function persistShutdownUiState(reason)")));
+    REQUIRE(main.contains(QStringLiteral("target: Qt.application")));
+    REQUIRE(main.contains(QStringLiteral("function onStateChanged()")));
+    REQUIRE(main.contains(QStringLiteral("Qt.ApplicationSuspended")));
+    REQUIRE(main.contains(QStringLiteral("Qt.ApplicationHidden")));
+    REQUIRE(main.contains(QStringLiteral("Qt.ApplicationInactive")));
+    REQUIRE(main.contains(QStringLiteral("root.persistShutdownUiState(\"mobile-close-pop-editor\")")));
+    REQUIRE(main.contains(QStringLiteral("root.persistShutdownUiState(\"closing\")")));
 }
 
 TEST_CASE("QML: editor tab drop targets stay available for secondary windows", "[qml][editor][tabs][window]") {

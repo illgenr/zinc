@@ -58,6 +58,7 @@ ApplicationWindow {
     property var poppedEditorWindowObjects: ({})
     property string activeSecondaryEditorWindowId: ""
     property bool editorTabLayoutRestored: false
+    property var mobileEditorPageItem: null
     property bool developerConsoleVisible: false
     property bool developerConsolePoppedOut: false
     property var viewBackHistory: []
@@ -799,7 +800,29 @@ ApplicationWindow {
         id: mobileEditorComponent
         
         Page {
+            id: mobileEditorPage
             background: Rectangle { color: ThemeManager.background }
+
+            function loadPageInMobileEditor(pageId) {
+                if (!pageId || pageId === "") return false
+                if (mobileBlockEditor && mobileBlockEditor.loadPage) {
+                    mobileBlockEditor.loadPage(pageId)
+                    return true
+                }
+                return false
+            }
+
+            Component.onCompleted: root.mobileEditorPageItem = mobileEditorPage
+            Component.onDestruction: if (root.mobileEditorPageItem === mobileEditorPage) root.mobileEditorPageItem = null
+
+            Connections {
+                target: root
+                function onCurrentPageChanged() {
+                    if (root.currentPage && root.currentPage.id) {
+                        mobileEditorPage.loadPageInMobileEditor(root.currentPage.id)
+                    }
+                }
+            }
             
             header: ToolBar {
                 background: Rectangle { 
@@ -870,16 +893,9 @@ ApplicationWindow {
 
                             MenuItem {
                                 objectName: "mobileEditorOpenTabMenuItem"
-                                text: "Open in new tab"
+                                text: "New tab"
                                 enabled: root.currentPage !== null
                                 onTriggered: root.openCurrentPageInNewTab()
-                            }
-
-                            MenuItem {
-                                objectName: "mobileEditorPopOutTabMenuItem"
-                                text: "Pop tab out"
-                                enabled: root.currentPage !== null
-                                onTriggered: root.popOutActiveEditorTab()
                             }
                         }
                     }
@@ -921,11 +937,12 @@ ApplicationWindow {
                                 border.width: 1
                                 border.color: modelData.tabId === root.activeEditorTabId ? ThemeManager.accent : ThemeManager.border
 
-                                RowLayout {
-                                    id: mobileTabRow
-                                    anchors.fill: parent
-                                    anchors.leftMargin: ThemeManager.spacingSmall
-                                    anchors.rightMargin: ThemeManager.spacingSmall
+	                                RowLayout {
+	                                    id: mobileTabRow
+                                        z: 2
+	                                    anchors.fill: parent
+	                                    anchors.leftMargin: ThemeManager.spacingSmall
+	                                    anchors.rightMargin: ThemeManager.spacingSmall
                                     spacing: ThemeManager.spacingSmall
 
                                     Text {
@@ -959,10 +976,11 @@ ApplicationWindow {
                                     }
                                 }
 
-                                MouseArea {
-                                    anchors.fill: parent
-                                    acceptedButtons: Qt.LeftButton
-                                    onClicked: root.activateEditorTab(modelData.tabId)
+	                                MouseArea {
+                                        z: 1
+	                                    anchors.fill: parent
+	                                    acceptedButtons: Qt.LeftButton
+	                                    onClicked: root.activateEditorTab(modelData.tabId)
                                 }
                             }
                         }
@@ -3316,6 +3334,17 @@ ApplicationWindow {
         }
     }
 
+    function loadCurrentPageInMobileEditor(pageId) {
+        if (!pageId || pageId === "") return false
+        if (root.mobileEditorPageItem && root.mobileEditorPageItem.loadPageInMobileEditor) {
+            return root.mobileEditorPageItem.loadPageInMobileEditor(pageId)
+        }
+        if (mobileStack && mobileStack.currentItem && mobileStack.currentItem.loadPageInMobileEditor) {
+            return mobileStack.currentItem.loadPageInMobileEditor(pageId)
+        }
+        return false
+    }
+
     function previewPageTitleInTrees(pageId, newTitle) {
         if (!pageId || pageId === "") return
         if (pageTree && pageTree.updatePageTitlePreview) {
@@ -3481,7 +3510,7 @@ ApplicationWindow {
         if (pageTree) pageTree.selectedPageId = tab.pageId
         if (typeof mobilePageTree !== "undefined" && mobilePageTree) mobilePageTree.selectedPageId = tab.pageId
         if (isMobile) {
-            if (mobileBlockEditor && mobileBlockEditor.loadPage) mobileBlockEditor.loadPage(tab.pageId)
+            root.loadCurrentPageInMobileEditor(tab.pageId)
         } else {
             root.loadCurrentPageInActiveEditor(tab.pageId)
         }
@@ -4044,6 +4073,15 @@ ApplicationWindow {
         editorTabLayoutSettings.sync()
     }
 
+    function persistShutdownUiState(reason) {
+        if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: flush settings reason=", reason)
+        root.persistPageTreeSidebarWidth()
+        root.persistWindowGeometry()
+        root.persistEditorTabLayout()
+        uiLayoutSettings.sync()
+        windowPositionSettings.sync()
+    }
+
     function serializablePoppedEditorWindows(source) {
         const out = []
         const windows = source || []
@@ -4196,9 +4234,7 @@ ApplicationWindow {
             if (shouldOpenMobileEditor && mobileStack.depth === 1) {
                 mobileStack.push(mobileEditorComponent)
             }
-            if (mobileBlockEditor && mobileBlockEditor.loadPage) {
-                mobileBlockEditor.loadPage(id)
-            }
+            root.loadCurrentPageInMobileEditor(id)
         } else {
             root.loadCurrentPageInActiveEditor(id)
         }
@@ -4821,19 +4857,27 @@ ApplicationWindow {
             }
         }
     }
+
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (!root.isMobile) return
+            if (Qt.application.state === Qt.ApplicationSuspended
+                    || Qt.application.state === Qt.ApplicationHidden
+                    || Qt.application.state === Qt.ApplicationInactive) {
+                root.persistShutdownUiState("application-state-" + Qt.application.state)
+            }
+        }
+    }
     
     // Handle Android back button
     onClosing: function(close) {
         if (isMobile && mobileStack.depth > 1) {
+            root.persistShutdownUiState("mobile-close-pop-editor")
             close.accepted = false
             mobileStack.pop()
             return
         }
-        if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: closing -> flush settings")
-        root.persistPageTreeSidebarWidth()
-        root.persistWindowGeometry()
-        root.persistEditorTabLayout()
-        uiLayoutSettings.sync()
-        windowPositionSettings.sync()
+        root.persistShutdownUiState("closing")
     }
 }
