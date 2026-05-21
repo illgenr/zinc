@@ -882,6 +882,7 @@ if(ZINC_BUILD_TESTS)
 				        tests/qml/test_sidebar_toggle_button_qml.cpp
 				        tests/qml/test_desktop_sidebar_actions_qml.cpp
 				        tests/qml/test_mobile_sidebar_actions_qml.cpp
+                    tests/qml/test_mobile_navigation_controls_qml.cpp
 	                    tests/qml/test_editor_gutter_settings_qml.cpp
                     tests/qml/test_window_position_settings_qml.cpp
                     tests/qml/test_logging_settings.cpp

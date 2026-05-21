@@ -697,6 +697,28 @@ ApplicationWindow {
                         onManualSyncRequested: root.requestManualSync()
                         onSettingsRequested: settingsDialog.open()
                     }
+
+                    ToolButton {
+                        id: mobileCurrentEditorButton
+                        objectName: "mobileCurrentEditorButton"
+                        enabled: root.currentPage !== null
+                        Layout.alignment: Qt.AlignVCenter
+
+                        contentItem: Text {
+                            text: "→"
+                            color: mobileCurrentEditorButton.enabled ? ThemeManager.text : ThemeManager.textMuted
+                            font.pixelSize: 24
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive : "transparent"
+                        }
+
+                        onClicked: root.openCurrentMobileEditorPage()
+                    }
                 }
             }
             
@@ -757,6 +779,26 @@ ApplicationWindow {
                     target: mobilePageTree
                     function onPagesChanged() {
                         root.applyStartupPageMobile()
+                    }
+                }
+            }
+
+            DragHandler {
+                id: mobileNotesListEditorSwipeHandler
+                objectName: "mobileNotesListEditorSwipeHandler"
+                target: null
+                enabled: root.currentPage !== null
+                acceptedDevices: PointerDevice.TouchScreen | PointerDevice.TouchPad
+                xAxis.enabled: true
+                yAxis.enabled: false
+                readonly property real minimumSwipeDistance: 80
+
+                onActiveChanged: {
+                    if (active) return
+                    const dx = centroid.position.x - centroid.pressPosition.x
+                    const dy = centroid.position.y - centroid.pressPosition.y
+                    if (dx <= -minimumSwipeDistance && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                        root.openCurrentMobileEditorPage()
                     }
                 }
             }
@@ -861,6 +903,26 @@ ApplicationWindow {
                         font.pixelSize: ThemeManager.fontSizeLarge
                         font.weight: Font.Medium
                         elide: Text.ElideRight
+                    }
+
+                    ToolButton {
+                        id: mobileEditorSettingsButton
+                        objectName: "mobileEditorSettingsButton"
+
+                        contentItem: Text {
+                            text: "⚙"
+                            color: ThemeManager.text
+                            font.pixelSize: 20
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive : "transparent"
+                        }
+
+                        onClicked: settingsDialog.open()
                     }
                     
                     ToolButton {
@@ -4271,6 +4333,16 @@ ApplicationWindow {
         if (!root.navigateToPage(targetId, { recordHistory: false })) {
             root.pruneViewHistoryStacks()
         }
+    }
+
+    function openCurrentMobileEditorPage() {
+        const id = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
+        if (!id || id === "") return false
+        return root.navigateToPage(id, {
+            recordHistory: false,
+            syncSelection: true,
+            openMobileEditor: true
+        })
     }
 
     function resolveHistoryReplacementAfterRemoval(removedPageId) {
