@@ -650,9 +650,10 @@ ApplicationWindow {
             background: Rectangle { color: ThemeManager.background }
             
             header: ToolBar {
+                
                 background: Rectangle { 
-                    color: ThemeManager.surface 
-                    height: 48
+                    color: ThemeManager.surface                     
+                    anchors.fill: parent
                     Rectangle {
                         anchors.bottom: parent.bottom
                         width: parent.width
@@ -662,13 +663,13 @@ ApplicationWindow {
                 }
                 
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: ThemeManager.spacingSmall
+                    anchors.fill: parent                    
                     
                     Rectangle {
                         width: 32
                         height: 32
                         Layout.alignment: Qt.AlignVCenter
+                        Layout.leftMargin: ThemeManager.spacingSmall
                         radius: ThemeManager.radiusSmall
                         color: ThemeManager.accent
                         
