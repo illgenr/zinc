@@ -880,7 +880,7 @@ ApplicationWindow {
                 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.margins: ThemeManager.spacingSmall
+                    //anchors.margins: ThemeManager.spacingSmall
                     
                     ToolButton {
                         contentItem: Text {
