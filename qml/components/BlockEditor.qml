@@ -845,6 +845,21 @@ FocusScope {
         return deleteCrossBlockSelection()
     }
 
+    function moveCurrentBlockByShortcut(direction) {
+        const from = currentBlockIndex
+        const to = from + direction
+        if (from < 0 || to < 0 || from >= blockModel.count || to >= blockModel.count) return false
+
+        blockModel.move(from, to, 1)
+        currentBlockIndex = to
+        scheduleAutosave()
+        focusTimer.targetIndex = to
+        focusTimer.targetCursorPos = -1
+        focusTimer.attemptsRemaining = 10
+        focusTimer.start()
+        return true
+    }
+
     function openCrossBlockContextMenuAt(editorX, editorY) {
         if (!hasCrossBlockSelection) return
         multiBlockContextMenu.popup(editorX, editorY)
@@ -1884,6 +1899,22 @@ FocusScope {
             root.armCursorMotionIndicator()
         }
 
+        if (ctrl && event.key === Qt.Key_X && hasCrossBlockSelection) {
+            event.accepted = true
+            cutCrossBlockSelectionToClipboard()
+            return true
+        }
+
+        if ((mod & Qt.AltModifier) &&
+            !(mod & (Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier)) &&
+            (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            const direction = event.key === Qt.Key_Up ? -1 : 1
+            if (moveCurrentBlockByShortcut(direction)) {
+                event.accepted = true
+                return true
+            }
+        }
+
         if (event.key === Qt.Key_Menu ||
             (event.key === Qt.Key_F10 && (mod & Qt.ShiftModifier))) {
             event.accepted = openTextContextMenuForFocusedBlock()
@@ -2854,6 +2885,13 @@ FocusScope {
         sequences: [StandardKey.Copy]
         context: Qt.ApplicationShortcut
         onActivated: root.copyCrossBlockSelectionToClipboard()
+    }
+
+    Shortcut {
+        enabled: root.hasCrossBlockSelection
+        sequences: [StandardKey.Cut]
+        context: Qt.ApplicationShortcut
+        onActivated: root.cutCrossBlockSelectionToClipboard()
     }
 
     Timer {

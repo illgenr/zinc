@@ -56,3 +56,11 @@ TEST_CASE("QML: Keyboard shortcuts settings lists history navigation shortcuts",
     REQUIRE(pageContents.contains(QStringLiteral("case \"navigateBackShortcut\": ShortcutPreferences.navigateBackShortcut = sequence; break")));
     REQUIRE(pageContents.contains(QStringLiteral("case \"navigateForwardShortcut\": ShortcutPreferences.navigateForwardShortcut = sequence; break")));
 }
+
+TEST_CASE("QML: Keyboard shortcut help defaults to unshifted slash", "[qml][settings][shortcuts]") {
+    const auto prefsContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/ShortcutPreferences.qml"));
+    REQUIRE(!prefsContents.isEmpty());
+
+    REQUIRE(prefsContents.contains(QStringLiteral("property string showShortcutHelpShortcut: \"Ctrl+/\"")));
+    REQUIRE_FALSE(prefsContents.contains(QStringLiteral("property string showShortcutHelpShortcut: \"Ctrl+Shift+?\"")));
+}

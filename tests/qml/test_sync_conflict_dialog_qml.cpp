@@ -20,6 +20,8 @@ TEST_CASE("QML: SyncConflictDialog footer buttons use themed colors", "[qml][syn
     REQUIRE(!qml.isEmpty());
 
     REQUIRE(qml.contains(QStringLiteral("text: \"Try merge\"")));
+    REQUIRE(qml.contains(QStringLiteral("visible: mergePreview && mergePreview.kind === \"clean\"")));
+    REQUIRE_FALSE(qml.contains(QStringLiteral("if (!enabled) return")));
     REQUIRE(qml.contains(QStringLiteral("text: \"Keep \" + localDeviceName")));
     REQUIRE(qml.contains(QStringLiteral("text: \"Keep \" + remoteDeviceName")));
     REQUIRE(qml.contains(QStringLiteral("color: ThemeManager.text")));

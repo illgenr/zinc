@@ -48,6 +48,13 @@ QQuickWindow* requireWindow(QObject* root) {
     return window;
 }
 
+QString blockContent(QObject* blockModel, int index) {
+    QString content;
+    const bool invoked = QMetaObject::invokeMethod(blockModel, "blockContent", Q_RETURN_ARG(QString, content), Q_ARG(int, index));
+    REQUIRE(invoked);
+    return content;
+}
+
 std::unique_ptr<QObject> createHost(QQmlEngine& engine) {
     QQmlComponent component(&engine);
     component.setData(
@@ -552,6 +559,88 @@ TEST_CASE("QML: BlockEditor Delete key removes multi-selected blocks", "[qml][bl
     QTest::qWait(80);
 
     REQUIRE(blockModel->property("count").toInt() == 1);
+}
+
+TEST_CASE("QML: BlockEditor Ctrl+X cuts multi-selected blocks", "[qml][blockeditor][contextmenu][shortcuts]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createHost(engine);
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    REQUIRE(blockModel->property("count").toInt() == 3);
+
+    const bool focused = QMetaObject::invokeMethod(
+        editor,
+        "focusBlockAt",
+        Q_ARG(QVariant, 1),
+        Q_ARG(QVariant, 0));
+    REQUIRE(focused);
+    QTest::qWait(50);
+
+    editor->setProperty("selectionAnchorBlockIndex", 0);
+    editor->setProperty("selectionFocusBlockIndex", 1);
+    editor->setProperty("selectionAnchorPos", 0);
+    editor->setProperty("selectionFocusPos", 100000);
+    const bool applyInvoked = QMetaObject::invokeMethod(editor, "applyCrossBlockSelection");
+    REQUIRE(applyInvoked);
+
+    QGuiApplication::clipboard()->clear();
+    QTest::keyClick(window, Qt::Key_X, Qt::ControlModifier);
+    QTest::qWait(80);
+
+    REQUIRE(blockModel->property("count").toInt() == 1);
+    REQUIRE(blockContent(blockModel, 0) == QStringLiteral("three"));
+    REQUIRE(QGuiApplication::clipboard()->text().contains(QStringLiteral("one")));
+    REQUIRE(QGuiApplication::clipboard()->text().contains(QStringLiteral("two")));
+}
+
+TEST_CASE("QML: BlockEditor Alt+Up and Alt+Down swap focused block", "[qml][blockeditor][shortcuts]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createHost(engine);
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    const bool focused = QMetaObject::invokeMethod(
+        editor,
+        "focusBlockAt",
+        Q_ARG(QVariant, 1),
+        Q_ARG(QVariant, 0));
+    REQUIRE(focused);
+    QTest::qWait(50);
+
+    QTest::keyClick(window, Qt::Key_Down, Qt::AltModifier);
+    QTest::qWait(80);
+
+    REQUIRE(blockContent(blockModel, 0) == QStringLiteral("one"));
+    REQUIRE(blockContent(blockModel, 1) == QStringLiteral("three"));
+    REQUIRE(blockContent(blockModel, 2) == QStringLiteral("two"));
+
+    QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
+    QTest::qWait(80);
+
+    REQUIRE(blockContent(blockModel, 0) == QStringLiteral("one"));
+    REQUIRE(blockContent(blockModel, 1) == QStringLiteral("two"));
+    REQUIRE(blockContent(blockModel, 2) == QStringLiteral("three"));
 }
 
 TEST_CASE("QML: BlockEditor Backspace key removes multi-selected blocks", "[qml][blockeditor][contextmenu]") {

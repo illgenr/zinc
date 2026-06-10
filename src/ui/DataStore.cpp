@@ -2318,6 +2318,12 @@ void DataStore::resolvePageConflict(const QString& pageId, const QString& resolu
         resolvedMd = remoteMd;
     } else if (resolution == QStringLiteral("merge")) {
         const auto preview = previewMergeForPageConflict(pageId);
+        if (preview.value(QStringLiteral("kind")).toString() != QStringLiteral("clean")) {
+            qWarning() << "DataStore: refusing non-clean conflict merge"
+                       << "pageId=" << pageId
+                       << "kind=" << preview.value(QStringLiteral("kind")).toString();
+            return;
+        }
         resolvedTitle = merge_conflict_title(baseTitle, localTitle, remoteTitle);
         resolvedMd = preview.value(QStringLiteral("mergedMarkdown")).toString();
     } else {
@@ -3808,6 +3814,17 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             }
 
             if (!hasRemoteContent) return false;
+
+            if (localTime == remoteTime) {
+                if (sync_conflict_debug_enabled()) {
+                    qInfo() << "DataStore: conflict skipped (equal update timestamp)"
+                            << "pageId=" << pageId
+                            << "baseUpdatedAt=" << baseUpdated
+                            << "localUpdatedAt=" << localUpdated
+                            << "remoteUpdatedAt=" << remoteUpdated;
+                }
+                return false;
+            }
 
             const bool sameTitle = normalize_title(localTitle) == remoteTitle;
             const bool sameIcon = normalize_page_icon(localIcon) == remoteIcon;

@@ -360,6 +360,7 @@ Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 text: "Try merge"
+                visible: mergePreview && mergePreview.kind === "clean"
                 background: Rectangle {
                     radius: ThemeManager.radiusSmall
                     color: parent.pressed ? ThemeManager.surfaceActive

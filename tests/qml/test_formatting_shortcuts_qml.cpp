@@ -56,3 +56,23 @@ TEST_CASE("QML: ShortcutsDialog lists history navigation shortcuts", "[qml][shor
     REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.navigateBackShortcut, desc: \"Navigate back\" }")));
     REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.navigateForwardShortcut, desc: \"Navigate forward\" }")));
 }
+
+TEST_CASE("QML: Main accepts shifted slash shortcut for keyboard shortcut help", "[qml][shortcuts]") {
+    const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!contents.isEmpty());
+
+    REQUIRE(contents.contains(
+        QStringLiteral("sequences: [ShortcutPreferences.showShortcutHelpShortcut, \"Ctrl+?\", \"Ctrl+Shift+/\"]")));
+    REQUIRE(contents.contains(QStringLiteral("onActivated: shortcutsDialog.open()")));
+}
+
+TEST_CASE("QML: ShortcutsDialog focuses list for keyboard navigation", "[qml][shortcuts]") {
+    const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml"));
+    REQUIRE(!contents.isEmpty());
+
+    REQUIRE(contents.contains(QStringLiteral("onOpened: Qt.callLater(() => shortcutList.forceActiveFocus())")));
+    REQUIRE(contents.contains(QStringLiteral("objectName: \"shortcutList\"")));
+    REQUIRE(contents.contains(QStringLiteral("activeFocusOnTab: true")));
+    REQUIRE(contents.contains(QStringLiteral("event.key === Qt.Key_PageDown")));
+    REQUIRE(contents.contains(QStringLiteral("root.standardButton(Dialog.Close)")));
+}

@@ -15,6 +15,8 @@ Dialog {
     width: isMobile ? parent.width * 0.95 : Math.min(560, parent.width * 0.9)
     height: isMobile ? parent.height * 0.9 : Math.min(520, parent.height * 0.85)
 
+    onOpened: Qt.callLater(() => shortcutList.forceActiveFocus())
+
     readonly property var shortcuts: [
         { key: ShortcutPreferences.newPageShortcut, desc: "New page" },
         { key: ShortcutPreferences.findShortcut, desc: "Find" },
@@ -44,7 +46,40 @@ Dialog {
     }
 
     contentItem: ScrollView {
+        id: shortcutList
+        objectName: "shortcutList"
+
         clip: true
+        focus: true
+        activeFocusOnTab: true
+
+        function scrollBy(delta) {
+            ScrollBar.vertical.position = Math.max(0, Math.min(1 - ScrollBar.vertical.size, ScrollBar.vertical.position + delta))
+        }
+
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)) {
+                const closeButton = root.standardButton(Dialog.Close)
+                if (closeButton) {
+                    event.accepted = true
+                    closeButton.forceActiveFocus()
+                }
+                return
+            }
+            if (event.key === Qt.Key_Down) {
+                event.accepted = true
+                scrollBy(0.06)
+            } else if (event.key === Qt.Key_Up) {
+                event.accepted = true
+                scrollBy(-0.06)
+            } else if (event.key === Qt.Key_PageDown) {
+                event.accepted = true
+                scrollBy(ScrollBar.vertical.size)
+            } else if (event.key === Qt.Key_PageUp) {
+                event.accepted = true
+                scrollBy(-ScrollBar.vertical.size)
+            }
+        }
 
         Item {
             width: root.width

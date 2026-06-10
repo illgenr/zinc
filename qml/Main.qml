@@ -553,7 +553,7 @@ ApplicationWindow {
     Shortcut {
         enabled: !isMobile
         context: Qt.ApplicationShortcut
-        sequence: ShortcutPreferences.showShortcutHelpShortcut
+        sequences: [ShortcutPreferences.showShortcutHelpShortcut, "Ctrl+?", "Ctrl+Shift+/"]
         onActivated: shortcutsDialog.open()
     }
 

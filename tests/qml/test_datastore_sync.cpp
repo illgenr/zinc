@@ -341,6 +341,39 @@ TEST_CASE("DataStore: applyPageUpdates allows equal updatedAt to overwrite conte
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p5")) == QStringLiteral("World"));
 }
 
+TEST_CASE("DataStore: equal updatedAt divergence follows overwrite policy without conflict", "[qml][datastore]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto baseTs = QStringLiteral("2026-01-11 00:00:00.000");
+    const auto sharedTs = QStringLiteral("2026-01-11 00:00:01.000");
+
+    QVariantList base;
+    base.append(makePage(QStringLiteral("p_equal_conflict"),
+                         QStringLiteral("Page"),
+                         baseTs,
+                         QStringLiteral("Base")));
+    store.applyPageUpdates(base);
+
+    QVariantList local;
+    local.append(makePage(QStringLiteral("p_equal_conflict"),
+                          QStringLiteral("Page"),
+                          sharedTs,
+                          QStringLiteral("Local edit")));
+    store.applyPageUpdates(local);
+
+    QVariantList remote;
+    remote.append(makePage(QStringLiteral("p_equal_conflict"),
+                           QStringLiteral("Page"),
+                           sharedTs,
+                           QStringLiteral("Remote edit")));
+    store.applyPageUpdates(remote);
+
+    REQUIRE_FALSE(store.hasPageConflict(QStringLiteral("p_equal_conflict")));
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_equal_conflict")) == QStringLiteral("Remote edit"));
+}
+
 TEST_CASE("DataStore: applyPageUpdates applies sequential content patches in one batch", "[qml][datastore]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
@@ -666,6 +699,47 @@ TEST_CASE("DataStore: resolvePageConflict merge applies merged markdown", "[qml]
     REQUIRE(merged.contains(QStringLiteral("theirs")));
     REQUIRE(merged.contains(QStringLiteral("ours")));
     REQUIRE_FALSE(merged.contains(QStringLiteral("<<<<<<<")));
+}
+
+TEST_CASE("DataStore: resolvePageConflict merge refuses marker-producing conflicts", "[qml][datastore]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto baseTs = QStringLiteral("2026-01-11 00:00:00.000");
+    QVariantList base;
+    base.append(makePage(QStringLiteral("p_marker_conflict"),
+                         QStringLiteral("Page"),
+                         baseTs,
+                         QStringLiteral("same")));
+    store.applyPageUpdates(base);
+
+    store.savePageContentMarkdown(QStringLiteral("p_marker_conflict"), QStringLiteral("ours"));
+    const auto localUpdated = updatedAtForPage(store, QStringLiteral("p_marker_conflict"));
+    auto localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss.zzz");
+    if (!localTime.isValid()) {
+        localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss");
+    }
+    REQUIRE(localTime.isValid());
+    const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
+
+    QVariantList incoming;
+    incoming.append(makePage(QStringLiteral("p_marker_conflict"),
+                             QStringLiteral("Page"),
+                             remoteUpdated,
+                             QStringLiteral("theirs")));
+    store.applyPageUpdates(incoming);
+    REQUIRE(store.hasPageConflict(QStringLiteral("p_marker_conflict")));
+
+    const auto preview = store.previewMergeForPageConflict(QStringLiteral("p_marker_conflict"));
+    REQUIRE(preview.value(QStringLiteral("kind")).toString() == QStringLiteral("conflict"));
+
+    store.resolvePageConflict(QStringLiteral("p_marker_conflict"), QStringLiteral("merge"));
+    REQUIRE(store.hasPageConflict(QStringLiteral("p_marker_conflict")));
+    const auto content = store.getPageContentMarkdown(QStringLiteral("p_marker_conflict"));
+    REQUIRE(content == QStringLiteral("ours"));
+    REQUIRE_FALSE(content.contains(QStringLiteral("<<<<<<<")));
+    REQUIRE_FALSE(content.contains(QStringLiteral(">>>>>>>")));
 }
 
 TEST_CASE("DataStore: title-only divergence creates conflict and merge combines titles", "[qml][datastore][title]") {
