@@ -2929,8 +2929,8 @@ ApplicationWindow {
                         visible: repairRequiredDialog.canRemovePairing && DataStore && repairRequiredDialog.pairedDeviceId !== ""
                         onClicked: {
                             clearRepairRejection(repairRequiredDialog.pairedDeviceId)
-                            if (DataStore && repairRequiredDialog.pairedDeviceId !== "") {
-                                DataStore.removePairedDevice(repairRequiredDialog.pairedDeviceId)
+                            if (repairRequiredDialog.pairedDeviceId !== "") {
+                                appSyncController.unpairDevice(repairRequiredDialog.pairedDeviceId)
                             }
                             repairRequiredDialog.close()
                         }

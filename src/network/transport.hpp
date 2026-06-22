@@ -29,6 +29,9 @@ enum class MessageType : uint8_t {
     // Control
     Ping = 0x30,
     Pong = 0x31,
+    // Sent when the local user unpairs the remote device, so the remote can
+    // remove its side of the pairing and stop reconnecting.
+    Unpair = 0x32,
     Disconnect = 0x3F,
 
     // Pages sync

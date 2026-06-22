@@ -92,6 +92,9 @@ public:
                                          const QString& reason,
                                          const QString& workspaceId);
     Q_INVOKABLE void approvePeer(const QString& deviceId, bool approved);
+    // Unpair a device: notify it if connected, remove the local pairing, and
+    // add it to the persisted blocklist so it cannot reconnect until re-paired.
+    Q_INVOKABLE void unpairDevice(const QString& deviceId);
     Q_INVOKABLE int listeningPort() const;
     Q_INVOKABLE bool isPeerConnected(const QString& deviceId) const;
     Q_INVOKABLE void sendPageSnapshot(const QString& jsonPayload);

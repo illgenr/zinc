@@ -128,6 +128,19 @@ public:
                              const QString& workspace_name);
 
     void setTrustedPeerIds(const std::set<Uuid>& device_ids);
+
+    /**
+     * Explicitly unpaired peers: their connections are dropped at Hello without
+     * an approval prompt, and any existing connection is disconnected.
+     */
+    void setBlockedPeerIds(const std::set<Uuid>& device_ids);
+
+    /**
+     * Notify a connected peer that we unpaired it, so it can remove its side
+     * of the pairing and stop reconnecting.
+     */
+    void sendUnpair(const Uuid& device_id);
+
     void setCompatibilityInfo(const QString& client_version,
                               int db_schema_version);
     
@@ -188,6 +201,7 @@ signals:
                               const QString& device_name,
                               const QString& host,
                               uint16_t port);
+    void peerUnpaired(const Uuid& device_id);
     void pairingRequestReceived(const Uuid& device_id,
                                 const QString& device_name,
                                 const QString& host,
@@ -232,6 +246,7 @@ private:
     // Prevent repeated auto-connect attempts on every discovery heartbeat.
     std::set<Uuid> autoconnect_attempted_;
     std::set<Uuid> trusted_peer_ids_;
+    std::set<Uuid> blocked_peer_ids_;
     class LoopbackSyncTransport* loopback_transport_ = nullptr;
     std::set<Uuid> loopback_connected_peer_ids_;
     
@@ -239,6 +254,7 @@ private:
     void sendHello(Connection& conn) const;
     void handleHello(Connection& conn, const std::vector<uint8_t>& payload);
     [[nodiscard]] bool isTrustedPeer(const Uuid& device_id) const;
+    [[nodiscard]] bool isBlockedPeer(const Uuid& device_id) const;
 
 public:
     void sendPageSnapshot(const std::vector<uint8_t>& payload);

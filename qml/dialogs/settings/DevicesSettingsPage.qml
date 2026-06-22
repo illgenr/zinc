@@ -18,6 +18,29 @@ SettingsPage {
     property var connectToPeer: null
     property string pendingDeviceName: ""
     property string statusMessage: ""
+    property var unpairedDevices: []
+
+    function refreshUnpairedDevices() {
+        page.unpairedDevices = DataStore ? DataStore.getUnpairedDevices() : []
+    }
+
+    // Unpair through the sync controller so the peer is notified and the
+    // device lands on the persisted blocklist; fall back to plain removal.
+    function unpairDevice(deviceId) {
+        if (page.syncController && page.syncController.unpairDevice) {
+            page.syncController.unpairDevice(deviceId)
+        } else if (DataStore) {
+            DataStore.removePairedDevice(deviceId)
+        }
+    }
+
+    function unpairAllDevices() {
+        if (!DataStore) return
+        const devices = DataStore.getPairedDevices()
+        for (let i = 0; i < devices.length; ++i) {
+            page.unpairDevice(devices[i].deviceId)
+        }
+    }
 
     function focusFirstControl() {
         if (!pairNewDeviceButton || !pairNewDeviceButton.visible || !pairNewDeviceButton.enabled) {
@@ -68,6 +91,12 @@ SettingsPage {
         page.syncFromController()
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
+        page.refreshUnpairedDevices()
+        if (DataStore) DataStore.unpairedDevicesChanged.connect(page.refreshUnpairedDevices)
+    }
+
+    Component.onDestruction: {
+        if (DataStore) DataStore.unpairedDevicesChanged.disconnect(page.refreshUnpairedDevices)
     }
 
     onVisibleChanged: {
@@ -76,6 +105,7 @@ SettingsPage {
         page.statusMessage = ""
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
+        page.refreshUnpairedDevices()
     }
 
     SettingsSection {
@@ -367,7 +397,7 @@ SettingsPage {
                                     verticalAlignment: Text.AlignVCenter
                                 }
 
-                                onClicked: DataStore.removePairedDevice(deviceId)
+                                onClicked: page.unpairDevice(deviceId)
                             }
                         }
                     }
@@ -396,7 +426,7 @@ SettingsPage {
                 verticalAlignment: Text.AlignVCenter
             }
 
-            onClicked: DataStore.clearPairedDevices()
+            onClicked: page.unpairAllDevices()
         }
 
         SettingsButton {
@@ -419,6 +449,94 @@ SettingsPage {
             }
 
             onClicked: page.pairDevice()
+        }
+    }
+
+    SettingsSection {
+        title: "Blocked Devices"
+        visible: page.unpairedDevices.length > 0
+
+        Text {
+            Layout.fillWidth: true
+            text: "Unpaired devices that cannot reconnect until paired again."
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+
+        Repeater {
+            model: page.unpairedDevices
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: implicitHeight
+                implicitHeight: blockedRow.implicitHeight + ThemeManager.spacingSmall * 2
+                radius: ThemeManager.radiusSmall
+                color: ThemeManager.surfaceHover
+                border.width: 1
+                border.color: ThemeManager.border
+
+                RowLayout {
+                    id: blockedRow
+                    anchors.fill: parent
+                    anchors.margins: ThemeManager.spacingSmall
+                    spacing: ThemeManager.spacingSmall
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 2
+                        clip: true
+
+                        Text {
+                            text: modelData.deviceName && modelData.deviceName !== ""
+                                  ? modelData.deviceName : modelData.deviceId
+                            color: ThemeManager.text
+                            font.pixelSize: ThemeManager.fontSizeNormal
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
+                            maximumLineCount: 1
+                            Layout.fillWidth: true
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            color: ThemeManager.textSecondary
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
+                            maximumLineCount: 1
+                            text: modelData.lastHost && modelData.lastHost !== ""
+                                  ? modelData.lastHost : "unknown host"
+                        }
+                    }
+
+                    SettingsButton {
+                        text: "Unblock"
+                        Layout.preferredHeight: 28
+                        Layout.preferredWidth: 84
+                        Layout.minimumWidth: 84
+
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
+                            border.width: 1
+                            border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
+                        }
+
+                        contentItem: Text {
+                            text: parent.text
+                            color: ThemeManager.text
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        onClicked: DataStore.removeUnpairedDevice(modelData.deviceId)
+                    }
+                }
+            }
         }
     }
 }

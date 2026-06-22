@@ -461,6 +461,32 @@ void SyncManager::disconnectFromPeer(const Uuid& device_id) {
     emit peersChanged();
 }
 
+void SyncManager::setBlockedPeerIds(const std::set<Uuid>& device_ids) {
+    blocked_peer_ids_ = device_ids;
+
+    std::vector<Uuid> blocked_connected_ids;
+    blocked_connected_ids.reserve(peers_.size());
+    for (const auto& [id, peer] : peers_) {
+        if (peer && isBlockedPeer(id)) {
+            blocked_connected_ids.push_back(id);
+        }
+    }
+    for (const auto& id : blocked_connected_ids) {
+        disconnectFromPeer(id);
+    }
+}
+
+void SyncManager::sendUnpair(const Uuid& device_id) {
+    auto it = peers_.find(device_id);
+    if (it == peers_.end() || !it->second || !it->second->connection || !it->second->connection->isConnected()) {
+        return;
+    }
+    if (sync_debug_enabled()) {
+        qInfo() << "SYNC: send Unpair to" << QString::fromStdString(device_id.to_string());
+    }
+    it->second->connection->send(MessageType::Unpair, {});
+}
+
 void SyncManager::setTrustedPeerIds(const std::set<Uuid>& device_ids) {
     trusted_peer_ids_ = device_ids;
 
@@ -599,6 +625,7 @@ void SyncManager::onPeerDiscovered(const PeerInfo& peer) {
     }
     // Auto-connect only to peers we explicitly trust and that match our workspace.
     if (isTrustedPeer(peer.device_id) &&
+        !isBlockedPeer(peer.device_id) &&
         normalize_workspace_name(peer.workspace_name) == normalize_workspace_name(workspace_name_)) {
         if (autoconnect_attempted_.insert(peer.device_id).second) {
             connectToPeer(peer.device_id);
@@ -759,6 +786,7 @@ void SyncManager::onMessageReceived(MessageType type,
         type != MessageType::Hello &&
         type != MessageType::PairingComplete &&
         type != MessageType::PairingReject &&
+        type != MessageType::Unpair &&
         type != MessageType::PagesSnapshot) {
         // Ignore all non-Hello traffic until the user confirms the pairing.
         // PagesSnapshot allowed for pairing workspace negotiation.
@@ -895,6 +923,20 @@ void SyncManager::onMessageReceived(MessageType type,
                 it->second->connection->send(MessageType::Pong, {});
             }
             break;
+        case MessageType::Unpair: {
+            // Only honor unpair from a peer whose identity was established via Hello.
+            if (!peer_ptr || !peer_ptr->hello_received) {
+                break;
+            }
+            qInfo() << "SYNC: peer unpaired us"
+                    << "remote_id=" << QString::fromStdString(peer_id.to_string())
+                    << "remote_name=" << debug_peer_name(peer_ptr);
+            QMetaObject::invokeMethod(this, [this, peer_id]() {
+                emit peerUnpaired(peer_id);
+            }, Qt::QueuedConnection);
+            disconnectFromPeer(peer_id);
+            break;
+        }
         default:
             break;
     }
@@ -1051,6 +1093,17 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         }
         case HelloDecisionKind::Accept:
             break;
+    }
+
+    // Explicitly unpaired peers are dropped silently: no approval prompt, no sync.
+    if (isBlockedPeer(remoteId)) {
+        qInfo() << "SYNC: Hello from unpaired (blocked) device; disconnecting"
+                << "remote_id=" << QString::fromStdString(remoteId.to_string())
+                << "remote_name=" << name
+                << "endpoint=" << helloHostStr
+                << "port=" << helloPeerPort;
+        conn.disconnect();
+        return;
     }
 
     const bool remoteSchemaVersionMissing = remoteDbSchemaVersion <= 0;
@@ -1211,6 +1264,10 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
 
 bool SyncManager::isTrustedPeer(const Uuid& device_id) const {
     return trusted_peer_ids_.find(device_id) != trusted_peer_ids_.end();
+}
+
+bool SyncManager::isBlockedPeer(const Uuid& device_id) const {
+    return blocked_peer_ids_.find(device_id) != blocked_peer_ids_.end();
 }
 
 void SyncManager::sendPageSnapshot(const std::vector<uint8_t>& payload) {

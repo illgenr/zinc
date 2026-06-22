@@ -92,6 +92,13 @@ QString now_timestamp_utc() {
     return QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd HH:mm:ss.zzz");
 }
 
+// Content-only MD5 used to validate content patch bases on receive; collision
+// resistance is not required here.
+QString content_markdown_hash(const QString& content) {
+    return QString::fromLatin1(
+        QCryptographicHash::hash(content.toUtf8(), QCryptographicHash::Md5).toHex());
+}
+
 QString current_device_name() {
     QSettings settings;
     const auto name = settings.value(QString::fromLatin1(kSettingsDeviceName)).toString().trimmed();
@@ -1568,6 +1575,17 @@ void DataStore::createTables() {
         )
     )");
 
+    // Unpaired device blocklist: explicitly unpaired peers that must not
+    // reconnect or re-trigger approval prompts until re-paired on purpose.
+    query.exec(R"(
+        CREATE TABLE IF NOT EXISTS unpaired_devices (
+            device_id TEXT PRIMARY KEY,
+            device_name TEXT NOT NULL DEFAULT '',
+            last_host TEXT,
+            unpaired_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    )");
+
     // Attachments table (file-backed; bytes live on disk)
     query.exec(R"(
         CREATE TABLE IF NOT EXISTS attachments (
@@ -1906,7 +1924,8 @@ QVariantList DataStore::getPendingPagesForSync() {
     query.prepare(R"SQL(
         SELECT p.id, p.notebook_id, p.title, p.icon, p.parent_id, p.depth, p.sort_order,
                p.created_by, p.last_updated_by, p.updated_at,
-               s.base_updated_at, s.content_patch, s.content_markdown, s.force_full
+               s.base_updated_at, s.content_patch, s.content_markdown, s.force_full,
+               s.base_content_markdown, p.content_markdown
         FROM pending_page_sync s
         JOIN pages p ON p.id = s.page_id
         ORDER BY s.updated_at, s.page_id
@@ -1934,6 +1953,10 @@ QVariantList DataStore::getPendingPagesForSync() {
         if (!patch.isEmpty() && !forceFull) {
             page["contentPatch"] = patch;
             page["baseUpdatedAt"] = query.value(10).toString();
+            // The pending row's patch always rebases onto the latest content,
+            // so the page's current markdown is the patch result.
+            page["baseHash"] = content_markdown_hash(query.value(14).toString());
+            page["resultHash"] = content_markdown_hash(query.value(15).toString());
         } else if (forceFull || !query.value(12).isNull()) {
             page["contentMarkdown"] = query.value(12).toString();
         }
@@ -3528,6 +3551,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
 
     QSet<QString> contentChangedPages;
     QSet<QString> resolvedConflictPageIds;
+    QStringList rejectedPatchPageIds;
 
     // Batch pre-fetch: collect page IDs and load pages, tombstones, conflicts in bulk.
     QStringList pageIds;
@@ -3675,7 +3699,27 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             const QString patchJson = page.value(QStringLiteral("contentPatch")).toString();
             const PageRow& localRowForPatch = localPageMap.value(pageId);
             const QString baseMd = localRowForPatch.localMd;
-            if (!patchJson.isEmpty() && !baseMd.isEmpty()) {
+            // Patches are applied to the current local content, so validate that it
+            // actually matches the base the sender diffed against. Without this check
+            // a re-delivered patch duplicates its inserted lines.
+            const QString expectedBaseHash = page.value(QStringLiteral("baseHash")).toString();
+            const QString expectedResultHash = page.value(QStringLiteral("resultHash")).toString();
+            const QString localHash = (expectedBaseHash.isEmpty() && expectedResultHash.isEmpty())
+                ? QString()
+                : content_markdown_hash(baseMd);
+            if (!expectedResultHash.isEmpty() && localHash == expectedResultHash) {
+                // Patch already applied locally; converge without re-applying.
+                remoteMd = baseMd;
+                hasRemoteContent = true;
+            } else if (!expectedBaseHash.isEmpty() && localHash != expectedBaseHash) {
+                if (sync_conflict_debug_enabled()) {
+                    qInfo() << "DataStore: rejected content patch (base diverged)"
+                            << "pageId=" << pageId
+                            << "remoteUpdatedAt=" << remoteUpdated;
+                }
+                rejectedPatchPageIds.append(pageId);
+                continue;
+            } else if (!patchJson.isEmpty() && !baseMd.isEmpty()) {
                 const QString applied = TextDiff::applyContentPatchStatic(baseMd, patchJson);
                 if (!applied.isEmpty()) {
                     remoteMd = applied;
@@ -3984,6 +4028,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     }
     if (!resolvedConflictPageIds.isEmpty()) {
         emit pageConflictsChanged();
+    }
+    if (!rejectedPatchPageIds.isEmpty()) {
+        emit pageContentPatchRejected(rejectedPatchPageIds);
     }
 }
 
@@ -4638,6 +4685,9 @@ void DataStore::savePairedDevice(const QString& deviceId,
         return;
     }
 
+    // Explicit re-pairing clears any unpair block for this device.
+    removeUnpairedDevice(deviceId);
+
     emit pairedDevicesChanged();
 }
 
@@ -4753,6 +4803,78 @@ void DataStore::clearPairedDevices() {
         return;
     }
     emit pairedDevicesChanged();
+}
+
+QVariantList DataStore::getUnpairedDevices() {
+    QVariantList devices;
+    if (!m_ready) return devices;
+
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral(
+            "SELECT device_id, device_name, last_host, unpaired_at "
+            "FROM unpaired_devices ORDER BY unpaired_at DESC, device_id"))) {
+        qWarning() << "DataStore: Failed to load unpaired devices:" << query.lastError().text();
+        return devices;
+    }
+    while (query.next()) {
+        devices.append(QVariantMap{
+            {QStringLiteral("deviceId"), query.value(0).toString()},
+            {QStringLiteral("deviceName"), query.value(1).toString()},
+            {QStringLiteral("lastHost"), query.value(2).toString()},
+            {QStringLiteral("unpairedAt"), query.value(3).toString()},
+        });
+    }
+    return devices;
+}
+
+bool DataStore::isDeviceUnpaired(const QString& deviceId) {
+    if (!m_ready || deviceId.isEmpty()) return false;
+
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT 1 FROM unpaired_devices WHERE device_id = ?"));
+    query.addBindValue(deviceId);
+    return query.exec() && query.next();
+}
+
+void DataStore::addUnpairedDevice(const QString& deviceId,
+                                  const QString& deviceName,
+                                  const QString& lastHost) {
+    if (!m_ready || deviceId.isEmpty()) return;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO unpaired_devices (device_id, device_name, last_host, unpaired_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(device_id) DO UPDATE SET
+            device_name = excluded.device_name,
+            last_host = excluded.last_host,
+            unpaired_at = excluded.unpaired_at;
+    )SQL");
+    query.addBindValue(deviceId);
+    query.addBindValue(deviceName);
+    query.addBindValue(lastHost);
+
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to add unpaired device:" << query.lastError().text();
+        return;
+    }
+    emit unpairedDevicesChanged();
+}
+
+void DataStore::removeUnpairedDevice(const QString& deviceId) {
+    if (!m_ready || deviceId.isEmpty()) return;
+
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("DELETE FROM unpaired_devices WHERE device_id = ?"));
+    query.addBindValue(deviceId);
+
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to remove unpaired device:" << query.lastError().text();
+        return;
+    }
+    if (query.numRowsAffected() > 0) {
+        emit unpairedDevicesChanged();
+    }
 }
 
 bool DataStore::seedDefaultPages() {
@@ -5215,6 +5337,7 @@ bool DataStore::resetDatabase() {
     qDebug() << "DataStore: Resetting database...";
 
     const auto pairedDevices = getPairedDevices();
+    const auto unpairedDevices = getUnpairedDevices();
     
     if (m_db.isOpen()) {
         m_db.close();
@@ -5273,6 +5396,13 @@ bool DataStore::resetDatabase() {
         if (!lastSeenHost.isEmpty() && lastSeenPort > 0) {
             updatePairedDeviceEndpoint(deviceId, lastSeenHost, lastSeenPort);
         }
+    }
+
+    for (const auto& entry : unpairedDevices) {
+        const auto device = entry.toMap();
+        addUnpairedDevice(device.value(QStringLiteral("deviceId")).toString(),
+                          device.value(QStringLiteral("deviceName")).toString(),
+                          device.value(QStringLiteral("lastHost")).toString());
     }
     
     qDebug() << "DataStore: Database reset complete";

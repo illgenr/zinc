@@ -10,6 +10,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QDateTime>
+#include <QCryptographicHash>
 
 #include "ui/DataStore.hpp"
 #include "ui/MarkdownBlocks.hpp"
@@ -70,6 +71,20 @@ QString updatedAtForPage(zinc::ui::DataStore& store, const QString& pageId) {
         }
     }
     return {};
+}
+
+// Mirrors the wire spec: content-only MD5 hex used by patch base validation.
+QString contentMarkdownHash(const QString& content) {
+    return QString::fromLatin1(
+        QCryptographicHash::hash(content.toUtf8(), QCryptographicHash::Md5).toHex());
+}
+
+// The unpaired blocklist intentionally survives resetDatabase, so tests must
+// clear it explicitly to stay order/run independent.
+void clearUnpairedDevices(zinc::ui::DataStore& store) {
+    for (const auto& entry : store.getUnpairedDevices()) {
+        store.removeUnpairedDevice(entry.toMap().value(QStringLiteral("deviceId")).toString());
+    }
 }
 
 QVariantMap pairedDeviceById(const QVariantList& devices, const QString& deviceId) {
@@ -323,6 +338,64 @@ TEST_CASE("DataStore: resetDatabase preserves paired device metadata", "[qml][da
     REQUIRE(device.value(QStringLiteral("port")).toInt() == 47888);
 }
 
+TEST_CASE("DataStore: unpaired device blocklist persists and is cleared by re-pairing", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    clearUnpairedDevices(store);
+
+    QSignalSpy unpairedSpy(&store, &zinc::ui::DataStore::unpairedDevicesChanged);
+    REQUIRE(unpairedSpy.isValid());
+
+    REQUIRE_FALSE(store.isDeviceUnpaired(QStringLiteral("device-x")));
+
+    store.addUnpairedDevice(QStringLiteral("device-x"),
+                            QStringLiteral("Old Tablet"),
+                            QStringLiteral("192.168.1.20"));
+    REQUIRE(store.isDeviceUnpaired(QStringLiteral("device-x")));
+    REQUIRE(unpairedSpy.count() == 1);
+
+    const auto unpaired = store.getUnpairedDevices();
+    REQUIRE(unpaired.size() == 1);
+    const auto entry = unpaired.constFirst().toMap();
+    REQUIRE(entry.value(QStringLiteral("deviceId")).toString() == QStringLiteral("device-x"));
+    REQUIRE(entry.value(QStringLiteral("deviceName")).toString() == QStringLiteral("Old Tablet"));
+    REQUIRE(entry.value(QStringLiteral("lastHost")).toString() == QStringLiteral("192.168.1.20"));
+
+    // Explicit re-pairing clears the block so devices can be paired again on purpose.
+    store.savePairedDevice(QStringLiteral("device-x"),
+                           QStringLiteral("Old Tablet"),
+                           QStringLiteral("Workspace1"));
+    REQUIRE_FALSE(store.isDeviceUnpaired(QStringLiteral("device-x")));
+    REQUIRE(unpairedSpy.count() == 2);
+}
+
+TEST_CASE("DataStore: removeUnpairedDevice unblocks a device", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    clearUnpairedDevices(store);
+
+    store.addUnpairedDevice(QStringLiteral("device-y"), QStringLiteral("Phone"), QString());
+    REQUIRE(store.isDeviceUnpaired(QStringLiteral("device-y")));
+
+    store.removeUnpairedDevice(QStringLiteral("device-y"));
+    REQUIRE_FALSE(store.isDeviceUnpaired(QStringLiteral("device-y")));
+    REQUIRE(store.getUnpairedDevices().isEmpty());
+}
+
+TEST_CASE("DataStore: resetDatabase preserves unpaired device blocklist", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.addUnpairedDevice(QStringLiteral("device-z"), QStringLiteral("Laptop"), QStringLiteral("10.0.0.5"));
+    REQUIRE(store.resetDatabase());
+
+    REQUIRE(store.isDeviceUnpaired(QStringLiteral("device-z")));
+    clearUnpairedDevices(store);
+}
+
 TEST_CASE("DataStore: applyPageUpdates allows equal updatedAt to overwrite contentMarkdown", "[qml][datastore]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
@@ -412,6 +485,124 @@ TEST_CASE("DataStore: applyPageUpdates applies sequential content patches in one
 
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_batch")) == QStringLiteral("A\nB\nC\n"));
     REQUIRE(spy.count() == 1);
+}
+
+TEST_CASE("DataStore: applyPageUpdates does not duplicate content when the same patch arrives twice", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_patch_dup"),
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\n"))});
+
+    zinc::ui::TextDiff diff;
+    const auto patch = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(patch.isEmpty());
+
+    QVariantMap update = makePage(QStringLiteral("p_patch_dup"),
+                                  QStringLiteral("Page"),
+                                  QStringLiteral("2026-01-11 00:00:01.000"));
+    update.insert(QStringLiteral("contentPatch"), patch);
+    update.insert(QStringLiteral("baseHash"), contentMarkdownHash(QStringLiteral("A\n")));
+    update.insert(QStringLiteral("resultHash"), contentMarkdownHash(QStringLiteral("A\nB\n")));
+
+    store.applyPageUpdates({update});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_dup")) == QStringLiteral("A\nB\n"));
+
+    // Duplicate delivery of the same patch (resend, full+stale-patch race, etc.)
+    // must not re-insert the same lines.
+    store.applyPageUpdates({update});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_dup")) == QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(store.hasPageConflict(QStringLiteral("p_patch_dup")));
+}
+
+TEST_CASE("DataStore: applyPageUpdates does not duplicate content for full update followed by stale patch in one batch", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_full_stale"),
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\n"))});
+
+    zinc::ui::TextDiff diff;
+    const auto stalePatch = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(stalePatch.isEmpty());
+
+    QVariantMap fullUpdate = makePage(QStringLiteral("p_full_stale"),
+                                      QStringLiteral("Page"),
+                                      QStringLiteral("2026-01-11 00:00:01.000"),
+                                      QStringLiteral("A\nB\n"));
+
+    QVariantMap patchUpdate = makePage(QStringLiteral("p_full_stale"),
+                                       QStringLiteral("Page"),
+                                       QStringLiteral("2026-01-11 00:00:02.000"));
+    patchUpdate.insert(QStringLiteral("contentPatch"), stalePatch);
+    patchUpdate.insert(QStringLiteral("baseHash"), contentMarkdownHash(QStringLiteral("A\n")));
+    patchUpdate.insert(QStringLiteral("resultHash"), contentMarkdownHash(QStringLiteral("A\nB\n")));
+
+    store.applyPageUpdates({fullUpdate, patchUpdate});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_full_stale")) == QStringLiteral("A\nB\n"));
+}
+
+TEST_CASE("DataStore: applyPageUpdates rejects a content patch whose base diverged", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_patch_diverged"),
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("X\n"))});
+
+    zinc::ui::TextDiff diff;
+    const auto patch = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(patch.isEmpty());
+
+    QVariantMap update = makePage(QStringLiteral("p_patch_diverged"),
+                                  QStringLiteral("Page"),
+                                  QStringLiteral("2026-01-11 00:00:01.000"));
+    update.insert(QStringLiteral("contentPatch"), patch);
+    update.insert(QStringLiteral("baseHash"), contentMarkdownHash(QStringLiteral("A\n")));
+    update.insert(QStringLiteral("resultHash"), contentMarkdownHash(QStringLiteral("A\nB\n")));
+
+    QSignalSpy rejectedSpy(&store, &zinc::ui::DataStore::pageContentPatchRejected);
+    REQUIRE(rejectedSpy.isValid());
+
+    store.applyPageUpdates({update});
+
+    // Local content must remain untouched; the patch was built against a different base.
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_diverged")) == QStringLiteral("X\n"));
+    REQUIRE(rejectedSpy.count() == 1);
+    const auto rejectedIds = rejectedSpy.takeFirst().at(0).toStringList();
+    REQUIRE(rejectedIds == QStringList{QStringLiteral("p_patch_diverged")});
+}
+
+TEST_CASE("DataStore: getPendingPagesForSync includes base and result hashes for patch rows", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const QString baseMarkdown =
+        QStringLiteral("line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10");
+    store.applyPageUpdates({makePage(QStringLiteral("p_pending_hash"),
+                                     QStringLiteral("Pending"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"),
+                                     baseMarkdown)});
+
+    const QString latest =
+        QStringLiteral("line1\nline2\nline3\nline4\nline5 changed\nline6\nline7\nline8\nline9\nline10");
+    store.savePageContentMarkdown(QStringLiteral("p_pending_hash"), latest);
+
+    const auto pending = store.getPendingPagesForSync();
+    REQUIRE(pending.size() == 1);
+    const auto page = pending.constFirst().toMap();
+    REQUIRE(page.contains(QStringLiteral("contentPatch")));
+    REQUIRE(page.value(QStringLiteral("baseHash")).toString() == contentMarkdownHash(baseMarkdown));
+    REQUIRE(page.value(QStringLiteral("resultHash")).toString() == contentMarkdownHash(latest));
 }
 
 TEST_CASE("DataStore: savePageContentMarkdown is a no-op when content unchanged", "[qml][datastore]") {

@@ -160,6 +160,15 @@ public:
     Q_INVOKABLE void removePairedDevice(const QString& deviceId);
     Q_INVOKABLE void clearPairedDevices();
 
+    // Unpaired device blocklist: explicitly unpaired peers that must not
+    // reconnect or re-trigger approval prompts until re-paired on purpose.
+    Q_INVOKABLE QVariantList getUnpairedDevices();
+    Q_INVOKABLE bool isDeviceUnpaired(const QString& deviceId);
+    Q_INVOKABLE void addUnpairedDevice(const QString& deviceId,
+                                       const QString& deviceName,
+                                       const QString& lastHost);
+    Q_INVOKABLE void removeUnpairedDevice(const QString& deviceId);
+
     // Seed the initial "Getting Started" style pages using a sentinel old timestamp so
     // they never win sync conflicts against real user edits from other clients.
     Q_INVOKABLE bool seedDefaultPages();
@@ -244,8 +253,12 @@ signals:
     void pageContentChanged(const QString& pageId);
     void attachmentsChanged();
     void pairedDevicesChanged();
+    void unpairedDevicesChanged();
     void pageConflictsChanged();
     void pageConflictDetected(const QVariantMap& conflict);
+    // Emitted when incoming content patches could not be applied because the
+    // local content matched neither the patch base nor its expected result.
+    void pageContentPatchRejected(const QStringList& pageIds);
     void notebooksChanged();
     void importProgress(const QString& message);
     void error(const QString& message);

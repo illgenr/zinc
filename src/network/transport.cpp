@@ -55,6 +55,7 @@ QString type_name(MessageType type) {
         case MessageType::PairingReject: return QStringLiteral("PairingReject");
         case MessageType::Ping: return QStringLiteral("Ping");
         case MessageType::Pong: return QStringLiteral("Pong");
+        case MessageType::Unpair: return QStringLiteral("Unpair");
         case MessageType::Disconnect: return QStringLiteral("Disconnect");
         case MessageType::PagesSnapshot: return QStringLiteral("PagesSnapshot");
         case MessageType::PresenceUpdate: return QStringLiteral("PresenceUpdate");

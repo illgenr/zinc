@@ -89,6 +89,24 @@ std::set<Uuid> trusted_peer_ids_from_store(DataStore* store) {
     return trusted_peer_ids;
 }
 
+std::set<Uuid> blocked_peer_ids_from_store(DataStore* store) {
+    std::set<Uuid> blocked_peer_ids;
+    if (!store) {
+        return blocked_peer_ids;
+    }
+
+    const auto unpaired_devices = store->getUnpairedDevices();
+    for (const auto& entry : unpaired_devices) {
+        const auto device = entry.toMap();
+        const auto device_id = device.value(QStringLiteral("deviceId")).toString();
+        const auto parsed = Uuid::parse(device_id.toStdString());
+        if (parsed) {
+            blocked_peer_ids.insert(*parsed);
+        }
+    }
+    return blocked_peer_ids;
+}
+
 bool sync_profile_enabled() {
     return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
            qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
@@ -261,9 +279,21 @@ SyncController::SyncController(QObject* parent)
         sync_manager_->setTrustedPeerIds(trusted_peer_ids_from_store(data_store));
     };
     refresh_trusted_peers();
+    const auto refresh_blocked_peers = [this, data_store]() {
+        sync_manager_->setBlockedPeerIds(blocked_peer_ids_from_store(data_store));
+    };
+    refresh_blocked_peers();
     if (data_store) {
         connect(data_store, &DataStore::pairedDevicesChanged,
                 this, refresh_trusted_peers);
+        connect(data_store, &DataStore::unpairedDevicesChanged,
+                this, refresh_blocked_peers);
+        connect(sync_manager_.get(), &network::SyncManager::peerUnpaired,
+                this, [data_store](const Uuid& device_id) {
+                    // The peer unpaired us: drop our side of the pairing so we stop
+                    // reconnecting, but do not block it (re-pairing stays possible).
+                    data_store->removePairedDevice(QString::fromStdString(device_id.to_string()));
+                });
     }
 
     const auto upsertDiscoveredPeer =
@@ -556,6 +586,14 @@ SyncController::SyncController(QObject* parent)
                     outbound_coordinator_->setApplyingIncomingSnapshots(applyingIncomingSnapshots());
                 }
             });
+    if (data_store) {
+        connect(data_store, &DataStore::pageContentPatchRejected,
+                outbound_coordinator_, [this](const QStringList&) {
+                    if (outbound_coordinator_) {
+                        outbound_coordinator_->handleContentPatchRejected();
+                    }
+                });
+    }
 }
 
 SyncController::~SyncController() {
@@ -1241,6 +1279,38 @@ void SyncController::approvePeer(const QString& deviceId, bool approved) {
         return;
     }
     sync_manager_->approvePeer(*parsed, approved);
+}
+
+void SyncController::unpairDevice(const QString& deviceId) {
+    const auto trimmed = deviceId.trimmed();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+
+    auto* store = qobject_cast<DataStore*>(data_store_.data());
+
+    QString deviceName;
+    QString lastHost;
+    if (store) {
+        for (const auto& entry : store->getPairedDevices()) {
+            const auto device = entry.toMap();
+            if (device.value(QStringLiteral("deviceId")).toString() == trimmed) {
+                deviceName = device.value(QStringLiteral("deviceName")).toString();
+                lastHost = device.value(QStringLiteral("host")).toString();
+                break;
+            }
+        }
+    }
+
+    // Notify the peer before trust removal tears the connection down.
+    if (const auto parsed = Uuid::parse(trimmed.toStdString())) {
+        sync_manager_->sendUnpair(*parsed);
+    }
+
+    if (store) {
+        store->addUnpairedDevice(trimmed, deviceName, lastHost);
+        store->removePairedDevice(trimmed);
+    }
 }
 
 int SyncController::listeningPort() const {

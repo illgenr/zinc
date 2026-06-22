@@ -180,6 +180,30 @@ TEST_CASE("SyncOutboundCoordinator: local edit schedules outbound send", "[qml][
     REQUIRE(payload.value(QStringLiteral("pages")).toList().size() == 1);
 }
 
+TEST_CASE("SyncOutboundCoordinator: rejected content patch triggers manifest resync", "[qml][sync]") {
+    FakeSyncStore store;
+    store.page_manifest = {
+        QVariantMap{
+            {QStringLiteral("pageId"), QStringLiteral("page-1")},
+            {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01 00:00:01.000")},
+            {QStringLiteral("contentHash"), QStringLiteral("hash-1")},
+        }
+    };
+
+    TestSyncOutboundCoordinator coordinator;
+    coordinator.setNowMs(1000);
+    configureCoordinator(coordinator, store);
+
+    QSignalSpy sendSpy(&coordinator, &zinc::ui::SyncOutboundCoordinator::sendPageSnapshotRequested);
+
+    coordinator.handleContentPatchRejected();
+
+    REQUIRE(sendSpy.count() == 1);
+    const auto payload = parsePayload(sendSpy.at(0).at(0).toString());
+    REQUIRE(payload.value(QStringLiteral("manifestOnly")).toBool() == true);
+    REQUIRE(payload.value(QStringLiteral("pageManifest")).toList().size() == 1);
+}
+
 TEST_CASE("SyncOutboundCoordinator: manual sync forces send path", "[qml][sync]") {
     FakeSyncStore store;
     store.pending_pages_for_sync = {

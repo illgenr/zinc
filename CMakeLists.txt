@@ -849,6 +849,7 @@ if(ZINC_BUILD_TESTS)
                 tests/qml/test_loopback_sync_transport.cpp
                 tests/qml/test_sync_settings_page_qml.cpp
                 tests/qml/test_sync_incoming_approval.cpp
+                tests/qml/test_sync_unpair.cpp
                 tests/qml/test_llm_controller.cpp
                 tests/qml/test_llm_settings_qml.cpp
 		        tests/qml/test_sync_buttons_qml.cpp

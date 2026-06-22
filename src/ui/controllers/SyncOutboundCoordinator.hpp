@@ -43,6 +43,7 @@ public:
     Q_INVOKABLE void requestManualSync();
     Q_INVOKABLE void handlePeerConnected(const QString& deviceId);
     Q_INVOKABLE void handlePeerManifestReceived(const QVariantMap& manifest);
+    Q_INVOKABLE void handleContentPatchRejected();
     Q_INVOKABLE void noteIncomingSnapshotsApplied(const QString& reason = QStringLiteral("incoming-batch"));
     Q_INVOKABLE void flushPendingSend();
     Q_INVOKABLE void resetSessionState();

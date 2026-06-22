@@ -183,6 +183,15 @@ void SyncOutboundCoordinator::handlePeerManifestReceived(const QVariantMap& mani
         manifest.value(QStringLiteral("attachmentManifest")).toList());
 }
 
+void SyncOutboundCoordinator::handleContentPatchRejected() {
+    if (pairing_flow_active_) {
+        return;
+    }
+    // Local content diverged from a peer's patch base. Re-exchange manifests so
+    // the peer responds with full content for the diverged pages.
+    sendManifest();
+}
+
 void SyncOutboundCoordinator::noteIncomingSnapshotsApplied(const QString&) {
     remote_echo_suppress_until_ms_ = currentTimeMs() + remote_echo_suppress_ms_;
     debounce_timer_.stop();
