@@ -13,6 +13,7 @@ Item {
 
     signal newPageRequested()
     signal findRequested()
+    signal graphRequested()
     signal newNotebookRequested()
     signal sortModeRequested(string mode)
 
@@ -43,6 +44,9 @@ Item {
     readonly property real _findMinButtonWidth: root._labelMinButtonWidth(
         findIcon.implicitWidth,
         Math.ceil(smallLabelMetrics.advanceWidth("Find")))
+    readonly property real _graphMinButtonWidth: root._labelMinButtonWidth(
+        graphIcon.implicitWidth,
+        Math.ceil(smallLabelMetrics.advanceWidth("Graph")))
     readonly property real _newNotebookMinButtonWidth: root._labelMinButtonWidth(
         newNotebookIcon.implicitWidth,
         Math.ceil(normalLabelMetrics.advanceWidth("New Notebook")))
@@ -61,6 +65,7 @@ Item {
                     "dtMs=" + deltaMs,
                     "newPage=", Math.round(newPageButton.width), "/", Math.round(root._newPageMinButtonWidth), "visible=", newPageLabel.visible,
                     "find=", Math.round(findButton.width), "/", Math.round(root._findMinButtonWidth), "visible=", findLabel.visible,
+                    "graph=", Math.round(graphButton.width), "/", Math.round(root._graphMinButtonWidth), "visible=", graphLabel.visible,
                     "newNotebook=", Math.round(newNotebookButton.width), "/", Math.round(root._newNotebookMinButtonWidth), "visible=", newNotebookLabel.visible,
                     "sort=", Math.round(sortButton.width), "/", Math.round(root._sortMinButtonWidth), "visible=", sortLabel.visible)
     }
@@ -240,6 +245,50 @@ Item {
                 RowLayout {
                     anchors.fill: parent
                     spacing: ThemeManager.spacingSmall
+
+                    Rectangle {
+                        id: graphButton
+                        objectName: "desktopGraphButton"
+                        onWidthChanged: root._debugLogResizeState("graphWidthChanged")
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: root._buttonHeight
+                        radius: ThemeManager.radiusMedium
+                        color: graphMouse.containsMouse || graphMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
+
+                        RowLayout {
+                            anchors.centerIn: parent
+                            spacing: ThemeManager.spacingSmall
+
+                            Text {
+                                id: graphIcon
+                                text: "⌁"
+                                color: ThemeManager.text
+                                font.pixelSize: ThemeManager.fontSizeNormal
+                            }
+
+                            Text {
+                                id: graphLabel
+                                text: "Graph"
+                                color: ThemeManager.textMuted
+                                font.pixelSize: ThemeManager.fontSizeSmall
+                                visible: graphButton.width >= root._graphMinButtonWidth
+                                onVisibleChanged: root._debugLogResizeState("graphLabelVisibleChanged")
+                            }
+                        }
+
+                        ToolTip.visible: graphMouse.containsMouse
+                        ToolTip.text: "Page graph"
+
+                        Accessible.name: "Page Graph"
+
+                        MouseArea {
+                            id: graphMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.graphRequested()
+                        }
+                    }
 
                     Rectangle {
                         id: sortButton

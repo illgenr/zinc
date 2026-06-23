@@ -206,6 +206,16 @@ TEST_CASE("QML: editor exposes tab close and cycle shortcuts", "[qml][editor][ta
     REQUIRE(settingsPage.contains(QStringLiteral("{ key: \"closeEditorTabShortcut\", label: \"Close tab\" }")));
 }
 
+TEST_CASE("QML: desktop editor tab close button stays above tab drag handler", "[qml][editor][tabs]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("objectName: \"editorTabCloseButton\"")));
+    REQUIRE(main.contains(QStringLiteral("id: tabRow\n                                        z: 20")));
+    REQUIRE(main.contains(QStringLiteral("id: tabMouse")));
+    REQUIRE(main.contains(QStringLiteral("z: 10\n                                        anchors.fill: parent")));
+}
+
 TEST_CASE("QML: General preferences can persist editor tab layout", "[qml][editor][tabs][settings]") {
     const auto prefs = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/GeneralPreferences.qml"));
     const auto page = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));

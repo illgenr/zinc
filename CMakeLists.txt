@@ -285,6 +285,10 @@ add_library(zinc_ui STATIC
     src/ui/models/PageTreeModel.cpp
     src/ui/models/SearchResultModel.hpp
     src/ui/models/SearchResultModel.cpp
+    src/ui/graph/PageGraph.hpp
+    src/ui/graph/PageGraph.cpp
+    src/ui/graph/PageGraphController.hpp
+    src/ui/graph/PageGraphController.cpp
     src/ui/controllers/EditorController.hpp
     src/ui/controllers/EditorController.cpp
     src/ui/controllers/SyncController.hpp
@@ -430,6 +434,7 @@ set(ZINC_QML_FILES
 	    qml/components/SlashMenu.qml
 	    qml/components/DatePickerPopup.qml
 	    qml/components/PageIconSelectorPopup.qml
+	    qml/components/PageGraphView.qml
 	    qml/components/PageTree.qml
 	    qml/components/SearchDialog.qml
     qml/dialogs/PairingDialog.qml
@@ -833,6 +838,7 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_block_model.cpp
 		        tests/qml/test_block_model_undo.cpp
                     tests/qml/test_page_tree_model.cpp
+                    tests/qml/test_page_graph.cpp
 			        tests/qml/test_markdown_blocks.cpp
                     tests/qml/test_snapshot_builder.cpp
 			        tests/qml/test_inline_formatting.cpp

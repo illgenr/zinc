@@ -18,6 +18,7 @@
 #include "ui/TextDiff.hpp"
 #include "ui/controllers/PairingController.hpp"
 #include "ui/controllers/DeveloperConsoleController.hpp"
+#include "ui/graph/PageGraphController.hpp"
 #include "platform/android/android_utils.hpp"
 
 namespace zinc::ui {
@@ -40,6 +41,7 @@ void registerQmlTypes() {
 	qmlRegisterSingletonType<InlineFormatting>("zinc", 1, 0, "InlineFormatting", InlineFormatting::create);
 	qmlRegisterSingletonType<InlineRichText>("zinc", 1, 0, "InlineRichText", InlineRichText::create);
 	qmlRegisterSingletonType<FontUtils>("zinc", 1, 0, "FontUtils", FontUtils::create);
+    qmlRegisterSingletonType<graph::PageGraphController>("zinc", 1, 0, "PageGraphController", graph::PageGraphController::create);
 	qmlRegisterType<InlineRichTextHighlighter>("zinc", 1, 0, "InlineRichTextHighlighter");
 	    
 	// Platform utilities

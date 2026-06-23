@@ -26,6 +26,7 @@ ApplicationWindow {
     property var currentPage: null
     property bool sidebarCollapsed: false
     property bool sidebarActionsCollapsed: false
+    property bool pageGraphVisible: false
     property bool debugSidebarResizeLogging: false
     property bool mobileSidebarActionsCollapsed: false
     property var mobilePagesList: []  // Reactive list for mobile
@@ -88,6 +89,7 @@ ApplicationWindow {
             id: id,
             title: page.title || "Untitled",
             icon: page.icon || "📄",
+            notebookId: page.notebookId || "",
             createdAt: page.createdAt || "",
             updatedAt: page.updatedAt || ""
         }
@@ -104,6 +106,7 @@ ApplicationWindow {
                 id: root.currentPage.id,
                 title: root.currentPage.title || "Untitled",
                 icon: nextIcon,
+                notebookId: root.currentPage.notebookId || "",
                 createdAt: root.currentPage.createdAt || "",
                 updatedAt: root.currentPage.updatedAt || ""
             }
@@ -1365,6 +1368,7 @@ ApplicationWindow {
 
                     onNewPageRequested: pageTree.createPage("")
                     onFindRequested: searchDialog.open()
+                    onGraphRequested: root.pageGraphVisible = !root.pageGraphVisible
                     onNewNotebookRequested: pageTree.beginNewNotebook()
                     onSortModeRequested: function(mode) { pageTree.sortMode = mode }
                 }
@@ -1640,6 +1644,7 @@ ApplicationWindow {
 
                                     RowLayout {
                                         id: tabRow
+                                        z: 20
                                         anchors.fill: parent
                                         anchors.leftMargin: ThemeManager.spacingSmall
                                         anchors.rightMargin: ThemeManager.spacingSmall
@@ -1661,6 +1666,7 @@ ApplicationWindow {
                                         }
 
                                         ToolButton {
+                                            objectName: "editorTabCloseButton"
                                             width: 22
                                             height: 22
                                             text: "×"
@@ -1686,7 +1692,7 @@ ApplicationWindow {
                         id: editorStack
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        currentIndex: root.editorMode === 1 ? 1 : 0
+                        currentIndex: root.pageGraphVisible ? 2 : (root.editorMode === 1 ? 1 : 0)
 
                         BlockEditor {
                             id: blockEditor
@@ -1878,6 +1884,22 @@ ApplicationWindow {
                                 root.scheduleCursorPersist(pageId, blockIndex, cursorPos)
                             }
                             presenceTimer.restart()
+                        }
+                    }
+
+                    PageGraphView {
+                        id: pageGraphView
+                        objectName: "pageGraphView"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        currentPageId: currentPage ? currentPage.id : ""
+                        onOpenPageRequested: function(pageId) {
+                            if (!pageId || pageId === "") return
+                            root.navigateToPage(pageId, {
+                                recordHistory: true,
+                                syncSelection: true,
+                                openMobileEditor: false
+                            })
                         }
                     }
                 }
