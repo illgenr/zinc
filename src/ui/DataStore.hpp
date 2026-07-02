@@ -80,6 +80,7 @@ public:
     Q_INVOKABLE void deletePage(const QString& pageId);
     Q_INVOKABLE void saveAllPages(const QVariantList& pages);
     Q_INVOKABLE void savePagesForNotebook(const QString& notebookId, const QVariantList& pages);
+    Q_INVOKABLE void updatePageTreePlacements(const QVariantList& pages);
     Q_INVOKABLE void applyPageUpdates(const QVariantList& pages);
     Q_INVOKABLE void applyDeletedPageUpdates(const QVariantList& deletedPages);
     Q_INVOKABLE QVariantList searchPages(const QString& query, int limit = 50);

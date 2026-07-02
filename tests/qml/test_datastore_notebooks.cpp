@@ -239,6 +239,50 @@ TEST_CASE("DataStore: createPage allows duplicate child titles under different p
     REQUIRE(store.getPage(childA2).value(QStringLiteral("title")).toString() == QStringLiteral("Child (1)"));
 }
 
+TEST_CASE("DataStore: updatePageTreePlacements moves pages without deleting or clearing content",
+          "[qml][datastore][notebooks][pagetree]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto notebookId = store.createNotebook(QStringLiteral("Work"));
+    REQUIRE_FALSE(notebookId.isEmpty());
+
+    const auto parentId = store.createPage(QStringLiteral("Parent"), QStringLiteral(""), notebookId, 1, 0);
+    const auto movedId = store.createPage(QStringLiteral("Moved"), QStringLiteral(""), notebookId, 1, 1);
+    const auto untouchedId = store.createPage(QStringLiteral("Untouched"), QStringLiteral(""), notebookId, 1, 2);
+    REQUIRE_FALSE(parentId.isEmpty());
+    REQUIRE_FALSE(movedId.isEmpty());
+    REQUIRE_FALSE(untouchedId.isEmpty());
+
+    QVariantMap moved = store.getPage(movedId);
+    moved.insert(QStringLiteral("contentMarkdown"), QStringLiteral("keep me"));
+    store.savePage(moved);
+
+    QSignalSpy pagesSpy(&store, &zinc::ui::DataStore::pagesChanged);
+
+    QVariantMap placement;
+    placement.insert(QStringLiteral("pageId"), movedId);
+    placement.insert(QStringLiteral("notebookId"), notebookId);
+    placement.insert(QStringLiteral("parentId"), parentId);
+    placement.insert(QStringLiteral("depth"), 2);
+    placement.insert(QStringLiteral("sortOrder"), 42);
+    QVariantList updates;
+    updates.append(placement);
+
+    store.updatePageTreePlacements(updates);
+
+    const auto movedAfter = store.getPage(movedId);
+    REQUIRE(movedAfter.value(QStringLiteral("parentId")).toString() == parentId);
+    REQUIRE(movedAfter.value(QStringLiteral("notebookId")).toString() == notebookId);
+    REQUIRE(movedAfter.value(QStringLiteral("depth")).toInt() == 2);
+    REQUIRE(movedAfter.value(QStringLiteral("sortOrder")).toInt() == 42);
+    REQUIRE(movedAfter.value(QStringLiteral("contentMarkdown")).toString() == QStringLiteral("keep me"));
+
+    REQUIRE_FALSE(store.getPage(untouchedId).isEmpty());
+    REQUIRE(pagesSpy.count() == 1);
+}
+
 TEST_CASE("DataStore: renamePage updates only the target page title", "[qml][datastore][notebooks]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());

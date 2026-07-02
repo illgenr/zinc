@@ -77,6 +77,56 @@ TEST_CASE("QML: PageTree derives hasChildren and rowVisible roles", "[qml][paget
     REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property bool rowHasKids: model.hasChildren")));
 }
 
+TEST_CASE("QML: PageTree drag hotspot follows the active pointer", "[qml][pagetree][drag]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+
+    REQUIRE(pageTreeQml.contains(QStringLiteral("property real _dragHotSpotX: 0")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("property real _dragHotSpotY: 0")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("property string _draggedPageId: \"\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("property string _dragSource: \"\"")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("property var _pendingDragVerification: null")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("Drag.hotSpot.x: root._dragActive ? root._dragHotSpotX : width / 2")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("Drag.hotSpot.y: root._dragActive ? root._dragHotSpotY : height / 2")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root._dragHotSpotX = desktopDragHandler.centroid.position.x")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root._dragHotSpotY = desktopDragHandler.centroid.position.y")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("const activeDraggedPageId = root._draggedPageId")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("mobileDragHandle.mapToItem(")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("rowBackground,")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function pageListDropTargetAtScene(sceneX, sceneY)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function finishPageDragFromScene(draggedPageId, sceneX, sceneY, source)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, \"desktopRelease\")")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, \"mobileRelease\")")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("Drag.hotSpot.x: width / 2")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("Drag.hotSpot.y: height / 2")));
+}
+
+TEST_CASE("QML: PageTree drag emits debug-ui diagnostics", "[qml][pagetree][drag]") {
+    const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTreeQml.isEmpty());
+
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function dragDebugPayload(source, extra)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:rowMousePressed")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:rowMousePressAndHold")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:desktopActiveChanged")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:desktopCentroid")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:mobileActiveChanged")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:mobileCentroid")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:releaseResolved")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:movePageTo:start")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:movePageTo:abort")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:movePageTo:save")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function verifyPendingDragMove(stage)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:verify:")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root.verifyPendingDragMove(\"afterSaveCall\")")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root.verifyPendingDragMove(\"pagesChanged\")")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root.verifyPendingDragMove(\"afterReload\")")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("DataStore.updatePageTreePlacements(updated)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("pageModel.setProperty(parentIndex, \"expanded\", true)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:rowDropPage")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("drag:rootDropPage")));
+}
+
 TEST_CASE("QML: PageTree keeps cursor suffix stable", "[qml][pagetree][cursor]") {
     const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
     REQUIRE(!pageTreeQml.isEmpty());

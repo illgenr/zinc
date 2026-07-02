@@ -71,6 +71,11 @@ Item {
 
     property bool _dragActive: false
     property real _dragY: 0
+    property real _dragHotSpotX: 0
+    property real _dragHotSpotY: 0
+    property string _draggedPageId: ""
+    property string _dragSource: ""
+    property var _pendingDragVerification: null
     property bool _componentReady: false
     readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
     readonly property int _inlineRowHeight: root._isMobile ? 44 : 36
@@ -455,8 +460,20 @@ Item {
     }
 
     function movePageTo(parentKind, targetPageId, targetNotebookId, draggedPageId) {
-        if (!DataStore) return
-        if (!draggedPageId || draggedPageId === "") return
+        root.uiDebugPageTree("drag:movePageTo:start", {
+            parentKind: parentKind,
+            targetPageId: targetPageId || "",
+            targetNotebookId: targetNotebookId || "",
+            draggedId: draggedPageId || ""
+        })
+        if (!DataStore) {
+            root.uiDebugPageTree("drag:movePageTo:abort", { reason: "missingDataStore" })
+            return
+        }
+        if (!draggedPageId || draggedPageId === "") {
+            root.uiDebugPageTree("drag:movePageTo:abort", { reason: "missingDraggedId" })
+            return
+        }
 
         const pages = getAllPages()
         const byId = {}
@@ -496,17 +513,32 @@ Item {
         }
 
         const dragged = byId[draggedPageId]
-        if (!dragged) return
+        if (!dragged) {
+            root.uiDebugPageTree("drag:movePageTo:abort", { reason: "draggedNotFound", draggedId: draggedPageId })
+            return
+        }
 
         let newParentId = ""
         let newNotebookId = ""
 
         if (parentKind === "page") {
-            if (!targetPageId || targetPageId === "") return
-            if (targetPageId === draggedPageId) return
-            if (isDescendant(targetPageId, draggedPageId)) return
+            if (!targetPageId || targetPageId === "") {
+                root.uiDebugPageTree("drag:movePageTo:abort", { reason: "missingTargetPage", draggedId: draggedPageId })
+                return
+            }
+            if (targetPageId === draggedPageId) {
+                root.uiDebugPageTree("drag:movePageTo:abort", { reason: "targetIsDraggedPage", draggedId: draggedPageId })
+                return
+            }
+            if (isDescendant(targetPageId, draggedPageId)) {
+                root.uiDebugPageTree("drag:movePageTo:abort", { reason: "targetIsDescendant", draggedId: draggedPageId, targetPageId: targetPageId })
+                return
+            }
             const target = byId[targetPageId]
-            if (!target) return
+            if (!target) {
+                root.uiDebugPageTree("drag:movePageTo:abort", { reason: "targetNotFound", draggedId: draggedPageId, targetPageId: targetPageId })
+                return
+            }
             newParentId = targetPageId
             newNotebookId = target.notebookId || ""
         } else if (parentKind === "notebook") {
@@ -516,6 +548,14 @@ Item {
             // Root drop => loose note
             newParentId = ""
             newNotebookId = ""
+        }
+
+        if (newParentId !== "") {
+            const parentIndex = indexOfPageId(newParentId)
+            if (parentIndex >= 0) {
+                pageModel.setProperty(parentIndex, "expanded", true)
+                persistExpandedState(snapshotExpandedState())
+            }
         }
 
         let maxOrder = 0
@@ -563,7 +603,174 @@ Item {
             })
         }
 
-        DataStore.saveAllPages(updated)
+        root.uiDebugPageTree("drag:movePageTo:save", {
+            draggedId: draggedPageId,
+            newParentId: newParentId,
+            newNotebookId: newNotebookId,
+            newSortOrder: byId[draggedPageId].sortOrder || 0,
+            updatedCount: updated.length
+        })
+        root._pendingDragVerification = {
+            draggedId: draggedPageId,
+            expectedParentId: newParentId,
+            expectedNotebookId: newNotebookId,
+            expectedSortOrder: byId[draggedPageId].sortOrder || 0,
+            expectedDepth: depthOf(draggedPageId),
+            targetKind: parentKind,
+            targetPageId: targetPageId || "",
+            targetNotebookId: targetNotebookId || "",
+            targetTitle: (parentKind === "page" && byId[targetPageId]) ? (byId[targetPageId].title || "") : "",
+            saveApi: DataStore.updatePageTreePlacements ? "updatePageTreePlacements" : "saveAllPages"
+        }
+        if (DataStore.updatePageTreePlacements) {
+            DataStore.updatePageTreePlacements(updated)
+        } else {
+            DataStore.saveAllPages(updated)
+        }
+        root.verifyPendingDragMove("afterSaveCall")
+    }
+
+    function rowSummaryAtIndex(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return "<none>"
+        const row = pageModel.get(rowIndex)
+        if (!row) return "<missing>"
+        return (row.kind || "page")
+            + ":idx=" + rowIndex
+            + ":pageId=" + (row.pageId || "")
+            + ":parentId=" + (row.parentId || "")
+            + ":notebookId=" + (row.notebookId || "")
+            + ":depth=" + (row.depth || 0)
+            + ":order=" + (row.sortOrder || 0)
+            + ":visible=" + root.rowVisible(rowIndex)
+            + ":expanded=" + !!row.expanded
+            + ":title=" + (row.title || "")
+    }
+
+    function nearbyRowSummary(rowIndex) {
+        if (rowIndex < 0) return "<not-in-model>"
+        const parts = []
+        const first = Math.max(0, rowIndex - 3)
+        const last = Math.min(pageModel.count - 1, rowIndex + 3)
+        for (let i = first; i <= last; i++) {
+            parts.push(rowSummaryAtIndex(i))
+        }
+        return parts.join(" | ")
+    }
+
+    function verifyPendingDragMove(stage) {
+        if (!root.debugUi) return
+        const pending = root._pendingDragVerification
+        if (!pending || !pending.draggedId) return
+
+        let dbPage = {}
+        if (DataStore && DataStore.getPage) {
+            dbPage = DataStore.getPage(pending.draggedId) || {}
+        }
+        const modelIndex = indexOfPageId(pending.draggedId)
+        const modelRow = modelIndex >= 0 ? pageModel.get(modelIndex) : {}
+        const parentIndex = pending.expectedParentId ? indexOfPageId(pending.expectedParentId) : -1
+        const parentRow = parentIndex >= 0 ? pageModel.get(parentIndex) : {}
+
+        root.uiDebugPageTree("drag:verify:" + stage, {
+            draggedId: pending.draggedId,
+            saveApi: pending.saveApi || "",
+            expectedParentId: pending.expectedParentId || "",
+            expectedNotebookId: pending.expectedNotebookId || "",
+            expectedDepth: pending.expectedDepth,
+            expectedSortOrder: pending.expectedSortOrder,
+            targetKind: pending.targetKind || "",
+            targetPageId: pending.targetPageId || "",
+            targetNotebookId: pending.targetNotebookId || "",
+            targetTitle: pending.targetTitle || "",
+            dbFound: !!dbPage.pageId,
+            dbParentId: dbPage.parentId || "",
+            dbNotebookId: dbPage.notebookId || "",
+            dbDepth: dbPage.depth === undefined ? -1 : dbPage.depth,
+            dbSortOrder: dbPage.sortOrder === undefined ? -1 : dbPage.sortOrder,
+            dbUpdatedAt: dbPage.updatedAt || "",
+            modelIndex: modelIndex,
+            modelParentId: modelRow ? (modelRow.parentId || "") : "",
+            modelNotebookId: modelRow ? (modelRow.notebookId || "") : "",
+            modelDepth: modelRow && modelRow.depth !== undefined ? modelRow.depth : -1,
+            modelSortOrder: modelRow && modelRow.sortOrder !== undefined ? modelRow.sortOrder : -1,
+            modelVisible: modelIndex >= 0 ? root.rowVisible(modelIndex) : false,
+            parentIndex: parentIndex,
+            parentExpanded: parentRow ? !!parentRow.expanded : false,
+            nearbyRows: nearbyRowSummary(modelIndex)
+        })
+    }
+
+    function pageListDropTargetAtScene(sceneX, sceneY) {
+        if (!pageList) {
+            return { valid: false, index: -1, kind: "root", pageId: "", notebookId: "", title: "", localX: -1, localY: -1, contentIndex: -1, viewportIndex: -1 }
+        }
+
+        const local = pageList.mapFromItem(null, sceneX, sceneY)
+        const contentY = local.y + pageList.contentY - minPageListContentY()
+        const contentIndex = pageList.indexAt(local.x, contentY)
+        const viewportIndex = pageList.indexAt(local.x, local.y)
+        let idx = contentIndex
+        if (idx < 0) idx = viewportIndex
+
+        if (idx < 0 || idx >= pageModel.count) {
+            return {
+                valid: false,
+                index: -1,
+                kind: "root",
+                pageId: "",
+                notebookId: "",
+                title: "",
+                localX: Math.round(local.x),
+                localY: Math.round(local.y),
+                contentY: Math.round(contentY),
+                contentIndex: contentIndex,
+                viewportIndex: viewportIndex
+            }
+        }
+
+        const row = pageModel.get(idx)
+        return {
+            valid: !!row,
+            index: idx,
+            kind: row ? (row.kind || "page") : "root",
+            pageId: row ? (row.pageId || "") : "",
+            notebookId: row ? (row.notebookId || "") : "",
+            title: row ? (row.title || "") : "",
+            localX: Math.round(local.x),
+            localY: Math.round(local.y),
+            contentY: Math.round(contentY),
+            contentIndex: contentIndex,
+            viewportIndex: viewportIndex
+        }
+    }
+
+    function finishPageDragFromScene(draggedPageId, sceneX, sceneY, source) {
+        if (!draggedPageId || draggedPageId === "") return
+
+        const target = pageListDropTargetAtScene(sceneX, sceneY)
+        root.uiDebugPageTree("drag:releaseResolved", {
+            source: source || "",
+            draggedId: draggedPageId,
+            sceneX: Math.round(sceneX),
+            sceneY: Math.round(sceneY),
+            localX: target.localX,
+            localY: target.localY,
+            contentY: target.contentY,
+            targetIndex: target.index,
+            contentIndex: target.contentIndex,
+            viewportIndex: target.viewportIndex,
+            targetKind: target.kind,
+            targetPageId: target.pageId,
+            targetNotebookId: target.notebookId,
+            targetTitle: target.title
+        })
+
+        if (target.valid) {
+            root.movePageTo(target.kind, target.pageId, target.notebookId, draggedPageId)
+            return
+        }
+
+        root.movePageTo("root", "", "", draggedPageId)
     }
 
     function importDroppedFiles(fileUrls, targetKind, targetPageId, targetNotebookId) {
@@ -1279,6 +1486,7 @@ Item {
 
         function onPagesChanged() {
             uiDebugPageTree("DataStore.onPagesChanged")
+            root.verifyPendingDragMove("pagesChanged")
             if (root._suppressNextStoragePageReloads > 0) {
                 root._suppressNextStoragePageReloads--
                 refreshTreeDerivedState()
@@ -2369,6 +2577,7 @@ Item {
                 hasAny: hasAny,
                 selectedIndex: selectedIndex
             })
+            root.verifyPendingDragMove("afterReload")
             return hasAny
         } catch (e) {
             console.log("Error loading pages:", e)
@@ -2909,18 +3118,60 @@ Item {
 
             DropArea {
                 anchors.fill: parent
+                onEntered: function(drag) {
+                    root.uiDebugPageTree("drag:rootDropEntered", {
+                        dragHasUrls: drag && drag.hasUrls,
+                        dropX: drag ? Math.round(drag.x) : -1,
+                        dropY: drag ? Math.round(drag.y) : -1,
+                        indexAtDrop: drag ? pageList.indexAt(drag.x, drag.y) : -1,
+                        dragActive: root._dragActive,
+                        dragY: Math.round(root._dragY),
+                        hotSpotX: Math.round(root._dragHotSpotX),
+                        hotSpotY: Math.round(root._dragHotSpotY)
+                    })
+                }
                 onDropped: function(drop) {
                     if (!drop) return
                     if (drop.hasUrls && drop.urls && drop.urls.length > 0) {
+                        root.uiDebugPageTree("drag:rootDropFiles", {
+                            urlCount: drop.urls.length,
+                            dropX: Math.round(drop.x),
+                            dropY: Math.round(drop.y),
+                            indexAtDrop: pageList.indexAt(drop.x, drop.y),
+                            dragActive: root._dragActive
+                        })
                         root.importDroppedFiles(drop.urls, "root", "", "")
                         drop.accepted = true
                         return
                     }
-                    if (!drop.mimeData) return
+                    if (!drop.mimeData) {
+                        root.uiDebugPageTree("drag:rootDropMissingMime", {
+                            dropX: Math.round(drop.x),
+                            dropY: Math.round(drop.y),
+                            indexAtDrop: pageList.indexAt(drop.x, drop.y),
+                            dragActive: root._dragActive
+                        })
+                        return
+                    }
                     const idx = pageList.indexAt(drop.x, drop.y)
                     if (idx >= 0) return
                     const draggedId = drop.mimeData.getDataAsString("application/x-zinc-page")
-                    if (!draggedId || draggedId === "") return
+                    if (!draggedId || draggedId === "") {
+                        root.uiDebugPageTree("drag:rootDropMissingPageMime", {
+                            dropX: Math.round(drop.x),
+                            dropY: Math.round(drop.y),
+                            indexAtDrop: idx,
+                            dragActive: root._dragActive
+                        })
+                        return
+                    }
+                    root.uiDebugPageTree("drag:rootDropPage", {
+                        draggedId: draggedId,
+                        dropX: Math.round(drop.x),
+                        dropY: Math.round(drop.y),
+                        indexAtDrop: idx,
+                        dragActive: root._dragActive
+                    })
                     root.movePageTo("root", "", "", draggedId)
                 }
             }
@@ -3064,6 +3315,35 @@ Item {
                 readonly property bool hasNextVisible: rowIsVisible && root.nextVisibleIndex(index) !== -1
                 readonly property int rowGap: hasNextVisible ? 2 : 0
 
+                function dragDebugPayload(source, extra) {
+                    const payload = {
+                        source: source,
+                        rowIndex: index,
+                        rowKind: model.kind || "page",
+                        pageId: model.pageId || "",
+                        notebookId: model.notebookId || "",
+                        title: model.title || "",
+                        rowVisible: delegateItem.rowIsVisible,
+                        rowHovered: delegateItem.rowHovered,
+                        mouseContains: delegateMouseArea.containsMouse,
+                        desktopEnabled: desktopDragHandler.enabled,
+                        desktopActive: desktopDragHandler.active,
+                        mobileEnabled: mobileDragHandler.enabled,
+                        mobileActive: mobileDragHandler.active,
+                        dragActive: root._dragActive,
+                        draggedPageId: root._draggedPageId,
+                        dragSource: root._dragSource,
+                        dragY: Math.round(root._dragY),
+                        hotSpotX: Math.round(root._dragHotSpotX),
+                        hotSpotY: Math.round(root._dragHotSpotY)
+                    }
+                    const details = extra || {}
+                    for (const key in details) {
+                        payload[key] = details[key]
+                    }
+                    return payload
+                }
+
                 height: rowIsVisible ? (rowHeight + rowGap) : 0
                 visible: rowIsVisible
 
@@ -3084,8 +3364,8 @@ Item {
 
                     Drag.active: root._isMobile ? mobileDragHandler.active : desktopDragHandler.active
                     Drag.supportedActions: Qt.MoveAction
-                    Drag.hotSpot.x: width / 2
-                    Drag.hotSpot.y: height / 2
+                    Drag.hotSpot.x: root._dragActive ? root._dragHotSpotX : width / 2
+                    Drag.hotSpot.y: root._dragActive ? root._dragHotSpotY : height / 2
                     Drag.mimeData: (model.kind === "page" && model.pageId)
                         ? ({ "application/x-zinc-page": model.pageId })
                         : ({})
@@ -3096,30 +3376,95 @@ Item {
                         target: null
 
                         onActiveChanged: {
+                            const releaseSceneX = desktopDragHandler.centroid.scenePosition.x
+                            const releaseSceneY = desktopDragHandler.centroid.scenePosition.y
+                            const draggedPageId = model.pageId || ""
+                            const activeDraggedPageId = root._draggedPageId
+                            const shouldFinishDrag = !desktopDragHandler.active
+                                && activeDraggedPageId !== ""
+                                && root._dragSource === "desktop"
                             root._dragActive = desktopDragHandler.active
+                            if (desktopDragHandler.active) {
+                                root._draggedPageId = draggedPageId
+                                root._dragSource = "desktop"
+                                root._dragHotSpotX = desktopDragHandler.centroid.position.x
+                                root._dragHotSpotY = desktopDragHandler.centroid.position.y
+                            }
+                            if (shouldFinishDrag) {
+                                root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, "desktopRelease")
+                            }
                             if (!desktopDragHandler.active) {
                                 root._dragY = 0
+                                root._dragHotSpotX = 0
+                                root._dragHotSpotY = 0
+                                root._draggedPageId = ""
+                                root._dragSource = ""
                             }
+                            root.uiDebugPageTree("drag:desktopActiveChanged",
+                                                 delegateItem.dragDebugPayload("desktopActiveChanged"))
                         }
 
                         onCentroidChanged: {
                             if (!desktopDragHandler.active) return
+                            root._dragHotSpotX = desktopDragHandler.centroid.position.x
+                            root._dragHotSpotY = desktopDragHandler.centroid.position.y
                             root._dragY = delegateItem.y + desktopDragHandler.centroid.position.y
+                            root.uiDebugPageTree("drag:desktopCentroid",
+                                                 delegateItem.dragDebugPayload("desktopCentroid", {
+                                                     pointerX: Math.round(desktopDragHandler.centroid.position.x),
+                                                     pointerY: Math.round(desktopDragHandler.centroid.position.y),
+                                                     sceneX: Math.round(desktopDragHandler.centroid.scenePosition.x),
+                                                     sceneY: Math.round(desktopDragHandler.centroid.scenePosition.y)
+                                                 }))
                         }
                     }
 
                     DropArea {
                         anchors.fill: parent
+                        onEntered: function(drag) {
+                            root.uiDebugPageTree("drag:rowDropEntered",
+                                                 delegateItem.dragDebugPayload("rowDropEntered", {
+                                                     dragHasUrls: drag && drag.hasUrls,
+                                                     dropX: drag ? Math.round(drag.x) : -1,
+                                                     dropY: drag ? Math.round(drag.y) : -1
+                                                 }))
+                        }
                         onDropped: function(drop) {
                             if (!drop) return
                             if (drop.hasUrls && drop.urls && drop.urls.length > 0) {
+                                root.uiDebugPageTree("drag:rowDropFiles",
+                                                     delegateItem.dragDebugPayload("rowDropFiles", {
+                                                         urlCount: drop.urls.length,
+                                                         dropX: Math.round(drop.x),
+                                                         dropY: Math.round(drop.y)
+                                                     }))
                                 root.importDroppedFiles(drop.urls, model.kind || "page", model.pageId || "", model.notebookId || "")
                                 drop.accepted = true
                                 return
                             }
-                            if (!drop.mimeData) return
+                            if (!drop.mimeData) {
+                                root.uiDebugPageTree("drag:rowDropMissingMime",
+                                                     delegateItem.dragDebugPayload("rowDropMissingMime", {
+                                                         dropX: Math.round(drop.x),
+                                                         dropY: Math.round(drop.y)
+                                                     }))
+                                return
+                            }
                             const draggedId = drop.mimeData.getDataAsString("application/x-zinc-page")
-                            if (!draggedId || draggedId === "") return
+                            if (!draggedId || draggedId === "") {
+                                root.uiDebugPageTree("drag:rowDropMissingPageMime",
+                                                     delegateItem.dragDebugPayload("rowDropMissingPageMime", {
+                                                         dropX: Math.round(drop.x),
+                                                         dropY: Math.round(drop.y)
+                                                     }))
+                                return
+                            }
+                            root.uiDebugPageTree("drag:rowDropPage",
+                                                 delegateItem.dragDebugPayload("rowDropPage", {
+                                                     draggedId: draggedId,
+                                                     dropX: Math.round(drop.x),
+                                                     dropY: Math.round(drop.y)
+                                                 }))
                             root.movePageTo(model.kind || "page", model.pageId || "", model.notebookId || "", draggedId)
                             drop.accepted = true
                         }
@@ -3137,6 +3482,13 @@ Item {
                                     (root._inlineKind === "notebook" && (model.notebookId || "") === root._inlineNotebookId)))
                         
                         onPressed: function(mouse) {
+                            root.uiDebugPageTree("drag:rowMousePressed",
+                                                 delegateItem.dragDebugPayload("rowMousePressed", {
+                                                     button: mouse.button,
+                                                     buttons: mouse.buttons,
+                                                     mouseX: Math.round(mouse.x),
+                                                     mouseY: Math.round(mouse.y)
+                                                 }))
                             if (mouse.button === Qt.RightButton) {
                                 root.ensureContextTargetSelected(
                                     model.kind || "page",
@@ -3147,6 +3499,16 @@ Item {
                                 root.openContextMenu(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
                                 mouse.accepted = true
                             }
+                        }
+
+                        onPressAndHold: function(mouse) {
+                            root.uiDebugPageTree("drag:rowMousePressAndHold",
+                                                 delegateItem.dragDebugPayload("rowMousePressAndHold", {
+                                                     button: mouse.button,
+                                                     buttons: mouse.buttons,
+                                                     mouseX: Math.round(mouse.x),
+                                                     mouseY: Math.round(mouse.y)
+                                                 }))
                         }
 
                         onClicked: function(mouse) {
@@ -3287,6 +3649,7 @@ Item {
 
 	                // Mobile drag handle (prevents interfering with scroll flick).
 	                Item {
+                        id: mobileDragHandle
 	                    Layout.fillHeight: true
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.preferredWidth: 18
@@ -3306,15 +3669,56 @@ Item {
                         target: null
 
                         onActiveChanged: {
+                            const releaseSceneX = mobileDragHandler.centroid.scenePosition.x
+                            const releaseSceneY = mobileDragHandler.centroid.scenePosition.y
+                            const draggedPageId = model.pageId || ""
+                            const activeDraggedPageId = root._draggedPageId
+                            const shouldFinishDrag = !mobileDragHandler.active
+                                && activeDraggedPageId !== ""
+                                && root._dragSource === "mobile"
                             root._dragActive = mobileDragHandler.active
+                            if (mobileDragHandler.active) {
+                                root._draggedPageId = draggedPageId
+                                root._dragSource = "mobile"
+                                const hotSpot = mobileDragHandle.mapToItem(
+                                    rowBackground,
+                                    mobileDragHandler.centroid.position.x,
+                                    mobileDragHandler.centroid.position.y
+                                )
+                                root._dragHotSpotX = hotSpot.x
+                                root._dragHotSpotY = hotSpot.y
+                            }
+                            if (shouldFinishDrag) {
+                                root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, "mobileRelease")
+                            }
                             if (!mobileDragHandler.active) {
                                 root._dragY = 0
+                                root._dragHotSpotX = 0
+                                root._dragHotSpotY = 0
+                                root._draggedPageId = ""
+                                root._dragSource = ""
                             }
+                            root.uiDebugPageTree("drag:mobileActiveChanged",
+                                                 delegateItem.dragDebugPayload("mobileActiveChanged"))
                         }
 
                         onCentroidChanged: {
                             if (!mobileDragHandler.active) return
+                            const hotSpot = mobileDragHandle.mapToItem(
+                                rowBackground,
+                                mobileDragHandler.centroid.position.x,
+                                mobileDragHandler.centroid.position.y
+                            )
+                            root._dragHotSpotX = hotSpot.x
+                            root._dragHotSpotY = hotSpot.y
                             root._dragY = delegateItem.y + mobileDragHandler.centroid.position.y
+                            root.uiDebugPageTree("drag:mobileCentroid",
+                                                 delegateItem.dragDebugPayload("mobileCentroid", {
+                                                     pointerX: Math.round(mobileDragHandler.centroid.position.x),
+                                                     pointerY: Math.round(mobileDragHandler.centroid.position.y),
+                                                     sceneX: Math.round(mobileDragHandler.centroid.scenePosition.x),
+                                                     sceneY: Math.round(mobileDragHandler.centroid.scenePosition.y)
+                                                 }))
                         }
                     }
                 }

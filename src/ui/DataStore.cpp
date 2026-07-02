@@ -3470,6 +3470,80 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
     emit pagesChanged();
 }
 
+void DataStore::updatePageTreePlacements(const QVariantList& pages) {
+    if (!m_ready || pages.isEmpty()) return;
+
+    m_db.transaction();
+    const QString updatedAt = now_timestamp_utc();
+
+    QSqlQuery selectQuery(m_db);
+    selectQuery.prepare(R"SQL(
+        SELECT notebook_id, parent_id, depth, sort_order, updated_at, content_markdown
+        FROM pages
+        WHERE id = ?
+    )SQL");
+
+    QSqlQuery updateQuery(m_db);
+    updateQuery.prepare(R"SQL(
+        UPDATE pages
+        SET notebook_id = ?, parent_id = ?, depth = ?, sort_order = ?, updated_at = ?
+        WHERE id = ?
+    )SQL");
+
+    bool changed = false;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        const QString pageId = page.value(QStringLiteral("pageId")).toString();
+        if (pageId.isEmpty()) continue;
+
+        const QString notebookId = page.value(QStringLiteral("notebookId")).toString();
+        const QString parentId = normalize_parent_id(page.value(QStringLiteral("parentId")));
+        const int depth = std::max(0, page.value(QStringLiteral("depth")).toInt());
+        const int sortOrder = page.value(QStringLiteral("sortOrder")).toInt();
+
+        selectQuery.bindValue(0, pageId);
+        if (!selectQuery.exec() || !selectQuery.next()) {
+            selectQuery.finish();
+            continue;
+        }
+
+        const QString existingNotebook = selectQuery.value(0).toString();
+        const QString existingParent = selectQuery.value(1).toString();
+        const int existingDepth = selectQuery.value(2).toInt();
+        const int existingOrder = selectQuery.value(3).toInt();
+        const QString existingUpdatedAt = selectQuery.value(4).toString();
+        const QString existingMarkdown = selectQuery.value(5).toString();
+        selectQuery.finish();
+
+        if (existingNotebook == notebookId &&
+            existingParent == parentId &&
+            existingDepth == depth &&
+            existingOrder == sortOrder) {
+            continue;
+        }
+
+        updateQuery.bindValue(0, notebookId);
+        updateQuery.bindValue(1, parentId);
+        updateQuery.bindValue(2, depth);
+        updateQuery.bindValue(3, sortOrder);
+        updateQuery.bindValue(4, updatedAt);
+        updateQuery.bindValue(5, pageId);
+        if (!updateQuery.exec()) {
+            qWarning() << "DataStore: Failed to update page tree placement:" << updateQuery.lastError().text();
+            updateQuery.finish();
+            continue;
+        }
+        updateQuery.finish();
+        mark_page_pending_for_sync(m_db, pageId, existingUpdatedAt, existingMarkdown, updatedAt, std::nullopt);
+        changed = true;
+    }
+
+    m_db.commit();
+    if (changed) {
+        emit pagesChanged();
+    }
+}
+
 void DataStore::applyPageUpdates(const QVariantList& pages) {
     if (!m_ready) return;
     if (sync_profile_enabled()) {
