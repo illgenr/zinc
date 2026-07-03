@@ -3605,8 +3605,8 @@ Item {
                             const shouldFinishDrag = !desktopDragHandler.active
                                 && activeDraggedPageId !== ""
                                 && root._dragSource === "desktop"
-                            root._dragActive = desktopDragHandler.active
                             if (desktopDragHandler.active) {
+                                root._dragActive = true
                                 delegateItem.rowPressHeld = false
                                 root._draggedPageId = draggedPageId
                                 root._dragSource = "desktop"
@@ -3620,10 +3620,12 @@ Item {
                                 root.updateDragPlaceholderAtScene(releaseSceneX, releaseSceneY)
                             }
                             if (shouldFinishDrag) {
+                                // Keep the placeholder active until release hit testing can resolve gap drops.
                                 root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, "desktopRelease")
                             }
                             if (!desktopDragHandler.active) {
                                 root.finishDragProfile("desktop", shouldFinishDrag ? "release" : "cancel")
+                                root._dragActive = false
                                 root._dragY = 0
                                 root._dragHotSpotX = 0
                                 root._dragHotSpotY = 0

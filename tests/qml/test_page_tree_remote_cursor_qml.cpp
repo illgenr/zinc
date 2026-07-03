@@ -171,6 +171,17 @@ TEST_CASE("QML: PageTree gap drops resolve as sibling drops instead of page chil
     REQUIRE(pageTreeQml.contains(QStringLiteral("targetGapDrop: target.gapDrop")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("targetGapDropParentId: target.gapDropParentId")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("const insideGap = activeGapDrop ||")));
+
+    const auto desktopHandlerStart = pageTreeQml.indexOf(QStringLiteral("id: desktopDragHandler"));
+    const auto mobileHandlerStart = pageTreeQml.indexOf(QStringLiteral("id: mobileDragHandler"));
+    REQUIRE(desktopHandlerStart >= 0);
+    REQUIRE(mobileHandlerStart > desktopHandlerStart);
+    const auto desktopHandler = pageTreeQml.mid(desktopHandlerStart, mobileHandlerStart - desktopHandlerStart);
+    const auto desktopRelease = desktopHandler.indexOf(QStringLiteral("root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, \"desktopRelease\")"));
+    const auto clearDragActive = desktopHandler.indexOf(QStringLiteral("root._dragActive = false"));
+    REQUIRE(desktopRelease >= 0);
+    REQUIRE(clearDragActive > desktopRelease);
+    REQUIRE(!desktopHandler.contains(QStringLiteral("root._dragActive = desktopDragHandler.active")));
 }
 
 TEST_CASE("QML: PageTree drag emits debug-ui diagnostics", "[qml][pagetree][drag]") {
