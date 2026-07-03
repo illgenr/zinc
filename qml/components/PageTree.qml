@@ -75,6 +75,23 @@ Item {
     property real _dragHotSpotY: 0
     property string _draggedPageId: ""
     property string _dragSource: ""
+    property int _dragPlaceholderIndex: -1
+    property real _dragLastPlaceholderUpdateAtMs: 0
+    readonly property int _desktopDragPlaceholderIntervalMs: 16
+    property int _dragProfileSlowFrameMs: 24
+    property int _dragProfileSlowLookupMs: 4
+    property bool _dragProfileActive: false
+    property string _dragProfileSource: ""
+    property string _dragProfilePageId: ""
+    property real _dragProfileStartedAtMs: 0
+    property real _dragProfileLastMoveAtMs: 0
+    property int _dragProfileMoveCount: 0
+    property int _dragProfileSkippedMoveCount: 0
+    property int _dragProfileSlowMoveCount: 0
+    property int _dragProfilePlaceholderChanges: 0
+    property real _dragProfileTotalLookupMs: 0
+    property real _dragProfileMaxLookupMs: 0
+    property real _dragProfileMaxFrameGapMs: 0
     property var _pendingDragVerification: null
     property bool _componentReady: false
     readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
@@ -302,6 +319,108 @@ Item {
             + ":notebookId=" + (row.notebookId || "")
             + ":title=" + (row.title || "")
             + ":visible=" + rowVisible(rowIndex)
+    }
+
+    function resetDragProfile() {
+        root._dragProfileActive = false
+        root._dragProfileSource = ""
+        root._dragProfilePageId = ""
+        root._dragProfileStartedAtMs = 0
+        root._dragProfileLastMoveAtMs = 0
+        root._dragProfileMoveCount = 0
+        root._dragProfileSkippedMoveCount = 0
+        root._dragProfileSlowMoveCount = 0
+        root._dragProfilePlaceholderChanges = 0
+        root._dragProfileTotalLookupMs = 0
+        root._dragProfileMaxLookupMs = 0
+        root._dragProfileMaxFrameGapMs = 0
+    }
+
+    function beginDragProfile(source, pageId) {
+        if (!root.debugUi) return
+        const now = Date.now()
+        root._dragProfileActive = true
+        root._dragProfileSource = source || ""
+        root._dragProfilePageId = pageId || ""
+        root._dragProfileStartedAtMs = now
+        root._dragProfileLastMoveAtMs = now
+        root._dragProfileMoveCount = 0
+        root._dragProfileSkippedMoveCount = 0
+        root._dragProfileSlowMoveCount = 0
+        root._dragProfilePlaceholderChanges = 0
+        root._dragProfileTotalLookupMs = 0
+        root._dragProfileMaxLookupMs = 0
+        root._dragProfileMaxFrameGapMs = 0
+        root.uiDebugPageTree("drag:profileStart", {
+            source: root._dragProfileSource,
+            pageId: root._dragProfilePageId,
+            slowFrameMs: root._dragProfileSlowFrameMs,
+            slowLookupMs: root._dragProfileSlowLookupMs
+        })
+    }
+
+    function recordDragProfileSkippedMove(source) {
+        if (!root.debugUi || !root._dragProfileActive) return
+        root._dragProfileSkippedMoveCount++
+    }
+
+    function recordDragProfileMove(source, targetLookupMs, placeholderChanged, targetIndex) {
+        if (!root.debugUi || !root._dragProfileActive) return
+
+        const now = Date.now()
+        const frameGapMs = root._dragProfileLastMoveAtMs > 0 ? now - root._dragProfileLastMoveAtMs : 0
+        root._dragProfileLastMoveAtMs = now
+        root._dragProfileMoveCount++
+        root._dragProfileTotalLookupMs += targetLookupMs
+        root._dragProfileMaxLookupMs = Math.max(root._dragProfileMaxLookupMs, targetLookupMs)
+        root._dragProfileMaxFrameGapMs = Math.max(root._dragProfileMaxFrameGapMs, frameGapMs)
+        if (placeholderChanged) root._dragProfilePlaceholderChanges++
+
+        if (frameGapMs >= root._dragProfileSlowFrameMs) {
+            root._dragProfileSlowMoveCount++
+            root.uiDebugPageTree("drag:profileSlowMove", {
+                source: source || "",
+                pageId: root._dragProfilePageId,
+                frameGapMs: frameGapMs,
+                targetLookupMs: targetLookupMs,
+                targetIndex: targetIndex,
+                placeholderChanged: placeholderChanged
+            })
+        } else if (targetLookupMs >= root._dragProfileSlowLookupMs) {
+            root.uiDebugPageTree("drag:profileSlowLookup", {
+                source: source || "",
+                pageId: root._dragProfilePageId,
+                targetLookupMs: targetLookupMs,
+                targetIndex: targetIndex,
+                placeholderChanged: placeholderChanged
+            })
+        }
+    }
+
+    function finishDragProfile(source, reason) {
+        if (!root.debugUi || !root._dragProfileActive) {
+            resetDragProfile()
+            return
+        }
+
+        const durationMs = Math.max(0, Date.now() - root._dragProfileStartedAtMs)
+        root.uiDebugPageTree("drag:profileSummary", {
+            source: source || root._dragProfileSource,
+            reason: reason || "",
+            pageId: root._dragProfilePageId,
+            durationMs: durationMs,
+            moveCount: root._dragProfileMoveCount,
+            skippedMoveCount: root._dragProfileSkippedMoveCount,
+            slowMoveCount: root._dragProfileSlowMoveCount,
+            maxFrameGapMs: root._dragProfileMaxFrameGapMs,
+            totalLookupMs: root._dragProfileTotalLookupMs,
+            maxLookupMs: root._dragProfileMaxLookupMs,
+            avgLookupMs: root._dragProfileMoveCount > 0
+                ? Math.round(root._dragProfileTotalLookupMs / root._dragProfileMoveCount)
+                : 0,
+            placeholderChanges: root._dragProfilePlaceholderChanges
+        })
+        resetDragProfile()
     }
 
     function debugTypeahead(label, extra) {
@@ -700,6 +819,73 @@ Item {
         })
     }
 
+    function dragPlaceholderGapAtIndex(rowIndex) {
+        if (!root._dragActive) return 0
+        if (root._dragPlaceholderIndex !== rowIndex) return 0
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return 0
+        const row = pageModel.get(rowIndex)
+        if (!row || (row.pageId || "") === root._draggedPageId) return 0
+        const rowItem = pageList && pageList.itemAtIndex ? pageList.itemAtIndex(rowIndex) : null
+        if (rowItem && rowItem.dragPlaceholderGap !== undefined) return rowItem.dragPlaceholderGap
+        const baseHeight = root._isMobile ? Math.max(44, root.actionButtonSize) : 28
+        return Math.max(18, Math.min(baseHeight, root._inlineRowHeight))
+    }
+
+    function pointInsideDragPlaceholderGap(rowIndex, localY, contentY) {
+        const gapHeight = root.dragPlaceholderGapAtIndex(rowIndex)
+        if (gapHeight <= 0) return false
+        if (!pageList || !pageList.itemAtIndex) return false
+
+        const rowItem = pageList.itemAtIndex(rowIndex)
+        if (!rowItem) return false
+
+        const viewportTop = rowItem.mapToItem(pageList, 0, 0).y
+        const rowLocalY = rowItem.mapFromItem(pageList, 0, localY).y
+        const inRowLocalGap = rowLocalY >= 0 && rowLocalY < gapHeight
+        const inViewportGap = localY >= viewportTop && localY < viewportTop + gapHeight
+        const inContentGap = contentY >= rowItem.y && contentY < rowItem.y + gapHeight
+        return inRowLocalGap || inViewportGap || inContentGap
+    }
+
+    function gapDropTargetForRow(row, fallbackIndex) {
+        if (!row) {
+            return {
+                valid: false,
+                index: fallbackIndex,
+                kind: "root",
+                pageId: "",
+                notebookId: "",
+                title: "",
+                gapDrop: true,
+                gapDropParentId: ""
+            }
+        }
+
+        if (row.parentId && row.parentId !== "") {
+            return {
+                valid: true,
+                index: fallbackIndex,
+                kind: "page",
+                pageId: row.parentId || "",
+                notebookId: row.notebookId || "",
+                title: "",
+                gapDrop: true,
+                gapDropParentId: row.parentId || ""
+            }
+        }
+
+        return {
+            valid: true,
+            index: fallbackIndex,
+            kind: row.notebookId && row.notebookId !== "" ? "notebook" : "root",
+            pageId: "",
+            notebookId: row.notebookId || "",
+            title: "",
+            gapDrop: true,
+            gapDropParentId: ""
+        }
+    }
+
     function pageListDropTargetAtScene(sceneX, sceneY) {
         if (!pageList) {
             return { valid: false, index: -1, kind: "root", pageId: "", notebookId: "", title: "", localX: -1, localY: -1, contentIndex: -1, viewportIndex: -1 }
@@ -711,8 +897,19 @@ Item {
         const viewportIndex = pageList.indexAt(local.x, local.y)
         let idx = contentIndex
         if (idx < 0) idx = viewportIndex
+        const insideGap = root.pointInsideDragPlaceholderGap(root._dragPlaceholderIndex, local.y, contentY)
+        if (insideGap) {
+            const gapTarget = root.gapDropTargetForRow(pageModel.get(root._dragPlaceholderIndex), root._dragPlaceholderIndex)
+            gapTarget.localX = Math.round(local.x)
+            gapTarget.localY = Math.round(local.y)
+            gapTarget.contentY = Math.round(contentY)
+            gapTarget.contentIndex = contentIndex
+            gapTarget.viewportIndex = viewportIndex
+            return gapTarget
+        }
+        const gapIndex = insideGap ? root._dragPlaceholderIndex : idx
 
-        if (idx < 0 || idx >= pageModel.count) {
+        if (gapIndex < 0 || gapIndex >= pageModel.count) {
             return {
                 valid: false,
                 index: -1,
@@ -720,6 +917,7 @@ Item {
                 pageId: "",
                 notebookId: "",
                 title: "",
+                gapDrop: insideGap,
                 localX: Math.round(local.x),
                 localY: Math.round(local.y),
                 contentY: Math.round(contentY),
@@ -728,20 +926,37 @@ Item {
             }
         }
 
-        const row = pageModel.get(idx)
+        const row = pageModel.get(gapIndex)
         return {
             valid: !!row,
-            index: idx,
-            kind: row ? (row.kind || "page") : "root",
-            pageId: row ? (row.pageId || "") : "",
-            notebookId: row ? (row.notebookId || "") : "",
-            title: row ? (row.title || "") : "",
+            index: gapIndex,
+            kind: insideGap ? "root" : (row ? (row.kind || "page") : "root"),
+            pageId: insideGap ? "" : (row ? (row.pageId || "") : ""),
+            notebookId: insideGap ? "" : (row ? (row.notebookId || "") : ""),
+            title: insideGap ? "" : (row ? (row.title || "") : ""),
+            gapDrop: insideGap,
+            gapDropParentId: "",
             localX: Math.round(local.x),
             localY: Math.round(local.y),
             contentY: Math.round(contentY),
             contentIndex: contentIndex,
             viewportIndex: viewportIndex
         }
+    }
+
+    function updateDragPlaceholderAtScene(sceneX, sceneY) {
+        if (!root._dragActive || !root._draggedPageId) {
+            if (root._dragPlaceholderIndex !== -1) root._dragPlaceholderIndex = -1
+            return
+        }
+
+        const t0 = root.debugUi ? Date.now() : 0
+        const target = pageListDropTargetAtScene(sceneX, sceneY)
+        const targetLookupMs = root.debugUi ? Date.now() - t0 : 0
+        const nextIndex = target.valid && target.pageId !== root._draggedPageId ? target.index : -1
+        const changed = root._dragPlaceholderIndex !== nextIndex
+        if (changed) root._dragPlaceholderIndex = nextIndex
+        root.recordDragProfileMove(root._dragSource, targetLookupMs, changed, nextIndex)
     }
 
     function finishPageDragFromScene(draggedPageId, sceneX, sceneY, source) {
@@ -762,7 +977,9 @@ Item {
             targetKind: target.kind,
             targetPageId: target.pageId,
             targetNotebookId: target.notebookId,
-            targetTitle: target.title
+            targetTitle: target.title,
+            targetGapDrop: target.gapDrop,
+            targetGapDropParentId: target.gapDropParentId
         })
 
         if (target.valid) {
@@ -3305,6 +3522,7 @@ Item {
                     || arrowMouse.containsMouse
                     || addChildMouse.containsMouse
                     || menuMouse.containsMouse
+                property bool rowPressHeld: false
                 readonly property int baseRowHeight: collapsed
                     ? 32
                     : (root._isMobile ? Math.max(44, root.actionButtonSize) : 28)
@@ -3314,6 +3532,11 @@ Item {
                                                             : baseRowHeight)
                 readonly property bool hasNextVisible: rowIsVisible && root.nextVisibleIndex(index) !== -1
                 readonly property int rowGap: hasNextVisible ? 2 : 0
+                readonly property bool showsDragPlaceholder: root._dragActive
+                    && root._dragPlaceholderIndex === index
+                    && (model.pageId || "") !== root._draggedPageId
+                readonly property int dragPlaceholderGap: showsDragPlaceholder ? Math.max(18, Math.min(rowHeight, root._inlineRowHeight)) : 0
+                readonly property bool rowIsDraggedSource: root._dragActive && (model.pageId || "") === root._draggedPageId
 
                 function dragDebugPayload(source, extra) {
                     const payload = {
@@ -3344,36 +3567,35 @@ Item {
                     return payload
                 }
 
-                height: rowIsVisible ? (rowHeight + rowGap) : 0
+                height: rowIsVisible ? (rowIsDraggedSource ? 0 : (rowHeight + rowGap + dragPlaceholderGap)) : 0
                 visible: rowIsVisible
+                z: root._dragActive && (model.pageId || "") === root._draggedPageId ? 100 : 0
+                Behavior on height { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
                 Rectangle {
                     id: rowBackground
                     width: parent.width
                     height: delegateItem.rowHeight
+                    y: delegateItem.dragPlaceholderGap
                     visible: delegateItem.visible
                     radius: ThemeManager.radiusSmall
                     readonly property bool selected: root.isRowSelectedAtIndex(index)
                     readonly property bool keyboardCurrent: pageList.activeFocus && pageList.currentIndex === index
                     readonly property string pageId: model.pageId || ""
+                    readonly property bool draggingThisRow: root._isMobile ? mobileDragHandler.active : desktopDragHandler.active
+                    readonly property bool rowLifted: draggingThisRow || delegateItem.rowPressHeld
+                    Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
                     color: selected
                         ? ThemeManager.surfaceActive
                         : (keyboardCurrent
                             ? ThemeManager.surfaceHover
                             : (delegateItem.rowHovered || delegateMouseArea.pressed ? ThemeManager.surfaceHover : "transparent"))
 
-                    Drag.active: root._isMobile ? mobileDragHandler.active : desktopDragHandler.active
-                    Drag.supportedActions: Qt.MoveAction
-                    Drag.hotSpot.x: root._dragActive ? root._dragHotSpotX : width / 2
-                    Drag.hotSpot.y: root._dragActive ? root._dragHotSpotY : height / 2
-                    Drag.mimeData: (model.kind === "page" && model.pageId)
-                        ? ({ "application/x-zinc-page": model.pageId })
-                        : ({})
-
                     DragHandler {
                         id: desktopDragHandler
                         enabled: !root._isMobile && model.kind === "page"
                         target: null
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
 
                         onActiveChanged: {
                             const releaseSceneX = desktopDragHandler.centroid.scenePosition.x
@@ -3385,20 +3607,30 @@ Item {
                                 && root._dragSource === "desktop"
                             root._dragActive = desktopDragHandler.active
                             if (desktopDragHandler.active) {
+                                delegateItem.rowPressHeld = false
                                 root._draggedPageId = draggedPageId
                                 root._dragSource = "desktop"
-                                root._dragHotSpotX = desktopDragHandler.centroid.position.x
-                                root._dragHotSpotY = desktopDragHandler.centroid.position.y
+                                root._dragLastPlaceholderUpdateAtMs = Date.now()
+                                root.beginDragProfile("desktop", draggedPageId)
+                                const hotSpot = dragChip.mapFromItem(rowBackground,
+                                                                     desktopDragHandler.centroid.position.x,
+                                                                     desktopDragHandler.centroid.position.y)
+                                root._dragHotSpotX = hotSpot.x
+                                root._dragHotSpotY = hotSpot.y
+                                root.updateDragPlaceholderAtScene(releaseSceneX, releaseSceneY)
                             }
                             if (shouldFinishDrag) {
                                 root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, "desktopRelease")
                             }
                             if (!desktopDragHandler.active) {
+                                root.finishDragProfile("desktop", shouldFinishDrag ? "release" : "cancel")
                                 root._dragY = 0
                                 root._dragHotSpotX = 0
                                 root._dragHotSpotY = 0
                                 root._draggedPageId = ""
                                 root._dragSource = ""
+                                root._dragPlaceholderIndex = -1
+                                root._dragLastPlaceholderUpdateAtMs = 0
                             }
                             root.uiDebugPageTree("drag:desktopActiveChanged",
                                                  delegateItem.dragDebugPayload("desktopActiveChanged"))
@@ -3406,16 +3638,14 @@ Item {
 
                         onCentroidChanged: {
                             if (!desktopDragHandler.active) return
-                            root._dragHotSpotX = desktopDragHandler.centroid.position.x
-                            root._dragHotSpotY = desktopDragHandler.centroid.position.y
-                            root._dragY = delegateItem.y + desktopDragHandler.centroid.position.y
-                            root.uiDebugPageTree("drag:desktopCentroid",
-                                                 delegateItem.dragDebugPayload("desktopCentroid", {
-                                                     pointerX: Math.round(desktopDragHandler.centroid.position.x),
-                                                     pointerY: Math.round(desktopDragHandler.centroid.position.y),
-                                                     sceneX: Math.round(desktopDragHandler.centroid.scenePosition.x),
-                                                     sceneY: Math.round(desktopDragHandler.centroid.scenePosition.y)
-                                                 }))
+                            const now = Date.now()
+                            if (now - root._dragLastPlaceholderUpdateAtMs < root._desktopDragPlaceholderIntervalMs) {
+                                root.recordDragProfileSkippedMove("desktop")
+                                return
+                            }
+                            root._dragLastPlaceholderUpdateAtMs = now
+                            root.updateDragPlaceholderAtScene(desktopDragHandler.centroid.scenePosition.x,
+                                                              desktopDragHandler.centroid.scenePosition.y)
                         }
                     }
 
@@ -3469,6 +3699,74 @@ Item {
                             drop.accepted = true
                         }
                     }
+
+                    Rectangle {
+                        id: dragChip
+                        readonly property real chipPaddingX: ThemeManager.spacingSmall
+                        readonly property real chipX: collapsed
+                            ? ThemeManager.spacingSmall
+                            : ThemeManager.spacingSmall + model.depth * 20 + 12
+                        readonly property real maxTitleWidth: Math.max(0,
+                            rowBackground.width - chipX - treeRowIcon.implicitWidth - chipPaddingX * 4)
+                        readonly property real chipTitleWidth: collapsed
+                            ? 0
+                            : Math.min(titleText.paintedWidth, maxTitleWidth)
+                        readonly property real chipWidth: Math.ceil(chipPaddingX * 2
+                            + treeRowIcon.implicitWidth
+                            + (collapsed ? 0 : ThemeManager.spacingSmall + chipTitleWidth))
+                        readonly property real chipHeight: Math.ceil(Math.max(
+                            treeRowIcon.implicitHeight,
+                            collapsed ? 0 : titleText.paintedHeight) + 8)
+
+                        x: chipX + (rowBackground.draggingThisRow
+                            ? (root._isMobile ? mobileDragHandler.translation.x : desktopDragHandler.translation.x)
+                            : 0)
+                        y: Math.max(0, (rowBackground.height - height) / 2)
+                            + (rowBackground.draggingThisRow
+                                ? (root._isMobile ? mobileDragHandler.translation.y : desktopDragHandler.translation.y)
+                                : 0)
+                        width: chipWidth
+                        height: Math.min(rowBackground.height, chipHeight)
+                        visible: rowBackground.rowLifted
+                        z: 20
+                        radius: ThemeManager.radiusSmall
+                        color: ThemeManager.surfaceActive
+                        border.width: 1
+                        border.color: ThemeManager.accent
+
+                        Drag.active: root._isMobile ? mobileDragHandler.active : desktopDragHandler.active
+                        Drag.supportedActions: Qt.MoveAction
+                        Drag.hotSpot.x: root._dragActive ? root._dragHotSpotX : width / 2
+                        Drag.hotSpot.y: root._dragActive ? root._dragHotSpotY : height / 2
+                        Drag.mimeData: (model.kind === "page" && model.pageId)
+                            ? ({ "application/x-zinc-page": model.pageId })
+                            : ({})
+
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: dragChip.chipPaddingX
+                            anchors.rightMargin: dragChip.chipPaddingX
+                            spacing: ThemeManager.spacingSmall
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: treeRowIcon.text
+                                font.pixelSize: treeRowIcon.font.pixelSize
+                                color: ThemeManager.text
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: dragChip.chipTitleWidth
+                                visible: !collapsed
+                                text: titleText.text
+                                color: ThemeManager.text
+                                font.pixelSize: titleText.font.pixelSize
+                                elide: Text.ElideRight
+                                wrapMode: Text.NoWrap
+                            }
+                        }
+                    }
                     
                     // Background MouseArea for hover and page selection (z = 0)
                     MouseArea {
@@ -3482,6 +3780,7 @@ Item {
                                     (root._inlineKind === "notebook" && (model.notebookId || "") === root._inlineNotebookId)))
                         
                         onPressed: function(mouse) {
+                            delegateItem.rowPressHeld = false
                             root.uiDebugPageTree("drag:rowMousePressed",
                                                  delegateItem.dragDebugPayload("rowMousePressed", {
                                                      button: mouse.button,
@@ -3502,6 +3801,9 @@ Item {
                         }
 
                         onPressAndHold: function(mouse) {
+                            if (mouse.button === Qt.LeftButton && model.kind === "page") {
+                                delegateItem.rowPressHeld = true
+                            }
                             root.uiDebugPageTree("drag:rowMousePressAndHold",
                                                  delegateItem.dragDebugPayload("rowMousePressAndHold", {
                                                      button: mouse.button,
@@ -3510,6 +3812,9 @@ Item {
                                                      mouseY: Math.round(mouse.y)
                                                  }))
                         }
+
+                        onReleased: delegateItem.rowPressHeld = false
+                        onCanceled: delegateItem.rowPressHeld = false
 
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.LeftButton) {
@@ -3538,6 +3843,7 @@ Item {
 		                anchors.rightMargin: ThemeManager.spacingSmall
 		                spacing: ThemeManager.spacingSmall
 		                z: 1
+                        opacity: rowBackground.rowLifted ? 0 : 1
 	                
 	                // Left affordance: dedicated expand/collapse glyph plus notebook/page icon.
 	                RowLayout {
@@ -3667,6 +3973,7 @@ Item {
                         id: mobileDragHandler
                         enabled: root._isMobile && model.kind === "page"
                         target: null
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
 
                         onActiveChanged: {
                             const releaseSceneX = mobileDragHandler.centroid.scenePosition.x
@@ -3678,25 +3985,29 @@ Item {
                                 && root._dragSource === "mobile"
                             root._dragActive = mobileDragHandler.active
                             if (mobileDragHandler.active) {
+                                delegateItem.rowPressHeld = false
                                 root._draggedPageId = draggedPageId
                                 root._dragSource = "mobile"
-                                const hotSpot = mobileDragHandle.mapToItem(
-                                    rowBackground,
+                                root.beginDragProfile("mobile", draggedPageId)
+                                const hotSpot = dragChip.mapFromItem(mobileDragHandle,
                                     mobileDragHandler.centroid.position.x,
                                     mobileDragHandler.centroid.position.y
                                 )
                                 root._dragHotSpotX = hotSpot.x
                                 root._dragHotSpotY = hotSpot.y
+                                root.updateDragPlaceholderAtScene(releaseSceneX, releaseSceneY)
                             }
                             if (shouldFinishDrag) {
                                 root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, "mobileRelease")
                             }
                             if (!mobileDragHandler.active) {
+                                root.finishDragProfile("mobile", shouldFinishDrag ? "release" : "cancel")
                                 root._dragY = 0
                                 root._dragHotSpotX = 0
                                 root._dragHotSpotY = 0
                                 root._draggedPageId = ""
                                 root._dragSource = ""
+                                root._dragPlaceholderIndex = -1
                             }
                             root.uiDebugPageTree("drag:mobileActiveChanged",
                                                  delegateItem.dragDebugPayload("mobileActiveChanged"))
@@ -3704,21 +4015,8 @@ Item {
 
                         onCentroidChanged: {
                             if (!mobileDragHandler.active) return
-                            const hotSpot = mobileDragHandle.mapToItem(
-                                rowBackground,
-                                mobileDragHandler.centroid.position.x,
-                                mobileDragHandler.centroid.position.y
-                            )
-                            root._dragHotSpotX = hotSpot.x
-                            root._dragHotSpotY = hotSpot.y
-                            root._dragY = delegateItem.y + mobileDragHandler.centroid.position.y
-                            root.uiDebugPageTree("drag:mobileCentroid",
-                                                 delegateItem.dragDebugPayload("mobileCentroid", {
-                                                     pointerX: Math.round(mobileDragHandler.centroid.position.x),
-                                                     pointerY: Math.round(mobileDragHandler.centroid.position.y),
-                                                     sceneX: Math.round(mobileDragHandler.centroid.scenePosition.x),
-                                                     sceneY: Math.round(mobileDragHandler.centroid.scenePosition.y)
-                                                 }))
+                            root.updateDragPlaceholderAtScene(mobileDragHandler.centroid.scenePosition.x,
+                                                              mobileDragHandler.centroid.scenePosition.y)
                         }
                     }
                 }
@@ -3726,7 +4024,7 @@ Item {
 	                // Only reserve width while actions are visible so titles can use full row width otherwise.
 	                RowLayout {
                         objectName: "pageTreeActionButtons_" + index
-	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed
+	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed && !rowBackground.rowLifted
 	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder ? 1 : 2
 	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
 	                    readonly property bool reserveActionsWidth: actionsShown
