@@ -2423,12 +2423,30 @@ FocusScope {
                 : Math.min(ThemeManager.editorMaxWidth, parent.width - ThemeManager.spacingXXLarge * 2)
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 0
+
+            BreadcrumbTrail {
+                id: breadcrumbTrail
+                objectName: "blockEditorBreadcrumbTrail"
+                Layout.fillWidth: true
+                Layout.topMargin: ThemeManager.spacingXLarge
+                Layout.leftMargin: ThemeManager.spacingSmall
+                Layout.rightMargin: ThemeManager.spacingSmall
+                pageId: root.pageId
+                pageTitle: root.pageTitle
+                availablePages: root.availablePages || []
+                alignment: GeneralPreferences.breadcrumbAlignment
+
+                onPageSelected: function(targetPageId) {
+                    if (!targetPageId || targetPageId === "" || targetPageId === root.pageId) return
+                    root.navigateToPage(targetPageId)
+                }
+            }
             
             Item {
                 id: titleHeader
                 Layout.fillWidth: true
                 Layout.preferredHeight: titleInput.height
-                Layout.topMargin: ThemeManager.spacingXLarge
+                Layout.topMargin: breadcrumbTrail.visible ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingLarge
                 Layout.leftMargin: ThemeManager.spacingSmall
                 Layout.rightMargin: ThemeManager.spacingSmall

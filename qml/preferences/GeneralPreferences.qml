@@ -22,6 +22,8 @@ Item {
     property string pageTreeTitleDisplayMode: "wrap"
     // "editor" (default) or "tree"
     property string pageTreeLeftClickFocusBehavior: "editor"
+    // "left" (default) or "right"
+    property string breadcrumbAlignment: "left"
     // If disabled, the application does not write diagnostic log messages.
     property bool loggingEnabled: true
     // Maximum retained log size in megabytes.
@@ -49,6 +51,7 @@ Item {
             property int pageTreeTypeaheadTimeoutMs: 700
             property string pageTreeTitleDisplayMode: "wrap"
             property string pageTreeLeftClickFocusBehavior: "editor"
+            property string breadcrumbAlignment: "left"
             property bool loggingEnabled: true
             property int logSizeMb: 5
             property bool developerConsoleReadWholeLogFile: false
@@ -65,6 +68,7 @@ Item {
                 root.pageTreeTypeaheadTimeoutMs = Math.max(100, item.pageTreeTypeaheadTimeoutMs || 700)
                 root.pageTreeTitleDisplayMode = item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
                 root.pageTreeLeftClickFocusBehavior = item.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
+                root.breadcrumbAlignment = item.breadcrumbAlignment === "right" ? "right" : "left"
                 root.loggingEnabled = item.loggingEnabled
                 root.logSizeMb = item.logSizeMb
                 root.developerConsoleReadWholeLogFile = item.developerConsoleReadWholeLogFile
@@ -120,6 +124,13 @@ Item {
             const normalized = settingsLoader.item.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
             if (root.pageTreeLeftClickFocusBehavior !== normalized) {
                 root.pageTreeLeftClickFocusBehavior = normalized
+            }
+        }
+
+        function onBreadcrumbAlignmentChanged() {
+            const normalized = settingsLoader.item.breadcrumbAlignment === "right" ? "right" : "left"
+            if (root.breadcrumbAlignment !== normalized) {
+                root.breadcrumbAlignment = normalized
             }
         }
 
@@ -206,6 +217,14 @@ Item {
             const normalized = root.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
             if (settingsLoader.item.pageTreeLeftClickFocusBehavior !== normalized) {
                 settingsLoader.item.pageTreeLeftClickFocusBehavior = normalized
+            }
+        }
+
+        function onBreadcrumbAlignmentChanged() {
+            if (!settingsLoader.item) return
+            const normalized = root.breadcrumbAlignment === "right" ? "right" : "left"
+            if (settingsLoader.item.breadcrumbAlignment !== normalized) {
+                settingsLoader.item.breadcrumbAlignment = normalized
             }
         }
 

@@ -148,6 +148,21 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: "Breadcrumb alignment"
+
+            SettingsComboBox {
+                id: breadcrumbAlignmentCombo
+                width: parent.width
+                model: ["Left", "Right"]
+                currentIndex: GeneralPreferences.breadcrumbAlignment === "right" ? 1 : 0
+
+                onActivated: {
+                    GeneralPreferences.breadcrumbAlignment = currentIndex === 1 ? "right" : "left"
+                }
+            }
+        }
+
+        SettingsRow {
             label: "Page search timeout"
 
             SpinBox {

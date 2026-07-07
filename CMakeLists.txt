@@ -409,6 +409,7 @@ set(ZINC_QML_FILES
     qml/preferences/ShortcutPreferences.qml
     qml/components/MarkdownEditor.qml
     qml/components/BlockEditor.qml
+    qml/components/BreadcrumbTrail.qml
     qml/components/InlineFormatBar.qml
     qml/components/InlinePagePickerPopup.qml
     qml/components/BlockEditorEnterLogic.js

@@ -1870,6 +1870,15 @@ ApplicationWindow {
                             root.setCurrentPageIcon(pageId, icon)
                         }
 
+                        onNavigateToPage: function(targetPageId) {
+                            if (!targetPageId || targetPageId === "") return
+                            root.navigateToPage(targetPageId, {
+                                recordHistory: true,
+                                syncSelection: true,
+                                openMobileEditor: false
+                            })
+                        }
+
                         onCursorMoved: function(blockIndex, cursorPos) {
                             const pageId = markdownEditor.pageId
                             if (root.localCursorPageId === pageId &&

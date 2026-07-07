@@ -28,6 +28,7 @@ Item {
     signal titleEdited(string newTitle)
     signal titleEditingFinished(string pageId, string newTitle)
     signal pageIconSelected(string pageId, string icon)
+    signal navigateToPage(string targetPageId)
     signal cursorMoved(int blockIndex, int cursorPos)
 
     property var blockSpans: []
@@ -425,11 +426,29 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: ThemeManager.spacingMedium
 
+            BreadcrumbTrail {
+                id: breadcrumbTrail
+                objectName: "markdownEditorBreadcrumbTrail"
+                Layout.fillWidth: true
+                Layout.topMargin: ThemeManager.spacingXLarge
+                Layout.leftMargin: ThemeManager.spacingSmall
+                Layout.rightMargin: ThemeManager.spacingSmall
+                pageId: root.pageId
+                pageTitle: root.pageTitle
+                availablePages: root.availablePages || []
+                alignment: GeneralPreferences.breadcrumbAlignment
+
+                onPageSelected: function(targetPageId) {
+                    if (!targetPageId || targetPageId === "" || targetPageId === root.pageId) return
+                    root.navigateToPage(targetPageId)
+                }
+            }
+
             Item {
                 id: titleHeader
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(titleInput.implicitHeight, 40)
-                Layout.topMargin: ThemeManager.spacingXLarge
+                Layout.topMargin: breadcrumbTrail.visible ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingSmall
                 Layout.leftMargin: ThemeManager.spacingSmall
                 Layout.rightMargin: ThemeManager.spacingSmall

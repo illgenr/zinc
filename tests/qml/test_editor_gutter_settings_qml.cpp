@@ -88,3 +88,34 @@ TEST_CASE("QML: SettingsDialog exposes jump-to-new-page setting", "[qml][setting
     REQUIRE(contents.contains(QStringLiteral("Focus page tree")));
     REQUIRE(preferencesContents.contains(QStringLiteral("property string pageTreeLeftClickFocusBehavior: \"editor\"")));
 }
+
+TEST_CASE("QML: General settings expose editor breadcrumb alignment", "[qml][settings][general]") {
+    const auto generalContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
+    const auto preferencesContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/GeneralPreferences.qml"));
+    const auto blockEditorContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
+    const auto markdownEditorContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/MarkdownEditor.qml"));
+    const auto breadcrumbContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BreadcrumbTrail.qml"));
+    REQUIRE(!generalContents.isEmpty());
+    REQUIRE(!preferencesContents.isEmpty());
+    REQUIRE(!blockEditorContents.isEmpty());
+    REQUIRE(!markdownEditorContents.isEmpty());
+    REQUIRE(!breadcrumbContents.isEmpty());
+
+    REQUIRE(generalContents.contains(QStringLiteral("Breadcrumb alignment")));
+    REQUIRE(generalContents.contains(QStringLiteral("breadcrumbAlignment")));
+    REQUIRE(generalContents.contains(QStringLiteral("\"Left\", \"Right\"")));
+
+    REQUIRE(preferencesContents.contains(QStringLiteral("property string breadcrumbAlignment: \"left\"")));
+    REQUIRE(preferencesContents.contains(QStringLiteral("item.breadcrumbAlignment === \"right\" ? \"right\" : \"left\"")));
+
+    REQUIRE(blockEditorContents.contains(QStringLiteral("objectName: \"blockEditorBreadcrumbTrail\"")));
+    REQUIRE(markdownEditorContents.contains(QStringLiteral("objectName: \"markdownEditorBreadcrumbTrail\"")));
+    REQUIRE(blockEditorContents.contains(QStringLiteral("alignment: GeneralPreferences.breadcrumbAlignment")));
+    REQUIRE(markdownEditorContents.contains(QStringLiteral("alignment: GeneralPreferences.breadcrumbAlignment")));
+
+    REQUIRE(breadcrumbContents.contains(QStringLiteral("signal pageSelected(string pageId)")));
+    REQUIRE(breadcrumbContents.contains(QStringLiteral("function buildBreadcrumbPages()")));
+    REQUIRE(breadcrumbContents.contains(QStringLiteral("layoutDirection: root.normalizedAlignment() === \"right\" ? Qt.RightToLeft : Qt.LeftToRight")));
+    REQUIRE(breadcrumbContents.contains(QStringLiteral("root.pageSelected(modelData.pageId || \"\")")));
+    REQUIRE(breadcrumbContents.contains(QStringLiteral("color: crumbMouse.enabled ? ThemeManager.accent : ThemeManager.textMuted")));
+}
