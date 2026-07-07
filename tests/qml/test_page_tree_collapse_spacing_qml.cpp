@@ -5,6 +5,7 @@
 #include <QQmlError>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QColor>
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
@@ -849,4 +850,80 @@ TEST_CASE("QML: PageTree expandable rows always show expand glyph left of node i
 
     const auto collapsedGlyph = expandGlyph->property("text").toString();
     REQUIRE(collapsedGlyph == QStringLiteral("〉"));
+}
+
+TEST_CASE("QML: PageTree node icons render stored icons with theme text color", "[qml][pagetree][icon][theme]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 520\n"
+        "    height: 460\n"
+        "    visible: true\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        Component.onCompleted: {\n"
+        "            ThemeManager.setMode(ThemeManager.Mode.Dark)\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "            if (DataStore) {\n"
+        "                DataStore.setPageIcon(\"default-getting-started\", \"🧭\")\n"
+        "                loadPagesFromStorage()\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeIconThemeHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(60);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    int pageIndex = -1;
+    REQUIRE(waitUntil([&]() {
+        QVariant pageIndexVar;
+        const bool gotIndex = QMetaObject::invokeMethod(pageTree,
+            "indexOfPageId",
+            Q_RETURN_ARG(QVariant, pageIndexVar),
+            Q_ARG(QVariant, QStringLiteral("default-getting-started")));
+        if (!gotIndex) return false;
+        pageIndex = pageIndexVar.toInt();
+        return pageIndex >= 0;
+    }));
+
+    QQuickItem* pageRow = nullptr;
+    REQUIRE(waitUntil([&]() {
+        QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, pageIndex), Q_ARG(int, 3));
+        QMetaObject::invokeMethod(pageList, "forceLayout");
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, pageRow), Q_ARG(int, pageIndex))
+            && pageRow;
+    }));
+
+    auto* nodeIcon = requireItem(pageRow, QStringLiteral("pageTreeNodeIcon_%1").arg(pageIndex));
+
+    REQUIRE(nodeIcon->property("text").toString() == QStringLiteral("🧭"));
+    REQUIRE(qvariant_cast<QColor>(nodeIcon->property("color")) == QColor(QStringLiteral("#e6e6e6")));
 }

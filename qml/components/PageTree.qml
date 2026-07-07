@@ -2210,6 +2210,7 @@ Item {
                 p.notebookId || "",
                 p.parentId || "",
                 p.title || "",
+                p.icon || "",
                 String(p.sortOrder || 0)
             ]
             if (includeSortTimestamps) {
@@ -3887,6 +3888,7 @@ Item {
                         objectName: "pageTreeNodeIcon_" + index
                         Layout.alignment: Qt.AlignVCenter
                         text: model.kind === "notebook" ? "📁" : (model.icon || "📄")
+                        color: ThemeManager.text
                         font.pixelSize: collapsed ? 14 : 12
                     }
                 }
