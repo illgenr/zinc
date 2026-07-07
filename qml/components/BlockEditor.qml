@@ -3344,8 +3344,11 @@ FocusScope {
         const editorX = center.x
 
         const contentH = ("contentHeight" in tc) ? tc.contentHeight : tc.height
-        const atTopLine = rect.y <= 0.5
-        const atBottomLine = (rect.y + rect.height) >= (contentH - 0.5)
+        const topPadding = ("topPadding" in tc) ? tc.topPadding : 0
+        const bottomPadding = ("bottomPadding" in tc) ? tc.bottomPadding : 0
+        const contentBottom = topPadding > 0 || bottomPadding > 0 ? topPadding + contentH : contentH
+        const atTopLine = rect.y <= (topPadding + 0.5)
+        const atBottomLine = (rect.y + rect.height) >= (contentBottom - 0.5)
 
         if (key === Qt.Key_Up && idx === 0 && atTopLine) {
             return { handled: true, targetIndex: -1, targetPos: -1, targetTitle: true }

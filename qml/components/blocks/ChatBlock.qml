@@ -14,11 +14,13 @@ Item {
     property string responseBlockId: ""
     property string status: ""
     property string requestId: ""
+    property alias textControl: promptText
 
     signal contentEdited(string newContent)
     signal blockFocused()
 
     readonly property bool controlsActive: promptText.activeFocus || sendButton.activeFocus || sendButton.hovered
+    readonly property bool promptChromeVisible: controlsActive || promptText.text.length > 0
     readonly property bool narrowLayout: width < 420 || Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     function parseContent() {
@@ -120,9 +122,9 @@ Item {
         width: parent.width
         implicitHeight: layout.implicitHeight + ThemeManager.spacingMedium * 2
         radius: ThemeManager.radiusMedium
-        color: root.controlsActive ? ThemeManager.surface : "transparent"
-        border.width: root.controlsActive ? 1 : 0
-        border.color: root.controlsActive ? ThemeManager.border : "transparent"
+        color: root.promptChromeVisible ? ThemeManager.surface : "transparent"
+        border.width: root.promptChromeVisible ? 1 : 0
+        border.color: root.promptChromeVisible ? ThemeManager.border : "transparent"
 
         ColumnLayout {
             id: layout
@@ -163,14 +165,22 @@ Item {
                                 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                             event.accepted = true
                             root.sendPrompt()
+                            return
+                        }
+                        if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) &&
+                                root.editor && root.editor.handleEditorKeyEvent &&
+                                root.editor.handleEditorKeyEvent(event)) {
+                            return
                         }
                     }
 
                     background: Rectangle {
                         radius: ThemeManager.radiusSmall
-                        color: promptText.activeFocus ? ThemeManager.surfaceHover : "transparent"
-                        border.width: promptText.activeFocus ? 1 : 0
-                        border.color: promptText.activeFocus ? ThemeManager.accent : "transparent"
+                        color: root.promptChromeVisible ? ThemeManager.surfaceHover : "transparent"
+                        border.width: root.promptChromeVisible ? 1 : 0
+                        border.color: promptText.activeFocus ? ThemeManager.accent
+                                      : root.promptChromeVisible ? ThemeManager.border
+                                      : "transparent"
                     }
                 }
 
