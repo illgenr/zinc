@@ -73,6 +73,10 @@ public:
     
     Q_INVOKABLE bool configure(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE bool configureTransient(const QString& workspaceId, const QString& deviceName);
+    // Uses the same encrypted transport with a contact-specific share channel.
+    // The channel is not persisted as, or connected to, a workspace identity.
+    Q_INVOKABLE bool configureDirectShare(const QString& shareChannelId,
+                                          const QString& deviceName);
     Q_INVOKABLE bool configureTransientEphemeral(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE bool saveIdentity(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE void setWorkspaceName(const QString& workspaceName);

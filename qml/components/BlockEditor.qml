@@ -241,6 +241,7 @@ FocusScope {
     property string pageCreatedAt: ""
     property string pageUpdatedAt: ""
     property string pageId: ""
+    property bool readOnly: false
     property bool fullWidth: false
     readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
     property int topLeftReservedWidth: 0
@@ -1307,7 +1308,7 @@ FocusScope {
     }
     
     function saveBlocks() {
-        if (!pageId || pageId === "") return
+        if (readOnly || !pageId || pageId === "") return
         
         try {
             const markdown = blockModel.serializeContentToMarkdown()
@@ -1392,6 +1393,7 @@ FocusScope {
     }
     
     function scheduleAutosave() {
+        if (readOnly) return
         lastLocalEditMs = Date.now()
         dirty = true
         if (debugSyncUi) {
@@ -2471,6 +2473,7 @@ FocusScope {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        enabled: !root.readOnly
                         onClicked: pageIconSelector.open()
                     }
                 }
@@ -2484,12 +2487,13 @@ FocusScope {
                     height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
                 
                 text: pageTitle
+                readOnly: root.readOnly
+                selectByMouse: !root.readOnly
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.Wrap
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeH1
                 font.weight: Font.Bold
-                selectByMouse: true
                 
                 Text {
                     anchors.fill: parent
@@ -2615,6 +2619,7 @@ FocusScope {
                     
             blockIndex: index
             editor: root
+            enabled: !root.readOnly
             blockType: model.blockType
             content: model.content
             depth: model.depth

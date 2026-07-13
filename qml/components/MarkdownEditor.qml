@@ -19,6 +19,7 @@ Item {
     property string pageCreatedAt: ""
     property string pageUpdatedAt: ""
     property string pageId: ""
+    property bool readOnly: false
     property bool fullWidth: false
     readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
     property var availablePages: []
@@ -201,7 +202,7 @@ Item {
     }
 
     function saveBlocks() {
-        if (!pageId || pageId === "") return
+        if (readOnly || !pageId || pageId === "") return
         try {
             if (EditorPreferences.showCharacterCount) bodyCharacterCount = (editor.text || "").length
             if (EditorPreferences.showWordCount) bodyWordCount = countWords(editor.text || "")
@@ -212,6 +213,7 @@ Item {
     }
 
     function focusContentAt(pos) {
+        if (readOnly) return
         editor.forceActiveFocus()
         const p = pos === undefined ? 0 : Math.max(0, Math.min(pos, (editor.text || "").length))
         editor.cursorPosition = p
@@ -273,6 +275,7 @@ Item {
     }
 
     function scheduleAutosave() {
+        if (readOnly) return
         lastLocalEditMs = Date.now()
         saveTimer.restart()
         parseTimer.restart()
@@ -486,7 +489,9 @@ Item {
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeH1
                 font.weight: Font.Bold
-                selectByMouse: true
+                readOnly: root.readOnly
+                selectByMouse: !root.readOnly
+                activeFocusOnPress: !root.readOnly
 
                 Text {
                     anchors.fill: parent
@@ -609,7 +614,9 @@ Item {
                     implicitHeight: 0
 
                     wrapMode: TextArea.Wrap
-                    selectByMouse: true
+                    readOnly: root.readOnly
+                    selectByMouse: !root.readOnly
+                    activeFocusOnPress: !root.readOnly
                     persistentSelection: true
                     textFormat: TextEdit.PlainText
 

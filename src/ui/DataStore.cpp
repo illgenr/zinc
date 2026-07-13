@@ -75,6 +75,8 @@ constexpr const char* kSettingsExportLastFolder = "ui/export_last_folder";
 constexpr const char* kSettingsPageTreeExpansionState = "ui/page_tree_expansion_state";
 constexpr const char* kSettingsDatabasePath = "storage/database_path";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
+constexpr const char* kSettingsUserDisplayName = "user/display_name";
+constexpr const char* kSettingsUserDisplayNameAliases = "user/display_name_aliases";
 constexpr int kDefaultDeletedPagesRetention = 100;
 constexpr int kMaxDeletedPagesRetention = 10000;
 constexpr qint64 kDeleteConflictSkewToleranceMs = 1000;
@@ -103,6 +105,68 @@ QString current_device_name() {
     QSettings settings;
     const auto name = settings.value(QString::fromLatin1(kSettingsDeviceName)).toString().trimmed();
     return name.isEmpty() ? QStringLiteral("This Device") : name;
+}
+
+QString normalized_user_name(const QString& name) {
+    const auto trimmed = name.trimmed();
+    return trimmed.isEmpty() ? current_device_name() : trimmed;
+}
+
+QString current_user_name() {
+    QSettings settings;
+    return normalized_user_name(settings.value(QString::fromLatin1(kSettingsUserDisplayName)).toString());
+}
+
+QStringList local_author_aliases(QSettings& settings) {
+    QStringList aliases = settings.value(QString::fromLatin1(kSettingsUserDisplayNameAliases)).toStringList();
+    aliases.removeAll(QString());
+    aliases.removeDuplicates();
+    return aliases;
+}
+
+void add_local_author_alias(QSettings& settings, const QString& name) {
+    const auto normalized = normalized_user_name(name);
+    auto aliases = local_author_aliases(settings);
+    if (!aliases.contains(normalized)) {
+        aliases.append(normalized);
+        settings.setValue(QString::fromLatin1(kSettingsUserDisplayNameAliases), aliases);
+    }
+}
+
+QSet<QString> local_author_names() {
+    QSettings settings;
+    QSet<QString> names;
+    names.insert(current_user_name());
+    names.insert(current_device_name());
+    for (const auto& alias : local_author_aliases(settings)) {
+        const auto normalized = alias.trimmed();
+        if (!normalized.isEmpty()) {
+            names.insert(normalized);
+        }
+    }
+    return names;
+}
+
+bool page_authors_are_shared(const QString& createdBy,
+                             const QString& lastUpdatedBy,
+                             const QSet<QString>& localAuthors) {
+    const auto created = createdBy.trimmed();
+    const auto updated = lastUpdatedBy.trimmed();
+    if (!created.isEmpty() && !localAuthors.contains(created)) return true;
+    if (!updated.isEmpty() && !localAuthors.contains(updated)) return true;
+    return false;
+}
+
+bool incoming_page_is_read_only(const QSqlDatabase& database, const QString& pageId) {
+    if (pageId.isEmpty()) return false;
+    QSqlQuery query(database);
+    query.prepare(R"SQL(
+        SELECT 1
+        FROM incoming_page_shares
+        WHERE page_id = ? AND state = 'active' AND access_mode = 'view'
+    )SQL");
+    query.addBindValue(pageId);
+    return query.exec() && query.next();
 }
 
 int normalize_startup_mode(int mode) {
@@ -1575,6 +1639,33 @@ void DataStore::createTables() {
         )
     )");
 
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS shared_users (
+            display_name TEXT PRIMARY KEY COLLATE NOCASE,
+            contact_id TEXT NOT NULL DEFAULT '',
+            device_name TEXT NOT NULL DEFAULT '',
+            share_channel_id TEXT NOT NULL DEFAULT '',
+            host TEXT NOT NULL DEFAULT '',
+            port INTEGER NOT NULL DEFAULT 0,
+            paired_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    )SQL");
+
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS incoming_page_shares (
+            page_id TEXT PRIMARY KEY,
+            source_page_id TEXT NOT NULL,
+            owner_contact_id TEXT NOT NULL DEFAULT '',
+            owner_name TEXT NOT NULL DEFAULT '',
+            access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+            state TEXT NOT NULL CHECK(state IN ('active', 'frozen')) DEFAULT 'active',
+            received_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+        )
+    )SQL");
+
     // Unpaired device blocklist: explicitly unpaired peers that must not
     // reconnect or re-trigger approval prompts until re-paired on purpose.
     query.exec(R"(
@@ -1605,6 +1696,39 @@ void DataStore::createTables() {
     query.exec("CREATE INDEX IF NOT EXISTS idx_deleted_pages_deleted_at ON deleted_pages(deleted_at)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_deleted_notebooks_deleted_at ON deleted_notebooks(deleted_at)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_paired_devices_workspace_id ON paired_devices(workspace_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_shared_users_updated_at ON shared_users(updated_at, display_name)");
+    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_users_contact_id ON shared_users(contact_id) WHERE contact_id <> ''");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_incoming_page_shares_source ON incoming_page_shares(source_page_id)");
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS page_share_grants (
+            page_id TEXT NOT NULL,
+            contact_id TEXT NOT NULL,
+            access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (page_id, contact_id),
+            FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+        )
+    )SQL");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_page_share_grants_contact ON page_share_grants(contact_id, page_id)");
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS notebook_share_grants (
+            notebook_id TEXT NOT NULL,
+            contact_id TEXT NOT NULL,
+            access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (notebook_id, contact_id),
+            FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+        )
+    )SQL");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_notebook_share_grants_contact ON notebook_share_grants(contact_id, notebook_id)");
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS pending_share_revocations (
+            contact_id TEXT NOT NULL,
+            source_page_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (contact_id, source_page_id)
+        )
+    )SQL");
     query.exec("CREATE INDEX IF NOT EXISTS idx_attachments_updated_at ON attachments(updated_at, id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_page_conflicts_created_at ON page_conflicts(created_at, page_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_pending_page_sync_updated_at_id ON pending_page_sync(updated_at, page_id)");
@@ -1618,6 +1742,8 @@ QVariantList DataStore::getAllPages() {
         return pages;
     }
     
+    const auto localAuthors = local_author_names();
+
     QSqlQuery query(m_db);
     query.exec("SELECT id, notebook_id, title, icon, parent_id, depth, sort_order, created_by, last_updated_by, created_at, updated_at FROM pages ORDER BY sort_order, created_at");
     
@@ -1630,8 +1756,16 @@ QVariantList DataStore::getAllPages() {
         page["parentId"] = query.value(4).toString();
         page["depth"] = query.value(5).toInt();
         page["sortOrder"] = query.value(6).toInt();
-        page["createdBy"] = query.value(7).toString();
-        page["lastUpdatedBy"] = query.value(8).toString();
+        const auto createdBy = query.value(7).toString();
+        const auto lastUpdatedBy = query.value(8).toString();
+        page["createdBy"] = createdBy;
+        page["lastUpdatedBy"] = lastUpdatedBy;
+        const auto shareState = pageShareState(page.value(QStringLiteral("pageId")).toString());
+        for (auto it = shareState.cbegin(); it != shareState.cend(); ++it) {
+            page.insert(it.key(), it.value());
+        }
+        page["isShared"] = shareState.value(QStringLiteral("isIncomingSharedPage")).toBool()
+            || page_authors_are_shared(createdBy, lastUpdatedBy, localAuthors);
         page["createdAt"] = query.value(9).toString();
         page["updatedAt"] = query.value(10).toString();
         pages.append(page);
@@ -1648,6 +1782,8 @@ QVariantList DataStore::getPagesForNotebook(const QString& notebookId) {
 
     // Empty notebookId means "loose notes" (no notebook).
     const auto resolvedNotebookId = notebookId;
+
+    const auto localAuthors = local_author_names();
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
@@ -1668,8 +1804,16 @@ QVariantList DataStore::getPagesForNotebook(const QString& notebookId) {
         page["parentId"] = query.value(4).toString();
         page["depth"] = query.value(5).toInt();
         page["sortOrder"] = query.value(6).toInt();
-        page["createdBy"] = query.value(7).toString();
-        page["lastUpdatedBy"] = query.value(8).toString();
+        const auto createdBy = query.value(7).toString();
+        const auto lastUpdatedBy = query.value(8).toString();
+        page["createdBy"] = createdBy;
+        page["lastUpdatedBy"] = lastUpdatedBy;
+        const auto shareState = pageShareState(page.value(QStringLiteral("pageId")).toString());
+        for (auto it = shareState.cbegin(); it != shareState.cend(); ++it) {
+            page.insert(it.key(), it.value());
+        }
+        page["isShared"] = shareState.value(QStringLiteral("isIncomingSharedPage")).toBool()
+            || page_authors_are_shared(createdBy, lastUpdatedBy, localAuthors);
         page["createdAt"] = query.value(9).toString();
         page["updatedAt"] = query.value(10).toString();
         pages.append(page);
@@ -2839,10 +2983,19 @@ QVariantMap DataStore::getPage(const QString& pageId) {
         page["contentMarkdown"] = query.value(5).toString();
         page["depth"] = query.value(6).toInt();
         page["sortOrder"] = query.value(7).toInt();
-        page["createdBy"] = query.value(8).toString();
-        page["lastUpdatedBy"] = query.value(9).toString();
+        const auto createdBy = query.value(8).toString();
+        const auto lastUpdatedBy = query.value(9).toString();
+        page["createdBy"] = createdBy;
+        page["lastUpdatedBy"] = lastUpdatedBy;
+        page["isShared"] = page_authors_are_shared(createdBy, lastUpdatedBy, local_author_names());
         page["createdAt"] = query.value(10).toString();
         page["updatedAt"] = query.value(11).toString();
+        const auto shareState = pageShareState(pageId);
+        for (auto it = shareState.cbegin(); it != shareState.cend(); ++it) {
+            page.insert(it.key(), it.value());
+        }
+        page["isShared"] = shareState.value(QStringLiteral("isIncomingSharedPage")).toBool()
+            || page.value(QStringLiteral("isShared")).toBool();
     }
     
     return page;
@@ -2857,7 +3010,7 @@ QString DataStore::createPage(const QString& title,
 
     const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto updatedAt = now_timestamp_utc();
-    const auto deviceName = current_device_name();
+    const auto authorName = current_user_name();
     const auto resolvedNotebookId =
         notebookId.isEmpty()
             ? (parentId.isEmpty() ? ensureDefaultNotebook() : QStringLiteral(""))
@@ -2880,8 +3033,8 @@ QString DataStore::createPage(const QString& title,
     query.addBindValue(QStringLiteral(""));
     query.addBindValue(std::max(depth, 0));
     query.addBindValue(sortOrder);
-    query.addBindValue(deviceName);
-    query.addBindValue(deviceName);
+    query.addBindValue(authorName);
+    query.addBindValue(authorName);
     query.addBindValue(updatedAt);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to create page:" << query.lastError().text();
@@ -2943,6 +3096,7 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
 void DataStore::renamePage(const QString& pageId, const QString& title) {
     if (!m_ready) return;
     if (pageId.isEmpty()) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -2957,11 +3111,11 @@ void DataStore::renamePage(const QString& pageId, const QString& title) {
     }
 
     const auto updatedAt = timestamp_after(oldUpdatedAt);
-    const auto deviceName = current_device_name();
+    const auto authorName = current_user_name();
     QSqlQuery query(m_db);
     query.prepare("UPDATE pages SET title = ?, last_updated_by = ?, updated_at = ? WHERE id = ?");
     query.addBindValue(normalize_title(title));
-    query.addBindValue(deviceName);
+    query.addBindValue(authorName);
     query.addBindValue(updatedAt);
     query.addBindValue(pageId);
     if (!query.exec()) {
@@ -2977,6 +3131,7 @@ void DataStore::renamePage(const QString& pageId, const QString& title) {
 void DataStore::setPageIcon(const QString& pageId, const QString& icon) {
     if (!m_ready) return;
     if (pageId.isEmpty()) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -2991,11 +3146,11 @@ void DataStore::setPageIcon(const QString& pageId, const QString& icon) {
     }
 
     const auto updatedAt = timestamp_after(oldUpdatedAt);
-    const auto deviceName = current_device_name();
+    const auto authorName = current_user_name();
     QSqlQuery query(m_db);
     query.prepare("UPDATE pages SET icon = ?, last_updated_by = ?, updated_at = ? WHERE id = ?");
     query.addBindValue(normalize_page_icon(icon));
-    query.addBindValue(deviceName);
+    query.addBindValue(authorName);
     query.addBindValue(updatedAt);
     query.addBindValue(pageId);
     if (!query.exec()) {
@@ -3013,6 +3168,7 @@ void DataStore::savePage(const QVariantMap& page) {
     
     const QString pageId = page.value(QStringLiteral("pageId")).toString();
     if (pageId.isEmpty()) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -3052,7 +3208,7 @@ void DataStore::savePage(const QVariantMap& page) {
     )SQL");
     
     const QString updatedAt = timestamp_after(oldUpdatedAt);
-    const QString deviceName = current_device_name();
+    const QString authorName = current_user_name();
     query.addBindValue(pageId);
     query.addBindValue(notebookId);
     query.addBindValue(normalize_title(page.value("title")));
@@ -3062,10 +3218,10 @@ void DataStore::savePage(const QVariantMap& page) {
     query.addBindValue(page["depth"].toInt());
     query.addBindValue(page["sortOrder"].toInt());
     query.addBindValue(page.value(QStringLiteral("createdBy")).toString().trimmed().isEmpty()
-                           ? deviceName
+                           ? authorName
                            : page.value(QStringLiteral("createdBy")).toString().trimmed());
     query.addBindValue(page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed().isEmpty()
-                           ? deviceName
+                           ? authorName
                            : page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed());
     query.addBindValue(updatedAt);
     
@@ -3749,6 +3905,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
           AND NOT EXISTS (SELECT 1 FROM page_conflicts WHERE page_id = ?)
     )SQL");
 
+    const QString fallbackAuthorName = current_user_name();
     const QString fallbackDeviceName = current_device_name();
 
     for (const auto& entry : pages) {
@@ -3831,9 +3988,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString localMd = localRow.localMd;
         const QString localCreatedBy = localRow.localCreatedBy;
         const QString localLastUpdatedBy = localRow.localLastUpdatedBy;
-        const QString localDeviceName = localLastUpdatedBy.isEmpty()
-            ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
-            : localLastUpdatedBy;
+        const QString localDeviceName = fallbackDeviceName;
         const QString baseUpdated = localRow.baseUpdated;
         const QString baseTitle = localRow.baseTitle;
         const QString baseMd = localRow.baseMd;
@@ -4019,11 +4174,11 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         upsertQuery.bindValue(7, page.value("sortOrder").toInt());
         upsertQuery.bindValue(8,
                               remoteCreatedBy.isEmpty()
-                                  ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
+                                  ? (localCreatedBy.isEmpty() ? fallbackAuthorName : localCreatedBy)
                                   : remoteCreatedBy);
         upsertQuery.bindValue(9,
                               remoteLastUpdatedBy.isEmpty()
-                                  ? (localLastUpdatedBy.isEmpty() ? fallbackDeviceName : localLastUpdatedBy)
+                                  ? (localLastUpdatedBy.isEmpty() ? fallbackAuthorName : localLastUpdatedBy)
                                   : remoteLastUpdatedBy);
         upsertQuery.bindValue(10, remoteUpdated);
         upsertQuery.bindValue(11, remoteTitle);
@@ -4046,10 +4201,10 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                 updatedRow.baseMd = remoteMd;
             }
             updatedRow.localCreatedBy = remoteCreatedBy.isEmpty()
-                ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
+                ? (localCreatedBy.isEmpty() ? fallbackAuthorName : localCreatedBy)
                 : remoteCreatedBy;
             updatedRow.localLastUpdatedBy = remoteLastUpdatedBy.isEmpty()
-                ? (localLastUpdatedBy.isEmpty() ? fallbackDeviceName : localLastUpdatedBy)
+                ? (localLastUpdatedBy.isEmpty() ? fallbackAuthorName : localLastUpdatedBy)
                 : remoteLastUpdatedBy;
             updatedRow.baseUpdated = remoteUpdated;
             updatedRow.baseTitle = remoteTitle;
@@ -4125,6 +4280,7 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
     if (!m_ready || pageId.isEmpty()) {
         return;
     }
+    if (incoming_page_is_read_only(m_db, pageId)) return;
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -4142,7 +4298,7 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
     }
 
     const QString updatedAt = timestamp_after(oldUpdatedAt);
-    const QString deviceName = current_device_name();
+    const QString authorName = current_user_name();
     network::write_sync_trace(QStringLiteral("local_edit"), {
         {QStringLiteral("pageId"), pageId},
         {QStringLiteral("contentBytes"), markdown.toUtf8().size()},
@@ -4176,8 +4332,8 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
     query.addBindValue(pageId);
     query.addBindValue(pageId);
     query.addBindValue(pageId);
-    query.addBindValue(deviceName);
-    query.addBindValue(deviceName);
+    query.addBindValue(authorName);
+    query.addBindValue(authorName);
     query.addBindValue(updatedAt);
 
     if (!query.exec()) {
@@ -4452,6 +4608,25 @@ void DataStore::setPageTreeExpansionState(const QString& clientScope,
     settings.setValue(page_tree_expansion_settings_key(clientScope), normalized);
 }
 
+QString DataStore::currentUserName() const {
+    return current_user_name();
+}
+
+void DataStore::setCurrentUserName(const QString& userName) {
+    const auto normalized = normalized_user_name(userName);
+    const auto previous = current_user_name();
+
+    QSettings settings;
+    add_local_author_alias(settings, previous);
+    add_local_author_alias(settings, current_device_name());
+    settings.setValue(QString::fromLatin1(kSettingsUserDisplayName), normalized);
+
+    if (previous != normalized) {
+        emit currentUserNameChanged();
+        emit pagesChanged();
+    }
+}
+
 QVariantList DataStore::getBlocksForSync() {
     QVariantList blocks;
     if (!m_ready) {
@@ -4644,6 +4819,7 @@ QVariantList DataStore::getBlocksForPage(const QString& pageId) {
 
 void DataStore::saveBlocksForPage(const QString& pageId, const QVariantList& blocks) {
     if (!m_ready) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
     
     m_db.transaction();
     const QString updatedAt = now_timestamp_utc();
@@ -4686,6 +4862,7 @@ void DataStore::saveBlocksForPage(const QString& pageId, const QVariantList& blo
 
 void DataStore::deleteBlocksForPage(const QString& pageId) {
     if (!m_ready) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
     
     QSqlQuery query(m_db);
     query.prepare("DELETE FROM blocks WHERE page_id = ?");
@@ -4763,6 +4940,432 @@ void DataStore::savePairedDevice(const QString& deviceId,
     removeUnpairedDevice(deviceId);
 
     emit pairedDevicesChanged();
+}
+
+QVariantList DataStore::getSharedUsers() {
+    QVariantList users;
+    if (!m_ready) return users;
+
+    QSqlQuery query(m_db);
+    query.exec(R"SQL(
+        SELECT display_name, contact_id, device_name, share_channel_id, host, port, paired_at, updated_at
+        FROM shared_users
+        ORDER BY updated_at DESC, display_name COLLATE NOCASE ASC
+    )SQL");
+
+    while (query.next()) {
+        QVariantMap user;
+        user["displayName"] = query.value(0).toString();
+        user["contactId"] = query.value(1).toString();
+        user["deviceName"] = query.value(2).toString();
+        user["shareChannelId"] = query.value(3).toString();
+        user["host"] = query.value(4).toString();
+        user["port"] = query.value(5).toInt();
+        user["pairedAt"] = query.value(6).toString();
+        user["updatedAt"] = query.value(7).toString();
+        users.append(user);
+    }
+
+    return users;
+}
+
+void DataStore::saveSharedUser(const QString& displayName,
+                               const QString& deviceName) {
+    if (!m_ready) return;
+    const auto trimmedDisplayName = displayName.trimmed();
+    if (trimmedDisplayName.isEmpty()) return;
+
+    const auto now = now_timestamp_utc();
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO shared_users (display_name, device_name, paired_at, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(display_name) DO UPDATE SET
+            device_name = excluded.device_name,
+            updated_at = excluded.updated_at;
+    )SQL");
+    query.addBindValue(trimmedDisplayName);
+    query.addBindValue(deviceName.trimmed());
+    query.addBindValue(now);
+    query.addBindValue(now);
+
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save shared user:" << query.lastError().text();
+        return;
+    }
+
+    emit sharedUsersChanged();
+}
+
+void DataStore::saveSharedContact(const QString& contactId,
+                                  const QString& displayName,
+                                  const QString& deviceName,
+                                  const QString& shareChannelId,
+                                  const QString& host,
+                                  int port) {
+    if (!m_ready) return;
+    const auto id = contactId.trimmed();
+    const auto name = displayName.trimmed();
+    const auto channel = shareChannelId.trimmed();
+    if (id.isEmpty() || name.isEmpty() || channel.isEmpty()) return;
+
+    QSqlQuery removeDuplicate(m_db);
+    removeDuplicate.prepare("DELETE FROM shared_users WHERE contact_id = ? AND display_name <> ?");
+    removeDuplicate.addBindValue(id);
+    removeDuplicate.addBindValue(name);
+    removeDuplicate.exec();
+
+    const auto now = now_timestamp_utc();
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO shared_users (
+            display_name, contact_id, device_name, share_channel_id, host, port, paired_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(display_name) DO UPDATE SET
+            contact_id = excluded.contact_id,
+            device_name = excluded.device_name,
+            share_channel_id = excluded.share_channel_id,
+            host = excluded.host,
+            port = excluded.port,
+            updated_at = excluded.updated_at
+    )SQL");
+    query.addBindValue(name);
+    query.addBindValue(id);
+    query.addBindValue(deviceName.trimmed());
+    query.addBindValue(channel);
+    query.addBindValue(host.trimmed());
+    query.addBindValue(std::max(port, 0));
+    query.addBindValue(now);
+    query.addBindValue(now);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save shared contact:" << query.lastError().text();
+        return;
+    }
+    emit sharedUsersChanged();
+}
+
+void DataStore::setPageShareAccess(const QString& pageId,
+                                   const QString& contactId,
+                                   const QString& accessMode) {
+    if (!m_ready || pageId.trimmed().isEmpty() || contactId.trimmed().isEmpty()) return;
+    const auto mode = accessMode.trimmed().toLower() == QStringLiteral("edit")
+        ? QStringLiteral("edit")
+        : QStringLiteral("view");
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO page_share_grants (page_id, contact_id, access_mode, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(page_id, contact_id) DO UPDATE SET
+            access_mode = excluded.access_mode,
+            updated_at = excluded.updated_at
+    )SQL");
+    query.addBindValue(pageId.trimmed());
+    query.addBindValue(contactId.trimmed());
+    query.addBindValue(mode);
+    query.addBindValue(now_timestamp_utc());
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save page share grant:" << query.lastError().text();
+        return;
+    }
+    emit pagesChanged();
+}
+
+void DataStore::setNotebookShareAccess(const QString& notebookId,
+                                       const QString& contactId,
+                                       const QString& accessMode) {
+    if (!m_ready || notebookId.trimmed().isEmpty() || contactId.trimmed().isEmpty()) return;
+    const auto mode = accessMode.trimmed().toLower() == QStringLiteral("edit")
+        ? QStringLiteral("edit")
+        : QStringLiteral("view");
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO notebook_share_grants (notebook_id, contact_id, access_mode, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(notebook_id, contact_id) DO UPDATE SET
+            access_mode = excluded.access_mode,
+            updated_at = excluded.updated_at
+    )SQL");
+    query.addBindValue(notebookId.trimmed());
+    query.addBindValue(contactId.trimmed());
+    query.addBindValue(mode);
+    query.addBindValue(now_timestamp_utc());
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save notebook share grant:" << query.lastError().text();
+        return;
+    }
+    emit pagesChanged();
+}
+
+void DataStore::revokePageShareAccess(const QString& pageId, const QString& contactId) {
+    if (!m_ready || pageId.trimmed().isEmpty() || contactId.trimmed().isEmpty()) return;
+    QSqlQuery removeGrant(m_db);
+    removeGrant.prepare("DELETE FROM page_share_grants WHERE page_id = ? AND contact_id = ?");
+    removeGrant.addBindValue(pageId.trimmed());
+    removeGrant.addBindValue(contactId.trimmed());
+    if (!removeGrant.exec()) return;
+
+    QSqlQuery queue(m_db);
+    queue.prepare(R"SQL(
+        INSERT INTO pending_share_revocations (contact_id, source_page_id, created_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(contact_id, source_page_id) DO NOTHING
+    )SQL");
+    queue.addBindValue(contactId.trimmed());
+    queue.addBindValue(pageId.trimmed());
+    queue.addBindValue(now_timestamp_utc());
+    if (!queue.exec()) return;
+    emit pagesChanged();
+}
+
+QVariantList DataStore::getPendingShareRevocations(const QString& contactId) {
+    QVariantList ids;
+    if (!m_ready || contactId.trimmed().isEmpty()) return ids;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT source_page_id FROM pending_share_revocations WHERE contact_id = ? ORDER BY created_at");
+    query.addBindValue(contactId.trimmed());
+    if (!query.exec()) return ids;
+    while (query.next()) ids.append(query.value(0).toString());
+    return ids;
+}
+
+void DataStore::freezeIncomingSharedPages(const QString& contactId,
+                                          const QVariantList& sourcePageIds) {
+    if (!m_ready || contactId.trimmed().isEmpty()) return;
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        UPDATE incoming_page_shares
+        SET state = 'frozen', updated_at = ?
+        WHERE owner_contact_id = ? AND source_page_id = ? AND state = 'active'
+    )SQL");
+    for (const auto& entry : sourcePageIds) {
+        const auto sourcePageId = entry.toString().trimmed();
+        if (sourcePageId.isEmpty()) continue;
+        query.bindValue(0, now_timestamp_utc());
+        query.bindValue(1, contactId.trimmed());
+        query.bindValue(2, sourcePageId);
+        if (!query.exec() || query.numRowsAffected() <= 0) continue;
+        QSqlQuery localPage(m_db);
+        localPage.prepare("SELECT page_id FROM incoming_page_shares WHERE owner_contact_id = ? AND source_page_id = ?");
+        localPage.addBindValue(contactId.trimmed());
+        localPage.addBindValue(sourcePageId);
+        if (localPage.exec() && localPage.next()) emit pageShareStateChanged(localPage.value(0).toString());
+    }
+    emit pagesChanged();
+}
+
+QVariantList DataStore::getSharePagesForContact(const QString& contactId) {
+    QVariantList pages;
+    if (!m_ready || contactId.trimmed().isEmpty()) return pages;
+
+    QSet<QString> emittedPageIds;
+    QSqlQuery grants(m_db);
+    grants.prepare("SELECT page_id, access_mode FROM page_share_grants WHERE contact_id = ?");
+    grants.addBindValue(contactId.trimmed());
+    if (grants.exec()) {
+        while (grants.next()) {
+            const auto pageId = grants.value(0).toString();
+            const auto page = getPage(pageId);
+            if (page.isEmpty()) continue;
+            auto payload = page;
+            payload["sourcePageId"] = pageId;
+            payload["shareAccessMode"] = grants.value(1).toString();
+            pages.append(payload);
+            emittedPageIds.insert(pageId);
+        }
+    }
+
+    QSqlQuery editableIncoming(m_db);
+    editableIncoming.prepare(R"SQL(
+        SELECT page_id, source_page_id
+        FROM incoming_page_shares
+        WHERE owner_contact_id = ? AND state = 'active' AND access_mode = 'edit'
+    )SQL");
+    editableIncoming.addBindValue(contactId.trimmed());
+    if (editableIncoming.exec()) {
+        while (editableIncoming.next()) {
+            const auto localPageId = editableIncoming.value(0).toString();
+            if (emittedPageIds.contains(localPageId)) continue;
+            const auto page = getPage(localPageId);
+            if (page.isEmpty()) continue;
+            auto payload = page;
+            payload["sourcePageId"] = editableIncoming.value(1).toString();
+            payload["shareAccessMode"] = QStringLiteral("edit");
+            pages.append(payload);
+        }
+    }
+
+    QSqlQuery notebookGrants(m_db);
+    notebookGrants.prepare(R"SQL(
+        SELECT p.id, g.access_mode
+        FROM pages p
+        JOIN notebook_share_grants g ON g.notebook_id = p.notebook_id
+        WHERE g.contact_id = ?
+    )SQL");
+    notebookGrants.addBindValue(contactId.trimmed());
+    if (notebookGrants.exec()) {
+        while (notebookGrants.next()) {
+            const auto pageId = notebookGrants.value(0).toString();
+            if (emittedPageIds.contains(pageId)) continue;
+            const auto page = getPage(pageId);
+            if (page.isEmpty()) continue;
+            auto payload = page;
+            payload["sourcePageId"] = pageId;
+            payload["shareAccessMode"] = notebookGrants.value(1).toString();
+            pages.append(payload);
+        }
+    }
+    return pages;
+}
+
+void DataStore::applyIncomingSharedPages(const QString& contactId,
+                                         const QVariantList& pages) {
+    if (!m_ready || contactId.trimmed().isEmpty() || pages.isEmpty()) return;
+    for (const auto& entry : pages) {
+        auto incoming = entry.toMap();
+        const auto sourcePageId = incoming.value(QStringLiteral("sourcePageId")).toString().trimmed();
+        if (sourcePageId.isEmpty()) continue;
+
+        QString localPageId;
+        QString state;
+        QSqlQuery mapping(m_db);
+        mapping.prepare(R"SQL(
+            SELECT page_id, state FROM incoming_page_shares
+            WHERE source_page_id = ? AND owner_contact_id = ?
+        )SQL");
+        mapping.addBindValue(sourcePageId);
+        mapping.addBindValue(contactId.trimmed());
+        if (mapping.exec() && mapping.next()) {
+            localPageId = mapping.value(0).toString();
+            state = mapping.value(1).toString();
+            if (state == QStringLiteral("frozen")) continue;
+        } else {
+            QSqlQuery grant(m_db);
+            grant.prepare("SELECT access_mode FROM page_share_grants WHERE page_id = ? AND contact_id = ?");
+            grant.addBindValue(sourcePageId);
+            grant.addBindValue(contactId.trimmed());
+            if (grant.exec() && grant.next() && grant.value(0).toString() == QStringLiteral("edit")) {
+                localPageId = sourcePageId;
+            } else {
+                localPageId = createPage(incoming.value(QStringLiteral("title")).toString(),
+                                         QString(), QString(), 0, 0);
+                if (localPageId.isEmpty()) continue;
+                QSqlQuery insertMapping(m_db);
+                insertMapping.prepare(R"SQL(
+                    INSERT INTO incoming_page_shares (
+                        page_id, source_page_id, owner_contact_id, owner_name, access_mode,
+                        state, received_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)
+                )SQL");
+                const auto now = now_timestamp_utc();
+                insertMapping.addBindValue(localPageId);
+                insertMapping.addBindValue(sourcePageId);
+                insertMapping.addBindValue(contactId.trimmed());
+                insertMapping.addBindValue(incoming.value(QStringLiteral("createdBy")).toString());
+                insertMapping.addBindValue(incoming.value(QStringLiteral("shareAccessMode")).toString() == QStringLiteral("edit")
+                    ? QStringLiteral("edit") : QStringLiteral("view"));
+                insertMapping.addBindValue(now);
+                insertMapping.addBindValue(now);
+                if (!insertMapping.exec()) continue;
+            }
+        }
+
+        incoming["pageId"] = localPageId;
+        incoming["parentId"] = QString();
+        incoming["notebookId"] = ensureDefaultNotebook();
+        incoming["depth"] = 0;
+        incoming["sortOrder"] = 0;
+        applyPageUpdates(QVariantList{incoming});
+        emit pageShareStateChanged(localPageId);
+    }
+}
+
+QVariantMap DataStore::pageShareState(const QString& pageId) const {
+    QVariantMap state;
+    state["isIncomingSharedPage"] = false;
+    state["isReadOnly"] = false;
+    state["shareState"] = QStringLiteral("local");
+    state["shareAccessMode"] = QString();
+    state["shareOwnerName"] = QString();
+    state["sourcePageId"] = QString();
+    if (!m_ready || pageId.isEmpty()) return state;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT source_page_id, owner_name, access_mode, state
+        FROM incoming_page_shares
+        WHERE page_id = ?
+    )SQL");
+    query.addBindValue(pageId);
+    if (!query.exec() || !query.next()) return state;
+
+    const auto accessMode = query.value(2).toString();
+    const auto shareState = query.value(3).toString();
+    state["isIncomingSharedPage"] = true;
+    state["isReadOnly"] = shareState == QStringLiteral("active") && accessMode == QStringLiteral("view");
+    state["shareState"] = shareState;
+    state["shareAccessMode"] = accessMode;
+    state["shareOwnerName"] = query.value(1).toString();
+    state["sourcePageId"] = query.value(0).toString();
+    return state;
+}
+
+void DataStore::setIncomingPageShare(const QString& pageId,
+                                     const QString& sourcePageId,
+                                     const QString& ownerName,
+                                     const QString& accessMode) {
+    if (!m_ready || pageId.isEmpty() || sourcePageId.isEmpty()) return;
+    const auto mode = accessMode.trimmed().toLower() == QStringLiteral("edit")
+        ? QStringLiteral("edit")
+        : QStringLiteral("view");
+    const auto now = now_timestamp_utc();
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO incoming_page_shares (
+            page_id, source_page_id, owner_name, access_mode, state, received_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'active', ?, ?)
+        ON CONFLICT(page_id) DO UPDATE SET
+            source_page_id = excluded.source_page_id,
+            owner_name = excluded.owner_name,
+            access_mode = excluded.access_mode,
+            state = 'active',
+            updated_at = excluded.updated_at
+    )SQL");
+    query.addBindValue(pageId);
+    query.addBindValue(sourcePageId);
+    query.addBindValue(ownerName.trimmed());
+    query.addBindValue(mode);
+    query.addBindValue(now);
+    query.addBindValue(now);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save incoming page share:" << query.lastError().text();
+        return;
+    }
+    emit pageShareStateChanged(pageId);
+    emit pagesChanged();
+}
+
+void DataStore::freezeIncomingPageShare(const QString& pageId) {
+    if (!m_ready || pageId.isEmpty()) return;
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE incoming_page_shares SET state = 'frozen', updated_at = ? WHERE page_id = ?");
+    query.addBindValue(now_timestamp_utc());
+    query.addBindValue(pageId);
+    if (!query.exec() || query.numRowsAffected() <= 0) return;
+    emit pageShareStateChanged(pageId);
+    emit pagesChanged();
+}
+
+QString DataStore::duplicateIncomingSharedPage(const QString& pageId) {
+    if (!m_ready || pageId.isEmpty()) return {};
+    const auto source = getPage(pageId);
+    if (!source.value("isIncomingSharedPage").toBool()) return {};
+
+    const auto copyId = createPage(source.value("title").toString(), QString(),
+                                   QString(), 0, 0);
+    if (copyId.isEmpty()) return {};
+    setPageIcon(copyId, source.value("icon").toString());
+    savePageContentMarkdown(copyId, source.value("contentMarkdown").toString());
+    return copyId;
 }
 
 void DataStore::setPairedDeviceName(const QString& deviceId,
@@ -5411,6 +6014,7 @@ bool DataStore::resetDatabase() {
     qDebug() << "DataStore: Resetting database...";
 
     const auto pairedDevices = getPairedDevices();
+    const auto sharedUsers = getSharedUsers();
     const auto unpairedDevices = getUnpairedDevices();
     
     if (m_db.isOpen()) {
@@ -5478,11 +6082,27 @@ bool DataStore::resetDatabase() {
                           device.value(QStringLiteral("deviceName")).toString(),
                           device.value(QStringLiteral("lastHost")).toString());
     }
+
+    for (const auto& entry : sharedUsers) {
+        const auto user = entry.toMap();
+        if (user.value(QStringLiteral("contactId")).toString().isEmpty()) {
+            saveSharedUser(user.value(QStringLiteral("displayName")).toString(),
+                           user.value(QStringLiteral("deviceName")).toString());
+        } else {
+            saveSharedContact(user.value(QStringLiteral("contactId")).toString(),
+                              user.value(QStringLiteral("displayName")).toString(),
+                              user.value(QStringLiteral("deviceName")).toString(),
+                              user.value(QStringLiteral("shareChannelId")).toString(),
+                              user.value(QStringLiteral("host")).toString(),
+                              user.value(QStringLiteral("port")).toInt());
+        }
+    }
     
     qDebug() << "DataStore: Database reset complete";
     emit databasePathChanged();
     emit schemaVersionChanged();
     emit pairedDevicesChanged();
+    emit sharedUsersChanged();
     emit pagesChanged();
     return true;
 }
@@ -6085,7 +6705,7 @@ bool DataStore::runMigrations() {
             migration.exec("ALTER TABLE pages ADD COLUMN last_updated_by TEXT NOT NULL DEFAULT ''");
         }
 
-        const auto deviceName = current_device_name();
+        const auto deviceName = current_user_name();
         QSqlQuery backfill(m_db);
         backfill.prepare(R"SQL(
             UPDATE pages
@@ -6208,6 +6828,139 @@ bool DataStore::runMigrations() {
         migration.exec("PRAGMA user_version = 16");
         m_db.commit();
         currentVersion = 16;
+    }
+
+    // Migration 17: Users paired through page/notebook sharing.
+    if (currentVersion < 17) {
+        qDebug() << "DataStore: Running migration to version 17";
+        m_db.transaction();
+
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS shared_users (
+                display_name TEXT PRIMARY KEY COLLATE NOCASE,
+                device_name TEXT NOT NULL DEFAULT '',
+                paired_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_shared_users_updated_at ON shared_users(updated_at, display_name)");
+        migration.exec("PRAGMA user_version = 17");
+        m_db.commit();
+        currentVersion = 17;
+    }
+
+    // Migration 18: independent incoming page-share state and access mode.
+    if (currentVersion < 18) {
+        qDebug() << "DataStore: Running migration to version 18";
+        m_db.transaction();
+
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS incoming_page_shares (
+                page_id TEXT PRIMARY KEY,
+                source_page_id TEXT NOT NULL,
+                owner_name TEXT NOT NULL DEFAULT '',
+                access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+                state TEXT NOT NULL CHECK(state IN ('active', 'frozen')) DEFAULT 'active',
+                received_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_incoming_page_shares_source ON incoming_page_shares(source_page_id)");
+        migration.exec("PRAGMA user_version = 18");
+        m_db.commit();
+        currentVersion = 18;
+    }
+
+    // Migration 19: direct-contact identity, endpoint, and page ACLs.
+    if (currentVersion < 19) {
+        qDebug() << "DataStore: Running migration to version 19";
+        m_db.transaction();
+
+        QSet<QString> sharedUserColumns;
+        QSqlQuery sharedUserInfo(m_db);
+        if (sharedUserInfo.exec("PRAGMA table_info(shared_users)")) {
+            while (sharedUserInfo.next()) sharedUserColumns.insert(sharedUserInfo.value(1).toString());
+        }
+        QSqlQuery migration(m_db);
+        if (!sharedUserColumns.contains(QStringLiteral("contact_id"))) {
+            migration.exec("ALTER TABLE shared_users ADD COLUMN contact_id TEXT NOT NULL DEFAULT ''");
+        }
+        if (!sharedUserColumns.contains(QStringLiteral("share_channel_id"))) {
+            migration.exec("ALTER TABLE shared_users ADD COLUMN share_channel_id TEXT NOT NULL DEFAULT ''");
+        }
+        if (!sharedUserColumns.contains(QStringLiteral("host"))) {
+            migration.exec("ALTER TABLE shared_users ADD COLUMN host TEXT NOT NULL DEFAULT ''");
+        }
+        if (!sharedUserColumns.contains(QStringLiteral("port"))) {
+            migration.exec("ALTER TABLE shared_users ADD COLUMN port INTEGER NOT NULL DEFAULT 0");
+        }
+
+        QSet<QString> incomingShareColumns;
+        QSqlQuery incomingShareInfo(m_db);
+        if (incomingShareInfo.exec("PRAGMA table_info(incoming_page_shares)")) {
+            while (incomingShareInfo.next()) incomingShareColumns.insert(incomingShareInfo.value(1).toString());
+        }
+        if (!incomingShareColumns.contains(QStringLiteral("owner_contact_id"))) {
+            migration.exec("ALTER TABLE incoming_page_shares ADD COLUMN owner_contact_id TEXT NOT NULL DEFAULT ''");
+        }
+
+        migration.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_users_contact_id ON shared_users(contact_id) WHERE contact_id <> ''");
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS page_share_grants (
+                page_id TEXT NOT NULL,
+                contact_id TEXT NOT NULL,
+                access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (page_id, contact_id),
+                FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_page_share_grants_contact ON page_share_grants(contact_id, page_id)");
+        migration.exec("PRAGMA user_version = 19");
+        m_db.commit();
+        currentVersion = 19;
+    }
+
+    // Migration 20: notebook-level ACLs for future pages in a shared notebook.
+    if (currentVersion < 20) {
+        qDebug() << "DataStore: Running migration to version 20";
+        m_db.transaction();
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS notebook_share_grants (
+                notebook_id TEXT NOT NULL,
+                contact_id TEXT NOT NULL,
+                access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (notebook_id, contact_id),
+                FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_notebook_share_grants_contact ON notebook_share_grants(contact_id, notebook_id)");
+        migration.exec("PRAGMA user_version = 20");
+        m_db.commit();
+        currentVersion = 20;
+    }
+
+    // Migration 21: durable revoke events freeze remote mirrors on reconnect.
+    if (currentVersion < 21) {
+        qDebug() << "DataStore: Running migration to version 21";
+        m_db.transaction();
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS pending_share_revocations (
+                contact_id TEXT NOT NULL,
+                source_page_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (contact_id, source_page_id)
+            )
+        )SQL");
+        migration.exec("PRAGMA user_version = 21");
+        m_db.commit();
+        currentVersion = 21;
     }
 
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;

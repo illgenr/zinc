@@ -68,6 +68,8 @@ Item {
     signal editorFocusRequested()
     signal newNotebookRequested()
     signal openPageInNewTabRequested(string pageId)
+    signal sharePageRequested(string pageId, string title)
+    signal shareNotebookRequested(string notebookId, string title)
 
     property bool _dragActive: false
     property real _dragY: 0
@@ -2211,7 +2213,8 @@ Item {
                 p.parentId || "",
                 p.title || "",
                 p.icon || "",
-                String(p.sortOrder || 0)
+                String(p.sortOrder || 0),
+                p.isShared ? "shared" : "local"
             ]
             if (includeSortTimestamps) {
                 parts.push(p.updatedAt || "")
@@ -4170,6 +4173,24 @@ Item {
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.openPageInNewTabRequested(pageContextMenu.targetPageId)
+            }
+
+            MenuItem {
+                objectName: "pageTreeSharePageMenuItem"
+                text: "Share Page"
+                visible: pageContextMenu.targetKind === "page"
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetPageId !== ""
+                onTriggered: root.sharePageRequested(pageContextMenu.targetPageId, pageContextMenu.targetTitle)
+            }
+
+            MenuItem {
+                objectName: "pageTreeShareNotebookMenuItem"
+                text: "Share Notebook"
+                visible: pageContextMenu.targetKind === "notebook"
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetNotebookId !== ""
+                onTriggered: root.shareNotebookRequested(pageContextMenu.targetNotebookId, pageContextMenu.targetTitle)
             }
 
             MenuItem {

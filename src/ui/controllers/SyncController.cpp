@@ -1039,6 +1039,11 @@ bool SyncController::configureTransient(const QString& workspaceId, const QStrin
     return configureInternal(workspaceId, deviceName, false, true);
 }
 
+bool SyncController::configureDirectShare(const QString& shareChannelId,
+                                          const QString& deviceName) {
+    return configureInternal(shareChannelId, deviceName, false, true);
+}
+
 bool SyncController::configureTransientEphemeral(const QString& workspaceId, const QString& deviceName) {
     return configureInternal(workspaceId, deviceName, false, false);
 }

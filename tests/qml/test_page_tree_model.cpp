@@ -13,7 +13,8 @@ QVariantMap page(const QString& pageId,
                  const QString& parentId = {},
                  int sortOrder = 0,
                  const QString& createdAt = {},
-                 const QString& updatedAt = {}) {
+                 const QString& updatedAt = {},
+                 bool isShared = false) {
     QVariantMap row;
     row.insert(QStringLiteral("pageId"), pageId);
     row.insert(QStringLiteral("title"), title);
@@ -22,6 +23,7 @@ QVariantMap page(const QString& pageId,
     row.insert(QStringLiteral("sortOrder"), sortOrder);
     row.insert(QStringLiteral("createdAt"), createdAt);
     row.insert(QStringLiteral("updatedAt"), updatedAt);
+    row.insert(QStringLiteral("isShared"), isShared);
     return row;
 }
 
@@ -90,4 +92,49 @@ TEST_CASE("PageTreeModel: collapsed ancestors hide descendants", "[qml][model][p
     model.refreshDerivedState();
 
     REQUIRE(model.get(1).value(QStringLiteral("rowVisible")).toBool() == true);
+}
+
+TEST_CASE("PageTreeModel: shared root pages are grouped at the bottom", "[qml][model][pagetree]") {
+    zinc::ui::PageTreeModel model;
+
+    QVariantList pages;
+    pages.append(page(QStringLiteral("shared-a"), QStringLiteral("Aardvark"), {}, {}, 0, {}, {}, true));
+    pages.append(page(QStringLiteral("local-z"), QStringLiteral("Zulu")));
+
+    QVariantList notebooks;
+    notebooks.append(notebook(QStringLiteral("local-book"), QStringLiteral("Local Book")));
+
+    model.rebuild(pages, notebooks, QVariantMap{}, QStringLiteral("alphabetical"));
+
+    REQUIRE(model.count() == 3);
+    REQUIRE(model.get(0).value(QStringLiteral("pageId")).toString() == QStringLiteral("local-z"));
+    REQUIRE(model.get(1).value(QStringLiteral("notebookId")).toString() == QStringLiteral("local-book"));
+    REQUIRE(model.get(2).value(QStringLiteral("pageId")).toString() == QStringLiteral("shared-a"));
+    REQUIRE(model.get(2).value(QStringLiteral("isShared")).toBool());
+}
+
+TEST_CASE("PageTreeModel: fully shared notebooks are grouped below local notebooks", "[qml][model][pagetree]") {
+    zinc::ui::PageTreeModel model;
+
+    QVariantList pages;
+    pages.append(page(QStringLiteral("shared-child"),
+                      QStringLiteral("Shared Child"),
+                      QStringLiteral("shared-book"),
+                      {},
+                      0,
+                      {},
+                      {},
+                      true));
+    pages.append(page(QStringLiteral("local-child"), QStringLiteral("Local Child"), QStringLiteral("local-book")));
+
+    QVariantList notebooks;
+    notebooks.append(notebook(QStringLiteral("shared-book"), QStringLiteral("A Shared Book")));
+    notebooks.append(notebook(QStringLiteral("local-book"), QStringLiteral("Zulu Local Book")));
+
+    model.rebuild(pages, notebooks, QVariantMap{}, QStringLiteral("alphabetical"));
+
+    REQUIRE(model.count() == 4);
+    REQUIRE(model.get(0).value(QStringLiteral("notebookId")).toString() == QStringLiteral("local-book"));
+    REQUIRE(model.get(2).value(QStringLiteral("notebookId")).toString() == QStringLiteral("shared-book"));
+    REQUIRE(model.get(2).value(QStringLiteral("isShared")).toBool());
 }

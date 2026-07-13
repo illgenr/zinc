@@ -15,6 +15,8 @@ Dialog {
     }
     signal addViaHostnameRequested()
     signal pairingSucceededApplied(string workspaceName, string peerHost, int peerPort, string peerDeviceName)
+    signal shareUserPaired(string contactId, string userName, string deviceName,
+                           string shareChannelId, string host, int port)
 
     title: "Pair Device"
     anchors.centerIn: parent
@@ -37,6 +39,8 @@ Dialog {
     property string workspaceProposalName: ""
     property string peerWorkspaceProposalName: ""
     property string peerDeviceName: ""
+    property string peerDeviceId: ""
+    property string peerUserName: ""
     property string lastPairingPeerHost: ""
     property int lastPairingPeerPort: 0
     property string initialWorkspaceSuggestion: ""
@@ -46,6 +50,8 @@ Dialog {
     property bool previousSyncingState: false
     property bool pairingSucceeded: false
     property bool workspaceDecisionLocked: false
+    property bool sharePairingRequested: false
+    property bool peerSharePairingRequested: false
     property bool suppressOutgoingSnapshots: false
     property var pairingConnectAttempts: ({})
     property SyncController externalSyncController: null
@@ -186,6 +192,7 @@ Dialog {
         function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
             if (!deviceId || deviceId === "") return
             peerDeviceName = deviceName || peerDeviceName
+            peerDeviceId = deviceId || peerDeviceId
             if (host && host !== "" && port && port > 0) {
                 lastPairingPeerHost = host
                 lastPairingPeerPort = port
@@ -211,6 +218,7 @@ Dialog {
 
         function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
             peerDeviceName = deviceName || peerDeviceName
+            peerDeviceId = deviceId || peerDeviceId
             if (host && host !== "" && port && port > 0) {
                 lastPairingPeerHost = host
                 lastPairingPeerPort = port
@@ -247,7 +255,7 @@ Dialog {
                             awaitingWorkspaceChoice: awaitingWorkspaceChoice,
                             workspaceProposalName: workspaceProposalName
                         })
-        if (DataStore && discovered[deviceId]) {
+        if (!sharePairingRequested && DataStore && discovered[deviceId]) {
             var d = discovered[deviceId]
             if (d.workspaceName && d.workspaceName !== "") {
                 DataStore.savePairedDevice(d.deviceId, d.deviceName || "Paired device", d.workspaceName)
@@ -257,11 +265,13 @@ Dialog {
             }
         }
 
-        if (mode === "code_show" || mode === "code_enter" || mode === "passphrase") {
+        if (!sharePairingRequested && (mode === "code_show" || mode === "code_enter" || mode === "passphrase")) {
             scheduleLater(function() { root.evaluateWorkspaceChoice() })
         }
 
-        statusOverride = "Connected. Syncing workspace proposals..."
+        statusOverride = sharePairingRequested
+            ? "Connected. Confirming direct share contact..."
+            : "Connected. Syncing workspace proposals..."
         pagesCursorAt = ""
         pagesCursorId = ""
         deletedPagesCursorAt = ""
@@ -284,14 +294,29 @@ Dialog {
         const remoteProposal = root.trimText(payload.workspaceProposal || "")
         const remoteDecisionLocked = payload.workspaceDecisionLocked === true
         const remoteDeviceName = root.trimText(payload.deviceName || "")
+        const remoteUserName = root.trimText(payload.userName || "")
+        const remoteSharePairingRequested = payload.sharePairingRequested === true
+        const remoteDirectSharePairing = payload.directSharePairing === true
         root.logPairing("pageSnapshotReceived", {
                             hasRemoteProposal: remoteProposal !== "",
                             remoteProposal: remoteProposal,
                             localProposal: workspaceProposalName,
                             pairingWorkspaceName: pairingWorkspaceName,
                             remoteDecisionLocked: remoteDecisionLocked,
-                            remoteDeviceName: remoteDeviceName
+                            remoteDeviceName: remoteDeviceName,
+                            remoteUserName: remoteUserName,
+                            remoteSharePairingRequested: remoteSharePairingRequested
                         })
+        if (remoteDirectSharePairing || remoteSharePairingRequested) {
+            peerSharePairingRequested = true
+            sharePairingRequested = true
+            if (remoteDeviceName !== "") peerDeviceName = remoteDeviceName
+            if (remoteUserName !== "") peerUserName = remoteUserName
+            statusOverride = "Direct share contact paired"
+            sendPairingStateSnapshot()
+            scheduleLater(function() { root.completeDirectSharePairing() })
+            return
+        }
         if (remoteProposal === "") {
             statusOverride = "Connected. Waiting for workspace proposal..."
             return
@@ -300,6 +325,10 @@ Dialog {
         if (remoteDeviceName !== "") {
             peerDeviceName = remoteDeviceName
         }
+        if (remoteUserName !== "") {
+            peerUserName = remoteUserName
+        }
+        peerSharePairingRequested = peerSharePairingRequested || remoteSharePairingRequested
         if (remoteDecisionLocked) {
             workspaceProposalName = remoteProposal
             workspaceDecisionLocked = true
@@ -450,9 +479,13 @@ Dialog {
         }
 
         var basePayload = SyncSnapshotBuilder.buildPayloadBase(pairingSyncController.workspaceId, {
-            workspaceProposal: workspaceProposalName,
-            workspaceDecisionLocked: workspaceDecisionLocked,
+            workspaceProposal: sharePairingRequested ? undefined : workspaceProposalName,
+            workspaceDecisionLocked: sharePairingRequested ? undefined : workspaceDecisionLocked,
             deviceName: deviceName,
+            userName: DataStore.currentUserName(),
+            sharePairingRequested: sharePairingRequested,
+            directSharePairing: sharePairingRequested,
+            shareChannelId: sharePairingRequested ? pairingWorkspaceName : undefined,
             full: full
         })
         var itemsByCategory = {
@@ -484,9 +517,13 @@ Dialog {
             return
         }
         var payload = SyncSnapshotBuilder.buildPayloadBase(pairingSyncController.workspaceId, {
-            workspaceProposal: workspaceProposalName,
-            workspaceDecisionLocked: workspaceDecisionLocked,
+            workspaceProposal: sharePairingRequested ? undefined : workspaceProposalName,
+            workspaceDecisionLocked: sharePairingRequested ? undefined : workspaceDecisionLocked,
             deviceName: deviceName,
+            userName: DataStore.currentUserName(),
+            sharePairingRequested: sharePairingRequested,
+            directSharePairing: sharePairingRequested,
+            shareChannelId: sharePairingRequested ? pairingWorkspaceName : undefined,
             full: false,
             pages: [],
             deletedPages: [],
@@ -499,9 +536,29 @@ Dialog {
                             workspaceProposal: workspaceProposalName,
                             workspaceDecisionLocked: workspaceDecisionLocked,
                             deviceName: deviceName,
+                            userName: DataStore.currentUserName(),
+                            sharePairingRequested: sharePairingRequested,
                             bytes: payloadStr.length
                         })
         pairingSyncController.sendPageSnapshot(payloadStr)
+    }
+
+    function emitShareUserPairedIfNeeded() {
+        if (!sharePairingRequested && !peerSharePairingRequested) return
+        const userName = trimText(peerUserName) !== "" ? trimText(peerUserName) : trimText(peerDeviceName)
+        const deviceName = trimText(peerDeviceName)
+        if (userName === "") return
+        root.shareUserPaired(peerDeviceId, userName, deviceName,
+                             pairingWorkspaceName, lastPairingPeerHost, lastPairingPeerPort)
+    }
+
+    function completeDirectSharePairing() {
+        if (!sharePairingRequested || peerDeviceId === "") return
+        pairingSucceeded = true
+        statusOverride = "Direct share contact paired"
+        emitShareUserPairedIfNeeded()
+        pairingConnectAttempts = ({})
+        scheduleLater(function() { root.close() })
     }
 
     function openWorkspaceChooserIfNeeded() {
@@ -514,6 +571,10 @@ Dialog {
     }
 
     function finalizeWorkspaceSwitch() {
+        if (sharePairingRequested || peerSharePairingRequested) {
+            completeDirectSharePairing()
+            return
+        }
         const finalWorkspaceName = trimText(workspaceProposalName)
         root.logPairing("finalizeWorkspaceSwitch:start", {
                             finalWorkspaceName: finalWorkspaceName,
@@ -539,6 +600,7 @@ Dialog {
             awaitingWorkspaceChoice = false
             pairingSucceeded = true
             statusOverride = "Pairing complete!"
+            emitShareUserPairedIfNeeded()
             root.pairingSucceededApplied(finalWorkspaceName, lastPairingPeerHost, lastPairingPeerPort, peerDeviceName)
             root.logPairing("finalizeWorkspaceSwitch:alreadyActive", {
                                 workspace: finalWorkspaceName
@@ -554,6 +616,8 @@ Dialog {
                             })
             return
         }
+        const finalPeerDeviceName = peerDeviceName
+        emitShareUserPairedIfNeeded()
         workspaceId = finalWorkspaceName
         awaitingWorkspaceChoice = false
         pairingSucceeded = true
@@ -561,10 +625,13 @@ Dialog {
         pairingWorkspaceName = ""
         peerWorkspaceProposalName = ""
         peerDeviceName = ""
+        peerDeviceId = ""
+        peerUserName = ""
         workspaceDecisionLocked = false
+        peerSharePairingRequested = false
         mode = "select"
         statusOverride = "Pairing complete!"
-        root.pairingSucceededApplied(finalWorkspaceName, lastPairingPeerHost, lastPairingPeerPort, peerDeviceName)
+        root.pairingSucceededApplied(finalWorkspaceName, lastPairingPeerHost, lastPairingPeerPort, finalPeerDeviceName)
         root.logPairing("finalizeWorkspaceSwitch:done", {
                             workspace: finalWorkspaceName,
                             deviceName: deviceName
@@ -573,6 +640,9 @@ Dialog {
     }
 
     function beginPairingSync() {
+        if (!sharePairingRequested && liveSyncController && liveSyncController.syncing) {
+            liveSyncController.stopSync()
+        }
         pairingWorkspaceName = trimText(pairingController.workspaceId)
         if (pairingWorkspaceName === "") {
             statusOverride = "Failed to prepare pairing workspace"
@@ -583,7 +653,10 @@ Dialog {
         workspaceProposalName = trimText(previousWorkspaceName)
         peerWorkspaceProposalName = ""
         peerDeviceName = ""
+        peerDeviceId = ""
+        peerUserName = ""
         workspaceDecisionLocked = false
+        peerSharePairingRequested = false
         if (workspaceProposalName === "") {
             workspaceProposalName = trimText(suggestedWorkspaceName())
         }
@@ -628,6 +701,15 @@ Dialog {
             }
         }
         return pairingSyncController.startSync()
+    }
+
+    function beginPairingCodeShare(sourceLabel) {
+        statusOverride = ""
+        workspaceId = ""
+        sharePairingRequested = sourceLabel === "share_with_user"
+        root.logPairing("modeSelected", { mode: "code_show", source: sourceLabel || "pairing_code" })
+        pairingController.cancel()
+        mode = "code_show"
     }
 
     function beginNumericCodeSharing() {
@@ -692,6 +774,7 @@ Dialog {
         workspaceProposalName = ""
         peerWorkspaceProposalName = ""
         peerDeviceName = ""
+        peerUserName = ""
         lastPairingPeerHost = ""
         lastPairingPeerPort = 0
         initialWorkspaceSuggestion = suggestedWorkspaceName()
@@ -702,6 +785,8 @@ Dialog {
         previousSyncingState = liveSyncController ? liveSyncController.syncing : false
         pairingSucceeded = false
         workspaceDecisionLocked = false
+        sharePairingRequested = false
+        peerSharePairingRequested = false
         pairingConnectAttempts = ({})
         codeField.text = ""
         passphraseField.text = ""
@@ -712,13 +797,6 @@ Dialog {
                             previousSyncingState: previousSyncingState
                         })
         pairingController.cancel()
-        if (liveSyncController && liveSyncController.syncing) {
-            root.logPairing("dialogOpened:stopLiveSync", {
-                                workspaceName: liveSyncController.workspaceName,
-                                deviceName: liveSyncController.deviceName
-                            })
-            liveSyncController.stopSync()
-        }
         if (!externalSyncController && pairingSyncController && pairingSyncController.syncing) {
             pairingSyncController.stopSync()
         }
@@ -872,16 +950,18 @@ Dialog {
 
                     PairingOption {
                         width: Math.min(parent.width, 360)
+                        icon: "👤"
+                        label: "Pair to Share with Another User"
+                        description: "Create a pairing code so another user can join this workspace."
+                        onClicked: root.beginPairingCodeShare("share_with_user")
+                    }
+
+                    PairingOption {
+                        width: Math.min(parent.width, 360)
                         icon: "🔢"
                         label: "Show Pairing Code"
                         description: "Create a 6-digit code and pair using an existing device workspace."
-                        onClicked: {
-                            statusOverride = ""
-                            workspaceId = ""
-                            root.logPairing("modeSelected", { mode: "code_show" })
-                            pairingController.cancel()
-                            mode = "code_show"
-                        }
+                        onClicked: root.beginPairingCodeShare("show_code")
                     }
 
                     PairingOption {

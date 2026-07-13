@@ -7,20 +7,25 @@
 /**
  * Build base payload object. Options may include:
  * - workspaceId (required)
- * - workspaceProposal, workspaceDecisionLocked, deviceName (optional, for pairing)
+ * - workspaceProposal, workspaceDecisionLocked, deviceName, userName,
+ *   sharePairingRequested (optional, for pairing)
  * - full, pages, deletedPages, notebooks, deletedNotebooks, attachments
  */
 function buildPayloadBase(workspaceId, options) {
     var opts = options || {}
     var payload = {
         v: 3,
-        workspaceId: workspaceId,
         full: opts.full === true,
         pages: opts.pages || [],
         deletedPages: opts.deletedPages || [],
         notebooks: opts.notebooks || [],
         deletedNotebooks: opts.deletedNotebooks || [],
         attachments: opts.attachments || []
+    }
+    if (opts.shareChannelId !== undefined) {
+        payload.shareChannelId = opts.shareChannelId
+    } else {
+        payload.workspaceId = workspaceId
     }
     if (opts.workspaceProposal !== undefined) {
         payload.workspaceProposal = opts.workspaceProposal
@@ -30,6 +35,15 @@ function buildPayloadBase(workspaceId, options) {
     }
     if (opts.deviceName !== undefined) {
         payload.deviceName = opts.deviceName
+    }
+    if (opts.userName !== undefined) {
+        payload.userName = opts.userName
+    }
+    if (opts.sharePairingRequested !== undefined) {
+        payload.sharePairingRequested = opts.sharePairingRequested
+    }
+    if (opts.directSharePairing !== undefined) {
+        payload.directSharePairing = opts.directSharePairing
     }
     return payload
 }

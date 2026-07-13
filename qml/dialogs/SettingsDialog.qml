@@ -314,8 +314,14 @@ Dialog {
     }
 
     function openDevicesTab() {
-        // Devices tab index matches tabModel ordering.
-        settingsTabs.currentIndex = 5
+        settingsTabs.currentIndex = tabIndexByLabel("Devices")
+    }
+
+    function tabIndexByLabel(label) {
+        for (let i = 0; i < tabModel.length; i++) {
+            if (tabModel[i].label === label) return i
+        }
+        return 0
     }
     function openManualAddDialog() {
         manualAddDialog.hostText = ""
@@ -625,6 +631,7 @@ Dialog {
     // Tab model
     property var tabModel: [
         { label: "General", icon: "⚙️" },
+        { label: "User", icon: "👤" },
         { label: "Editor", icon: "✍️" },
         { label: "Shortcuts", icon: "⌨️" },
         { label: "LLM", icon: "AI" },
@@ -741,6 +748,7 @@ Dialog {
                 currentIndex: 0
 
                 SettingsPages.GeneralSettingsPage {}
+                SettingsPages.UserSettingsPage {}
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
                 SettingsPages.LlmSettingsPage {}
@@ -865,6 +873,7 @@ Dialog {
                 currentIndex: Math.max(0, settingsTabs.currentIndex)
 
                 SettingsPages.GeneralSettingsPage {}
+                SettingsPages.UserSettingsPage {}
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
                 SettingsPages.LlmSettingsPage {}

@@ -75,6 +75,8 @@ TEST_CASE("QML: PairingDialog exposes add via hostname option", "[qml]") {
     REQUIRE(contents.contains(QStringLiteral("Use Passphrase")));
     REQUIRE(contents.contains(QStringLiteral("Show Pairing Code")));
     REQUIRE(contents.contains(QStringLiteral("Enter Pairing Code")));
+    REQUIRE(contents.contains(QStringLiteral("Pair to Share with Another User")));
+    REQUIRE(contents.contains(QStringLiteral("function beginPairingCodeShare(")));
     REQUIRE(contents.contains(QStringLiteral("text: \"Pair\"")));
     REQUIRE_FALSE(contents.contains(QStringLiteral("Workspace name (optional)")));
     REQUIRE_FALSE(contents.contains(QStringLiteral("Choose Workspace")));
@@ -105,7 +107,7 @@ TEST_CASE("QML: PairingDialog exposes add via hostname option", "[qml]") {
     REQUIRE(contents.contains(QStringLiteral("readonly property SyncController pairingSyncController: internalSyncController")));
     REQUIRE(contents.contains(QStringLiteral("readonly property SyncController liveSyncController: externalSyncController ? externalSyncController : internalSyncController")));
     REQUIRE(contents.contains(QStringLiteral("configureTransientEphemeral")));
-    REQUIRE(contents.contains(QStringLiteral("if (liveSyncController && liveSyncController.syncing)")));
+    REQUIRE(contents.contains(QStringLiteral("if (!sharePairingRequested && liveSyncController && liveSyncController.syncing)")));
     REQUIRE(contents.contains(QStringLiteral("dialogClosed:startLiveSyncAfterPairing")));
     REQUIRE_FALSE(contents.contains(QStringLiteral("Waiting for the other device to choose a workspace.")));
     REQUIRE_FALSE(contents.contains(QStringLiteral("readonly property SyncController activeSyncController: externalSyncController ? externalSyncController : internalSyncController")));

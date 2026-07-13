@@ -27,7 +27,7 @@ public:
     ~DataStore() override;
     
     static DataStore* create(QQmlEngine* engine, QJSEngine*);
-    static constexpr int kCurrentSchemaVersion = 16;
+    static constexpr int kCurrentSchemaVersion = 21;
     
     // Page operations
     Q_INVOKABLE QVariantList getAllPages();
@@ -121,6 +121,10 @@ public:
     Q_INVOKABLE QVariantMap pageTreeExpansionState(const QString& clientScope) const;
     Q_INVOKABLE void setPageTreeExpansionState(const QString& clientScope,
                                                const QVariantMap& state);
+
+    // Human-facing author name used for page createdBy/lastUpdatedBy metadata.
+    Q_INVOKABLE QString currentUserName() const;
+    Q_INVOKABLE void setCurrentUserName(const QString& userName);
     
     // Block operations  
     Q_INVOKABLE QVariantList getBlocksForPage(const QString& pageId);
@@ -160,6 +164,41 @@ public:
                                                       int port);
     Q_INVOKABLE void removePairedDevice(const QString& deviceId);
     Q_INVOKABLE void clearPairedDevices();
+
+    // Human users paired through the page/notebook sharing flow.
+    Q_INVOKABLE QVariantList getSharedUsers();
+    Q_INVOKABLE void saveSharedUser(const QString& displayName,
+                                    const QString& deviceName);
+    Q_INVOKABLE void saveSharedContact(const QString& contactId,
+                                      const QString& displayName,
+                                      const QString& deviceName,
+                                      const QString& shareChannelId,
+                                      const QString& host,
+                                      int port);
+    Q_INVOKABLE void setPageShareAccess(const QString& pageId,
+                                        const QString& contactId,
+                                        const QString& accessMode);
+    Q_INVOKABLE void setNotebookShareAccess(const QString& notebookId,
+                                            const QString& contactId,
+                                            const QString& accessMode);
+    Q_INVOKABLE void revokePageShareAccess(const QString& pageId,
+                                           const QString& contactId);
+    Q_INVOKABLE QVariantList getPendingShareRevocations(const QString& contactId);
+    Q_INVOKABLE void freezeIncomingSharedPages(const QString& contactId,
+                                               const QVariantList& sourcePageIds);
+    Q_INVOKABLE QVariantList getSharePagesForContact(const QString& contactId);
+    Q_INVOKABLE void applyIncomingSharedPages(const QString& contactId,
+                                              const QVariantList& pages);
+
+    // Page sharing is deliberately separate from workspace sync. Incoming pages
+    // retain their source id so later direct-share updates can target the copy.
+    Q_INVOKABLE QVariantMap pageShareState(const QString& pageId) const;
+    Q_INVOKABLE void setIncomingPageShare(const QString& pageId,
+                                          const QString& sourcePageId,
+                                          const QString& ownerName,
+                                          const QString& accessMode);
+    Q_INVOKABLE void freezeIncomingPageShare(const QString& pageId);
+    Q_INVOKABLE QString duplicateIncomingSharedPage(const QString& pageId);
 
     // Unpaired device blocklist: explicitly unpaired peers that must not
     // reconnect or re-trigger approval prompts until re-paired on purpose.
@@ -254,9 +293,12 @@ signals:
     void pageContentChanged(const QString& pageId);
     void attachmentsChanged();
     void pairedDevicesChanged();
+    void sharedUsersChanged();
+    void pageShareStateChanged(const QString& pageId);
     void unpairedDevicesChanged();
     void pageConflictsChanged();
     void pageConflictDetected(const QVariantMap& conflict);
+    void currentUserNameChanged();
     // Emitted when incoming content patches could not be applied because the
     // local content matched neither the patch base nor its expected result.
     void pageContentPatchRejected(const QStringList& pageIds);

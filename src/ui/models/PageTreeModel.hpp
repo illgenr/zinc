@@ -29,6 +29,7 @@ public:
         UpdatedAtRole,
         HasChildrenRole,
         RowVisibleRole,
+        IsSharedRole,
     };
 
     explicit PageTreeModel(QObject* parent = nullptr);
@@ -72,6 +73,7 @@ private:
         QString updated_at;
         bool has_children = false;
         bool row_visible = true;
+        bool is_shared = false;
     };
 
     std::vector<TreeRow> rows_;

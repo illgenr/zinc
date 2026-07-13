@@ -6,6 +6,7 @@ import zinc
 import Zinc 1.0
 import "components"
 import "dialogs"
+import "sync" as Sync
 
 ApplicationWindow {
     id: root
@@ -24,6 +25,8 @@ ApplicationWindow {
     color: ThemeManager.background
     
     property var currentPage: null
+    property var shareContacts: []
+    property var pendingShareTarget: null
     property bool sidebarCollapsed: false
     property bool sidebarActionsCollapsed: false
     property bool pageGraphVisible: false
@@ -90,6 +93,11 @@ ApplicationWindow {
             title: page.title || "Untitled",
             icon: page.icon || "📄",
             notebookId: page.notebookId || "",
+            isReadOnly: !!page.isReadOnly,
+            isIncomingSharedPage: !!page.isIncomingSharedPage,
+            shareState: page.shareState || "local",
+            shareAccessMode: page.shareAccessMode || "",
+            shareOwnerName: page.shareOwnerName || "",
             createdAt: page.createdAt || "",
             updatedAt: page.updatedAt || ""
         }
@@ -107,6 +115,11 @@ ApplicationWindow {
                 title: root.currentPage.title || "Untitled",
                 icon: nextIcon,
                 notebookId: root.currentPage.notebookId || "",
+                isReadOnly: !!root.currentPage.isReadOnly,
+                isIncomingSharedPage: !!root.currentPage.isIncomingSharedPage,
+                shareState: root.currentPage.shareState || "local",
+                shareAccessMode: root.currentPage.shareAccessMode || "",
+                shareOwnerName: root.currentPage.shareOwnerName || "",
                 createdAt: root.currentPage.createdAt || "",
                 updatedAt: root.currentPage.updatedAt || ""
             }
@@ -777,6 +790,14 @@ ApplicationWindow {
                     onOpenPageInNewTabRequested: function(pageId) {
                         root.openPageInNewTab(pageId)
                     }
+
+                    onSharePageRequested: function(pageId, title) {
+                        root.openShareDialog("page", pageId, title)
+                    }
+
+                    onShareNotebookRequested: function(notebookId, title) {
+                        root.openShareDialog("notebook", notebookId, title)
+                    }
                 }
 
                 Connections {
@@ -963,6 +984,15 @@ ApplicationWindow {
                                 enabled: root.currentPage !== null
                                 onTriggered: root.openCurrentPageInNewTab()
                             }
+
+                            MenuItem {
+                                objectName: "mobileEditorSharePageMenuItem"
+                                text: "Share Page"
+                                enabled: root.currentPage !== null
+                                onTriggered: root.openShareDialog("page",
+                                                                  root.currentPage ? root.currentPage.id : "",
+                                                                  root.currentPage ? root.currentPage.title : "")
+                            }
                         }
                     }
                 }
@@ -1058,6 +1088,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 enabled: root.databaseActive
+                readOnly: root.currentPage ? !!root.currentPage.isReadOnly : false
                 pageTitle: root.currentPage ? root.displayPageTitle(root.currentPage.id, root.currentPage.title) : ""
                 pageIcon: root.currentPageIcon()
                 pageCreatedAt: root.currentPage ? (root.currentPage.createdAt || "") : ""
@@ -1409,6 +1440,14 @@ ApplicationWindow {
                     onOpenPageInNewTabRequested: function(pageId) {
                         root.openPageInNewTab(pageId)
                     }
+
+                    onSharePageRequested: function(pageId, title) {
+                        root.openShareDialog("page", pageId, title)
+                    }
+
+                    onShareNotebookRequested: function(notebookId, title) {
+                        root.openShareDialog("notebook", notebookId, title)
+                    }
                     
                     onPagesChanged: {
                         root.requestMobilePagesListRefresh()
@@ -1703,6 +1742,7 @@ ApplicationWindow {
                             ? ThemeManager.spacingMedium
                             : editorHeaderActions.width + ThemeManager.spacingSmall * 3
                         enabled: root.databaseActive
+                        readOnly: currentPage ? !!currentPage.isReadOnly : false
                         pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
                         pageIcon: root.currentPageIcon()
                         pageCreatedAt: currentPage ? (currentPage.createdAt || "") : ""
@@ -1829,6 +1869,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         enabled: root.databaseActive
+                        readOnly: currentPage ? !!currentPage.isReadOnly : false
                         pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
                         pageIcon: root.currentPageIcon()
                         pageCreatedAt: currentPage ? (currentPage.createdAt || "") : ""
@@ -2025,6 +2066,15 @@ ApplicationWindow {
                                 text: "Open in new tab"
                                 enabled: root.currentPage !== null
                                 onTriggered: root.openCurrentPageInNewTab()
+                            }
+
+                            MenuItem {
+                                objectName: "desktopEditorSharePageMenuItem"
+                                text: "Share Page"
+                                enabled: root.currentPage !== null
+                                onTriggered: root.openShareDialog("page",
+                                                                  root.currentPage ? root.currentPage.id : "",
+                                                                  root.currentPage ? root.currentPage.title : "")
                             }
 
                             MenuItem {
@@ -2442,6 +2492,15 @@ ApplicationWindow {
                                     }
 
                                     MenuItem {
+                                        objectName: "poppedEditorSharePageMenuItem"
+                                        text: "Share Page"
+                                        enabled: poppedEditorWindow.activeTab && poppedEditorWindow.activeTab.pageId !== ""
+                                        onTriggered: root.openShareDialog("page",
+                                                                          poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : "",
+                                                                          poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.title : "")
+                                    }
+
+                                    MenuItem {
                                         objectName: "poppedEditorPopInMenuItem"
                                         text: "Pop tab in"
                                         enabled: !!poppedEditorWindow.activeTab
@@ -2469,6 +2528,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             enabled: root.databaseActive
+                            readOnly: poppedEditorWindow.activeTab && DataStore.getPage
+                                ? !!DataStore.getPage(poppedEditorWindow.activeTab.pageId).isReadOnly : false
                             pageTitle: poppedEditorWindow.activeTab ? root.displayPageTitle(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.activeTab.title) : ""
                             pageIcon: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.icon || "📄") : "📄"
                             pageCreatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.createdAt || "") : ""
@@ -2510,6 +2571,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             enabled: root.databaseActive
+                            readOnly: poppedEditorWindow.activeTab && DataStore.getPage
+                                ? !!DataStore.getPage(poppedEditorWindow.activeTab.pageId).isReadOnly : false
                             pageTitle: poppedEditorWindow.activeTab ? root.displayPageTitle(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.activeTab.title) : ""
                             pageIcon: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.icon || "📄") : "📄"
                             pageCreatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.createdAt || "") : ""
@@ -2631,6 +2694,16 @@ ApplicationWindow {
             }
             console.log("SYNCUI: pendingPostPairPromotion", JSON.stringify(pendingPostPairPromotion))
         }
+        onShareUserPaired: function(contactId, userName, deviceName, shareChannelId, host, port) {
+            if (DataStore && DataStore.saveSharedContact) {
+                DataStore.saveSharedContact(contactId, userName, deviceName,
+                                            shareChannelId, host, port)
+                if (root.pendingShareTarget) {
+                    root.grantShareTarget(root.pendingShareTarget, contactId)
+                    root.pendingShareTarget = null
+                }
+            }
+        }
         onAddViaHostnameRequested: {
             settingsDialog.open()
             settingsDialog.openDevicesTab()
@@ -2726,6 +2799,37 @@ ApplicationWindow {
         syncConflictDialog.open()
     }
 
+    function openShareDialog(kind, targetId, title) {
+        if (!targetId || targetId === "") return
+        shareTargetDialog.openForTarget(kind, targetId, title || "")
+    }
+
+    function refreshShareContacts() {
+        const users = DataStore && DataStore.getSharedUsers ? DataStore.getSharedUsers() : []
+        const contacts = []
+        for (let i = 0; i < users.length; i++) {
+            const user = users[i] || {}
+            if (user.contactId && user.shareChannelId) contacts.push(user)
+        }
+        shareContacts = contacts
+    }
+
+    function grantShareTarget(target, contactId) {
+        if (!target || !target.id || !contactId) return
+        if (target.kind === "notebook") {
+            DataStore.setNotebookShareAccess(target.id, contactId, target.accessMode)
+            return
+        }
+        DataStore.setPageShareAccess(target.id, contactId, target.accessMode)
+    }
+
+    Instantiator {
+        model: root.shareContacts
+        delegate: Sync.ShareContactSync {
+            contact: modelData
+        }
+    }
+
     readonly property bool bothAutoSyncEnabled: SyncPreferences.autoSyncEnabled &&
                                                appSyncController &&
                                                appSyncController.remoteAutoSyncEnabled
@@ -2754,6 +2858,141 @@ ApplicationWindow {
         onPageSelected: function(pageId, pageTitle) {
             if (_targetEditor) {
                 _targetEditor.setLinkTarget(pageId, pageTitle)
+            }
+        }
+    }
+
+    Dialog {
+        id: shareTargetDialog
+        parent: Overlay.overlay
+        modal: true
+        title: targetKind === "notebook" ? "Share Notebook" : "Share Page"
+        standardButtons: Dialog.NoButton
+
+        property string targetKind: "page"
+        property string targetId: ""
+        property string targetTitle: ""
+        property string statusText: ""
+        property string accessMode: "view"
+
+        function refreshSharedUsers() {
+            sharedUsersModel.clear()
+            const users = DataStore && DataStore.getSharedUsers ? DataStore.getSharedUsers() : []
+            for (let i = 0; i < users.length; i++) {
+                sharedUsersModel.append(users[i])
+            }
+        }
+
+        function openForTarget(kind, targetId, title) {
+            targetKind = kind === "notebook" ? "notebook" : "page"
+            shareTargetDialog.targetId = targetId || ""
+            targetTitle = title || ""
+            statusText = ""
+            accessMode = "view"
+            refreshSharedUsers()
+            open()
+        }
+
+        function grantAccess(user) {
+            if (!user || !user.contactId) return
+            root.grantShareTarget({ kind: targetKind, id: targetId, accessMode: accessMode }, user.contactId)
+            shareTargetDialog.statusText = (targetKind === "notebook" ? "Notebook" : "Page") +
+                " shared with " + user.displayName + " (" + accessMode + ")"
+        }
+
+        function pairToShare() {
+            root.pendingShareTarget = {
+                kind: targetKind,
+                id: targetId,
+                accessMode: accessMode
+            }
+            close()
+            pairingDialog.open()
+        }
+
+        ListModel {
+            id: sharedUsersModel
+        }
+
+        Connections {
+            target: DataStore
+            function onSharedUsersChanged() {
+                root.refreshShareContacts()
+                if (shareTargetDialog.visible) shareTargetDialog.refreshSharedUsers()
+            }
+        }
+
+        background: Rectangle {
+            color: ThemeManager.surface
+            border.width: 1
+            border.color: ThemeManager.border
+            radius: ThemeManager.radiusLarge
+        }
+
+        contentItem: ColumnLayout {
+            spacing: ThemeManager.spacingMedium
+
+            Text {
+                Layout.fillWidth: true
+                text: shareTargetDialog.targetTitle !== "" ? shareTargetDialog.targetTitle : shareTargetDialog.title
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                font.weight: Font.Medium
+                wrapMode: Text.Wrap
+            }
+
+            ComboBox {
+                Layout.fillWidth: true
+                model: ["view", "edit"]
+                currentIndex: shareTargetDialog.accessMode === "edit" ? 1 : 0
+                onActivated: shareTargetDialog.accessMode = currentText
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: sharedUsersModel.count > 0
+                      ? "Choose a previously paired user."
+                      : "No users have been paired for sharing yet."
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            Repeater {
+                model: sharedUsersModel
+
+                Button {
+                    Layout.fillWidth: true
+                    text: model.displayName
+                    enabled: model.contactId !== "" && model.shareChannelId !== ""
+                    onClicked: {
+                        shareTargetDialog.grantAccess(model)
+                    }
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: shareTargetDialog.statusText
+                visible: shareTargetDialog.statusText !== ""
+                color: ThemeManager.success
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: ThemeManager.spacingSmall
+
+                Button {
+                    text: "Pair to Share"
+                    onClicked: shareTargetDialog.pairToShare()
+                }
+
+                Button {
+                    text: "Close"
+                    onClicked: shareTargetDialog.close()
+                }
             }
         }
     }
@@ -3265,6 +3504,7 @@ ApplicationWindow {
     
     // Initial page (desktop only)
     Component.onCompleted: {
+        root.refreshShareContacts()
         if (root.debugUi) {
             console.log("DEBUG_UI: Main startup",
                         "isMobile=", root.isMobile,

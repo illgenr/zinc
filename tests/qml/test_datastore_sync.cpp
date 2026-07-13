@@ -97,6 +97,31 @@ QVariantMap pairedDeviceById(const QVariantList& devices, const QString& deviceI
     return {};
 }
 
+class SettingsKeyGuard {
+public:
+    explicit SettingsKeyGuard(const QString& key)
+        : key_(key)
+    {
+        QSettings settings;
+        hadOriginal_ = settings.contains(key_);
+        originalValue_ = settings.value(key_);
+    }
+
+    ~SettingsKeyGuard() {
+        QSettings settings;
+        if (hadOriginal_) {
+            settings.setValue(key_, originalValue_);
+        } else {
+            settings.remove(key_);
+        }
+    }
+
+private:
+    QString key_;
+    bool hadOriginal_ = false;
+    QVariant originalValue_;
+};
+
 bool deletedPagePresent(zinc::ui::DataStore& store, const QString& pageId) {
     const auto deleted = store.getDeletedPagesForSync();
     for (const auto& entry : deleted) {
@@ -1385,27 +1410,207 @@ TEST_CASE("DataStore: paired device name can be updated", "[qml][datastore]") {
     REQUIRE(device.value("deviceName").toString() == QStringLiteral("Travel Phone"));
 }
 
-TEST_CASE("DataStore: page authorship tracks the local device name", "[qml][datastore]") {
+TEST_CASE("DataStore: page authorship tracks the displayed username", "[qml][datastore]") {
+    SettingsKeyGuard userNameGuard(QStringLiteral("user/display_name"));
+    SettingsKeyGuard aliasesGuard(QStringLiteral("user/display_name_aliases"));
+    SettingsKeyGuard deviceNameGuard(QStringLiteral("sync/device_name"));
     QSettings settings;
+    settings.remove(QStringLiteral("user/display_name"));
+    settings.remove(QStringLiteral("user/display_name_aliases"));
     settings.setValue(QStringLiteral("sync/device_name"), QStringLiteral("Desk Mac"));
 
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
     REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Raleigh"));
 
     const auto pageId = store.createPage(QStringLiteral("Daily"), QString(), QString(), 0, 0);
     REQUIRE_FALSE(pageId.isEmpty());
 
     auto page = store.getPage(pageId);
-    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Desk Mac"));
-    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Desk Mac"));
+    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Raleigh"));
+    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Raleigh"));
 
-    settings.setValue(QStringLiteral("sync/device_name"), QStringLiteral("Travel Phone"));
+    store.setCurrentUserName(QStringLiteral("Alex"));
     store.renamePage(pageId, QStringLiteral("Daily Notes"));
 
     page = store.getPage(pageId);
-    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Desk Mac"));
-    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Travel Phone"));
+    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Raleigh"));
+    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Alex"));
+}
+
+TEST_CASE("DataStore: page list marks remote-authored pages as shared", "[qml][datastore]") {
+    SettingsKeyGuard userNameGuard(QStringLiteral("user/display_name"));
+    SettingsKeyGuard aliasesGuard(QStringLiteral("user/display_name_aliases"));
+    QSettings settings;
+    settings.remove(QStringLiteral("user/display_name"));
+    settings.remove(QStringLiteral("user/display_name_aliases"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Alice"));
+
+    const auto localPageId = store.createPage(QStringLiteral("Local"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(localPageId.isEmpty());
+
+    QVariantList incoming;
+    incoming.append(makePage(QStringLiteral("remote-page"),
+                             QStringLiteral("Remote"),
+                             QStringLiteral("2026-01-12 00:00:00.000"),
+                             QStringLiteral("Body"),
+                             QStringLiteral("Bob"),
+                             QStringLiteral("Bob")));
+    store.applyPageUpdates(incoming);
+
+    store.setCurrentUserName(QStringLiteral("Alicia"));
+
+    const auto pages = store.getAllPages();
+    bool sawLocal = false;
+    bool sawRemote = false;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("pageId")).toString() == localPageId) {
+            sawLocal = true;
+            REQUIRE_FALSE(page.value(QStringLiteral("isShared")).toBool());
+        }
+        if (page.value(QStringLiteral("pageId")).toString() == QStringLiteral("remote-page")) {
+            sawRemote = true;
+            REQUIRE(page.value(QStringLiteral("isShared")).toBool());
+        }
+    }
+    REQUIRE(sawLocal);
+    REQUIRE(sawRemote);
+}
+
+TEST_CASE("DataStore: shared users are stored for share pairing", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    REQUIRE(store.getSharedUsers().isEmpty());
+
+    store.saveSharedUser(QStringLiteral("Alice"), QStringLiteral("Alice's Laptop"));
+    store.saveSharedUser(QStringLiteral("Bob"), QStringLiteral("Bob's Phone"));
+    store.saveSharedUser(QStringLiteral("Alice"), QStringLiteral("Alice's Tablet"));
+
+    const auto users = store.getSharedUsers();
+    REQUIRE(users.size() == 2);
+
+    bool sawAlice = false;
+    bool sawBob = false;
+    for (const auto& entry : users) {
+        const auto user = entry.toMap();
+        if (user.value(QStringLiteral("displayName")).toString() == QStringLiteral("Alice")) {
+            sawAlice = true;
+            REQUIRE(user.value(QStringLiteral("deviceName")).toString() == QStringLiteral("Alice's Tablet"));
+            REQUIRE_FALSE(user.value(QStringLiteral("pairedAt")).toString().isEmpty());
+            REQUIRE_FALSE(user.value(QStringLiteral("updatedAt")).toString().isEmpty());
+        }
+        if (user.value(QStringLiteral("displayName")).toString() == QStringLiteral("Bob")) {
+            sawBob = true;
+        }
+    }
+    REQUIRE(sawAlice);
+    REQUIRE(sawBob);
+}
+
+TEST_CASE("DataStore: incoming shared pages can be frozen and duplicated", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = store.createPage(QStringLiteral("Design notes"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    store.savePageContentMarkdown(pageId, QStringLiteral("Shared content"));
+    store.setIncomingPageShare(pageId, QStringLiteral("origin-page-42"),
+                               QStringLiteral("Alice"), QStringLiteral("view"));
+
+    auto state = store.pageShareState(pageId);
+    REQUIRE(state.value(QStringLiteral("isIncomingSharedPage")).toBool());
+    REQUIRE(state.value(QStringLiteral("isReadOnly")).toBool());
+    REQUIRE(state.value(QStringLiteral("shareState")).toString() == QStringLiteral("active"));
+    REQUIRE(state.value(QStringLiteral("sourcePageId")).toString() == QStringLiteral("origin-page-42"));
+
+    store.savePageContentMarkdown(pageId, QStringLiteral("Attempted overwrite"));
+    REQUIRE(store.getPageContentMarkdown(pageId) == QStringLiteral("Shared content"));
+
+    const auto copyId = store.duplicateIncomingSharedPage(pageId);
+    REQUIRE_FALSE(copyId.isEmpty());
+    REQUIRE(store.pageShareState(copyId).value(QStringLiteral("isIncomingSharedPage")).toBool() == false);
+    REQUIRE(store.getPageContentMarkdown(copyId) == QStringLiteral("Shared content"));
+
+    store.freezeIncomingPageShare(pageId);
+    state = store.pageShareState(pageId);
+    REQUIRE(state.value(QStringLiteral("shareState")).toString() == QStringLiteral("frozen"));
+    REQUIRE_FALSE(state.value(QStringLiteral("isReadOnly")).toBool());
+}
+
+TEST_CASE("DataStore: page share ACL sends only granted pages and imports a mirror", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = store.createPage(QStringLiteral("Private plan"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    store.savePageContentMarkdown(pageId, QStringLiteral("Owner content"));
+    store.setPageShareAccess(pageId, QStringLiteral("contact-alice"), QStringLiteral("view"));
+
+    const auto outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    REQUIRE(outgoing.size() == 1);
+    const auto shared = outgoing.first().toMap();
+    REQUIRE(shared.value(QStringLiteral("sourcePageId")).toString() == pageId);
+    REQUIRE(shared.value(QStringLiteral("shareAccessMode")).toString() == QStringLiteral("view"));
+
+    store.applyIncomingSharedPages(QStringLiteral("contact-bob"), outgoing);
+    bool foundMirror = false;
+    for (const auto& entry : store.getAllPages()) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("sourcePageId")).toString() != pageId) continue;
+        foundMirror = true;
+        REQUIRE(page.value(QStringLiteral("isIncomingSharedPage")).toBool());
+        REQUIRE(page.value(QStringLiteral("isReadOnly")).toBool());
+        REQUIRE(store.getPageContentMarkdown(page.value(QStringLiteral("pageId")).toString())
+                == QStringLiteral("Owner content"));
+    }
+    REQUIRE(foundMirror);
+
+    store.freezeIncomingSharedPages(QStringLiteral("contact-bob"),
+                                    QVariantList{pageId});
+    bool sawFrozenMirror = false;
+    for (const auto& entry : store.getAllPages()) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("sourcePageId")).toString() != pageId) continue;
+        sawFrozenMirror = true;
+        REQUIRE(page.value(QStringLiteral("shareState")).toString() == QStringLiteral("frozen"));
+    }
+    REQUIRE(sawFrozenMirror);
+
+    store.revokePageShareAccess(pageId, QStringLiteral("contact-alice"));
+    REQUIRE(store.getPendingShareRevocations(QStringLiteral("contact-alice"))
+            == QVariantList{pageId});
+}
+
+TEST_CASE("DataStore: notebook share ACL includes pages added later", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto notebookId = store.createNotebook(QStringLiteral("Team notes"));
+    const auto firstPage = store.createPage(QStringLiteral("First"), QString(), notebookId, 0, 0);
+    REQUIRE_FALSE(firstPage.isEmpty());
+    store.setNotebookShareAccess(notebookId, QStringLiteral("contact-alice"), QStringLiteral("edit"));
+
+    const auto laterPage = store.createPage(QStringLiteral("Later"), QString(), notebookId, 0, 1);
+    REQUIRE_FALSE(laterPage.isEmpty());
+
+    const auto outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    QSet<QString> sourceIds;
+    for (const auto& entry : outgoing) {
+        sourceIds.insert(entry.toMap().value(QStringLiteral("sourcePageId")).toString());
+    }
+    REQUIRE(sourceIds.contains(firstPage));
+    REQUIRE(sourceIds.contains(laterPage));
 }
 
 TEST_CASE("DataStore: page sync preserves remote authorship", "[qml][datastore]") {
