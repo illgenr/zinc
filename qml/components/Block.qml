@@ -209,6 +209,7 @@ Item {
                     case "todo": return todoComponent
                     case "image": return imageComponent
                     case "columns": return columnsComponent
+                    case "table": return tableComponent
                     case "kanban": return kanbanComponent
                     case "chat": return chatComponent
                     case "code": return codeComponent
@@ -477,6 +478,19 @@ Item {
     Component {
         id: columnsComponent
         ColumnsBlock {
+            content: root.content
+            editor: root.editor
+            blockIndex: root.blockIndex
+            onContentEdited: (newContent) => root.contentEdited(newContent)
+            onEnterPressed: root.blockEnterPressed()
+            onBackspaceOnEmpty: root.blockBackspaceOnEmpty()
+            onBlockFocused: root.blockFocused()
+        }
+    }
+
+    Component {
+        id: tableComponent
+        TableBlock {
             content: root.content
             editor: root.editor
             blockIndex: root.blockIndex

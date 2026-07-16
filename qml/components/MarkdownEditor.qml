@@ -905,6 +905,16 @@ Item {
                 let cols = []
                 for (let i = 0; i < count; i++) cols.push("")
                 replaceWith("<!-- zinc-columns v1 " + JSON.stringify({ cols: cols }) + " -->")
+            } else if (command.type === "table") {
+                const rowCount = command.rows || 3
+                const columnCount = command.columns || 3
+                const rows = []
+                for (let row = 0; row < rowCount; ++row) {
+                    const values = []
+                    for (let column = 0; column < columnCount; ++column) values.push("")
+                    rows.push(values)
+                }
+                replaceWith("<!-- zinc-table v1 " + JSON.stringify({ rows: rows }) + " -->")
             } else if (command.type === "quote") {
                 const lines = content.split("\n")
                 replaceWith(lines.map(l => "> " + l).join("\n"))

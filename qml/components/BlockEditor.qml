@@ -137,6 +137,18 @@ FocusScope {
         })
     }
 
+    function defaultTableContent(rowCount, columnCount) {
+        const rows = []
+        for (let row = 0; row < Math.max(1, rowCount || 3); ++row) {
+            const values = []
+            for (let column = 0; column < Math.max(1, columnCount || 3); ++column) {
+                values.push("")
+            }
+            rows.push(values)
+        }
+        return JSON.stringify({ rows: rows })
+    }
+
     function defaultChatContent() {
         return JSON.stringify({ prompt: "", responseBlockId: "", status: "" })
     }
@@ -2328,6 +2340,11 @@ FocusScope {
 	                    const beforeRuns = (bcNow && ("inlineRuns" in bcNow)) ? (bcNow.inlineRuns || []) : []
 	                    const beforeTyping = (bcNow && ("typingAttrs" in bcNow)) ? (bcNow.typingAttrs || ({})) : ({})
 
+                        if (bcNow && ("applyInlineFormatState" in bcNow)) {
+                            bcNow.applyInlineFormatState(result)
+                            return
+                        }
+
 	                    const nextText = (result && ("text" in result)) ? (result.text || "") : beforeText
 	                    const focusTarget = (result && ("focusTarget" in result)) ? (result.focusTarget || "") : ""
 	                    const nextTyping = (result && ("typingAttrs" in result)) ? (result.typingAttrs || ({})) : beforeTyping
@@ -3081,6 +3098,14 @@ FocusScope {
                         blockModel.setProperty(idx, "blockType", "columns")
                         blockModel.setProperty(idx, "content", JSON.stringify({ cols: cols }))
                     }
+                } else if (command.type === "table") {
+                    if (!inline) {
+                        blockModel.setProperty(idx, "blockType", "table")
+                        blockModel.setProperty(idx,
+                                               "content",
+                                               root.defaultTableContent(command.rows || 3,
+                                                                        command.columns || 3))
+                    }
                 } else if (command.type === "kanban") {
                     if (!inline) {
                         blockModel.setProperty(idx, "blockType", "kanban")
@@ -3106,7 +3131,15 @@ FocusScope {
                                       command.type !== "image" &&
                                       command.type !== "page"
                 if (shouldRefocus && (!inline || inlineBlockTransform)) {
-                    scheduleLater(() => root.focusBlock(idx))
+                    scheduleLater(() => {
+                        const item = blockRepeater.itemAt(idx)
+                        if ((command.type === "columns" || command.type === "table") &&
+                            item && item.blockControl && ("focusEntry" in item.blockControl)) {
+                            item.blockControl.focusEntry(false)
+                        } else {
+                            root.focusBlock(idx)
+                        }
+                    })
                 }
             }
         }
@@ -3288,9 +3321,7 @@ FocusScope {
         if (idx < 0 || idx >= blockRepeater.count) return
         const item = blockRepeater.itemAt(idx)
         if (!item) return
-        if (item.blockType === "kanban" &&
-            item.blockControl &&
-            ("focusEntry" in item.blockControl)) {
+        if (item.blockControl && ("focusEntry" in item.blockControl)) {
             item.blockControl.focusEntry(cursorPos < 0)
             return
         }

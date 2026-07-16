@@ -1,7 +1,6 @@
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
 import zinc
+import "BlockRenderStyle.js" as BlockRenderStyle
 
 Item {
     id: root
@@ -15,20 +14,39 @@ Item {
     signal backspaceOnEmpty()
     signal blockFocused()
 
+    readonly property color defaultBackgroundColor: "transparent"
+    readonly property int minimumColumnWidth: 180
+    readonly property int responsiveColumnCount: Math.max(
+        1,
+        Math.min(colTexts.length,
+                 Math.floor((width + columnsFlow.spacing) /
+                            (minimumColumnWidth + columnsFlow.spacing))))
+
     property bool updatingFromModel: false
     property var colTexts: []
+    property string lastEmittedContent: ""
+    property int activeColumnIndex: -1
+    property var activeCellItem: null
+    property var textControl: activeCellItem ? activeCellItem.editorControl : keyCatcher
+    property var inlineRuns: activeCellItem ? activeCellItem.inlineRuns : []
+    property var typingAttrs: activeCellItem ? activeCellItem.typingAttrs : ({})
+
+    property int pendingSlashColumn: -1
+    property int pendingSlashStart: -1
+    property int pendingSlashEnd: -1
 
     function normalizeCols(cols) {
         if (!cols || cols.length < 1) return ["", ""]
-        return cols.map(v => (v === null || v === undefined) ? "" : String(v))
+        return cols.map(value => (value === null || value === undefined) ? "" : String(value))
     }
 
     function loadFromContent() {
+        if (root.content === root.lastEmittedContent) return
         updatingFromModel = true
         try {
             const obj = JSON.parse(root.content || "")
             colTexts = normalizeCols(obj && obj.cols ? obj.cols : null)
-        } catch (e) {
+        } catch (error) {
             colTexts = ["", ""]
         }
         updatingFromModel = false
@@ -37,41 +55,281 @@ Item {
     function emitContent() {
         if (updatingFromModel) return
         const json = JSON.stringify({ cols: colTexts })
-        if (json !== root.content) {
-            root.contentEdited(json)
+        if (json === root.content || json === root.lastEmittedContent) return
+        root.lastEmittedContent = json
+        root.contentEdited(json)
+    }
+
+    function updateColumn(columnIndex, markup) {
+        if (columnIndex < 0 || columnIndex >= colTexts.length) return false
+        const next = colTexts.slice()
+        const value = markup || ""
+        if (next[columnIndex] === value) return false
+        next[columnIndex] = value
+        colTexts = next
+        emitContent()
+        return true
+    }
+
+    function slashTokenAt(text, cursorPosition) {
+        const value = text || ""
+        const position = Math.max(0, Math.min(cursorPosition, value.length))
+        const prefix = value.substring(0, position)
+        const boundary = Math.max(prefix.lastIndexOf(" "),
+                                  prefix.lastIndexOf("\n"),
+                                  prefix.lastIndexOf("\t"))
+        const start = boundary + 1
+        if (start < 0 || start >= prefix.length || prefix[start] !== "/") return null
+        return { start: start, end: position, filter: prefix.substring(start + 1) }
+    }
+
+    function currentLineRange(text, position) {
+        const value = text || ""
+        const cursor = Math.max(0, Math.min(position, value.length))
+        const previousNewline = value.lastIndexOf("\n", Math.max(0, cursor - 1))
+        const nextNewline = value.indexOf("\n", cursor)
+        return {
+            start: previousNewline < 0 ? 0 : previousNewline + 1,
+            end: nextNewline < 0 ? value.length : nextNewline
         }
+    }
+
+    function contentWithoutLeadingMarker(text) {
+        return (text || "").replace(/^\s*(?:#{1,3}\s+|[-*•]\s+|\d+[.)]\s+|-\s+\[[ xX]\]\s+)/, "")
+    }
+
+    function blockPrefixForCommand(command) {
+        if (!command) return null
+        if (command.type === "heading") return "#".repeat(Math.max(1, Math.min(3, command.level || 1))) + " "
+        if (command.type === "bulleted") return "- "
+        if (command.type === "numbered") return "1. "
+        if (command.type === "todo") return "- [ ] "
+        if (command.type === "paragraph") return ""
+        return null
+    }
+
+    function inlineFormatForCommand(command) {
+        if (!command) return null
+        if (command.type === "bold") return { type: "bold", toggle: true }
+        if (command.type === "italic") return { type: "italic", toggle: true }
+        if (command.type === "underline") return { type: "underline", toggle: true }
+        if (command.type === "strike") return { type: "strike", toggle: true }
+        return null
+    }
+
+    function applySlashCommandToColumn(columnIndex, command, tokenStart, tokenEnd) {
+        if (columnIndex < 0 || columnIndex >= colTexts.length || !command) return false
+        const cell = columnsRepeater.itemAt(columnIndex)
+        const parsed = InlineRichText.parse(colTexts[columnIndex] || "")
+        const plainText = cell ? (cell.editorControl.text || "") : (parsed.text || "")
+        const runs = cell ? (cell.inlineRuns || []) : (parsed.runs || [])
+        const typing = cell ? (cell.typingAttrs || ({})) : ({})
+        const start = Math.max(0, Math.min(tokenStart, tokenEnd, plainText.length))
+        const end = Math.max(start, Math.min(Math.max(tokenStart, tokenEnd), plainText.length))
+        const withoutToken = plainText.substring(0, start) + plainText.substring(end)
+        const reconciled = InlineRichText.reconcileTextChange(plainText,
+                                                              withoutToken,
+                                                              runs,
+                                                              typing,
+                                                              start)
+        let nextRuns = reconciled && ("runs" in reconciled) ? (reconciled.runs || []) : runs
+        let nextTyping = reconciled && ("typingAttrs" in reconciled) ? (reconciled.typingAttrs || ({})) : typing
+        let result = null
+
+        const prefix = blockPrefixForCommand(command)
+        if (prefix !== null) {
+            const line = currentLineRange(withoutToken, start)
+            const markerless = contentWithoutLeadingMarker(withoutToken.substring(line.start, line.end)).trim()
+            const replacement = prefix + markerless
+            const nextText = withoutToken.substring(0, line.start) + replacement + withoutToken.substring(line.end)
+            const blockReconciled = InlineRichText.reconcileTextChange(withoutToken,
+                                                                       nextText,
+                                                                       nextRuns,
+                                                                       nextTyping,
+                                                                       line.start + replacement.length)
+            result = {
+                text: nextText,
+                runs: blockReconciled && ("runs" in blockReconciled) ? (blockReconciled.runs || []) : nextRuns,
+                typingAttrs: blockReconciled && ("typingAttrs" in blockReconciled) ? (blockReconciled.typingAttrs || ({})) : nextTyping,
+                cursorPosition: line.start + replacement.length
+            }
+        } else {
+            const format = inlineFormatForCommand(command)
+            if (format === null) return false
+            const line = currentLineRange(withoutToken, start)
+            const beforeToken = withoutToken.substring(line.start, start).replace(/\s+$/, "")
+            const selectionEnd = line.start + beforeToken.length
+            result = InlineRichText.applyFormat(withoutToken,
+                                                nextRuns,
+                                                line.start,
+                                                selectionEnd,
+                                                selectionEnd,
+                                                format,
+                                                nextTyping)
+        }
+
+        if (!result) return false
+        if (cell) {
+            cell.applyExternalState(result)
+        } else {
+            updateColumn(columnIndex, InlineRichText.serialize(result.text || "", result.runs || []))
+        }
+        return true
+    }
+
+    function applyInlineFormatState(result) {
+        if (!activeCellItem || !result) return false
+        activeCellItem.applyExternalState(result)
+        return true
+    }
+
+    function focusColumn(columnIndex) {
+        if (columnIndex < 0 || columnIndex >= columnsRepeater.count) return false
+        const cell = columnsRepeater.itemAt(columnIndex)
+        if (!cell) return false
+        cell.editorControl.forceActiveFocus()
+        return true
+    }
+
+    function focusEntry(atEnd) {
+        return focusColumn(atEnd ? columnsRepeater.count - 1 : 0)
+    }
+
+    function updateSlashMenu(columnIndex, control) {
+        const token = slashTokenAt(control.text || "", control.cursorPosition)
+        if (token === null) {
+            if (pendingSlashColumn === columnIndex) closeSlashMenu()
+            return
+        }
+
+        pendingSlashColumn = columnIndex
+        pendingSlashStart = token.start
+        pendingSlashEnd = token.end
+        columnSlashMenu.filterText = token.filter || ""
+        const rect = control.cursorRectangle
+        const point = control.mapToItem(root, rect.x, rect.y + rect.height)
+        columnSlashMenu.desiredX = point.x
+        columnSlashMenu.desiredY = point.y + ThemeManager.spacingSmall
+        columnSlashMenu.open()
+    }
+
+    function closeSlashMenu() {
+        columnSlashMenu.close()
+        pendingSlashColumn = -1
+        pendingSlashStart = -1
+        pendingSlashEnd = -1
     }
 
     Component.onCompleted: loadFromContent()
     onContentChanged: loadFromContent()
 
-    implicitHeight: Math.max(columnsRow.implicitHeight + ThemeManager.spacingSmall * 2, 80)
+    implicitHeight: Math.max(columnsFlow.childrenRect.height, 32)
 
-    Rectangle {
-        anchors.fill: parent
-        radius: ThemeManager.radiusSmall
-        color: ThemeManager.surface
-        border.width: 1
-        border.color: ThemeManager.border
-    }
-
-    RowLayout {
-        id: columnsRow
-        anchors.fill: parent
-        anchors.margins: ThemeManager.spacingSmall
+    Flow {
+        id: columnsFlow
+        width: parent.width
+        height: childrenRect.height
         spacing: ThemeManager.spacingMedium
 
         Repeater {
+            id: columnsRepeater
             model: root.colTexts.length
 
             delegate: Rectangle {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 1
+                id: cellFrame
+                objectName: "columnCell_" + index
+
+                property alias editorControl: colEdit
+                property var inlineRuns: []
+                property var typingAttrs: ({})
+                property string lastMarkup: ""
+                property string lastPlainText: ""
+                property bool syncing: false
+                readonly property bool showRendered: !colEdit.activeFocus
+                readonly property string markup: root.colTexts[index] || ""
+
+                width: (columnsFlow.width - columnsFlow.spacing * (root.responsiveColumnCount - 1)) /
+                       root.responsiveColumnCount
+                implicitHeight: Math.max((showRendered ? rendered.implicitHeight : colEdit.contentHeight) +
+                                         ThemeManager.spacingSmall * 2,
+                                         32)
+                height: implicitHeight
                 radius: ThemeManager.radiusSmall
-                color: ThemeManager.background
-                border.width: 1
-                border.color: ThemeManager.border
+                color: root.defaultBackgroundColor
+                border.width: colEdit.activeFocus ? 1 : 0
+                border.color: ThemeManager.accent
+
+                function renderHtml() {
+                    const markdown = markup.replace(/\[([ xX])\]/g,
+                                                    (match, value) => (value === "x" || value === "X") ? "☑" : "☐")
+                    if (BlockRenderStyle.isListText(markdown)) {
+                        return BlockRenderStyle.plainListText(markdown,
+                                                              ThemeManager.fontFamily,
+                                                              ThemeManager.fontSizeNormal,
+                                                              "")
+                    }
+                    return BlockRenderStyle.bodyText(Cmark.toHtml(markdown),
+                                                     ThemeManager.fontFamily,
+                                                     ThemeManager.fontSizeNormal,
+                                                     "")
+                }
+
+                function syncFromMarkup() {
+                    if (syncing || markup === lastMarkup) return
+                    syncing = true
+                    const parsed = InlineRichText.parse(markup)
+                    inlineRuns = parsed && ("runs" in parsed) ? (parsed.runs || []) : []
+                    lastPlainText = parsed && ("text" in parsed) ? (parsed.text || "") : ""
+                    lastMarkup = markup
+                    if (colEdit.text !== lastPlainText) colEdit.text = lastPlainText
+                    syncing = false
+                }
+
+                function applyExternalState(result) {
+                    if (!result || !("text" in result)) return false
+                    const nextText = result.text || ""
+                    const nextRuns = result.runs || []
+                    syncing = true
+                    colEdit.text = nextText
+                    inlineRuns = nextRuns
+                    typingAttrs = ("typingAttrs" in result) ? (result.typingAttrs || ({})) : typingAttrs
+                    lastPlainText = nextText
+                    const nextMarkup = InlineRichText.serialize(nextText, nextRuns)
+                    lastMarkup = nextMarkup
+                    syncing = false
+                    root.updateColumn(index, nextMarkup)
+                    Qt.callLater(() => {
+                        colEdit.forceActiveFocus()
+                        if ("cursorPosition" in result) colEdit.cursorPosition = result.cursorPosition
+                        if (("selectionStart" in result) && ("selectionEnd" in result)) {
+                            colEdit.select(result.selectionStart, result.selectionEnd)
+                        }
+                    })
+                    return true
+                }
+
+                onMarkupChanged: syncFromMarkup()
+                Component.onCompleted: syncFromMarkup()
+
+                TextEdit {
+                    id: rendered
+                    anchors.fill: parent
+                    anchors.margins: ThemeManager.spacingSmall
+                    textFormat: Text.RichText
+                    text: cellFrame.renderHtml()
+                    color: ThemeManager.text
+                    font.family: ThemeManager.fontFamily
+                    font.pixelSize: ThemeManager.fontSizeNormal
+                    wrapMode: TextEdit.Wrap
+                    readOnly: true
+                    selectByMouse: false
+                    visible: cellFrame.showRendered
+
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        onTapped: colEdit.forceActiveFocus()
+                    }
+                }
 
                 TextEdit {
                     id: colEdit
@@ -83,49 +341,70 @@ Item {
                     color: ThemeManager.text
                     font.family: ThemeManager.fontFamily
                     font.pixelSize: ThemeManager.fontSizeNormal
-                    text: root.colTexts[index] || ""
+                    visible: !cellFrame.showRendered
+                    Keys.priority: Keys.BeforeItem
+
+                    InlineRichTextHighlighter {
+                        document: colEdit.textDocument
+                        runs: cellFrame.inlineRuns
+                    }
 
                     onTextChanged: {
-                        if (root.updatingFromModel) return
-                        root.colTexts[index] = text
-                        root.emitContent()
+                        if (cellFrame.syncing) return
+                        const before = cellFrame.lastPlainText
+                        const after = text
+                        if (before !== after) {
+                            const reconciled = InlineRichText.reconcileTextChange(before,
+                                                                                 after,
+                                                                                 cellFrame.inlineRuns || [],
+                                                                                 cellFrame.typingAttrs || ({}),
+                                                                                 cursorPosition)
+                            cellFrame.inlineRuns = reconciled && ("runs" in reconciled) ? (reconciled.runs || []) : cellFrame.inlineRuns
+                            cellFrame.typingAttrs = reconciled && ("typingAttrs" in reconciled) ? (reconciled.typingAttrs || ({})) : cellFrame.typingAttrs
+                            cellFrame.lastPlainText = after
+                            const nextMarkup = InlineRichText.serialize(after, cellFrame.inlineRuns || [])
+                            cellFrame.lastMarkup = nextMarkup
+                            root.updateColumn(index, nextMarkup)
+                        }
+                        root.updateSlashMenu(index, colEdit)
+                    }
+
+                    onCursorPositionChanged: {
+                        if (cellFrame.syncing) return
+                        cellFrame.typingAttrs = InlineRichText.attrsAt(cellFrame.inlineRuns || [], cursorPosition)
                     }
 
                     onActiveFocusChanged: {
-                        if (activeFocus) {
-                            root.blockFocused()
-                        }
+                        if (!activeFocus) return
+                        root.activeColumnIndex = index
+                        root.activeCellItem = cellFrame
+                        root.blockFocused()
                     }
+
                     Keys.onReturnPressed: function(event) {
-                        if (event.modifiers & Qt.ShiftModifier) {
-                            event.accepted = false
-                        } else {
+                        if (event.modifiers & Qt.ControlModifier) {
                             event.accepted = true
                             root.enterPressed()
+                        } else {
+                            event.accepted = false
                         }
                     }
 
                     Keys.onPressed: function(event) {
-                        if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                            if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
+                        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                            const reverse = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier)
+                            const next = index + (reverse ? -1 : 1)
+                            if (next >= 0 && next < columnsRepeater.count) {
                                 event.accepted = true
+                                root.focusColumn(next)
                             }
                             return
                         }
-                        if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
-                            return
-                        }
+                        if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) return
                         if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V && root.editor) {
-                            if (root.editor.pasteFromClipboard(root.blockIndex)) {
-                                event.accepted = true
-                            }
-                        } else if (event.modifiers === 0 && root.editor && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                            const nav = root.editor.adjacentBlockNavigation(root.blockIndex, event.key, cursorPosition, text.length)
-                            if (nav && nav.handled) {
-                                event.accepted = true
-                                root.editor.focusBlockAt(nav.targetIndex, nav.targetPos)
-                            }
-                        } else if (event.key === Qt.Key_Backspace && text.length === 0 && root.colTexts.length === 1) {
+                            if (root.editor.pasteFromClipboard(root.blockIndex)) event.accepted = true
+                        } else if (event.key === Qt.Key_Backspace && text.length === 0 &&
+                                   root.colTexts.every(value => (value || "").length === 0)) {
                             event.accepted = true
                             root.backspaceOnEmpty()
                         }
@@ -135,60 +414,40 @@ Item {
         }
     }
 
-    Timer {
-        id: selectionDelayTimer
-        interval: (AndroidUtils.isAndroid() && root.editor) ? root.editor.blockSelectDelayMs : 0
-        repeat: false
-        onTriggered: {
-            if (!selectionDrag.active || !root.editor) return
-            selectionDrag.selectionArmed = true
-            const p = root.mapToItem(root.editor, selectionDrag.centroid.pressPosition.x, selectionDrag.centroid.pressPosition.y)
-            root.editor.startCrossBlockSelection(p)
-        }
-    }
+    SlashMenu {
+        id: columnSlashMenu
+        objectName: "columnSlashMenu"
+        parent: root
+        z: 1000
+        commands: [
+            { type: "paragraph", label: "Text", description: "Plain text", icon: "T" },
+            { type: "heading", level: 1, label: "Heading 1", description: "Large heading", icon: "H1" },
+            { type: "heading", level: 2, label: "Heading 2", description: "Medium heading", icon: "H2" },
+            { type: "heading", level: 3, label: "Heading 3", description: "Small heading", icon: "H3" },
+            { type: "bold", label: "Bold", description: "Bold current text", icon: "B" },
+            { type: "italic", label: "Italic", description: "Italicize current text", icon: "I" },
+            { type: "underline", label: "Underline", description: "Underline current text", icon: "U" },
+            { type: "strike", label: "Strikethrough", description: "Strike current text", icon: "S" },
+            { type: "bulleted", label: "Bulleted list", description: "Start a bulleted list", icon: "•" },
+            { type: "numbered", label: "Numbered list", description: "Start a numbered list", icon: "1." },
+            { type: "todo", label: "To-do", description: "Start a task list", icon: "☐" }
+        ]
 
-    DragHandler {
-        id: selectionDrag
-        target: null
-        acceptedButtons: Qt.LeftButton
-        grabPermissions: (AndroidUtils.isAndroid() && root.editor && root.editor.blockSelectDelayMs > 0)
-            ? PointerHandler.ApprovesTakeOverByAnything
-            : PointerHandler.CanTakeOverFromAnything
-
-        property bool selectionArmed: false
-
-        onActiveChanged: {
-            if (!root.editor) return
-            if (active) {
-                selectionArmed = !(AndroidUtils.isAndroid() && root.editor.blockSelectDelayMs > 0)
-                if (selectionArmed) {
-                    const p = root.mapToItem(root.editor, centroid.pressPosition.x, centroid.pressPosition.y)
-                    root.editor.startCrossBlockSelection(p)
-                } else {
-                    selectionDelayTimer.restart()
-                }
-            } else {
-                selectionDelayTimer.stop()
-                if (selectionArmed) {
-                    root.editor.endCrossBlockSelection()
-                }
-                selectionArmed = false
+        onCommandSelected: function(command) {
+            const column = root.pendingSlashColumn
+            if (root.applySlashCommandToColumn(column,
+                                               command,
+                                               root.pendingSlashStart,
+                                               root.pendingSlashEnd)) {
+                root.closeSlashMenu()
+                Qt.callLater(() => root.focusColumn(column))
             }
         }
-
-        onTranslationChanged: {
-            if (!active || !root.editor || !selectionArmed) return
-            const p = root.mapToItem(root.editor, centroid.position.x, centroid.position.y)
-            root.editor.updateCrossBlockSelection(p)
-        }
     }
 
-    // We expose a dummy control so cross-block selection logic can safely iterate.
     TextEdit {
         id: keyCatcher
         visible: false
         text: ""
     }
-
-    property alias textControl: keyCatcher
 }

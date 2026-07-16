@@ -143,6 +143,34 @@ std::optional<QString> parse_columns(const QString& line) {
     return json;
 }
 
+std::optional<QString> parse_table(const QString& line) {
+    static const QRegularExpression re(
+        R"(^<!--\s*zinc-table\s+v1\s+(.+?)\s*-->\s*$)");
+    const auto match = re.match(line);
+    if (!match.hasMatch()) return std::nullopt;
+
+    QJsonParseError error{};
+    const auto document = QJsonDocument::fromJson(match.captured(1).trimmed().toUtf8(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return std::nullopt;
+    }
+    const auto rows = document.object().value(QStringLiteral("rows"));
+    if (!rows.isArray() || rows.toArray().isEmpty()) {
+        return std::nullopt;
+    }
+    for (const auto& row : rows.toArray()) {
+        if (!row.isArray() || row.toArray().isEmpty()) return std::nullopt;
+    }
+    return QString::fromUtf8(document.toJson(QJsonDocument::Compact));
+}
+
+QString default_table_json() {
+    const QJsonArray emptyRow{QString(), QString(), QString()};
+    const QJsonObject table{{QStringLiteral("rows"),
+                             QJsonArray{emptyRow, emptyRow, emptyRow}}};
+    return QString::fromUtf8(QJsonDocument(table).toJson(QJsonDocument::Compact));
+}
+
 QString default_kanban_json() {
     const QJsonObject board{
         {QStringLiteral("columns"),
@@ -246,6 +274,9 @@ QString MarkdownBlocks::serialize(const QVariantList& blocks) const {
                                   ? QStringLiteral(R"({"cols":["",""]})")
                                   : content.trimmed();
             emit_block(QStringLiteral("<!-- zinc-columns v1 %1 -->").arg(json));
+        } else if (type == "table") {
+            const auto json = content.trimmed().isEmpty() ? default_table_json() : content.trimmed();
+            emit_block(QStringLiteral("<!-- zinc-table v1 %1 -->").arg(json));
         } else if (type == "kanban") {
             const auto json = content.trimmed().isEmpty() ? default_kanban_json() : content.trimmed();
             emit_block(QStringLiteral("<!-- zinc-kanban v1 %1 -->").arg(json));
@@ -321,6 +352,9 @@ QString MarkdownBlocks::serializeContent(const QVariantList& blocks) const {
                                   ? QStringLiteral(R"({"cols":["",""]})")
                                   : content.trimmed();
             emit_block(QStringLiteral("<!-- zinc-columns v1 %1 -->").arg(json));
+        } else if (type == "table") {
+            const auto json = content.trimmed().isEmpty() ? default_table_json() : content.trimmed();
+            emit_block(QStringLiteral("<!-- zinc-table v1 %1 -->").arg(json));
         } else if (type == "kanban") {
             const auto json = content.trimmed().isEmpty() ? default_kanban_json() : content.trimmed();
             emit_block(QStringLiteral("<!-- zinc-kanban v1 %1 -->").arg(json));
@@ -424,6 +458,12 @@ QVariantList MarkdownBlocks::parse(const QString& markdown) const {
         if (auto cols = parse_columns(line)) {
             emit_paragraph(paragraph);
             blocks.append(make_block("columns", *cols));
+            continue;
+        }
+
+        if (auto table = parse_table(line)) {
+            emit_paragraph(paragraph);
+            blocks.append(make_block("table", *table));
             continue;
         }
 
@@ -594,6 +634,12 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
 
         if (auto cols = parse_columns(lines[i].view)) {
             addBlock(make_block("columns", *cols), blockStartOffset, lines[i].end);
+            i = i + 1;
+            continue;
+        }
+
+        if (auto table = parse_table(lines[i].view)) {
+            addBlock(make_block("table", *table), blockStartOffset, lines[i].end);
             i = i + 1;
             continue;
         }
