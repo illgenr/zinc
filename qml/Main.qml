@@ -715,6 +715,28 @@ ApplicationWindow {
                         onSettingsRequested: settingsDialog.open()
                     }
 
+                    Text {
+                        id: mobileSyncActivityIndicator
+                        objectName: "mobileSyncActivityIndicator"
+                        visible: appSyncController ? appSyncController.syncActivity : false
+                        Layout.alignment: Qt.AlignVCenter
+                        text: "↻"
+                        color: ThemeManager.textSecondary
+                        font.pixelSize: ThemeManager.fontSizeLarge
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+
+                        Accessible.name: "Sync in progress"
+
+                        RotationAnimator on rotation {
+                            from: 0
+                            to: 360
+                            duration: 900
+                            loops: Animation.Infinite
+                            running: mobileSyncActivityIndicator.visible
+                        }
+                    }
+
                     ToolButton {
                         id: mobileCurrentEditorButton
                         objectName: "mobileCurrentEditorButton"

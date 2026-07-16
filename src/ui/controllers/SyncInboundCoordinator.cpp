@@ -116,6 +116,17 @@ void SyncInboundCoordinator::enqueueSnapshot(const QVariantList& attachments,
         return;
     }
 
+    const bool hasUpdates =
+        !attachments.isEmpty() ||
+        !pages.isEmpty() ||
+        !deletedPages.isEmpty() ||
+        !notebooks.isEmpty() ||
+        !deletedNotebooks.isEmpty() ||
+        !blocks.isEmpty();
+    if (!hasUpdates) {
+        return;
+    }
+
     if (!attachments.isEmpty()) {
         pending_attachments_.append(QVariant::fromValue(attachments));
     }
@@ -147,6 +158,10 @@ void SyncInboundCoordinator::enqueueSnapshot(const QVariantList& attachments,
                 << "flushQueued=" << flush_pending_queued_;
     }
 
+    if (!applying_incoming_snapshots_) {
+        applying_incoming_snapshots_ = true;
+        emit applyingIncomingSnapshotsChanged();
+    }
     queueFlush();
 }
 
@@ -187,6 +202,10 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
                     << "totalBatches=" << totalBatches
                     << "hasDataStore=" << (data_store_ != nullptr);
         }
+        if (applying_incoming_snapshots_) {
+            applying_incoming_snapshots_ = false;
+            emit applyingIncomingSnapshotsChanged();
+        }
         return;
     }
 
@@ -211,9 +230,6 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
         {QStringLiteral("attachmentBatches"), pendingAttachments.size()},
         {QStringLiteral("attachmentItems"), static_cast<int>(queuedItemCount(pendingAttachments))},
     });
-
-    applying_incoming_snapshots_ = true;
-    emit applyingIncomingSnapshotsChanged();
 
     for (const auto& batch : pendingAttachments) {
         invokeApply("applyAttachmentUpdates", batch.toList());
@@ -264,6 +280,10 @@ void SyncInboundCoordinator::resetPendingIncomingSnapshots() {
     pending_deleted_notebooks_.clear();
     pending_attachments_.clear();
     pending_blocks_.clear();
+    if (applying_incoming_snapshots_) {
+        applying_incoming_snapshots_ = false;
+        emit applyingIncomingSnapshotsChanged();
+    }
 }
 
 void SyncInboundCoordinator::queueFlush() {

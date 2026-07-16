@@ -579,13 +579,12 @@ void SyncManager::receiveLoopbackMessage(const Uuid& peer_id,
         case MessageType::PagesSnapshot: {
             QByteArray data(reinterpret_cast<const char*>(payload.data()),
                             static_cast<int>(payload.size()));
-            const auto parsed = parse_object(payload, nullptr).value_or(QJsonObject{});
             write_sync_trace(QStringLiteral("transport_rx"), {
                 {QStringLiteral("peerId"), QString::fromStdString(peer_id.to_string())},
                 {QStringLiteral("messageType"), QStringLiteral("PagesSnapshot")},
                 {QStringLiteral("bytes"), static_cast<int>(payload.size())},
             });
-            emit pageSnapshotReceived(data, parsed, peer_id, peer_device_name);
+            emit pageSnapshotReceived(data, QJsonObject{}, peer_id, peer_device_name);
             break;
         }
         case MessageType::PresenceUpdate: {
@@ -819,7 +818,11 @@ void SyncManager::onMessageReceived(MessageType type,
             QByteArray data(
                 reinterpret_cast<const char*>(payload.data()),
                 static_cast<int>(payload.size()));
-            const auto objOpt = parse_object(payload, nullptr);
+            const bool needsPairingMetadata =
+                !peer_ptr || !peer_ptr->approved || peer_ptr->pairing_only;
+            const auto objOpt = needsPairingMetadata
+                ? parse_object(payload, nullptr)
+                : std::optional<QJsonObject>{};
             if (objOpt) {
                 const auto obj = *objOpt;
                 const auto workspaceProposal = obj.value("workspaceProposal").toString().trimmed();

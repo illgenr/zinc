@@ -58,6 +58,7 @@ TEST_CASE("LoopbackSyncTransport: connects managers and delivers snapshots", "[q
     a.sendPageSnapshot(std::vector<uint8_t>(bytes.begin(), bytes.end()));
 
     REQUIRE(spinUntil([&]() { return snapshotSpy.count() == 1; }, 1000));
+    REQUIRE(snapshotSpy.at(0).at(1).toJsonObject().isEmpty());
     REQUIRE(snapshotSpy.at(0).at(2).value<zinc::Uuid>() == deviceA);
     REQUIRE(snapshotSpy.at(0).at(3).toString() == QStringLiteral("A"));
 }

@@ -113,8 +113,10 @@ TEST_CASE("SyncController: started sync can shut down during destruction", "[qml
 
 TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][sync]") {
     zinc::ui::SyncController controller;
+    controller.setApplyIncomingEnabled(false);
     QSignalSpy pagesSpy(&controller, &zinc::ui::SyncController::pageSnapshotReceivedPages);
     QSignalSpy rawSpy(&controller, &zinc::ui::SyncController::pageSnapshotReceived);
+    QSignalSpy activitySpy(&controller, &zinc::ui::SyncController::syncActivityChanged);
 
     const QByteArray payload =
         R"({"workspaceProposal":"Workspace1","pages":[{"id":"page-1","title":"Hello"}],"attachments":[],"deletedPages":[],"notebooks":[],"deletedNotebooks":[]})";
@@ -127,6 +129,7 @@ TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][syn
         Q_ARG(QJsonObject, QJsonObject{}));
 
     REQUIRE(invoked);
+    REQUIRE(controller.syncActivity());
     REQUIRE(pagesSpy.count() == 0);
     REQUIRE(rawSpy.count() == 0);
     REQUIRE(spinUntil([&pagesSpy]() { return pagesSpy.count() == 1; }, 1000));
@@ -143,6 +146,10 @@ TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][syn
     REQUIRE(rawArguments.size() == 1);
     const auto rawPayload = rawArguments.constFirst().toString();
     REQUIRE(rawPayload.contains(QStringLiteral("\"workspaceProposal\":\"Workspace1\"")));
+
+    REQUIRE(controller.syncActivity());
+    REQUIRE(spinUntil([&controller]() { return !controller.syncActivity(); }, 1500));
+    REQUIRE(activitySpy.count() >= 2);
 }
 
 TEST_CASE("SyncController: stale discovered peers are removed after repeated connection failures", "[qml][sync]") {

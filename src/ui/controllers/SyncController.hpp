@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QThreadPool>
+#include <QTimer>
 #include <QQmlEngine>
 #include <QHash>
 #include <QVariantList>
@@ -29,6 +30,7 @@ class SyncController : public QObject {
     Q_PROPERTY(QObject* dataStore READ dataStore WRITE setDataStore NOTIFY dataStoreChanged)
     Q_PROPERTY(bool applyIncomingEnabled READ applyIncomingEnabled WRITE setApplyIncomingEnabled NOTIFY applyIncomingEnabledChanged)
     Q_PROPERTY(bool applyingIncomingSnapshots READ applyingIncomingSnapshots NOTIFY applyingIncomingSnapshotsChanged)
+    Q_PROPERTY(bool syncActivity READ syncActivity NOTIFY syncActivityChanged)
     Q_PROPERTY(bool localAutoSyncEnabled READ localAutoSyncEnabled WRITE setLocalAutoSyncEnabled NOTIFY localAutoSyncEnabledChanged)
     Q_PROPERTY(bool pairingFlowActive READ pairingFlowActive WRITE setPairingFlowActive NOTIFY pairingFlowActiveChanged)
     Q_PROPERTY(int peerCount READ peerCount NOTIFY peerCountChanged)
@@ -54,6 +56,7 @@ public:
     [[nodiscard]] bool applyIncomingEnabled() const;
     void setApplyIncomingEnabled(bool enabled);
     [[nodiscard]] bool applyingIncomingSnapshots() const;
+    [[nodiscard]] bool syncActivity() const;
     [[nodiscard]] bool localAutoSyncEnabled() const;
     void setLocalAutoSyncEnabled(bool enabled);
     [[nodiscard]] bool pairingFlowActive() const;
@@ -119,6 +122,7 @@ signals:
     void dataStoreChanged();
     void applyIncomingEnabledChanged();
     void applyingIncomingSnapshotsChanged();
+    void syncActivityChanged();
     void localAutoSyncEnabledChanged();
     void pairingFlowActiveChanged();
     void peerCountChanged();
@@ -192,6 +196,10 @@ signals:
 
 private:
     void dispatchParsedPageSnapshot(ParsedPageSnapshot result);
+    void beginInboundSyncActivity();
+    void finishInboundSyncActivity();
+    void holdSyncActivity();
+    void notifySyncActivityIfChanged();
 private slots:
     void handleIncomingPageSnapshot(const QByteArray& payload, const QJsonObject& parsed);
     void handleIncomingPageSnapshot(const QByteArray& payload,
@@ -209,6 +217,7 @@ private:
     bool removeDiscoveredPeer(const QString& deviceId);
     std::unique_ptr<network::SyncManager> sync_manager_;
     QThreadPool snapshot_parse_pool_;
+    QTimer sync_activity_hold_timer_;
     bool configured_ = false;
     QString workspace_name_;
     QString device_name_;
@@ -221,6 +230,9 @@ private:
     bool apply_incoming_enabled_ = true;
     bool local_auto_sync_enabled_ = true;
     bool pairing_flow_active_ = false;
+    int pending_snapshot_parses_ = 0;
+    bool sync_activity_hold_ = false;
+    bool notified_sync_activity_ = false;
 
     struct PendingPairToHost {
         QString host;

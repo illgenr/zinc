@@ -30,11 +30,17 @@ TEST_CASE("QML: Mobile navigation controls return to the current editor", "[qml]
 
     const auto notesHeaderPos = main.indexOf(QStringLiteral("id: mobileNotesListComponent"));
     REQUIRE(notesHeaderPos >= 0);
-    const auto notesHeader = main.mid(notesHeaderPos, 3500);
+    const auto notesHeader = main.mid(notesHeaderPos, 4500);
     const auto syncButtonsPos = notesHeader.indexOf(QStringLiteral("SyncButtons {"));
+    const auto syncIndicatorPos = notesHeader.indexOf(QStringLiteral("objectName: \"mobileSyncActivityIndicator\""));
     const auto editorButtonPos = notesHeader.indexOf(QStringLiteral("objectName: \"mobileCurrentEditorButton\""));
     REQUIRE(syncButtonsPos >= 0);
+    REQUIRE(syncIndicatorPos > syncButtonsPos);
     REQUIRE(editorButtonPos > syncButtonsPos);
+    REQUIRE(notesHeader.contains(QStringLiteral("visible: appSyncController ? appSyncController.syncActivity : false")));
+    REQUIRE(notesHeader.contains(QStringLiteral("color: ThemeManager.textSecondary")));
+    REQUIRE(notesHeader.contains(QStringLiteral("RotationAnimator on rotation")));
+    REQUIRE(notesHeader.contains(QStringLiteral("running: mobileSyncActivityIndicator.visible")));
     REQUIRE(containsRegex(notesHeader, QRegularExpression(QStringLiteral(R"(onClicked:\s*root\.openCurrentMobileEditorPage\(\))"))));
 
     const auto editorHeaderPos = main.indexOf(QStringLiteral("id: mobileEditorComponent"));

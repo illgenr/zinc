@@ -122,8 +122,10 @@ TEST_CASE("SyncController: inbound batches coalesce into one apply cycle", "[qml
 
     REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot1));
     REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot2));
+    REQUIRE(controller.applyingIncomingSnapshots());
 
     REQUIRE(spinUntil([&appliedSpy]() { return appliedSpy.count() == 1; }, 1000));
+    REQUIRE_FALSE(controller.applyingIncomingSnapshots());
     REQUIRE(appliedSpy.count() == 1);
     REQUIRE(store.calls == QStringList{
         QStringLiteral("attachments:attachment-1"),
@@ -132,6 +134,21 @@ TEST_CASE("SyncController: inbound batches coalesce into one apply cycle", "[qml
         QStringLiteral("pages:page-2"),
     });
     REQUIRE(store.page_apply_calls == 1);
+}
+
+TEST_CASE("SyncController: pending inbound state clears when the store is detached", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    RecordingApplyStore store;
+    controller.setDataStore(&store);
+
+    const auto snapshot = makeSnapshot(
+        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("page-1")}}});
+    REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot));
+    REQUIRE(controller.applyingIncomingSnapshots());
+
+    controller.setDataStore(nullptr);
+    REQUIRE(spinUntil([&controller]() { return !controller.applyingIncomingSnapshots(); }, 1000));
+    REQUIRE(store.calls.isEmpty());
 }
 
 TEST_CASE("SyncController: inbound page updates keep only latest pending update per page", "[qml][sync]") {
@@ -261,6 +278,29 @@ TEST_CASE("SyncController: manifest-only payload does not queue apply", "[qml][s
     REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), manifest));
 
     REQUIRE(manifestSpy.count() == 1);
+    REQUIRE(appliedSpy.count() == 0);
+    REQUIRE(store.calls.isEmpty());
+}
+
+TEST_CASE("SyncController: manifest-only payload is parsed off-thread", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    RecordingApplyStore store;
+    controller.setDataStore(&store);
+
+    QSignalSpy appliedSpy(&controller, &zinc::ui::SyncController::incomingSnapshotsApplied);
+    QSignalSpy manifestSpy(&controller, &zinc::ui::SyncController::peerManifestReceived);
+
+    const auto manifest = QJsonObject{
+        {QStringLiteral("manifestOnly"), true},
+        {QStringLiteral("pageManifest"), QJsonArray{QJsonObject{{QStringLiteral("pageId"), QStringLiteral("page-1")}}}},
+        {QStringLiteral("attachmentManifest"), QJsonArray{QJsonObject{{QStringLiteral("attachmentId"), QStringLiteral("attachment-1")}}}},
+        {QStringLiteral("pages"), QJsonArray{}},
+    };
+    const auto payload = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
+
+    REQUIRE(invokeIncomingSnapshot(controller, payload, QJsonObject{}));
+    REQUIRE(manifestSpy.count() == 0);
+    REQUIRE(spinUntil([&manifestSpy]() { return manifestSpy.count() == 1; }, 1000));
     REQUIRE(appliedSpy.count() == 0);
     REQUIRE(store.calls.isEmpty());
 }

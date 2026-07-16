@@ -22,6 +22,7 @@ namespace zinc::ui {
 
 struct ParsedPageSnapshot {
     bool valid = false;
+    bool manifest_only = false;
     QString raw_payload;
     QString remote_device_id;
     QString remote_device_name;
@@ -31,6 +32,7 @@ struct ParsedPageSnapshot {
     QVariantList attachments;
     QVariantList notebooks;
     QVariantList deleted_notebooks;
+    QVariantMap manifest;
 };
 
 namespace {
@@ -178,6 +180,17 @@ void log_page_snapshot_deltas(const char* label, const QJsonObject& obj) {
 ParsedPageSnapshot parse_page_snapshot_from_object(const QJsonObject& obj, const QString& rawPayload) {
     ParsedPageSnapshot result;
     result.raw_payload = rawPayload;
+    if (obj.value(QStringLiteral("manifestOnly")).toBool(false)) {
+        result.valid = true;
+        result.manifest_only = true;
+        result.manifest.insert(
+            QStringLiteral("pageManifest"),
+            obj.value(QStringLiteral("pageManifest")).toArray().toVariantList());
+        result.manifest.insert(
+            QStringLiteral("attachmentManifest"),
+            obj.value(QStringLiteral("attachmentManifest")).toArray().toVariantList());
+        return result;
+    }
     const auto pagesValue = obj.value(QStringLiteral("pages"));
     if (!pagesValue.isArray()) {
         return result;
@@ -222,6 +235,17 @@ ParsedPageSnapshot parse_page_snapshot_payload(const QByteArray& payload) {
     }
 
     const auto obj = doc.object();
+    if (obj.value(QStringLiteral("manifestOnly")).toBool(false)) {
+        result.valid = true;
+        result.manifest_only = true;
+        result.manifest.insert(
+            QStringLiteral("pageManifest"),
+            obj.value(QStringLiteral("pageManifest")).toArray().toVariantList());
+        result.manifest.insert(
+            QStringLiteral("attachmentManifest"),
+            obj.value(QStringLiteral("attachmentManifest")).toArray().toVariantList());
+        return result;
+    }
     const auto pagesValue = obj.value(QStringLiteral("pages"));
     if (!pagesValue.isArray()) {
         return result;
@@ -272,6 +296,12 @@ SyncController::SyncController(QObject* parent)
 {
     snapshot_parse_pool_.setMaxThreadCount(1);
     snapshot_parse_pool_.setExpiryTimeout(-1);
+    sync_activity_hold_timer_.setSingleShot(true);
+    sync_activity_hold_timer_.setInterval(400);
+    connect(&sync_activity_hold_timer_, &QTimer::timeout, this, [this]() {
+        sync_activity_hold_ = false;
+        notifySyncActivityIfChanged();
+    });
 
     auto* data_store = DataStore::create(nullptr, nullptr);
     sync_manager_->setCompatibilityInfo(QString{}, DataStore::kCurrentSchemaVersion);
@@ -559,8 +589,12 @@ SyncController::SyncController(QObject* parent)
     inbound_coordinator_ = new SyncInboundCoordinator(this);
     connect(inbound_coordinator_, &SyncInboundCoordinator::applyingIncomingSnapshotsChanged,
             this, &SyncController::applyingIncomingSnapshotsChanged);
+    connect(inbound_coordinator_, &SyncInboundCoordinator::applyingIncomingSnapshotsChanged,
+            this, &SyncController::notifySyncActivityIfChanged);
     connect(inbound_coordinator_, &SyncInboundCoordinator::incomingSnapshotsApplied,
             this, &SyncController::incomingSnapshotsApplied);
+    connect(inbound_coordinator_, &SyncInboundCoordinator::incomingSnapshotsApplied,
+            this, &SyncController::holdSyncActivity);
     data_store_ = data_store;
     inbound_coordinator_->setDataStore(data_store_);
 
@@ -697,6 +731,8 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
         return;
     }
 
+    beginInboundSyncActivity();
+
     const bool hasPreParsed = parsed.contains(QStringLiteral("pages"));
 
     if (hasPreParsed) {
@@ -748,6 +784,16 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
         } else {
             qWarning() << "SYNC: PagesSnapshot missing pages array";
         }
+        finishInboundSyncActivity();
+        return;
+    }
+
+    if (result.manifest_only) {
+        if (outbound_coordinator_) {
+            outbound_coordinator_->handlePeerManifestReceived(result.manifest);
+        }
+        emit peerManifestReceived(result.manifest);
+        finishInboundSyncActivity();
         return;
     }
 
@@ -812,6 +858,7 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
                                              result.deleted_notebooks,
                                              result.blocks);
     }
+    finishInboundSyncActivity();
 }
 
 bool SyncController::isSyncing() const {
@@ -850,6 +897,39 @@ void SyncController::setApplyIncomingEnabled(bool enabled) {
 
 bool SyncController::applyingIncomingSnapshots() const {
     return inbound_coordinator_ ? inbound_coordinator_->applyingIncomingSnapshots() : false;
+}
+
+bool SyncController::syncActivity() const {
+    return pending_snapshot_parses_ > 0 ||
+           applyingIncomingSnapshots() ||
+           sync_activity_hold_;
+}
+
+void SyncController::beginInboundSyncActivity() {
+    ++pending_snapshot_parses_;
+    sync_activity_hold_timer_.stop();
+    sync_activity_hold_ = true;
+    notifySyncActivityIfChanged();
+}
+
+void SyncController::finishInboundSyncActivity() {
+    pending_snapshot_parses_ = std::max(0, pending_snapshot_parses_ - 1);
+    holdSyncActivity();
+}
+
+void SyncController::holdSyncActivity() {
+    sync_activity_hold_ = true;
+    sync_activity_hold_timer_.start();
+    notifySyncActivityIfChanged();
+}
+
+void SyncController::notifySyncActivityIfChanged() {
+    const auto active = syncActivity();
+    if (notified_sync_activity_ == active) {
+        return;
+    }
+    notified_sync_activity_ = active;
+    emit syncActivityChanged();
 }
 
 bool SyncController::localAutoSyncEnabled() const {
@@ -1334,6 +1414,7 @@ void SyncController::sendPageSnapshot(const QString& jsonPayload) {
     if (jsonPayload.isEmpty()) {
         return;
     }
+    holdSyncActivity();
     auto bytes = jsonPayload.toUtf8();
     if (sync_snapshot_log_enabled()) {
         auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();

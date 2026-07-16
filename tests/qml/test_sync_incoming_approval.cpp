@@ -2,6 +2,9 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSignalSpy>
 
 #include <functional>
 
@@ -112,6 +115,14 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     b.approvePeer(requestedPeer, true);
     REQUIRE(spinUntil([&]() { return connectedAfterApproval; }, 5000));
     REQUIRE(b.connectedPeerCount() == 1);
+
+    QSignalSpy snapshotSpy(&b, &zinc::network::SyncManager::pageSnapshotReceived);
+    const auto snapshot = QJsonDocument(QJsonObject{
+        {QStringLiteral("pages"), QJsonArray{}},
+    }).toJson(QJsonDocument::Compact);
+    a.sendPageSnapshot(std::vector<uint8_t>(snapshot.begin(), snapshot.end()));
+    REQUIRE(spinUntil([&snapshotSpy]() { return snapshotSpy.count() == 1; }, 5000));
+    REQUIRE(snapshotSpy.at(0).at(1).toJsonObject().isEmpty());
 }
 
 TEST_CASE("SyncManager: database schema mismatch blocks handshake", "[qml][sync]") {
