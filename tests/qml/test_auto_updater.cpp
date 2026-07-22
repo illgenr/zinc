@@ -7,6 +7,7 @@
 #include <QUrl>
 
 using zinc::ui::compareVersions;
+using zinc::ui::shouldOfferUpdate;
 using zinc::ui::selectDesktopUpdateCandidate;
 
 namespace {
@@ -57,6 +58,23 @@ TEST_CASE("AutoUpdater selects Windows installer over archive", "[updates]") {
     REQUIRE(candidate.downloadUrl == QUrl(QStringLiteral("https://zincnotes.com/release/v1.2.0/Zinc-1.2.0.exe")));
 }
 
+TEST_CASE("AutoUpdater suppresses only the ignored automatic update", "[updates]") {
+    REQUIRE(shouldOfferUpdate(true, QStringLiteral("android:10202"), QString(), false));
+    REQUIRE_FALSE(shouldOfferUpdate(true,
+                                    QStringLiteral("android:10202"),
+                                    QStringLiteral("android:10202"),
+                                    false));
+    REQUIRE(shouldOfferUpdate(true,
+                              QStringLiteral("android:10203"),
+                              QStringLiteral("android:10202"),
+                              false));
+    REQUIRE(shouldOfferUpdate(true,
+                              QStringLiteral("android:10202"),
+                              QStringLiteral("android:10202"),
+                              true));
+    REQUIRE_FALSE(shouldOfferUpdate(false, QString(), QString(), true));
+}
+
 TEST_CASE("QML: About settings exposes update check", "[qml][settings][updates]") {
     const auto aboutContents =
         readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/AboutSettingsPage.qml"));
@@ -70,4 +88,22 @@ TEST_CASE("QML: About settings exposes update check", "[qml][settings][updates]"
     REQUIRE(mainContents.contains(QStringLiteral("AutoUpdater.downloadAndInstall()")));
     REQUIRE(mainContents.contains(QStringLiteral("AutoUpdater.ignoreLatestVersion()")));
     REQUIRE(mainContents.contains(QStringLiteral("AutoUpdater.checkForUpdates(false)")));
+    REQUIRE(mainContents.contains(QStringLiteral("text: \"Not now\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("text: \"Don't remind me\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("text: \"Update\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("SettingsPages.SettingsButton")));
+    REQUIRE(mainContents.contains(QStringLiteral("Qt.platform.os === \"android\"")));
+}
+
+
+TEST_CASE("Android updater package uses the current Play in-app update API", "[updates][android]") {
+    const auto gradle = readAllText(QStringLiteral(QT_TESTCASE_SOURCEDIR "/android/build.gradle"));
+    const auto bridge = readAllText(QStringLiteral(
+        QT_TESTCASE_SOURCEDIR "/android/src/com/zincnotes/zinc/InAppUpdateBridge.java"));
+
+    REQUIRE(gradle.contains(QStringLiteral("com.google.android.play:app-update:2.1.0")));
+    REQUIRE(bridge.contains(QStringLiteral("AppUpdateManagerFactory.create")));
+    REQUIRE(bridge.contains(QStringLiteral("UpdateAvailability.UPDATE_AVAILABLE")));
+    REQUIRE(bridge.contains(QStringLiteral("AppUpdateType.IMMEDIATE")));
+    REQUIRE(bridge.contains(QStringLiteral("startUpdateFlowForResult")));
 }

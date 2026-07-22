@@ -6,6 +6,7 @@ import zinc
 import Zinc 1.0
 import "components"
 import "dialogs"
+import "dialogs/settings" as SettingsPages
 import "sync" as Sync
 
 ApplicationWindow {
@@ -3060,7 +3061,15 @@ ApplicationWindow {
         modal: true
         title: "Update available"
         standardButtons: Dialog.NoButton
+        anchors.centerIn: parent
         width: Math.min(parent ? parent.width - ThemeManager.spacingLarge * 2 : 420, 420)
+
+        background: Rectangle {
+            color: ThemeManager.surface
+            border.width: 1
+            border.color: ThemeManager.border
+            radius: ThemeManager.radiusLarge
+        }
 
         ColumnLayout {
             width: parent.width
@@ -3068,7 +3077,9 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
-                text: "A newer Zinc desktop client is available."
+                text: Qt.platform.os === "android"
+                      ? "A newer version of Zinc is available on Google Play."
+                      : "A newer Zinc desktop client is available."
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -3076,6 +3087,7 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
+                visible: Qt.platform.os !== "android"
                 text: "Current version: " + AutoUpdater.currentVersion + "\nLatest version: " + AutoUpdater.latestVersion
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
@@ -3086,26 +3098,27 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: ThemeManager.spacingSmall
 
-                Button {
-                    text: "Download and install"
-                    onClicked: {
-                        AutoUpdater.downloadAndInstall()
-                        updateAvailableDialog.close()
-                    }
-                }
-
-                Button {
-                    text: "Ask later"
+                SettingsPages.SettingsButton {
+                    text: "Not now"
                     onClicked: {
                         AutoUpdater.askLater()
                         updateAvailableDialog.close()
                     }
                 }
 
-                Button {
-                    text: "Don't ask again"
+                SettingsPages.SettingsButton {
+                    text: "Don't remind me"
                     onClicked: {
                         AutoUpdater.ignoreLatestVersion()
+                        updateAvailableDialog.close()
+                    }
+                }
+
+                SettingsPages.SettingsButton {
+                    text: "Update"
+                    textColor: ThemeManager.accent
+                    onClicked: {
+                        AutoUpdater.downloadAndInstall()
                         updateAvailableDialog.close()
                     }
                 }
@@ -3559,7 +3572,9 @@ ApplicationWindow {
         if (isMobile) {
             scheduleLater(root.applyStartupPageMobile)
         }
-        if (!isMobile && AutoUpdater.supported && Qt.application.name !== "zinc_qml_tests") {
+        if ((!isMobile || Qt.platform.os === "android")
+                && AutoUpdater.supported
+                && Qt.application.name !== "zinc_qml_tests") {
             scheduleLater(function() { AutoUpdater.checkForUpdates(false) })
         }
         scheduleLater(root.enqueueOutstandingConflicts)

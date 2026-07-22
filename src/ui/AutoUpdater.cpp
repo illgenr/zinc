@@ -10,6 +10,13 @@
 
 #include <algorithm>
 
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#include <QMetaObject>
+#include <QPointer>
+#include <QtCore/qnativeinterface.h>
+#endif
+
 #ifndef ZINC_APP_VERSION
 #define ZINC_APP_VERSION "0.0.0"
 #endif
@@ -20,6 +27,22 @@ namespace {
 
 constexpr auto downloadPageUrl = "https://zincnotes.com/download/desktop/";
 constexpr auto ignoredVersionKey = "updates/ignored_version";
+
+#ifdef Q_OS_ANDROID
+QPointer<AutoUpdater> androidAutoUpdater;
+
+QString android_update_identifier(int versionCode) {
+    return QStringLiteral("android:%1").arg(versionCode);
+}
+
+void invoke_android_callback(const char* method, const QString& error) {
+    if (!androidAutoUpdater) {
+        return;
+    }
+    QMetaObject::invokeMethod(androidAutoUpdater, method, Qt::QueuedConnection,
+                              Q_ARG(QString, error));
+}
+#endif
 
 QString normalized_version(QString version) {
     version = version.trimmed();
@@ -69,6 +92,13 @@ int compareVersions(const QString& left, const QString& right) {
     return 0;
 }
 
+bool shouldOfferUpdate(bool available,
+                       const QString& candidateIdentifier,
+                       const QString& ignoredIdentifier,
+                       bool manual) {
+    return available && (manual || candidateIdentifier != ignoredIdentifier);
+}
+
 UpdateCandidate selectDesktopUpdateCandidate(const QString& html,
                                              const QUrl& baseUrl,
                                              const QString& platformKey) {
@@ -106,7 +136,11 @@ QString currentDesktopPlatformKey() {
 }
 
 AutoUpdater::AutoUpdater(QObject* parent)
-    : QObject(parent) {}
+    : QObject(parent) {
+#ifdef Q_OS_ANDROID
+    androidAutoUpdater = this;
+#endif
+}
 
 AutoUpdater* AutoUpdater::create(QQmlEngine* engine, QJSEngine*) {
     static AutoUpdater instance;
@@ -138,11 +172,19 @@ bool AutoUpdater::checking() const {
 }
 
 bool AutoUpdater::updateAvailable() const {
+#ifdef Q_OS_ANDROID
+    return androidUpdateAvailable_;
+#else
     return compareVersions(currentVersion(), latestVersion_) < 0 && downloadUrl_.isValid();
+#endif
 }
 
 bool AutoUpdater::supported() const {
+#ifdef Q_OS_ANDROID
+    return true;
+#else
     return !currentDesktopPlatformKey().isEmpty();
+#endif
 }
 
 void AutoUpdater::checkForUpdates(bool manual) {
@@ -157,6 +199,21 @@ void AutoUpdater::checkForUpdates(bool manual) {
     checking_ = true;
     errorString_.clear();
     emit updateStateChanged();
+
+#ifdef Q_OS_ANDROID
+    manualCheck_ = manual;
+    const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (!activity.isValid()) {
+        handleAndroidCheckResult(false, 0, QStringLiteral("Android activity is unavailable."));
+        return;
+    }
+    QJniObject::callStaticMethod<void>(
+        "com/zincnotes/zinc/InAppUpdateBridge",
+        "checkForUpdate",
+        "(Landroid/app/Activity;)V",
+        activity.object());
+    return;
+#endif
 
     auto* reply = network_.get(QNetworkRequest(QUrl(QString::fromLatin1(downloadPageUrl))));
     connect(reply, &QNetworkReply::finished, this, [this, reply, manual]() {
@@ -177,22 +234,36 @@ void AutoUpdater::checkForUpdates(bool manual) {
 }
 
 void AutoUpdater::downloadAndInstall() {
+#ifdef Q_OS_ANDROID
+    const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (!activity.isValid()) {
+        handleAndroidFlowError(QStringLiteral("Android activity is unavailable."));
+        return;
+    }
+    QJniObject::callStaticMethod<void>(
+        "com/zincnotes/zinc/InAppUpdateBridge",
+        "startUpdate",
+        "(Landroid/app/Activity;)V",
+        activity.object());
+#else
     if (downloadUrl_.isValid()) {
         QDesktopServices::openUrl(downloadUrl_);
     }
+#endif
 }
 
 void AutoUpdater::askLater() {
 }
 
 void AutoUpdater::ignoreLatestVersion() {
-    if (!latestVersion_.isEmpty()) {
-        QSettings().setValue(QString::fromLatin1(ignoredVersionKey), latestVersion_);
+    if (!updateIdentifier_.isEmpty()) {
+        QSettings().setValue(QString::fromLatin1(ignoredVersionKey), updateIdentifier_);
     }
 }
 
 void AutoUpdater::finishCheck(bool manual, const UpdateCandidate& candidate, const QString& error) {
     latestVersion_ = candidate.version;
+    updateIdentifier_ = latestVersion_;
     downloadUrl_ = candidate.downloadUrl;
     errorString_ = error;
     checking_ = false;
@@ -200,9 +271,58 @@ void AutoUpdater::finishCheck(bool manual, const UpdateCandidate& candidate, con
     emit updateCheckCompleted(manual);
 
     const QString ignoredVersion = QSettings().value(QString::fromLatin1(ignoredVersionKey)).toString();
-    if (updateAvailable() && (manual || ignoredVersion != latestVersion_)) {
+    if (shouldOfferUpdate(updateAvailable(), updateIdentifier_, ignoredVersion, manual)) {
         emit updateReady(manual);
     }
 }
 
+#ifdef Q_OS_ANDROID
+void AutoUpdater::handleAndroidCheckResult(bool available, int versionCode, const QString& error) {
+    androidUpdateAvailable_ = available;
+    latestVersion_ = versionCode > 0 ? QString::number(versionCode) : QString();
+    updateIdentifier_ = versionCode > 0 ? android_update_identifier(versionCode) : QString();
+    downloadUrl_.clear();
+    errorString_ = error;
+    checking_ = false;
+    emit updateStateChanged();
+    emit updateCheckCompleted(manualCheck_);
+
+    const QString ignoredVersion = QSettings().value(QString::fromLatin1(ignoredVersionKey)).toString();
+    if (shouldOfferUpdate(updateAvailable(), updateIdentifier_, ignoredVersion, manualCheck_)) {
+        emit updateReady(manualCheck_);
+    }
+}
+
+void AutoUpdater::handleAndroidFlowError(const QString& error) {
+    errorString_ = error;
+    emit updateStateChanged();
+    emit updateCheckCompleted(true);
+}
+#endif
+
 } // namespace zinc::ui
+
+#ifdef Q_OS_ANDROID
+extern "C" JNIEXPORT void JNICALL
+Java_com_zincnotes_zinc_InAppUpdateBridge_nativeOnUpdateCheckResult(
+    JNIEnv*, jclass, jboolean available, jint versionCode, jstring error) {
+    if (!zinc::ui::androidAutoUpdater) {
+        return;
+    }
+    const QString errorString = error ? QJniObject(error).toString() : QString();
+    QMetaObject::invokeMethod(
+        zinc::ui::androidAutoUpdater,
+        "handleAndroidCheckResult",
+        Qt::QueuedConnection,
+        Q_ARG(bool, available == JNI_TRUE),
+        Q_ARG(int, static_cast<int>(versionCode)),
+        Q_ARG(QString, errorString));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_zincnotes_zinc_InAppUpdateBridge_nativeOnUpdateFlowError(
+    JNIEnv*, jclass, jstring error) {
+    const QString errorString = error ? QJniObject(error).toString() : QString();
+    zinc::ui::invoke_android_callback("handleAndroidFlowError", errorString);
+}
+#endif

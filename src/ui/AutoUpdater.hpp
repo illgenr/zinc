@@ -15,6 +15,10 @@ struct UpdateCandidate {
 };
 
 [[nodiscard]] int compareVersions(const QString& left, const QString& right);
+[[nodiscard]] bool shouldOfferUpdate(bool available,
+                                     const QString& candidateIdentifier,
+                                     const QString& ignoredIdentifier,
+                                     bool manual);
 [[nodiscard]] UpdateCandidate selectDesktopUpdateCandidate(const QString& html,
                                                            const QUrl& baseUrl,
                                                            const QString& platformKey);
@@ -58,11 +62,23 @@ signals:
 private:
     void finishCheck(bool manual, const UpdateCandidate& candidate, const QString& error);
 
+#ifdef Q_OS_ANDROID
+private slots:
+    void handleAndroidCheckResult(bool available, int versionCode, const QString& error);
+    void handleAndroidFlowError(const QString& error);
+#endif
+
+private:
     QNetworkAccessManager network_;
     QString latestVersion_;
+    QString updateIdentifier_;
     QUrl downloadUrl_;
     QString errorString_;
     bool checking_ = false;
+#ifdef Q_OS_ANDROID
+    bool androidUpdateAvailable_ = false;
+    bool manualCheck_ = false;
+#endif
 };
 
 } // namespace zinc::ui
