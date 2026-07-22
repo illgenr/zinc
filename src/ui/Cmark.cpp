@@ -1,9 +1,14 @@
 #include "ui/Cmark.hpp"
 
-#include <cmark.h>
+#include <cmark-gfm.h>
+#include <cmark-gfm-core-extensions.h>
+#include <cmark-gfm-extension_api.h>
+#include <QByteArray>
 #include <QRegularExpression>
 #include <QStringBuilder>
 #include <QHash>
+
+#include <cstdlib>
 
 namespace zinc::ui {
 
@@ -33,6 +38,9 @@ bool isAllowedTagName(const QStringView name) {
         QStringLiteral("hr"),
         QStringLiteral("a"),  QStringLiteral("img"),
         QStringLiteral("span"), QStringLiteral("u"), QStringLiteral("s"), QStringLiteral("del"),
+        QStringLiteral("table"), QStringLiteral("thead"), QStringLiteral("tbody"),
+        QStringLiteral("tr"), QStringLiteral("th"), QStringLiteral("td"),
+        QStringLiteral("input"),
     };
     return allowed.contains(n);
 }
@@ -183,6 +191,19 @@ QString buildAllowedTag(const QStringView tagName, const QHash<QString, QString>
     } else if (nameLower == QStringLiteral("span")) {
         const auto style = sanitizeStyle(QStringView(attrs.value(QStringLiteral("style"))));
         if (!style.isEmpty()) addAttr(QStringLiteral("style"), style);
+    } else if (nameLower == QStringLiteral("th") || nameLower == QStringLiteral("td")) {
+        const auto align = attrs.value(QStringLiteral("align")).toLower();
+        if (align == QStringLiteral("left") || align == QStringLiteral("center") ||
+            align == QStringLiteral("right")) {
+            addAttr(QStringLiteral("align"), align);
+        }
+    } else if (nameLower == QStringLiteral("input")) {
+        if (attrs.value(QStringLiteral("type")).compare(QStringLiteral("checkbox"), Qt::CaseInsensitive) != 0) {
+            return QString();
+        }
+        addAttr(QStringLiteral("type"), QStringLiteral("checkbox"));
+        if (attrs.contains(QStringLiteral("checked"))) addAttr(QStringLiteral("checked"), QString());
+        addAttr(QStringLiteral("disabled"), QString());
     }
 
     out += selfClosing ? QStringLiteral("/>") : QStringLiteral(">");
@@ -254,6 +275,37 @@ QString sanitizeHtmlForNotes(const QString& html) {
     return out;
 }
 
+QString renderGitHubFlavoredMarkdown(const QByteArray& markdown) {
+    static const bool extensionsRegistered = [] {
+        cmark_gfm_core_extensions_ensure_registered();
+        return true;
+    }();
+    Q_UNUSED(extensionsRegistered);
+
+    constexpr int options = CMARK_OPT_DEFAULT | CMARK_OPT_HARDBREAKS | CMARK_OPT_UNSAFE;
+    auto* parser = cmark_parser_new(options);
+    // Zinc's sanitizer supersedes tagfilter and retains the existing script/style stripping behavior.
+    static constexpr const char* extensionNames[] = {
+        "autolink",
+        "strikethrough",
+        "table",
+        "tasklist",
+    };
+    for (const auto* name : extensionNames) {
+        cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(name));
+    }
+
+    cmark_parser_feed(parser, markdown.constData(), static_cast<size_t>(markdown.size()));
+    auto* document = cmark_parser_finish(parser);
+    char* html = cmark_render_html(document, options, cmark_parser_get_syntax_extensions(parser));
+    const auto rendered = html ? QString::fromUtf8(html) : QString();
+
+    std::free(html);
+    cmark_node_free(document);
+    cmark_parser_free(parser);
+    return rendered;
+}
+
 } // namespace
 
 Cmark::Cmark(QObject* parent)
@@ -266,15 +318,7 @@ QString Cmark::toHtml(const QString& markdown) const {
     }
 
     const auto utf8 = markdown.toUtf8();
-    char* html = cmark_markdown_to_html(utf8.constData(),
-                                        static_cast<size_t>(utf8.size()),
-                                        CMARK_OPT_DEFAULT | CMARK_OPT_HARDBREAKS | CMARK_OPT_UNSAFE);
-    if (!html) {
-        return QString();
-    }
-
-    QString out = QString::fromUtf8(html);
-    free(html);
+    QString out = renderGitHubFlavoredMarkdown(utf8);
 
     static const QRegularExpression isoDateOrDateTime(
         QStringLiteral(R"(\b(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?))?\b)"));

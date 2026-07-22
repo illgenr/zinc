@@ -8,6 +8,33 @@ TEST_CASE("Cmark: renders markdown to HTML", "[qml][cmark]") {
     REQUIRE(html.contains(QStringLiteral("<em>Hi</em>")));
 }
 
+TEST_CASE("Cmark: renders GitHub Flavored Markdown extensions", "[qml][cmark][gfm]") {
+    zinc::ui::Cmark cmark;
+
+    SECTION("strikethrough and autolinks") {
+        const auto html = cmark.toHtml(QStringLiteral("~~removed~~ https://example.com"));
+        REQUIRE(html.contains(QStringLiteral("<del>removed</del>")));
+        REQUIRE(html.contains(QStringLiteral("<a href=\"https://example.com\">https://example.com</a>")));
+    }
+
+    SECTION("tables") {
+        const auto html = cmark.toHtml(QStringLiteral(
+            "| Name | Status |\n"
+            "| --- | --- |\n"
+            "| Zinc | Ready |"));
+        REQUIRE(html.contains(QStringLiteral("<table>")));
+        REQUIRE(html.contains(QStringLiteral("<th>Name</th>")));
+        REQUIRE(html.contains(QStringLiteral("<td>Ready</td>")));
+    }
+
+    SECTION("task lists") {
+        const auto html = cmark.toHtml(QStringLiteral("- [x] Done\n- [ ] Next"));
+        REQUIRE(html.contains(QStringLiteral("type=\"checkbox\"")));
+        REQUIRE(html.contains(QStringLiteral("checked=\"\"")));
+        REQUIRE(html.contains(QStringLiteral("disabled=\"\"")));
+    }
+}
+
 TEST_CASE("Cmark: styles ISO dates as muted text", "[qml][cmark]") {
     zinc::ui::Cmark cmark;
     const auto html = cmark.toHtml(QStringLiteral("Today is 2026-01-16."));

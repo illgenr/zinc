@@ -321,16 +321,25 @@ qt_add_resources(zinc_ui zinc_default_pages
         ${ZINC_DEFAULT_PAGE_FILES}
 )
 
-# CommonMark renderer (vendored cmark)
+# GitHub Flavored Markdown renderer (vendored cmark-gfm)
 set(CMARK_LIB_FUZZER OFF CACHE BOOL "" FORCE)
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(CMARK_TESTS OFF CACHE BOOL "" FORCE)
+set(CMARK_SHARED OFF CACHE BOOL "" FORCE)
+set(CMARK_STATIC ON CACHE BOOL "" FORCE)
 set(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE ${CMAKE_MACOSX_BUNDLE})
 set(CMAKE_MACOSX_BUNDLE OFF)
-add_subdirectory(third_party/cmark EXCLUDE_FROM_ALL)
+add_subdirectory(third_party/cmark-gfm EXCLUDE_FROM_ALL)
 set(CMAKE_MACOSX_BUNDLE ${_ZINC_SAVED_CMAKE_MACOSX_BUNDLE})
 unset(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE)
-target_link_libraries(zinc_ui PRIVATE cmark)
+target_include_directories(zinc_ui PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmark-gfm/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmark-gfm/extensions
+    ${CMAKE_CURRENT_BINARY_DIR}/third_party/cmark-gfm/src
+)
+target_link_libraries(zinc_ui PRIVATE
+    libcmark-gfm-extensions_static
+    libcmark-gfm_static
+)
 
 target_include_directories(zinc_ui PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
