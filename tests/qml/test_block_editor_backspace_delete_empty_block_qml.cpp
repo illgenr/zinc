@@ -313,3 +313,53 @@ TEST_CASE("QML: Backspace in empty todo block deletes it and keeps cursor in pre
     REQUIRE(row.value(QStringLiteral("content")).toString() == QStringLiteral("Before"));
     REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
 }
+
+TEST_CASE("QML: Backspace in an empty chat prompt deletes the chat block",
+          "[qml][blockeditor][backspace][chat]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    BlockEditor { id: editor; objectName: \"blockEditor\"; anchors.fill: parent }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"Before\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"b\", blockType: \"chat\", content: \"\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"c\", blockType: \"paragraph\", content: \"After\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.focusBlockAt(1, 0)\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorBackspaceEmptyChatHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    REQUIRE(blockModel->property("count").toInt() == 3);
+
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(150);
+
+    REQUIRE(blockModel->property("count").toInt() == 2);
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
+}

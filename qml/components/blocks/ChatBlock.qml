@@ -18,6 +18,7 @@ Item {
 
     signal contentEdited(string newContent)
     signal blockFocused()
+    signal backspaceOnEmpty()
 
     readonly property bool controlsActive: promptText.activeFocus || sendButton.activeFocus || sendButton.hovered
     readonly property bool promptChromeVisible: controlsActive || promptText.text.length > 0
@@ -165,6 +166,11 @@ Item {
                                 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                             event.accepted = true
                             root.sendPrompt()
+                            return
+                        }
+                        if (event.key === Qt.Key_Backspace && promptText.text.length === 0) {
+                            event.accepted = true
+                            root.backspaceOnEmpty()
                             return
                         }
                         if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) &&

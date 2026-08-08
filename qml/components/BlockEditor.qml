@@ -774,7 +774,7 @@ FocusScope {
         }
 
         const blocks = selectedBlocksForMarkdown()
-        const markdown = MarkdownBlocks.serialize(blocks)
+        const markdown = MarkdownBlocks.serializeContent(blocks)
         logCopyPaste("copy:selection", {
             pageId: pageId || "",
             blockCount: blocks.length,

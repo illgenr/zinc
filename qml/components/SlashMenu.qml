@@ -130,23 +130,28 @@ Popup {
             clip: true
             currentIndex: 0
             spacing: 2
+            leftMargin: ThemeManager.spacingSmall
+            rightMargin: ThemeManager.spacingSmall
 
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded
             }
 
             delegate: Rectangle {
-                id: delegateItem
-                width: commandList.width
-                height: 44
-                anchors.margins: ThemeManager.spacingSmall
+                id: commandDelegate
+                width: commandList.width - commandList.leftMargin - commandList.rightMargin
+                height: Math.max(44, commandRow.implicitHeight + ThemeManager.spacingSmall * 2)
                 radius: ThemeManager.radiusSmall
                 color: commandList.currentIndex === index || delegateMouseArea.containsMouse
                        ? ThemeManager.surfaceHover : "transparent"
 
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: ThemeManager.spacingSmall                    
+                    id: commandRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: ThemeManager.spacingSmall
+                    anchors.rightMargin: ThemeManager.spacingSmall
                     spacing: ThemeManager.spacingSmall
 
                     // Icon

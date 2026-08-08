@@ -362,6 +362,7 @@ TEST_CASE("QML: BlockEditor copies full inline markdown for reversed block range
     REQUIRE(copyInvoked);
 
     const auto clipboardText = QGuiApplication::clipboard()->text();
+    REQUIRE_FALSE(clipboardText.contains(QStringLiteral("<!-- zinc-blocks v1 -->")));
     REQUIRE(clipboardText.contains(QStringLiteral("# Review **mission and vision statements**")));
     REQUIRE(clipboardText.contains(QStringLiteral("# **Financial report**")));
     REQUIRE_FALSE(clipboardText.contains(QStringLiteral("# **Financial repo\n")));

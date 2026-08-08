@@ -90,6 +90,31 @@ TEST_CASE("QML: editor tabs can pop out and return", "[qml][editor][tabs][window
     REQUIRE(!main.contains(QStringLiteral("onPressAndHold:")));
 }
 
+TEST_CASE("QML: editor tab drag indexes are already relative to the remaining tabs", "[qml][editor][tabs][drag]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    const auto functionStart = main.indexOf(QStringLiteral("function moveMainEditorTabToIndex(tabId, insertIndex)"));
+    REQUIRE(functionStart >= 0);
+    const auto functionBody = main.mid(functionStart, 900);
+    REQUIRE(functionBody.contains(QStringLiteral("root.insertTabAt(mainResult.remaining, mainResult.tab, clampedIndex)")));
+    REQUIRE_FALSE(functionBody.contains(QStringLiteral("insertIndex - 1")));
+    REQUIRE_FALSE(functionBody.contains(QStringLiteral("adjustedIndex")));
+}
+
+TEST_CASE("QML: each editor tab owns independent page history", "[qml][editor][tabs][history]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("property var editorTabHistoryById: ({})")));
+    REQUIRE(main.contains(QStringLiteral("function editorTabHistory(tabId)")));
+    REQUIRE(main.contains(QStringLiteral("function updateEditorTabHistory(tabId, back, forward)")));
+    REQUIRE(main.contains(QStringLiteral("function activeEditorTabHistory()")));
+    REQUIRE(main.contains(QStringLiteral("function updateActiveEditorTabHistory(back, forward)")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("property var viewBackHistory: []")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("property var viewForwardHistory: []")));
+}
+
 TEST_CASE("QML: mobile editor tab switching reloads active editor content", "[qml][editor][tabs][mobile]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());

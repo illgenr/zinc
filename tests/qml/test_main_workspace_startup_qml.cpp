@@ -61,8 +61,9 @@ TEST_CASE("QML: Main defines view history navigation helpers", "[qml][history]")
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("property var viewBackHistory: []")));
-    REQUIRE(main.contains(QStringLiteral("property var viewForwardHistory: []")));
+    REQUIRE(main.contains(QStringLiteral("property var editorTabHistoryById: ({})")));
+    REQUIRE(main.contains(QStringLiteral("function activeEditorTabHistory()")));
+    REQUIRE(main.contains(QStringLiteral("function updateActiveEditorTabHistory(back, forward)")));
     REQUIRE(main.contains(QStringLiteral("function navigateToPage(pageId, options)")));
     REQUIRE(main.contains(QStringLiteral("function navigateBackInHistory()")));
     REQUIRE(main.contains(QStringLiteral("function navigateForwardInHistory()")));

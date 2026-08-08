@@ -543,6 +543,35 @@ TEST_CASE("DataStore: applyPageUpdates does not duplicate content when the same 
     REQUIRE_FALSE(store.hasPageConflict(QStringLiteral("p_patch_dup")));
 }
 
+TEST_CASE("DataStore: applyPageUpdates does not duplicate a legacy patch with only a base timestamp", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto baseTimestamp = QStringLiteral("2026-01-11 00:00:00.000");
+    store.applyPageUpdates({makePage(QStringLiteral("p_legacy_patch_dup"),
+                                     QStringLiteral("Page"),
+                                     baseTimestamp,
+                                     QStringLiteral("A\n"))});
+
+    zinc::ui::TextDiff diff;
+    const auto patch = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(patch.isEmpty());
+
+    QVariantMap update = makePage(QStringLiteral("p_legacy_patch_dup"),
+                                  QStringLiteral("Page"),
+                                  QStringLiteral("2026-01-11 00:00:01.000"));
+    update.insert(QStringLiteral("contentPatch"), patch);
+    update.insert(QStringLiteral("baseUpdatedAt"), baseTimestamp);
+
+    store.applyPageUpdates({update});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_legacy_patch_dup")) == QStringLiteral("A\nB\n"));
+
+    store.applyPageUpdates({update});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_legacy_patch_dup")) == QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(store.hasPageConflict(QStringLiteral("p_legacy_patch_dup")));
+}
+
 TEST_CASE("DataStore: applyPageUpdates does not duplicate content for full update followed by stale patch in one batch", "[qml][datastore][sync]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());

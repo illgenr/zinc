@@ -112,4 +112,12 @@ TEST_CASE("QML: SlashMenu mobile layout avoids keyboard and respects theme", "[q
 
     // Mobile positioning: prefer anchoring above the caret/block.
     REQUIRE(containsRegex(qml, QRegularExpression(QStringLiteral(R"(desiredTopY\s*=\s*root\._isMobile\s*\?\s*\(root\.desiredY\s*-\s*root\.height\)\s*:\s*root\.desiredY)"))));
+
+    // Keep both the highlight and its contents centered as font scaling changes row height.
+    REQUIRE(qml.contains(QStringLiteral("id: commandDelegate")));
+    REQUIRE(qml.contains(QStringLiteral("height: Math.max(44, commandRow.implicitHeight + ThemeManager.spacingSmall * 2)")));
+    REQUIRE(qml.contains(QStringLiteral("id: commandRow")));
+    REQUIRE(qml.contains(QStringLiteral("anchors.verticalCenter: parent.verticalCenter")));
+    REQUIRE(qml.contains(QStringLiteral("leftMargin: ThemeManager.spacingSmall")));
+    REQUIRE(qml.contains(QStringLiteral("rightMargin: ThemeManager.spacingSmall")));
 }

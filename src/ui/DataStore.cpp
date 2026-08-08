@@ -3938,6 +3938,10 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             // a re-delivered patch duplicates its inserted lines.
             const QString expectedBaseHash = page.value(QStringLiteral("baseHash")).toString();
             const QString expectedResultHash = page.value(QStringLiteral("resultHash")).toString();
+            const QString expectedBaseUpdatedRaw = page.value(QStringLiteral("baseUpdatedAt")).toString();
+            const QString expectedBaseUpdated = expectedBaseUpdatedRaw.isEmpty()
+                ? QString()
+                : normalize_timestamp(expectedBaseUpdatedRaw);
             const QString localHash = (expectedBaseHash.isEmpty() && expectedResultHash.isEmpty())
                 ? QString()
                 : content_markdown_hash(baseMd);
@@ -3950,6 +3954,17 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                     qInfo() << "DataStore: rejected content patch (base diverged)"
                             << "pageId=" << pageId
                             << "remoteUpdatedAt=" << remoteUpdated;
+                }
+                rejectedPatchPageIds.append(pageId);
+                continue;
+            } else if (expectedBaseHash.isEmpty() && expectedResultHash.isEmpty()
+                       && !expectedBaseUpdated.isEmpty()
+                       && localRowForPatch.localUpdated != expectedBaseUpdated) {
+                if (localRowForPatch.localUpdated == remoteUpdated) {
+                    // A legacy peer without content hashes re-delivered the same update.
+                    // Its base timestamp proves the current content is already beyond
+                    // the patch base, so applying it again would duplicate insertions.
+                    continue;
                 }
                 rejectedPatchPageIds.append(pageId);
                 continue;

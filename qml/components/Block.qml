@@ -522,6 +522,7 @@ Item {
             editor: root.editor
             blockIndex: root.blockIndex
             onContentEdited: (newContent) => root.contentEdited(newContent)
+            onBackspaceOnEmpty: root.blockBackspaceOnEmpty()
             onBlockFocused: root.blockFocused()
         }
     }

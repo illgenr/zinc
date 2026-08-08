@@ -66,8 +66,7 @@ ApplicationWindow {
     property var mobileEditorPageItem: null
     property bool developerConsoleVisible: false
     property bool developerConsolePoppedOut: false
-    property var viewBackHistory: []
-    property var viewForwardHistory: []
+    property var editorTabHistoryById: ({})
     readonly property bool pairingFlowActive: pairingDialog && pairingDialog.visible
     readonly property bool mobileEditorIsOpen: isMobile && mobileStack && mobileStack.depth > 1
 
@@ -508,8 +507,7 @@ ApplicationWindow {
         function onSchemaVersionChanged() {
             if (!DataStore || DataStore.schemaVersion >= 0) return
             root.currentPage = null
-            root.viewBackHistory = []
-            root.viewForwardHistory = []
+            root.editorTabHistoryById = ({})
             root.pendingStartupCursorHint = null
             root.pendingSearchBlockIndex = -1
             root.pendingSearchBlockId = ""
@@ -527,8 +525,7 @@ ApplicationWindow {
         target: GeneralPreferences
 
         function onViewHistoryDepthChanged() {
-            root.viewBackHistory = root.trimHistoryStack(root.viewBackHistory || [])
-            root.viewForwardHistory = root.trimHistoryStack(root.viewForwardHistory || [])
+            root.pruneViewHistoryStacks()
         }
     }
     
@@ -568,10 +565,11 @@ ApplicationWindow {
     }
 
     Shortcut {
-        enabled: !isMobile
+        enabled: root.visible
         context: Qt.ApplicationShortcut
-        sequences: [ShortcutPreferences.showShortcutHelpShortcut, "Ctrl+?", "Ctrl+Shift+/"]
+        sequences: [ShortcutPreferences.showShortcutHelpShortcut, "Ctrl+?", "Ctrl+Shift+/", "Ctrl+Shift+?"]
         onActivated: shortcutsDialog.open()
+        onActivatedAmbiguously: shortcutsDialog.open()
     }
 
     Shortcut {
@@ -4637,8 +4635,7 @@ ApplicationWindow {
         if (!mainResult.tab) return false
 
         const fromIndex = root.indexOfEditorTab(root.editorTabs || [], tabId)
-        const adjustedIndex = fromIndex >= 0 && insertIndex > fromIndex ? insertIndex - 1 : insertIndex
-        const clampedIndex = Math.max(0, Math.min(mainResult.remaining.length, adjustedIndex))
+        const clampedIndex = Math.max(0, Math.min(mainResult.remaining.length, insertIndex))
         if (fromIndex === clampedIndex) return false
 
         root.editorTabs = root.insertTabAt(mainResult.remaining, mainResult.tab, clampedIndex)
@@ -4887,24 +4884,62 @@ ApplicationWindow {
         return root.trimHistoryStack(out)
     }
 
+    function editorTabHistory(tabId) {
+        const histories = root.editorTabHistoryById || ({})
+        const history = tabId && tabId !== "" ? histories[tabId] : null
+        return {
+            back: history && history.back ? history.back : [],
+            forward: history && history.forward ? history.forward : []
+        }
+    }
+
+    function updateEditorTabHistory(tabId, back, forward) {
+        if (!tabId || tabId === "") return
+        const histories = Object.assign({}, root.editorTabHistoryById || {})
+        histories[tabId] = {
+            back: (back || []).slice(),
+            forward: (forward || []).slice()
+        }
+        root.editorTabHistoryById = histories
+    }
+
+    function activeEditorTabHistory() {
+        return root.editorTabHistory(root.activeEditorTabId)
+    }
+
+    function updateActiveEditorTabHistory(back, forward) {
+        root.updateEditorTabHistory(root.activeEditorTabId, back, forward)
+    }
+
     function pruneViewHistoryStacks() {
-        root.viewBackHistory = root.sanitizedHistoryStack(root.viewBackHistory)
-        root.viewForwardHistory = root.sanitizedHistoryStack(root.viewForwardHistory)
+        const histories = root.editorTabHistoryById || ({})
+        const next = ({})
+        const tabIds = Object.keys(histories)
+        for (let i = 0; i < tabIds.length; i++) {
+            const tabId = tabIds[i]
+            const history = histories[tabId] || ({})
+            next[tabId] = {
+                back: root.sanitizedHistoryStack(history.back),
+                forward: root.sanitizedHistoryStack(history.forward)
+            }
+        }
+        root.editorTabHistoryById = next
     }
 
     function pushCurrentPageToBackHistoryFor(targetPageId) {
         const currentId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
         if (!currentId || currentId === "" || currentId === targetPageId) return
-        const withoutCurrent = (root.viewBackHistory || []).filter(function(id) { return id !== currentId })
-        root.viewBackHistory = root.trimHistoryStack(withoutCurrent.concat([currentId]))
+        const history = root.activeEditorTabHistory()
+        const withoutCurrent = history.back.filter(function(id) { return id !== currentId })
+        root.updateActiveEditorTabHistory(root.trimHistoryStack(withoutCurrent.concat([currentId])), history.forward)
     }
 
     function canNavigateBackInHistory() {
-        return (root.viewBackHistory || []).length > 0
+        return root.activeEditorTabHistory().back.length > 0
     }
 
     function canNavigateForwardInHistory() {
-        return (root.viewForwardHistory || []).length > 0
+        return root.activeEditorTabHistory().forward.length > 0
     }
 
     function navigateToPage(pageId, options) {
@@ -4920,7 +4955,8 @@ ApplicationWindow {
 
         if (recordHistory) {
             root.pushCurrentPageToBackHistoryFor(id)
-            root.viewForwardHistory = []
+            const history = root.activeEditorTabHistory()
+            root.updateActiveEditorTabHistory(history.back, [])
         }
 
         if (DataStore && DataStore.setLastViewedPageId) {
@@ -5000,15 +5036,17 @@ ApplicationWindow {
 
     function navigateBackInHistory() {
         if (!root.canNavigateBackInHistory()) return
-        const source = root.viewBackHistory || []
+        const history = root.activeEditorTabHistory()
+        const source = history.back
         const targetId = source[source.length - 1] || ""
         if (!targetId || targetId === "") return
         const currentId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
-        root.viewBackHistory = source.slice(0, source.length - 1)
+        let forward = history.forward
         if (currentId && currentId !== "") {
-            const withoutCurrent = (root.viewForwardHistory || []).filter(function(id) { return id !== currentId })
-            root.viewForwardHistory = root.trimHistoryStack(withoutCurrent.concat([currentId]))
+            const withoutCurrent = forward.filter(function(id) { return id !== currentId })
+            forward = root.trimHistoryStack(withoutCurrent.concat([currentId]))
         }
+        root.updateActiveEditorTabHistory(source.slice(0, source.length - 1), forward)
         if (!root.navigateToPage(targetId, { recordHistory: false })) {
             root.pruneViewHistoryStacks()
         }
@@ -5016,15 +5054,17 @@ ApplicationWindow {
 
     function navigateForwardInHistory() {
         if (!root.canNavigateForwardInHistory()) return
-        const source = root.viewForwardHistory || []
+        const history = root.activeEditorTabHistory()
+        const source = history.forward
         const targetId = source[source.length - 1] || ""
         if (!targetId || targetId === "") return
         const currentId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
-        root.viewForwardHistory = source.slice(0, source.length - 1)
+        let back = history.back
         if (currentId && currentId !== "") {
-            const withoutCurrent = (root.viewBackHistory || []).filter(function(id) { return id !== currentId })
-            root.viewBackHistory = root.trimHistoryStack(withoutCurrent.concat([currentId]))
+            const withoutCurrent = back.filter(function(id) { return id !== currentId })
+            back = root.trimHistoryStack(withoutCurrent.concat([currentId]))
         }
+        root.updateActiveEditorTabHistory(back, source.slice(0, source.length - 1))
         if (!root.navigateToPage(targetId, { recordHistory: false })) {
             root.pruneViewHistoryStacks()
         }
@@ -5043,13 +5083,13 @@ ApplicationWindow {
     function resolveHistoryReplacementAfterRemoval(removedPageId) {
         root.pruneViewHistoryStacks()
         const removedId = removedPageId || ""
-        const back = (root.viewBackHistory || []).filter(function(id) { return id !== removedId })
-        const forward = (root.viewForwardHistory || []).filter(function(id) { return id !== removedId })
-        root.viewBackHistory = back
-        root.viewForwardHistory = forward
+        const history = root.activeEditorTabHistory()
+        const back = history.back.filter(function(id) { return id !== removedId })
+        const forward = history.forward.filter(function(id) { return id !== removedId })
+        root.updateActiveEditorTabHistory(back, forward)
         if (back.length > 0) {
             const targetId = back[back.length - 1] || ""
-            root.viewBackHistory = back.slice(0, back.length - 1)
+            root.updateActiveEditorTabHistory(back.slice(0, back.length - 1), forward)
             if (targetId && targetId !== "") {
                 return root.pageById(targetId)
             }
