@@ -27,7 +27,7 @@ public:
     ~DataStore() override;
     
     static DataStore* create(QQmlEngine* engine, QJSEngine*);
-    static constexpr int kCurrentSchemaVersion = 21;
+    static constexpr int kCurrentSchemaVersion = 22;
     
     // Page operations
     Q_INVOKABLE QVariantList getAllPages();
@@ -170,21 +170,28 @@ public:
     Q_INVOKABLE void saveSharedUser(const QString& displayName,
                                     const QString& deviceName);
     Q_INVOKABLE void saveSharedContact(const QString& contactId,
-                                      const QString& displayName,
-                                      const QString& deviceName,
-                                      const QString& shareChannelId,
-                                      const QString& host,
-                                      int port);
+                                       const QString& displayName,
+                                       const QString& deviceName,
+                                       const QString& shareChannelId,
+                                       const QString& host,
+                                       int port);
+    Q_INVOKABLE void removeSharedContact(const QString& contactId);
     Q_INVOKABLE void setPageShareAccess(const QString& pageId,
                                         const QString& contactId,
                                         const QString& accessMode);
     Q_INVOKABLE void setNotebookShareAccess(const QString& notebookId,
                                             const QString& contactId,
                                             const QString& accessMode);
+    Q_INVOKABLE QVariantList getPageShareGrants(const QString& pageId);
+    Q_INVOKABLE QVariantList getNotebookShareGrants(const QString& notebookId);
     Q_INVOKABLE void revokePageShareAccess(const QString& pageId,
                                            const QString& contactId);
+    Q_INVOKABLE void revokeNotebookShareAccess(const QString& notebookId,
+                                               const QString& contactId);
     Q_INVOKABLE QVariantList getPendingShareRevocations(const QString& contactId);
     Q_INVOKABLE void freezeIncomingSharedPages(const QString& contactId,
+                                               const QVariantList& sourcePageIds);
+    Q_INVOKABLE void revokeIncomingSharedPages(const QString& contactId,
                                                const QVariantList& sourcePageIds);
     Q_INVOKABLE QVariantList getSharePagesForContact(const QString& contactId);
     Q_INVOKABLE void applyIncomingSharedPages(const QString& contactId,
@@ -294,7 +301,9 @@ signals:
     void attachmentsChanged();
     void pairedDevicesChanged();
     void sharedUsersChanged();
+    void sharedContactRevocationReady(const QString& contactId);
     void pageShareStateChanged(const QString& pageId);
+    void incomingSharedPageRevoked(const QString& pageId);
     void unpairedDevicesChanged();
     void pageConflictsChanged();
     void pageConflictDetected(const QVariantMap& conflict);

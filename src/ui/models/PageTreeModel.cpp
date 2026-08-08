@@ -1,10 +1,10 @@
 #include "ui/models/PageTreeModel.hpp"
 
 #include <QHash>
+#include <QSet>
 #include <QStringList>
 #include <algorithm>
 #include <functional>
-#include <optional>
 
 namespace zinc::ui {
 
@@ -40,6 +40,8 @@ QString property_name_for_role(int role) {
             return QStringLiteral("rowVisible");
         case PageTreeModel::IsSharedRole:
             return QStringLiteral("isShared");
+        case PageTreeModel::IsIncomingSharedRole:
+            return QStringLiteral("isIncomingSharedPage");
         default:
             return {};
     }
@@ -93,6 +95,8 @@ QVariant PageTreeModel::data(const QModelIndex& index, int role) const {
             return row.row_visible;
         case IsSharedRole:
             return row.is_shared;
+        case IsIncomingSharedRole:
+            return row.is_incoming_shared;
         default:
             return {};
     }
@@ -147,6 +151,9 @@ bool PageTreeModel::setData(const QModelIndex& index, const QVariant& value, int
         case IsSharedRole:
             row.is_shared = value.toBool();
             break;
+        case IsIncomingSharedRole:
+            row.is_incoming_shared = value.toBool();
+            break;
         default:
             return false;
     }
@@ -172,6 +179,7 @@ QHash<int, QByteArray> PageTreeModel::roleNames() const {
         {HasChildrenRole, "hasChildren"},
         {RowVisibleRole, "rowVisible"},
         {IsSharedRole, "isShared"},
+        {IsIncomingSharedRole, "isIncomingSharedPage"},
     };
 }
 
@@ -231,7 +239,12 @@ void PageTreeModel::rebuild(const QVariantList& pages,
     std::vector<TreeRow> page_rows;
     page_rows.reserve(static_cast<size_t>(pages.size()));
     for (const auto& value : pages) {
-        auto row = fromVariantMap(value.toMap());
+        const auto map = value.toMap();
+        if (map.value(QStringLiteral("isIncomingSharedPage")).toBool()
+            && map.value(QStringLiteral("shareState")).toString() == QStringLiteral("revoked")) {
+            continue;
+        }
+        auto row = fromVariantMap(map);
         row.kind = QStringLiteral("page");
         page_rows.push_back(normalize(std::move(row)));
     }
@@ -247,20 +260,21 @@ void PageTreeModel::rebuild(const QVariantList& pages,
         notebook_rows.push_back(normalize(std::move(row)));
     }
 
-    QHash<QString, std::vector<TreeRow>> pages_by_notebook;
+    std::vector<TreeRow> local_page_rows;
+    std::vector<TreeRow> shared_page_rows;
+    local_page_rows.reserve(page_rows.size());
+    shared_page_rows.reserve(page_rows.size());
     for (const auto& row : page_rows) {
-        pages_by_notebook[row.notebook_id].push_back(row);
+        if (row.is_incoming_shared) {
+            shared_page_rows.push_back(row);
+        } else {
+            local_page_rows.push_back(row);
+        }
     }
 
-    for (auto& notebook : notebook_rows) {
-        const auto notebook_pages = pages_by_notebook.value(notebook.notebook_id);
-        if (notebook_pages.empty()) continue;
-        const auto has_local_page = std::any_of(notebook_pages.begin(),
-                                                notebook_pages.end(),
-                                                [](const TreeRow& row) {
-                                                    return !row.is_shared;
-                                                });
-        notebook.is_shared = !has_local_page;
+    QHash<QString, std::vector<TreeRow>> pages_by_notebook;
+    for (const auto& row : local_page_rows) {
+        pages_by_notebook[row.notebook_id].push_back(row);
     }
 
     auto expanded_for_node = [&](const QString& kind, const QString& pageId, const QString& notebookId) {
@@ -269,24 +283,22 @@ void PageTreeModel::rebuild(const QVariantList& pages,
         return it == expandedStateByNodeKey.cend() ? true : it->toBool();
     };
 
+    const auto compare_rows_for_sort = [&](const TreeRow& a, const TreeRow& b) {
+        const auto mode = normalizedSortMode(sortMode);
+        if (mode == QStringLiteral("updatedAt")) {
+            return compareTimestampDesc(QStringLiteral("updatedAt"), a, b) < 0;
+        }
+        if (mode == QStringLiteral("createdAt")) {
+            return compareTimestampDesc(QStringLiteral("createdAt"), a, b) < 0;
+        }
+        return compareAlpha(a, b) < 0;
+    };
+
     auto children_map_for = [&](const std::vector<TreeRow>& source) {
         QHash<QString, std::vector<TreeRow>> children;
         for (const auto& row : source) {
             children[row.parent_id].push_back(row);
         }
-        const auto compare_rows_for_sort = [&](const TreeRow& a, const TreeRow& b) {
-            if (a.is_shared != b.is_shared) {
-                return !a.is_shared;
-            }
-            const auto mode = normalizedSortMode(sortMode);
-            if (mode == QStringLiteral("updatedAt")) {
-                return compareTimestampDesc(QStringLiteral("updatedAt"), a, b) < 0;
-            }
-            if (mode == QStringLiteral("createdAt")) {
-                return compareTimestampDesc(QStringLiteral("createdAt"), a, b) < 0;
-            }
-            return compareAlpha(a, b) < 0;
-        };
         for (auto it = children.begin(); it != children.end(); ++it) {
             auto& siblings = it.value();
             std::sort(siblings.begin(), siblings.end(), compare_rows_for_sort);
@@ -299,62 +311,150 @@ void PageTreeModel::rebuild(const QVariantList& pages,
     std::function<void(const QHash<QString, std::vector<TreeRow>>&,
                        const QString&,
                        int,
-                       const QString&,
-                       std::optional<bool>)> append_tree;
+                       const QString&)> append_tree;
     append_tree = [&](const QHash<QString, std::vector<TreeRow>>& children,
                       const QString& parentId,
                       int depthBase,
-                      const QString& notebookId,
-                      std::optional<bool> rootSharedFilter) {
+                      const QString& notebookId) {
         const auto kids = children.value(parentId);
         for (const auto& child : kids) {
-            if (rootSharedFilter.has_value() && child.is_shared != *rootSharedFilter) {
-                continue;
-            }
             auto row = child;
             row.depth = depthBase;
             row.notebook_id = notebookId;
             row.expanded = expanded_for_node(QStringLiteral("page"), row.page_id, notebookId);
             next_rows.push_back(std::move(row));
-            append_tree(children, child.page_id, depthBase + 1, notebookId, std::nullopt);
+            append_tree(children, child.page_id, depthBase + 1, notebookId);
         }
     };
 
     const auto loose_pages_children = children_map_for(pages_by_notebook.value(QString()));
-    append_tree(loose_pages_children, QString(), 0, QString(), false);
+    append_tree(loose_pages_children, QString(), 0, QString());
 
-    std::sort(notebook_rows.begin(), notebook_rows.end(), [&](const TreeRow& a, const TreeRow& b) {
-        if (a.is_shared != b.is_shared) {
-            return !a.is_shared;
-        }
-        const auto mode = normalizedSortMode(sortMode);
-        if (mode == QStringLiteral("updatedAt")) {
-            return compareTimestampDesc(QStringLiteral("updatedAt"), a, b) < 0;
-        }
-        if (mode == QStringLiteral("createdAt")) {
-            return compareTimestampDesc(QStringLiteral("createdAt"), a, b) < 0;
-        }
-        return compareAlpha(a, b) < 0;
-    });
+    std::sort(notebook_rows.begin(), notebook_rows.end(), compare_rows_for_sort);
 
-    auto append_notebooks = [&](bool shared) {
-        for (const auto& notebook : notebook_rows) {
-            if (notebook.notebook_id.isEmpty()) continue;
-            if (notebook.is_shared != shared) continue;
-            auto row = notebook;
-            row.expanded = expanded_for_node(QStringLiteral("notebook"), QString(), row.notebook_id);
-            next_rows.push_back(std::move(row));
-            append_tree(children_map_for(pages_by_notebook.value(notebook.notebook_id)),
-                        QString(),
-                        1,
-                        notebook.notebook_id,
-                        std::nullopt);
-        }
-    };
+    for (const auto& notebook : notebook_rows) {
+        if (notebook.notebook_id.isEmpty()) continue;
+        auto row = notebook;
+        row.expanded = expanded_for_node(QStringLiteral("notebook"), QString(), row.notebook_id);
+        next_rows.push_back(std::move(row));
+        append_tree(children_map_for(pages_by_notebook.value(notebook.notebook_id)),
+                    QString(),
+                    1,
+                    notebook.notebook_id);
+    }
 
-    append_notebooks(false);
-    append_tree(loose_pages_children, QString(), 0, QString(), true);
-    append_notebooks(true);
+    if (!shared_page_rows.empty()) {
+        TreeRow shared_root;
+        shared_root.kind = QStringLiteral("shared-root");
+        shared_root.notebook_id = QStringLiteral("shared-root");
+        shared_root.title = QStringLiteral("Shared Pages");
+        shared_root.icon = QStringLiteral("⇄");
+        shared_root.is_shared = true;
+        shared_root.depth = 0;
+        shared_root.expanded = expanded_for_node(shared_root.kind, QString(), shared_root.notebook_id);
+        next_rows.push_back(std::move(shared_root));
+
+        QHash<QString, std::vector<TreeRow>> pages_by_owner;
+        QHash<QString, QString> owner_names;
+        for (const auto& row : shared_page_rows) {
+            const auto owner_key = !row.share_owner_contact_id.trimmed().isEmpty()
+                ? row.share_owner_contact_id.trimmed()
+                : (!row.share_owner_name.trimmed().isEmpty()
+                    ? row.share_owner_name.trimmed().toCaseFolded()
+                    : QStringLiteral("unknown"));
+            pages_by_owner[owner_key].push_back(row);
+            if (!row.share_owner_name.trimmed().isEmpty()) {
+                owner_names[owner_key] = row.share_owner_name.trimmed();
+            }
+        }
+
+        auto owner_keys = pages_by_owner.keys();
+        std::sort(owner_keys.begin(), owner_keys.end(), [&](const QString& a, const QString& b) {
+            const auto a_name = owner_names.value(a, a);
+            const auto b_name = owner_names.value(b, b);
+            return QString::localeAwareCompare(a_name.toCaseFolded(), b_name.toCaseFolded()) < 0;
+        });
+
+        for (const auto& owner_key : owner_keys) {
+            const auto owner_row_id = QStringLiteral("shared-user:") + owner_key;
+            TreeRow owner_row;
+            owner_row.kind = QStringLiteral("shared-user");
+            owner_row.notebook_id = owner_row_id;
+            owner_row.title = owner_names.value(owner_key, QStringLiteral("Unknown User"));
+            owner_row.icon = QStringLiteral("●");
+            owner_row.is_shared = true;
+            owner_row.depth = 1;
+            owner_row.expanded = expanded_for_node(owner_row.kind, QString(), owner_row.notebook_id);
+            next_rows.push_back(std::move(owner_row));
+
+            QHash<QString, std::vector<TreeRow>> owner_pages_by_notebook;
+            QHash<QString, QString> notebook_names;
+            for (const auto& row : pages_by_owner.value(owner_key)) {
+                const auto notebook_id = row.share_source_notebook_name.trimmed().isEmpty()
+                    ? QString{}
+                    : row.share_source_notebook_id;
+                owner_pages_by_notebook[notebook_id].push_back(row);
+                if (!notebook_id.isEmpty()) {
+                    notebook_names[notebook_id] = row.share_source_notebook_name.trimmed();
+                }
+            }
+
+            const auto append_shared_pages = [&](const std::vector<TreeRow>& source, int depth_base) {
+                QSet<QString> available_source_ids;
+                QHash<QString, QString> local_id_by_source;
+                for (const auto& row : source) {
+                    available_source_ids.insert(row.source_page_id);
+                    local_id_by_source[row.source_page_id] = row.page_id;
+                }
+
+                QHash<QString, std::vector<TreeRow>> children;
+                for (const auto& row : source) {
+                    const auto source_parent = available_source_ids.contains(row.share_source_parent_page_id)
+                        ? row.share_source_parent_page_id
+                        : QString{};
+                    children[source_parent].push_back(row);
+                }
+                for (auto it = children.begin(); it != children.end(); ++it) {
+                    std::sort(it.value().begin(), it.value().end(), compare_rows_for_sort);
+                }
+
+                std::function<void(const QString&, int)> append_children;
+                append_children = [&](const QString& source_parent_id, int depth) {
+                    for (const auto& child : children.value(source_parent_id)) {
+                        auto row = child;
+                        row.depth = depth;
+                        row.parent_id = local_id_by_source.value(source_parent_id);
+                        row.expanded = expanded_for_node(QStringLiteral("page"), row.page_id, row.notebook_id);
+                        next_rows.push_back(std::move(row));
+                        append_children(child.source_page_id, depth + 1);
+                    }
+                };
+                append_children(QString{}, depth_base);
+            };
+
+            append_shared_pages(owner_pages_by_notebook.value(QString{}), 2);
+
+            auto notebook_ids = owner_pages_by_notebook.keys();
+            notebook_ids.removeAll(QString{});
+            std::sort(notebook_ids.begin(), notebook_ids.end(), [&](const QString& a, const QString& b) {
+                const auto a_name = notebook_names.value(a, QStringLiteral("Shared Notebook"));
+                const auto b_name = notebook_names.value(b, QStringLiteral("Shared Notebook"));
+                return QString::localeAwareCompare(a_name.toCaseFolded(), b_name.toCaseFolded()) < 0;
+            });
+            for (const auto& notebook_id : notebook_ids) {
+                TreeRow notebook_row;
+                notebook_row.kind = QStringLiteral("shared-notebook");
+                notebook_row.notebook_id = QStringLiteral("shared-notebook:") + owner_key + QStringLiteral(":") + notebook_id;
+                notebook_row.title = notebook_names.value(notebook_id, QStringLiteral("Shared Notebook"));
+                notebook_row.icon = QStringLiteral("📁");
+                notebook_row.is_shared = true;
+                notebook_row.depth = 2;
+                notebook_row.expanded = expanded_for_node(notebook_row.kind, QString(), notebook_row.notebook_id);
+                next_rows.push_back(std::move(notebook_row));
+                append_shared_pages(owner_pages_by_notebook.value(notebook_id), 3);
+            }
+        }
+    }
 
     beginResetModel();
     rows_ = std::move(next_rows);
@@ -409,7 +509,14 @@ void PageTreeModel::refreshDerivedState() {
 }
 
 PageTreeModel::TreeRow PageTreeModel::normalize(TreeRow row) {
-    row.kind = row.kind == QStringLiteral("notebook") ? QStringLiteral("notebook") : QStringLiteral("page");
+    static const QStringList valid_kinds{
+        QStringLiteral("page"),
+        QStringLiteral("notebook"),
+        QStringLiteral("shared-root"),
+        QStringLiteral("shared-user"),
+        QStringLiteral("shared-notebook"),
+    };
+    if (!valid_kinds.contains(row.kind)) row.kind = QStringLiteral("page");
     if (row.kind == QStringLiteral("page") && row.icon.trimmed().isEmpty()) {
         row.icon = QStringLiteral("📄");
     }
@@ -435,6 +542,16 @@ PageTreeModel::TreeRow PageTreeModel::fromVariantMap(const QVariantMap& map) {
         ? map.value(QStringLiteral("rowVisible")).toBool()
         : true;
     row.is_shared = map.value(QStringLiteral("isShared")).toBool();
+    row.is_incoming_shared = map.value(QStringLiteral("isIncomingSharedPage")).toBool();
+    row.share_owner_contact_id = map.value(QStringLiteral("shareOwnerContactId")).toString();
+    row.share_owner_name = map.value(QStringLiteral("shareOwnerName")).toString();
+    row.source_page_id = map.value(QStringLiteral("sourcePageId")).toString();
+    row.share_source_notebook_id = map.value(QStringLiteral("shareSourceNotebookId")).toString();
+    row.share_source_notebook_name = map.value(QStringLiteral("shareSourceNotebookName")).toString();
+    row.share_source_parent_page_id = map.value(QStringLiteral("shareSourceParentPageId")).toString();
+    row.storage_notebook_id = row.notebook_id;
+    row.storage_parent_id = row.parent_id;
+    row.storage_depth = row.depth;
     return normalize(std::move(row));
 }
 
@@ -454,6 +571,16 @@ QVariantMap PageTreeModel::toVariantMap(const TreeRow& row) {
     map.insert(QStringLiteral("hasChildren"), row.has_children);
     map.insert(QStringLiteral("rowVisible"), row.row_visible);
     map.insert(QStringLiteral("isShared"), row.is_shared);
+    map.insert(QStringLiteral("isIncomingSharedPage"), row.is_incoming_shared);
+    map.insert(QStringLiteral("shareOwnerContactId"), row.share_owner_contact_id);
+    map.insert(QStringLiteral("shareOwnerName"), row.share_owner_name);
+    map.insert(QStringLiteral("sourcePageId"), row.source_page_id);
+    map.insert(QStringLiteral("shareSourceNotebookId"), row.share_source_notebook_id);
+    map.insert(QStringLiteral("shareSourceNotebookName"), row.share_source_notebook_name);
+    map.insert(QStringLiteral("shareSourceParentPageId"), row.share_source_parent_page_id);
+    map.insert(QStringLiteral("storageNotebookId"), row.storage_notebook_id);
+    map.insert(QStringLiteral("storageParentId"), row.storage_parent_id);
+    map.insert(QStringLiteral("storageDepth"), row.storage_depth);
     return map;
 }
 
@@ -472,13 +599,13 @@ int PageTreeModel::roleForPropertyName(const QString& property) {
     if (property == QStringLiteral("hasChildren")) return HasChildrenRole;
     if (property == QStringLiteral("rowVisible")) return RowVisibleRole;
     if (property == QStringLiteral("isShared")) return IsSharedRole;
+    if (property == QStringLiteral("isIncomingSharedPage")) return IsIncomingSharedRole;
     return -1;
 }
 
 QString PageTreeModel::nodeKeyForParts(const QString& kind, const QString& pageId, const QString& notebookId) {
-    return (kind == QStringLiteral("notebook"))
-        ? QStringLiteral("notebook:") + notebookId
-        : QStringLiteral("page:") + pageId;
+    if (kind == QStringLiteral("page")) return QStringLiteral("page:") + pageId;
+    return kind + QStringLiteral(":") + notebookId;
 }
 
 int PageTreeModel::compareAlpha(const TreeRow& a, const TreeRow& b) {

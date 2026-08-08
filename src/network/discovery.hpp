@@ -16,6 +16,7 @@ namespace zinc::network {
 struct PeerInfo {
     Uuid device_id;
     QString device_name;
+    QString user_name;
     QHostAddress host;
     uint16_t port;
     std::vector<uint8_t> public_key_fingerprint;
@@ -34,6 +35,7 @@ struct PeerInfo {
 struct ServiceInfo {
     Uuid device_id;
     QString device_name;
+    QString user_name;
     uint16_t port;
     std::vector<uint8_t> public_key_fingerprint;
     QString workspace_name;

@@ -6,6 +6,8 @@ import zinc
 SettingsPage {
     id: page
 
+    signal pairUser()
+
     property string statusMessage: ""
 
     function refreshUserName() {
@@ -86,6 +88,21 @@ SettingsPage {
                 color: page.statusMessage === "Username saved" ? ThemeManager.success : ThemeManager.danger
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
+            }
+        }
+    }
+
+    SettingsSection {
+        title: "Shared Users"
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: ThemeManager.spacingSmall
+
+            SettingsButton {
+                text: "Pair"
+                width: Math.min(180, Math.max(140, page.width - ThemeManager.spacingLarge * 2))
+                onClicked: page.pairUser()
             }
         }
     }

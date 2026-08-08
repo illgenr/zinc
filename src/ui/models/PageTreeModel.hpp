@@ -30,6 +30,7 @@ public:
         HasChildrenRole,
         RowVisibleRole,
         IsSharedRole,
+        IsIncomingSharedRole,
     };
 
     explicit PageTreeModel(QObject* parent = nullptr);
@@ -74,6 +75,16 @@ private:
         bool has_children = false;
         bool row_visible = true;
         bool is_shared = false;
+        bool is_incoming_shared = false;
+        QString share_owner_contact_id;
+        QString share_owner_name;
+        QString source_page_id;
+        QString share_source_notebook_id;
+        QString share_source_notebook_name;
+        QString share_source_parent_page_id;
+        QString storage_notebook_id;
+        QString storage_parent_id;
+        int storage_depth = 0;
     };
 
     std::vector<TreeRow> rows_;

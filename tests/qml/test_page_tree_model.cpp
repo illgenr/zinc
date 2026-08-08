@@ -41,6 +41,25 @@ QVariantMap notebook(const QString& notebookId,
     return row;
 }
 
+QVariantMap incomingSharedPage(const QString& pageId,
+                               const QString& title,
+                               const QString& ownerContactId,
+                               const QString& ownerName,
+                               const QString& sourcePageId,
+                               const QString& sourceNotebookId = {},
+                               const QString& sourceNotebookName = {},
+                               const QString& sourceParentPageId = {}) {
+    auto row = page(pageId, title, {}, {}, 0, {}, {}, true);
+    row.insert(QStringLiteral("isIncomingSharedPage"), true);
+    row.insert(QStringLiteral("shareOwnerContactId"), ownerContactId);
+    row.insert(QStringLiteral("shareOwnerName"), ownerName);
+    row.insert(QStringLiteral("sourcePageId"), sourcePageId);
+    row.insert(QStringLiteral("shareSourceNotebookId"), sourceNotebookId);
+    row.insert(QStringLiteral("shareSourceNotebookName"), sourceNotebookName);
+    row.insert(QStringLiteral("shareSourceParentPageId"), sourceParentPageId);
+    return row;
+}
+
 } // namespace
 
 TEST_CASE("PageTreeModel: rebuild sorts and flattens tree rows", "[qml][model][pagetree]") {
@@ -94,7 +113,7 @@ TEST_CASE("PageTreeModel: collapsed ancestors hide descendants", "[qml][model][p
     REQUIRE(model.get(1).value(QStringLiteral("rowVisible")).toBool() == true);
 }
 
-TEST_CASE("PageTreeModel: shared root pages are grouped at the bottom", "[qml][model][pagetree]") {
+TEST_CASE("PageTreeModel: remote-authored workspace pages remain in the local tree", "[qml][model][pagetree]") {
     zinc::ui::PageTreeModel model;
 
     QVariantList pages;
@@ -107,34 +126,92 @@ TEST_CASE("PageTreeModel: shared root pages are grouped at the bottom", "[qml][m
     model.rebuild(pages, notebooks, QVariantMap{}, QStringLiteral("alphabetical"));
 
     REQUIRE(model.count() == 3);
-    REQUIRE(model.get(0).value(QStringLiteral("pageId")).toString() == QStringLiteral("local-z"));
-    REQUIRE(model.get(1).value(QStringLiteral("notebookId")).toString() == QStringLiteral("local-book"));
-    REQUIRE(model.get(2).value(QStringLiteral("pageId")).toString() == QStringLiteral("shared-a"));
-    REQUIRE(model.get(2).value(QStringLiteral("isShared")).toBool());
+    REQUIRE(model.get(0).value(QStringLiteral("pageId")).toString() == QStringLiteral("shared-a"));
+    REQUIRE(model.get(1).value(QStringLiteral("pageId")).toString() == QStringLiteral("local-z"));
+    REQUIRE(model.get(2).value(QStringLiteral("notebookId")).toString() == QStringLiteral("local-book"));
 }
 
-TEST_CASE("PageTreeModel: fully shared notebooks are grouped below local notebooks", "[qml][model][pagetree]") {
+TEST_CASE("PageTreeModel: incoming shares are grouped by owner and source hierarchy", "[qml][model][pagetree][share]") {
     zinc::ui::PageTreeModel model;
 
     QVariantList pages;
-    pages.append(page(QStringLiteral("shared-child"),
-                      QStringLiteral("Shared Child"),
-                      QStringLiteral("shared-book"),
-                      {},
-                      0,
-                      {},
-                      {},
-                      true));
-    pages.append(page(QStringLiteral("local-child"), QStringLiteral("Local Child"), QStringLiteral("local-book")));
+    pages.append(page(QStringLiteral("local-page"), QStringLiteral("Local Page")));
+    pages.append(incomingSharedPage(QStringLiteral("alice-loose"), QStringLiteral("Loose Page"),
+                                    QStringLiteral("alice-id"), QStringLiteral("Alice"),
+                                    QStringLiteral("alice-source-loose")));
+    pages.append(incomingSharedPage(QStringLiteral("alice-root"), QStringLiteral("Project Root"),
+                                    QStringLiteral("alice-id"), QStringLiteral("Alice"),
+                                    QStringLiteral("alice-source-root"), QStringLiteral("alice-notebook"),
+                                    QStringLiteral("Project Notes")));
+    pages.append(incomingSharedPage(QStringLiteral("alice-child"), QStringLiteral("Project Child"),
+                                    QStringLiteral("alice-id"), QStringLiteral("Alice"),
+                                    QStringLiteral("alice-source-child"), QStringLiteral("alice-notebook"),
+                                    QStringLiteral("Project Notes"), QStringLiteral("alice-source-root")));
+    pages.append(incomingSharedPage(QStringLiteral("bob-page"), QStringLiteral("Bob Page"),
+                                    QStringLiteral("bob-id"), QStringLiteral("Bob"),
+                                    QStringLiteral("bob-source")));
 
     QVariantList notebooks;
-    notebooks.append(notebook(QStringLiteral("shared-book"), QStringLiteral("A Shared Book")));
-    notebooks.append(notebook(QStringLiteral("local-book"), QStringLiteral("Zulu Local Book")));
 
     model.rebuild(pages, notebooks, QVariantMap{}, QStringLiteral("alphabetical"));
 
-    REQUIRE(model.count() == 4);
-    REQUIRE(model.get(0).value(QStringLiteral("notebookId")).toString() == QStringLiteral("local-book"));
-    REQUIRE(model.get(2).value(QStringLiteral("notebookId")).toString() == QStringLiteral("shared-book"));
-    REQUIRE(model.get(2).value(QStringLiteral("isShared")).toBool());
+    REQUIRE(model.count() == 9);
+    REQUIRE(model.get(0).value(QStringLiteral("pageId")).toString() == QStringLiteral("local-page"));
+    REQUIRE(model.get(1).value(QStringLiteral("kind")).toString() == QStringLiteral("shared-root"));
+    REQUIRE(model.get(1).value(QStringLiteral("title")).toString() == QStringLiteral("Shared Pages"));
+    REQUIRE(model.get(1).value(QStringLiteral("depth")).toInt() == 0);
+    REQUIRE(model.get(2).value(QStringLiteral("kind")).toString() == QStringLiteral("shared-user"));
+    REQUIRE(model.get(2).value(QStringLiteral("title")).toString() == QStringLiteral("Alice"));
+    REQUIRE(model.get(2).value(QStringLiteral("depth")).toInt() == 1);
+    REQUIRE(model.get(3).value(QStringLiteral("pageId")).toString() == QStringLiteral("alice-loose"));
+    REQUIRE(model.get(3).value(QStringLiteral("depth")).toInt() == 2);
+    REQUIRE(model.get(4).value(QStringLiteral("kind")).toString() == QStringLiteral("shared-notebook"));
+    REQUIRE(model.get(4).value(QStringLiteral("title")).toString() == QStringLiteral("Project Notes"));
+    REQUIRE(model.get(5).value(QStringLiteral("pageId")).toString() == QStringLiteral("alice-root"));
+    REQUIRE(model.get(5).value(QStringLiteral("depth")).toInt() == 3);
+    REQUIRE(model.get(6).value(QStringLiteral("pageId")).toString() == QStringLiteral("alice-child"));
+    REQUIRE(model.get(6).value(QStringLiteral("depth")).toInt() == 4);
+    REQUIRE(model.get(7).value(QStringLiteral("kind")).toString() == QStringLiteral("shared-user"));
+    REQUIRE(model.get(7).value(QStringLiteral("title")).toString() == QStringLiteral("Bob"));
+    REQUIRE(model.get(8).value(QStringLiteral("pageId")).toString() == QStringLiteral("bob-page"));
+}
+
+TEST_CASE("PageTreeModel: revoked incoming shares are hidden", "[qml][model][pagetree][share]") {
+    zinc::ui::PageTreeModel model;
+
+    auto revoked = incomingSharedPage(
+        QStringLiteral("revoked-page"), QStringLiteral("Revoked Page"),
+        QStringLiteral("alice-id"), QStringLiteral("Alice"),
+        QStringLiteral("alice-source-revoked"));
+    revoked.insert(QStringLiteral("shareState"), QStringLiteral("revoked"));
+
+    QVariantList pages;
+    pages.append(page(QStringLiteral("local-page"), QStringLiteral("Local Page")));
+    pages.append(revoked);
+
+    model.rebuild(pages, QVariantList{}, QVariantMap{}, QStringLiteral("alphabetical"));
+
+    REQUIRE(model.count() == 1);
+    REQUIRE(model.get(0).value(QStringLiteral("pageId")).toString()
+            == QStringLiteral("local-page"));
+}
+
+TEST_CASE("PageTreeModel: nameless source notebooks do not create shared notebook rows",
+          "[qml][model][pagetree][share][privacy]") {
+    zinc::ui::PageTreeModel model;
+
+    QVariantList pages;
+    pages.append(incomingSharedPage(
+        QStringLiteral("shared-page"), QStringLiteral("Shared Page"),
+        QStringLiteral("alice-id"), QStringLiteral("Alice"),
+        QStringLiteral("source-page"), QStringLiteral("private-notebook"), QString()));
+
+    model.rebuild(pages, QVariantList{}, QVariantMap{}, QStringLiteral("alphabetical"));
+
+    REQUIRE(model.count() == 3);
+    REQUIRE(model.get(0).value(QStringLiteral("kind")).toString() == QStringLiteral("shared-root"));
+    REQUIRE(model.get(1).value(QStringLiteral("kind")).toString() == QStringLiteral("shared-user"));
+    REQUIRE(model.get(2).value(QStringLiteral("pageId")).toString()
+            == QStringLiteral("shared-page"));
+    REQUIRE(model.get(2).value(QStringLiteral("depth")).toInt() == 2);
 }

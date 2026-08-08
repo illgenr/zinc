@@ -76,10 +76,6 @@ public:
     
     Q_INVOKABLE bool configure(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE bool configureTransient(const QString& workspaceId, const QString& deviceName);
-    // Uses the same encrypted transport with a contact-specific share channel.
-    // The channel is not persisted as, or connected to, a workspace identity.
-    Q_INVOKABLE bool configureDirectShare(const QString& shareChannelId,
-                                          const QString& deviceName);
     Q_INVOKABLE bool configureTransientEphemeral(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE bool saveIdentity(const QString& workspaceId, const QString& deviceName);
     Q_INVOKABLE void setWorkspaceName(const QString& workspaceName);
@@ -93,11 +89,29 @@ public:
                                    int port);
     Q_INVOKABLE void connectToHost(const QString& host);
     Q_INVOKABLE void connectToHostWithPort(const QString& host, int port);
-    Q_INVOKABLE void pairToHostWithPort(const QString& host, int port);
+    Q_INVOKABLE bool requestDevicePairing(const QString& deviceId,
+                                          const QString& host,
+                                          int port);
     Q_INVOKABLE void sendPairingResponse(const QString& deviceId,
                                          bool accepted,
                                          const QString& reason,
                                          const QString& workspaceId);
+    Q_INVOKABLE QString requestDirectShare(const QString& deviceId,
+                                           const QString& host,
+                                           int port,
+                                           const QString& userName);
+    Q_INVOKABLE bool respondToDirectShare(const QString& deviceId,
+                                          const QString& shareChannelId,
+                                          const QString& userName,
+                                          bool accepted,
+                                          bool blocked,
+                                          const QString& reason);
+    Q_INVOKABLE void connectDirectSharePeer(const QString& deviceId,
+                                            const QString& host,
+                                            int port);
+    Q_INVOKABLE bool sendDirectSharePayload(const QString& deviceId,
+                                            const QString& shareChannelId,
+                                            const QString& jsonPayload);
     Q_INVOKABLE void approvePeer(const QString& deviceId, bool approved);
     // Unpair a device: notify it if connected, remove the local pairing, and
     // add it to the persisted blocklist so it cannot reconnect until re-paired.
@@ -175,6 +189,24 @@ signals:
                                  bool accepted,
                                  const QString& reason,
                                  const QString& workspaceId);
+    void directShareRequestReceived(const QString& deviceId,
+                                    const QString& deviceName,
+                                    const QString& userName,
+                                    const QString& host,
+                                    int port,
+                                    const QString& shareChannelId);
+    void directShareResponseReceived(const QString& deviceId,
+                                     const QString& deviceName,
+                                     const QString& userName,
+                                     bool accepted,
+                                     bool blocked,
+                                     const QString& reason,
+                                     const QString& shareChannelId,
+                                     const QString& host,
+                                     int port);
+    void directSharePayloadReceived(const QString& deviceId,
+                                    const QString& shareChannelId,
+                                    const QString& jsonPayload);
     void peerApprovalRequired(const QString& deviceId,
                               const QString& deviceName,
                               const QString& host,
@@ -212,6 +244,9 @@ private:
                            const QString& deviceName,
                            bool persist_settings,
                            bool use_persisted_device_id);
+    void sendPendingDirectShareRequest(const Uuid& deviceId);
+    bool sendPendingDirectShareResponse(const Uuid& deviceId);
+    void sendPendingDevicePairingRequest(const Uuid& deviceId);
     void clearDiscoveredPeerFailures(const QString& deviceId);
     void recordDiscoveredPeerFailure(const QString& deviceId);
     bool removeDiscoveredPeer(const QString& deviceId);
@@ -234,12 +269,30 @@ private:
     bool sync_activity_hold_ = false;
     bool notified_sync_activity_ = false;
 
-    struct PendingPairToHost {
-        QString host;
-        int port = 0;
-        qint64 started_ms = 0;
+    struct PendingDevicePairingRequest {
+        Uuid device_id;
+        bool sent = false;
     };
-    std::optional<PendingPairToHost> pending_pair_to_host_;
+    std::optional<PendingDevicePairingRequest> pending_device_pairing_request_;
+    struct PendingDirectShareRequest {
+        Uuid device_id;
+        QString channel_id;
+        QString user_name;
+        bool sent = false;
+    };
+    std::optional<PendingDirectShareRequest> pending_direct_share_request_;
+    struct PendingDirectShareResponse {
+        Uuid device_id;
+        QString host;
+        uint16_t port = 0;
+        QString channel_id;
+        QString user_name;
+        QString reason;
+        bool accepted = false;
+        bool blocked = false;
+        bool decision_set = false;
+    };
+    std::optional<PendingDirectShareResponse> pending_direct_share_response_;
 };
 
 } // namespace zinc::ui

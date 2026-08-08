@@ -76,7 +76,8 @@ public:
     void initialize(const crypto::KeyPair& identity,
                    const QString& workspace_name,
                    const QString& device_name,
-                   const Uuid& device_id);
+                   const Uuid& device_id,
+                   const QString& user_name = {});
     
     /**
      * Start discovery and listening for connections.
@@ -126,6 +127,18 @@ public:
                              bool accepted,
                              const QString& reason,
                              const QString& workspace_name);
+    bool sendDirectShareRequest(const Uuid& device_id,
+                                const QString& share_channel_id,
+                                const QString& user_name);
+    bool sendDirectShareResponse(const Uuid& device_id,
+                                 const QString& share_channel_id,
+                                 const QString& user_name,
+                                 bool accepted,
+                                 bool blocked,
+                                 const QString& reason);
+    bool sendDirectSharePayload(const Uuid& device_id,
+                                const QString& share_channel_id,
+                                const std::vector<uint8_t>& payload);
 
     void setTrustedPeerIds(const std::set<Uuid>& device_ids);
 
@@ -211,6 +224,24 @@ signals:
                                  bool accepted,
                                  const QString& reason,
                                  const QString& workspace_name);
+    void directShareRequestReceived(const Uuid& device_id,
+                                    const QString& device_name,
+                                    const QString& user_name,
+                                    const QString& host,
+                                    uint16_t port,
+                                    const QString& share_channel_id);
+    void directShareResponseReceived(const Uuid& device_id,
+                                     const QString& device_name,
+                                     const QString& user_name,
+                                     bool accepted,
+                                     bool blocked,
+                                     const QString& reason,
+                                     const QString& share_channel_id,
+                                     const QString& host,
+                                     uint16_t port);
+    void directSharePayloadReceived(const Uuid& device_id,
+                                    const QString& share_channel_id,
+                                    const QByteArray& payload);
     void pageSnapshotReceived(const QByteArray& payload,
                               const QJsonObject& parsed,
                               const Uuid& peer_id,
@@ -236,6 +267,7 @@ private:
     QString workspace_name_;
     Uuid device_id_;
     QString device_name_;
+    QString user_name_;
     QString client_version_;
     int db_schema_version_ = ZINC_DB_SCHEMA_VERSION;
     

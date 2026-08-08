@@ -11,6 +11,7 @@
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
 #include "network/sync_manager.hpp"
+#include "ui/controllers/SyncController.hpp"
 
 namespace {
 
@@ -410,7 +411,7 @@ TEST_CASE("SyncManager: stop defers live connection teardown during active snaps
     }
 }
 
-TEST_CASE("SyncManager: untrusted same-workspace pairing request requires remote confirmation", "[qml][sync]") {
+TEST_CASE("SyncManager: device pairing across workspaces requires remote confirmation", "[qml][sync]") {
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
@@ -425,7 +426,7 @@ TEST_CASE("SyncManager: untrusted same-workspace pairing request requires remote
     zinc::network::SyncManager b;
 
     a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA);
-    b.initialize(keysB, workspaceName, QStringLiteral("Device B"), deviceB);
+    b.initialize(keysB, QStringLiteral("Other Workspace"), QStringLiteral("Device B"), deviceB);
     a.setTrustedPeerIds({});
     b.setTrustedPeerIds({});
 
@@ -492,4 +493,210 @@ TEST_CASE("SyncManager: untrusted same-workspace pairing request requires remote
         QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
     }
     REQUIRE_FALSE(pairingResponseReceived);
+
+    b.sendPairingResponse(deviceA, true, {}, workspaceName);
+    REQUIRE(spinUntil([&]() { return pairingResponseReceived; }, 5000));
+}
+
+TEST_CASE("SyncManager: direct share request crosses workspaces without workspace pairing", "[qml][sync][share]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+    const auto channelId = QString::fromStdString(zinc::Uuid::generate().to_string());
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+    a.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Alice Workspace"),
+                 QStringLiteral("Alice Laptop"), deviceA);
+    b.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Bob Workspace"),
+                 QStringLiteral("Bob Phone"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool helloSeen = false;
+    bool workspacePairingRequested = false;
+    bool shareRequested = false;
+    bool shareAccepted = false;
+    int workspaceSnapshotsReceived = 0;
+    int directPayloadsReceived = 0;
+    QString requesterUserName;
+    QString responderUserName;
+    QString receivedChannelId;
+    QString receivedPayloadChannelId;
+
+    QObject::connect(&a, &zinc::network::SyncManager::peerHelloReceived,
+                     &a, [&](const zinc::Uuid& peerId,
+                             const QString&,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         if (peerId == deviceB) helloSeen = true;
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::pairingRequestReceived,
+                     &b, [&](const zinc::Uuid&, const QString&, const QString&, uint16_t, const QString&) {
+                         workspacePairingRequested = true;
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::directShareRequestReceived,
+                     &b, [&](const zinc::Uuid& peerId,
+                             const QString&,
+                             const QString& userName,
+                             const QString&,
+                             uint16_t,
+                             const QString& shareChannelId) {
+                         if (peerId != deviceA) return;
+                         shareRequested = true;
+                         requesterUserName = userName;
+                         receivedChannelId = shareChannelId;
+                         b.sendDirectShareResponse(peerId, shareChannelId,
+                                                   QStringLiteral("Bob"), true, false, {});
+                     });
+    QObject::connect(&a, &zinc::network::SyncManager::directShareResponseReceived,
+                     &a, [&](const zinc::Uuid& peerId,
+                             const QString&,
+                             const QString& userName,
+                             bool accepted,
+                             bool blocked,
+                             const QString&,
+                             const QString& shareChannelId,
+                             const QString&,
+                             uint16_t) {
+                         if (peerId != deviceB) return;
+                         shareAccepted = accepted && !blocked && shareChannelId == channelId;
+                         responderUserName = userName;
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::pageSnapshotReceived,
+                     &b, [&](const QByteArray&, const QJsonObject&, const zinc::Uuid&, const QString&) {
+                         ++workspaceSnapshotsReceived;
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::directSharePayloadReceived,
+                     &b, [&](const zinc::Uuid& peerId,
+                             const QString& shareChannelId,
+                             const QByteArray&) {
+                         if (peerId != deviceA) return;
+                         ++directPayloadsReceived;
+                         receivedPayloadChannelId = shareChannelId;
+                     });
+
+    a.connectToEndpoint(zinc::Uuid::generate(),
+                        QStringLiteral("localhost"),
+                        b.listeningPort(),
+                        true,
+                        true);
+    REQUIRE(spinUntil([&]() { return helloSeen; }, 5000));
+    REQUIRE(a.sendDirectShareRequest(deviceB, channelId, QStringLiteral("Alice")));
+    REQUIRE(spinUntil([&]() { return shareRequested && shareAccepted; }, 5000));
+
+    REQUIRE_FALSE(workspacePairingRequested);
+    REQUIRE(requesterUserName == QStringLiteral("Alice"));
+    REQUIRE(responderUserName == QStringLiteral("Bob"));
+    REQUIRE(receivedChannelId == channelId);
+
+    const QByteArray workspacePayload(
+        R"({"kind":"workspaceSnapshot","pages":[{"id":"private"}]})");
+    a.sendPageSnapshot(std::vector<uint8_t>(workspacePayload.begin(), workspacePayload.end()));
+    QElapsedTimer quietPeriod;
+    quietPeriod.start();
+    while (quietPeriod.elapsed() < 100) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    REQUIRE(workspaceSnapshotsReceived == 0);
+
+    const QByteArray sharedPayload(
+        R"({"kind":"directSharePages","sharedPages":[{"id":"shared"}]})");
+    REQUIRE(a.sendDirectSharePayload(
+        deviceB, channelId,
+        std::vector<uint8_t>(sharedPayload.begin(), sharedPayload.end())));
+    REQUIRE(spinUntil([&]() { return directPayloadsReceived == 1; }, 5000));
+    REQUIRE(receivedPayloadChannelId == channelId);
+}
+
+TEST_CASE("SyncController: direct share response reconnects after the request connection closes",
+          "[qml][sync][share]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto requesterId = zinc::Uuid::generate();
+    const auto channelId = QString::fromStdString(zinc::Uuid::generate().to_string());
+
+    zinc::network::SyncManager requester;
+    requester.initialize(
+        zinc::crypto::generate_keypair(),
+        QStringLiteral("Alice Workspace"),
+        QStringLiteral("Alice Laptop"),
+        requesterId,
+        QStringLiteral("Alice"));
+
+    zinc::ui::SyncController responder;
+    REQUIRE(responder.configureTransientEphemeral(
+        QStringLiteral("Bob Workspace"), QStringLiteral("Bob Phone")));
+
+    if (!requester.start(0) || !responder.startSync() ||
+        requester.listeningPort() == 0 || responder.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    zinc::Uuid responderId;
+    QObject::connect(
+        &requester, &zinc::network::SyncManager::peerHelloReceived,
+        &requester,
+        [&](const zinc::Uuid& peerId, const QString&, const QString&,
+            const QString&, uint16_t) {
+            responderId = peerId;
+        });
+
+    QString receivedDeviceId;
+    QString receivedChannelId;
+    QObject::connect(
+        &responder, &zinc::ui::SyncController::directShareRequestReceived,
+        &responder,
+        [&](const QString& deviceId, const QString&, const QString&,
+            const QString&, int, const QString& shareChannelId) {
+            receivedDeviceId = deviceId;
+            receivedChannelId = shareChannelId;
+        });
+
+    requester.connectToEndpoint(
+        zinc::Uuid::generate(),
+        QStringLiteral("localhost"),
+        static_cast<uint16_t>(responder.listeningPort()),
+        true,
+        true);
+
+    REQUIRE(spinUntil([&]() { return !responderId.is_nil(); }, 5000));
+    REQUIRE(requester.sendDirectShareRequest(
+        responderId, channelId, QStringLiteral("Alice")));
+    REQUIRE(spinUntil([&]() { return receivedChannelId == channelId; }, 5000));
+
+    bool responderSawDisconnect = false;
+    QObject::connect(
+        &responder, &zinc::ui::SyncController::peerDisconnected,
+        &responder,
+        [&](const QString& deviceId) {
+            if (deviceId == receivedDeviceId) responderSawDisconnect = true;
+        });
+    requester.disconnectFromPeer(responderId);
+    REQUIRE(spinUntil([&]() { return responderSawDisconnect; }, 5000));
+
+    bool accepted = false;
+    QObject::connect(
+        &requester, &zinc::network::SyncManager::directShareResponseReceived,
+        &requester,
+        [&](const zinc::Uuid& peerId, const QString&, const QString& userName,
+            bool responseAccepted, bool blocked, const QString&,
+            const QString& shareChannelId, const QString&, uint16_t) {
+            accepted = peerId == responderId &&
+                       responseAccepted &&
+                       !blocked &&
+                       userName == QStringLiteral("Bob") &&
+                       shareChannelId == channelId;
+        });
+
+    REQUIRE(responder.respondToDirectShare(
+        receivedDeviceId, receivedChannelId, QStringLiteral("Bob"),
+        true, false, {}));
+    REQUIRE(spinUntil([&]() { return accepted; }, 5000));
 }

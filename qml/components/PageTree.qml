@@ -70,6 +70,8 @@ Item {
     signal openPageInNewTabRequested(string pageId)
     signal sharePageRequested(string pageId, string title)
     signal shareNotebookRequested(string notebookId, string title)
+    signal sharedWithPageRequested(string pageId, string title)
+    signal sharedWithNotebookRequested(string notebookId, string title)
 
     property bool _dragActive: false
     property real _dragY: 0
@@ -1053,8 +1055,8 @@ Item {
 
     function nodeKeyForParts(kind, pageId, notebookId) {
         const rowKind = (kind || "page") + ""
-        if (rowKind === "notebook") return "notebook:" + (notebookId || "")
-        return "page:" + (pageId || "")
+        if (rowKind === "page") return "page:" + (pageId || "")
+        return rowKind + ":" + (notebookId || "")
     }
 
     function nodeKeyForRow(row) {
@@ -1646,7 +1648,7 @@ Item {
         highlightIndex(idx)
         const row = pageModel.get(idx)
         if (!row) return false
-        if (row.kind === "notebook") return true
+        if (row.kind !== "page") return true
         root.handleRowTap(row.kind || "page", row.pageId || "", row.notebookId || "", row.title || "")
         return true
     }
@@ -1680,6 +1682,10 @@ Item {
         if (row.kind === "page") {
             if (row.parentId && row.parentId !== "") return indexOfPageId(row.parentId)
             if (row.depth === 1 && row.notebookId && row.notebookId !== "") return indexOfNotebookId(row.notebookId)
+        }
+        for (let i = childIndex - 1; i >= 0; i--) {
+            const candidate = pageModel.get(i)
+            if (candidate && candidate.depth === row.depth - 1) return i
         }
         return -1
     }
@@ -2008,11 +2014,11 @@ Item {
             if (!p || p.kind !== "page") continue
             pages.push({
                 pageId: p.pageId,
-                notebookId: p.notebookId || "",
+                notebookId: p.isIncomingSharedPage ? (p.storageNotebookId || "") : (p.notebookId || ""),
                 title: p.title,
                 icon: p.icon || "📄",
-                depth: p.depth,
-                parentId: p.parentId,
+                depth: p.isIncomingSharedPage ? (p.storageDepth || 0) : p.depth,
+                parentId: p.isIncomingSharedPage ? (p.storageParentId || "") : p.parentId,
                 sortOrder: p.sortOrder || 0
             })
         }
@@ -2214,7 +2220,15 @@ Item {
                 p.title || "",
                 p.icon || "",
                 String(p.sortOrder || 0),
-                p.isShared ? "shared" : "local"
+                p.isShared ? "shared" : "local",
+                p.isIncomingSharedPage ? "incoming" : "workspace",
+                p.shareState || "",
+                p.shareOwnerContactId || "",
+                p.shareOwnerName || "",
+                p.sourcePageId || "",
+                p.shareSourceNotebookId || "",
+                p.shareSourceNotebookName || "",
+                p.shareSourceParentPageId || ""
             ]
             if (includeSortTimestamps) {
                 parts.push(p.updatedAt || "")
@@ -2930,8 +2944,8 @@ Item {
     }
 
     function handleRowTap(kind, pageId, notebookId, title) {
-        if (kind === "notebook") {
-            handleNotebookTap(notebookId)
+        if (kind !== "page") {
+            handleGroupTap(kind, notebookId)
             return
         }
 
@@ -2949,9 +2963,19 @@ Item {
         toggleExpandedAtIndex(idx)
     }
 
+    function handleGroupTap(kind, nodeId) {
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row && row.kind === kind && row.notebookId === nodeId) {
+                toggleExpandedAtIndex(i)
+                return
+            }
+        }
+    }
+
     function activateRow(kind, pageId, notebookId, title) {
-        if (kind === "notebook") {
-            handleNotebookTap(notebookId)
+        if (kind !== "page") {
+            handleGroupTap(kind, notebookId)
             return
         }
         root.selectedPageId = pageId
@@ -2960,6 +2984,7 @@ Item {
 
     function openContextMenu(kind, pageId, notebookId, title) {
         if (!root.enableContextMenu) return
+        if (kind !== "page" && kind !== "notebook") return
         const menu = pageContextMenuLoader.item
         if (!menu) return
         menu.targetKind = kind
@@ -3597,7 +3622,7 @@ Item {
 
                     DragHandler {
                         id: desktopDragHandler
-                        enabled: !root._isMobile && model.kind === "page"
+                        enabled: !root._isMobile && model.kind === "page" && !model.isIncomingSharedPage
                         target: null
                         grabPermissions: PointerHandler.CanTakeOverFromAnything
 
@@ -3967,7 +3992,7 @@ Item {
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.preferredWidth: 18
 	                    width: 18
-	                    visible: root._isMobile && (model.kind === "page") && !collapsed
+                    visible: root._isMobile && (model.kind === "page") && !model.isIncomingSharedPage && !collapsed
 
                     Text {
                         anchors.centerIn: parent
@@ -3978,7 +4003,7 @@ Item {
 
                     DragHandler {
                         id: mobileDragHandler
-                        enabled: root._isMobile && model.kind === "page"
+                        enabled: root._isMobile && model.kind === "page" && !model.isIncomingSharedPage
                         target: null
                         grabPermissions: PointerHandler.CanTakeOverFromAnything
 
@@ -4029,7 +4054,7 @@ Item {
                 }
                 
 	                // Only reserve width while actions are visible so titles can use full row width otherwise.
-	                RowLayout {
+		                RowLayout {
                         objectName: "pageTreeActionButtons_" + index
 	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed && !rowBackground.rowLifted
 	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder ? 1 : 2
@@ -4041,7 +4066,9 @@ Item {
 	                    Layout.preferredWidth: reserveActionsWidth ? actionsWidth : 0
 	                    Layout.maximumWidth: reserveActionsWidth ? actionsWidth : 0
 	                    spacing: 2
-	                    visible: !collapsed && reserveActionsWidth
+		                    visible: !collapsed && reserveActionsWidth &&
+                                     (model.kind === "page" || model.kind === "notebook") &&
+                                     !model.isIncomingSharedPage
 	                    opacity: actionsShown ? 1 : 0
 	                    
 	                    Rectangle {
@@ -4191,6 +4218,28 @@ Item {
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetNotebookId !== ""
                 onTriggered: root.shareNotebookRequested(pageContextMenu.targetNotebookId, pageContextMenu.targetTitle)
+            }
+
+            MenuItem {
+                objectName: "pageTreeSharedWithPageMenuItem"
+                text: "Shared With…"
+                visible: pageContextMenu.targetKind === "page"
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetPageId !== ""
+                onTriggered: root.sharedWithPageRequested(
+                                 pageContextMenu.targetPageId,
+                                 pageContextMenu.targetTitle)
+            }
+
+            MenuItem {
+                objectName: "pageTreeSharedWithNotebookMenuItem"
+                text: "Shared With…"
+                visible: pageContextMenu.targetKind === "notebook"
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetNotebookId !== ""
+                onTriggered: root.sharedWithNotebookRequested(
+                                 pageContextMenu.targetNotebookId,
+                                 pageContextMenu.targetTitle)
             }
 
             MenuItem {

@@ -231,7 +231,8 @@ Notes:
 
 - A “full sync” is no longer guaranteed to be one wire message. Receivers must tolerate a sequence of `PagesSnapshot` messages that together represent one logical refresh.
 - **Real-time latency**: Incoming snapshots are coalesced via `incomingSnapshotCoalesceTimer` (interval 0) so that multiple snapshots arriving during one QML render cycle are applied in a single `flushPendingIncomingSnapshots()` batch. This prevents the slow device from falling progressively behind the sender: N snapshots produce at most 2 `mergeBlocksFromStorage` calls (one immediate, the rest coalesced by `BlockEditor.remoteMergeCoalesceTimer`) instead of N full render cycles. On the receiver, `pageContentChanged` triggers `BlockEditor.mergeBlocksFromStorage`, which rebuilds the block model. `ImageBlock` components then request `image://attachments/<id>` from `AttachmentAsyncImageProvider`. The async provider decodes in `QThreadPool` so the UI stays responsive.
-- Pairing-time snapshot exchange in `qml/dialogs/PairingDialog.qml` is metadata-only. It reuses the `PagesSnapshot` transport shape, but sends workspace negotiation fields with empty page/notebook/attachment arrays.
+- Device pairing starts from a LAN-discovered device and sends a metadata-only workspace request. The recipient explicitly accepts, declines, or blocks the requesting device. Acceptance adopts the requester's workspace; no code or passphrase bootstrap is involved.
+- Pairing with a different user is separate from device/workspace pairing. User settings lists LAN-discovered usernames and devices and sends a metadata-only direct-share request over the encrypted transport. The recipient explicitly accepts, declines, or blocks the requesting device identity. Acceptance creates a generated direct-share channel and never changes either user's workspace identity. Contact connections are excluded from ordinary workspace snapshots and presence broadcasts; only payloads addressed to the peer device id and matching share-channel id are accepted. Incoming page mirrors retain source owner, notebook, and parent metadata in `incoming_page_shares`; `PageTreeModel` renders them as virtual `Shared Pages -> Username -> notebooks/pages` nodes without persisting those virtual nodes as workspace notebooks.
 - Fresh-database startup depends on the seeded default pages not colliding with incoming remote page ids. If starter pages are changed, preserve the reserved-id scheme and update any tests that assume those ids.
 
 ### 4) Presence / Remote Cursor
@@ -284,34 +285,22 @@ Desktop/mobile guard note:
 
 - `Main.qml` must guard `mobilePageTree` references with `typeof mobilePageTree !== "undefined"` because the mobile component may not be instantiated on desktop.
 
-## Pairing & Workspace Selection
-
-Pairing now has a distinct temporary negotiation phase, a final identity-save phase, and a short post-pair promotion phase that reconnects the real live sync peers.
+## Device Pairing
 
 High-level flow:
 
-1. `qml/dialogs/PairingDialog.qml` creates a temporary pairing workspace via `PairingController`.
-2. `qml/dialogs/PairingDialog.qml` uses its internal `SyncController` with an ephemeral device identity for the temporary pairing workspace, so the app's main sync session stays on the user's current workspace during negotiation.
-3. Both devices exchange metadata-only pairing snapshots that include:
+1. `qml/dialogs/PairingDialog.qml` lists devices discovered by the live `SyncController`, including the advertised username and device name.
+2. Selecting **Pair** opens a pairing-only encrypted connection and sends a metadata-only request containing:
    - `workspaceProposal`
-   - `workspaceDecisionLocked`
    - `deviceName`
    - no note/notebook/attachment payloads
-4. While `PairingDialog` is visible, `Main.qml` suppresses normal live-sync autostart and reconnect timers so the temporary pairing controller is the only active bootstrap path.
-5. If the devices disagree on which existing workspace to keep, the pairing dialog presents an explicit choice on both devices:
-   - `Use This Device's Workspace`
-   - `Use Peer's Workspace`
-6. Once the choice is locked, `finalizeWorkspaceSwitch()` calls `SyncController.saveIdentity(...)` on the live app controller to persist the chosen workspace/device name. A locked choice is allowed to finish even if the temporary pairing transport drops before the dialog closes.
-7. After a successful close, `PairingDialog` restarts the real live sync controller if sync had been enabled before pairing.
-8. `PairingDialog` emits a success handoff with the chosen workspace and the last pairing peer endpoint. `Main.qml` uses that handoff to promote the first matching live discovery result into the real paired/trusted device identity:
-   - save the real device id into `DataStore`
-   - update its endpoint
-   - approve the peer on the live `SyncController`
-   - connect to it immediately
+3. The recipient chooses **Accept**, **Don't Accept**, or **Block Device**.
+4. Acceptance persists both device identities, switches the recipient to the requester's workspace, and reconnects through normal workspace sync.
 
 Important pairing invariants:
 
-- The temporary pairing workspace must never be persisted to `QSettings` and must not replace the live app sync controller during negotiation.
+- A pairing-only connection may cross workspace boundaries only for request/response metadata.
+- Ordinary workspace snapshots and presence are never sent over pairing-only connections.
 - Pairing-specific repair/approval UI in `Main.qml` is suppressed while `PairingDialog` is active, to avoid overlapping prompts from the normal sync flow.
 - The temporary pairing controller must not sync real notes. Pairing bootstrap is only for workspace/device negotiation metadata.
 - The real long-lived peer id is not known until the live workspace comes up after pairing. The post-pair promotion step in `Main.qml` is responsible for turning the first matching live discovery result into a trusted paired device.

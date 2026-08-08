@@ -30,7 +30,8 @@ struct HelloDecision {
                                                 bool allow_rekey_on_hello,
                                                 const Uuid& remote_device_id,
                                                 const QString& remote_workspace_name,
-                                                int remote_db_schema_version) {
+                                                int remote_db_schema_version,
+                                                bool allow_cross_workspace_pairing = false) {
     if (remote_device_id == local_device_id) {
         return {HelloDecisionKind::DisconnectSelf, QStringLiteral("Hello from self")};
     }
@@ -43,7 +44,8 @@ struct HelloDecision {
     const auto remote_workspace_key = normalize_workspace_name(remote_workspace_name);
     if (remote_workspace_key != local_workspace_key) {
         const bool pairing_bootstrap =
-            allow_rekey_on_hello && (remote_workspace_key.isEmpty() || local_workspace_key.isEmpty());
+            allow_cross_workspace_pairing ||
+            (allow_rekey_on_hello && (remote_workspace_key.isEmpty() || local_workspace_key.isEmpty()));
         if (pairing_bootstrap) {
             return {HelloDecisionKind::AcceptPairingBootstrap, QStringLiteral("Pairing bootstrap allowed")};
         }

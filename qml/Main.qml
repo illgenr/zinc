@@ -821,6 +821,14 @@ ApplicationWindow {
                     onShareNotebookRequested: function(notebookId, title) {
                         root.openShareDialog("notebook", notebookId, title)
                     }
+
+                    onSharedWithPageRequested: function(pageId, title) {
+                        root.openSharedWithDialog("page", pageId, title)
+                    }
+
+                    onSharedWithNotebookRequested: function(notebookId, title) {
+                        root.openSharedWithDialog("notebook", notebookId, title)
+                    }
                 }
 
                 Connections {
@@ -1015,6 +1023,16 @@ ApplicationWindow {
                                 onTriggered: root.openShareDialog("page",
                                                                   root.currentPage ? root.currentPage.id : "",
                                                                   root.currentPage ? root.currentPage.title : "")
+                            }
+
+                            MenuItem {
+                                objectName: "mobileEditorSharedWithMenuItem"
+                                text: "Shared With…"
+                                enabled: root.currentPage !== null
+                                onTriggered: root.openSharedWithDialog(
+                                                 "page",
+                                                 root.currentPage ? root.currentPage.id : "",
+                                                 root.currentPage ? root.currentPage.title : "")
                             }
                         }
                     }
@@ -1470,6 +1488,14 @@ ApplicationWindow {
 
                     onShareNotebookRequested: function(notebookId, title) {
                         root.openShareDialog("notebook", notebookId, title)
+                    }
+
+                    onSharedWithPageRequested: function(pageId, title) {
+                        root.openSharedWithDialog("page", pageId, title)
+                    }
+
+                    onSharedWithNotebookRequested: function(notebookId, title) {
+                        root.openSharedWithDialog("notebook", notebookId, title)
                     }
                     
                     onPagesChanged: {
@@ -2101,6 +2127,16 @@ ApplicationWindow {
                             }
 
                             MenuItem {
+                                objectName: "desktopEditorSharedWithMenuItem"
+                                text: "Shared With…"
+                                enabled: root.currentPage !== null
+                                onTriggered: root.openSharedWithDialog(
+                                                 "page",
+                                                 root.currentPage ? root.currentPage.id : "",
+                                                 root.currentPage ? root.currentPage.title : "")
+                            }
+
+                            MenuItem {
                                 objectName: "desktopEditorPopOutTabMenuItem"
                                 text: "Pop tab out"
                                 enabled: root.currentPage !== null
@@ -2524,6 +2560,19 @@ ApplicationWindow {
                                     }
 
                                     MenuItem {
+                                        objectName: "poppedEditorSharedWithMenuItem"
+                                        text: "Shared With…"
+                                        enabled: poppedEditorWindow.activeTab &&
+                                                 poppedEditorWindow.activeTab.pageId !== ""
+                                        onTriggered: root.openSharedWithDialog(
+                                                         "page",
+                                                         poppedEditorWindow.activeTab
+                                                             ? poppedEditorWindow.activeTab.pageId : "",
+                                                         poppedEditorWindow.activeTab
+                                                             ? poppedEditorWindow.activeTab.title : "")
+                                    }
+
+                                    MenuItem {
                                         objectName: "poppedEditorPopInMenuItem"
                                         text: "Pop tab in"
                                         enabled: !!poppedEditorWindow.activeTab
@@ -2707,35 +2756,20 @@ ApplicationWindow {
     PairingDialog {
         id: pairingDialog
         externalSyncController: appSyncController
-        onPairingSucceededApplied: function(workspaceName, peerHost, peerPort, peerDeviceName) {
-            pendingPostPairPromotion = {
-                workspaceName: workspaceName || "",
-                peerHost: peerHost || "",
-                peerPort: peerPort || 0,
-                peerDeviceName: peerDeviceName || "",
-                expiresAt: Date.now() + 15000
-            }
-            console.log("SYNCUI: pendingPostPairPromotion", JSON.stringify(pendingPostPairPromotion))
-        }
-        onShareUserPaired: function(contactId, userName, deviceName, shareChannelId, host, port) {
-            if (DataStore && DataStore.saveSharedContact) {
-                DataStore.saveSharedContact(contactId, userName, deviceName,
-                                            shareChannelId, host, port)
-                if (root.pendingShareTarget) {
-                    root.grantShareTarget(root.pendingShareTarget, contactId)
-                    root.pendingShareTarget = null
-                }
-            }
-        }
-        onAddViaHostnameRequested: {
-            settingsDialog.open()
-            settingsDialog.openDevicesTab()
-            scheduleLater(function() { settingsDialog.openManualAddDialog() })
+    }
+
+    SharedUserPairingDialog {
+        id: sharedUserPairingDialog
+        parent: Overlay.overlay
+        syncController: appSyncController
+
+        onUserPaired: function(contactId) {
+            if (!root.pendingShareTarget) return
+            root.grantShareTarget(root.pendingShareTarget, contactId)
+            root.pendingShareTarget = null
         }
     }
 
-    property var pendingPairByHostname: null
-    property var pendingPostPairPromotion: null
     property var pendingSyncConflicts: []
     property var blockedReconnectUntilByDeviceId: ({})
     property var repairPromptedUntilByDeviceId: ({})
@@ -2827,6 +2861,11 @@ ApplicationWindow {
         shareTargetDialog.openForTarget(kind, targetId, title || "")
     }
 
+    function openSharedWithDialog(kind, targetId, title) {
+        if (!targetId || targetId === "") return
+        sharedWithDialog.openForTarget(kind, targetId, title || "")
+    }
+
     function refreshShareContacts() {
         const users = DataStore && DataStore.getSharedUsers ? DataStore.getSharedUsers() : []
         const contacts = []
@@ -2850,6 +2889,7 @@ ApplicationWindow {
         model: root.shareContacts
         delegate: Sync.ShareContactSync {
             contact: modelData
+            syncController: appSyncController
         }
     }
 
@@ -2930,7 +2970,7 @@ ApplicationWindow {
                 accessMode: accessMode
             }
             close()
-            pairingDialog.open()
+            sharedUserPairingDialog.open()
         }
 
         ListModel {
@@ -3019,6 +3059,170 @@ ApplicationWindow {
             }
         }
     }
+
+    Dialog {
+        id: sharedWithDialog
+        parent: Overlay.overlay
+        modal: true
+        title: "Shared With"
+        standardButtons: Dialog.NoButton
+        width: Math.min(460, root.width * 0.9)
+
+        property string targetKind: "page"
+        property string targetId: ""
+        property string targetTitle: ""
+        property string statusText: ""
+
+        function refreshGrants() {
+            grantsModel.clear()
+            if (!DataStore || targetId === "") return
+            const grants = targetKind === "notebook"
+                ? DataStore.getNotebookShareGrants(targetId)
+                : DataStore.getPageShareGrants(targetId)
+            for (let i = 0; i < grants.length; i++) grantsModel.append(grants[i])
+        }
+
+        function openForTarget(kind, itemId, itemTitle) {
+            targetKind = kind === "notebook" ? "notebook" : "page"
+            targetId = itemId || ""
+            targetTitle = itemTitle || ""
+            statusText = ""
+            refreshGrants()
+            open()
+        }
+
+        function revoke(contactId, displayName) {
+            if (!contactId || contactId === "" || targetId === "") return
+            if (targetKind === "notebook") {
+                DataStore.revokeNotebookShareAccess(targetId, contactId)
+            } else {
+                DataStore.revokePageShareAccess(targetId, contactId)
+            }
+            statusText = "Access revoked for " + displayName
+            refreshGrants()
+        }
+
+        ListModel {
+            id: grantsModel
+        }
+
+        background: Rectangle {
+            color: ThemeManager.surface
+            border.width: 1
+            border.color: ThemeManager.border
+            radius: ThemeManager.radiusLarge
+        }
+
+        contentItem: ColumnLayout {
+            spacing: ThemeManager.spacingMedium
+
+            Text {
+                Layout.fillWidth: true
+                text: sharedWithDialog.targetTitle !== ""
+                      ? sharedWithDialog.targetTitle
+                      : (sharedWithDialog.targetKind === "notebook" ? "Notebook" : "Page")
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                font.weight: Font.Medium
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: grantsModel.count === 0
+                text: "This item is not explicitly shared with anyone."
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, 280)
+                visible: grantsModel.count > 0
+                clip: true
+                model: grantsModel
+                spacing: 0
+
+                delegate: Rectangle {
+                    required property string contactId
+                    required property string displayName
+                    required property string deviceName
+                    required property string accessMode
+
+                    width: ListView.view.width
+                    height: Math.max(60, grantRowFlow.implicitHeight)
+                    color: "transparent"
+
+                    Flow {
+                        id: grantRowFlow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        spacing: ThemeManager.spacingSmall
+
+                        ColumnLayout {
+                            width: Math.max(
+                                       140,
+                                       parent.width - 88 - ThemeManager.spacingSmall)
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: displayName
+                                color: ThemeManager.text
+                                font.pixelSize: ThemeManager.fontSizeNormal
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: (deviceName !== "" ? deviceName + " · " : "") + accessMode
+                                color: ThemeManager.textSecondary
+                                font.pixelSize: ThemeManager.fontSizeSmall
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Button {
+                            width: 88
+                            height: 32
+                            text: "Remove"
+                            onClicked: sharedWithDialog.revoke(contactId, displayName)
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: ThemeManager.border
+                    }
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: sharedWithDialog.statusText !== ""
+                text: sharedWithDialog.statusText
+                color: ThemeManager.success
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: ThemeManager.spacingSmall
+
+                Button {
+                    text: "Close"
+                    onClicked: sharedWithDialog.close()
+                }
+            }
+        }
+    }
     
     SettingsDialog {
         id: settingsDialog
@@ -3033,26 +3237,10 @@ ApplicationWindow {
             pairingDialog.open()
         }
 
-        onManualDeviceAddRequested: function(host, port, deviceId, deviceName) {
-            if (!appSyncController) return
-            const h = host ? host.trim() : ""
-            const p = port && port > 0 ? port : 47888
-            if (h === "") return
-            clearRepairRejection(deviceId)
-            console.log("SYNCUI: manual add requested host=", h, "port=", p)
-            pendingPairByHostname = {
-                host: h,
-                port: p,
-                startedAt: Date.now(),
-                peerDeviceId: deviceId ? deviceId : "",
-                peerDeviceName: deviceName ? deviceName : ""
-            }
-            if (appSyncController.pairToHostWithPort) {
-                appSyncController.pairToHostWithPort(h, p)
-            } else {
-                appSyncController.connectToHostWithPort(h, p)
-            }
+        onPairUserRequested: {
+            sharedUserPairingDialog.open()
         }
+
     }
 
     Dialog {
@@ -3233,7 +3421,7 @@ ApplicationWindow {
                         text: "Remove Pairing"
                         visible: repairRequiredDialog.canRemovePairing && DataStore && repairRequiredDialog.pairedDeviceId !== ""
                         onClicked: {
-                            clearRepairRejection(repairRequiredDialog.pairedDeviceId)
+                            rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)
                             if (repairRequiredDialog.pairedDeviceId !== "") {
                                 appSyncController.unpairDevice(repairRequiredDialog.pairedDeviceId)
                             }
@@ -3260,6 +3448,122 @@ ApplicationWindow {
                             repairRequiredDialog.close()
                         }
                     }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: incomingDirectShareDialog
+        parent: Overlay.overlay
+        modal: true
+        title: "Share Request"
+        standardButtons: Dialog.NoButton
+        width: Math.min(420, root.width * 0.9)
+
+        property string deviceId: ""
+        property string deviceName: ""
+        property string userName: ""
+        property string host: ""
+        property int port: 0
+        property string shareChannelId: ""
+        property string statusMessage: ""
+
+        function respond(accepted, blocked, reason) {
+            if (!appSyncController || deviceId === "" || shareChannelId === "") return
+            const sent = appSyncController.respondToDirectShare(
+                deviceId, shareChannelId, DataStore.currentUserName(),
+                accepted, blocked, reason)
+            if (!sent) {
+                statusMessage = "Could not send the response"
+                return
+            }
+            if (accepted) {
+                const displayName = userName !== "" ? userName : deviceName
+                DataStore.saveSharedContact(
+                    deviceId, displayName, deviceName,
+                    shareChannelId, host, port)
+            }
+            if (blocked) {
+                DataStore.removeSharedContact(deviceId)
+                DataStore.addUnpairedDevice(deviceId, deviceName, host)
+            }
+            close()
+        }
+
+        onClosed: {
+            deviceId = ""
+            deviceName = ""
+            userName = ""
+            host = ""
+            port = 0
+            shareChannelId = ""
+            statusMessage = ""
+        }
+
+        background: Rectangle {
+            color: ThemeManager.surface
+            border.width: 1
+            border.color: ThemeManager.border
+            radius: ThemeManager.radiusSmall
+        }
+
+        contentItem: ColumnLayout {
+            spacing: ThemeManager.spacingMedium
+
+            Text {
+                Layout.fillWidth: true
+                text: {
+                    const requester = incomingDirectShareDialog.userName !== ""
+                        ? incomingDirectShareDialog.userName
+                        : incomingDirectShareDialog.deviceName
+                    return requester + " wants to share pages with you."
+                }
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: incomingDirectShareDialog.deviceName !== ""
+                text: incomingDirectShareDialog.deviceName
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: incomingDirectShareDialog.statusMessage !== ""
+                text: incomingDirectShareDialog.statusMessage
+                color: ThemeManager.danger
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: ThemeManager.spacingSmall
+
+                Button {
+                    text: "Accept"
+                    width: Math.min(130, Math.max(100, parent.width))
+                    onClicked: incomingDirectShareDialog.respond(true, false, "")
+                }
+
+                Button {
+                    text: "Don't Accept"
+                    width: Math.min(130, Math.max(100, parent.width))
+                    onClicked: incomingDirectShareDialog.respond(
+                                   false, false, "The request was not accepted")
+                }
+
+                Button {
+                    text: "Block User"
+                    width: Math.min(130, Math.max(100, parent.width))
+                    onClicked: incomingDirectShareDialog.respond(
+                                   false, true, "The user blocked this request")
                 }
             }
         }
@@ -3400,7 +3704,7 @@ ApplicationWindow {
         id: incomingHostnamePairDialog
         parent: Overlay.overlay
         modal: true
-        title: "Allow Pairing?"
+        title: "Device Pairing Request"
         standardButtons: Dialog.NoButton
 
         property string deviceId: ""
@@ -3426,7 +3730,7 @@ ApplicationWindow {
 
         contentItem: Item {
             implicitWidth: 380
-            implicitHeight: contentLayout.implicitHeight + ThemeManager.spacingMedium * 2
+            implicitHeight: pairingContentLayout.implicitHeight + ThemeManager.spacingMedium * 2
 
             ColumnLayout {
                 id: pairingContentLayout
@@ -3471,27 +3775,13 @@ ApplicationWindow {
                     wrapMode: Text.Wrap
                 }
 
-                RowLayout {
+                Flow {
                     Layout.fillWidth: true
                     spacing: ThemeManager.spacingSmall
 
                     Button {
-                        Layout.fillWidth: true
-                        text: "Reject"
-                        onClicked: {
-                            const id = incomingHostnamePairDialog.deviceId
-                            const ws = incomingHostnamePairDialog.workspaceId
-                            rejectRepairUntilManual(id)
-                            if (appSyncController && id !== "" && ws !== "" && appSyncController.sendPairingResponse) {
-                                appSyncController.sendPairingResponse(id, false, "Rejected", ws)
-                            }
-                            incomingHostnamePairDialog.close()
-                        }
-                    }
-
-                    Button {
-                        Layout.fillWidth: true
-                        text: "Allow"
+                        width: Math.min(130, Math.max(100, parent.width))
+                        text: "Accept"
                         onClicked: {
                             const id = incomingHostnamePairDialog.deviceId
                             const ws = incomingHostnamePairDialog.workspaceId
@@ -3514,13 +3804,55 @@ ApplicationWindow {
                             }
 
                             if (appSyncController && ws !== "") {
-                                if (appSyncController.stopSync) appSyncController.stopSync()
-                                if (appSyncController.configure) {
-                                    appSyncController.configure(ws, "Zinc Device")
-                                }
-                                if (appSyncController.startSync) appSyncController.startSync()
+                                const currentDeviceName = appSyncController.deviceName
+                                scheduleLater(function() {
+                                    if (appSyncController.stopSync) appSyncController.stopSync()
+                                    if (appSyncController.configure) {
+                                        appSyncController.configure(ws, currentDeviceName)
+                                    }
+                                    if (appSyncController.startSync) appSyncController.startSync()
+                                })
                             }
 
+                            incomingHostnamePairDialog.close()
+                        }
+                    }
+
+                    Button {
+                        width: Math.min(130, Math.max(100, parent.width))
+                        text: "Don't Accept"
+                        onClicked: {
+                            const id = incomingHostnamePairDialog.deviceId
+                            const ws = incomingHostnamePairDialog.workspaceId
+                            if (appSyncController && id !== "" && ws !== "" &&
+                                    appSyncController.sendPairingResponse) {
+                                appSyncController.sendPairingResponse(
+                                    id, false, "The request was not accepted", ws)
+                            }
+                            incomingHostnamePairDialog.close()
+                        }
+                    }
+
+                    Button {
+                        width: Math.min(130, Math.max(100, parent.width))
+                        text: "Block Device"
+                        onClicked: {
+                            const id = incomingHostnamePairDialog.deviceId
+                            const ws = incomingHostnamePairDialog.workspaceId
+                            if (appSyncController && id !== "" && ws !== "" &&
+                                    appSyncController.sendPairingResponse) {
+                                appSyncController.sendPairingResponse(
+                                    id, false, "This device is blocked", ws)
+                            }
+                            if (DataStore && id !== "") {
+                                DataStore.addUnpairedDevice(
+                                    id,
+                                    incomingHostnamePairDialog.deviceName,
+                                    incomingHostnamePairDialog.host)
+                            }
+                            if (appSyncController && id !== "") {
+                                appSyncController.approvePeer(id, false)
+                            }
                             incomingHostnamePairDialog.close()
                         }
                     }
@@ -3781,7 +4113,8 @@ ApplicationWindow {
     }
 
     function pageExists(pageId) {
-        return !!root.pageById(pageId)
+        const page = root.pageById(pageId)
+        return !!page && !(page.isIncomingSharedPage && page.shareState === "revoked")
     }
 
     function editorTabForPage(page, fallbackId) {
@@ -4383,7 +4716,7 @@ ApplicationWindow {
                 const tab = source[i]
                 if (!tab || !tab.pageId) continue
                 const page = root.pageById(tab.pageId)
-                if (!page) continue
+                if (!page || (page.isIncomingSharedPage && page.shareState === "revoked")) continue
                 out.push({
                     tabId: tab.tabId,
                     pageId: tab.pageId,
@@ -4578,7 +4911,7 @@ ApplicationWindow {
         const id = pageId || ""
         if (!id || id === "") return false
         const page = root.pageById(id)
-        if (!page) return false
+        if (!page || (page.isIncomingSharedPage && page.shareState === "revoked")) return false
 
         const opts = options || ({})
         const recordHistory = !("recordHistory" in opts) || !!opts.recordHistory
@@ -4610,6 +4943,59 @@ ApplicationWindow {
             root.loadCurrentPageInActiveEditor(id)
         }
         return true
+    }
+
+    function replacementPageIdAfterShareRevocation(revokedPageId) {
+        if (!DataStore || !DataStore.getAllPages) return ""
+        const candidates = (DataStore.getAllPages() || []).filter(function(page) {
+            return page && page.pageId && page.pageId !== revokedPageId &&
+                !(page.isIncomingSharedPage && page.shareState === "revoked")
+        })
+        const localPages = candidates.filter(function(page) {
+            return !page.isIncomingSharedPage
+        })
+        const replacement = localPages.length > 0 ? localPages[0]
+                                                  : (candidates.length > 0 ? candidates[0] : null)
+        return replacement ? replacement.pageId : ""
+    }
+
+    function handleIncomingSharedPageRevoked(pageId) {
+        if (!pageId || pageId === "") return
+        const wasCurrent = root.currentPage && root.currentPage.id === pageId
+        console.log("SHAREUI: incoming page revoked localPageId=", pageId,
+                    "wasCurrent=", !!wasCurrent)
+
+        root.pruneViewHistoryStacks()
+        root.refreshEditorTabsFromStorage()
+
+        if (!wasCurrent) return
+
+        const remainingTabs = root.editorTabs || []
+        let replacementId = remainingTabs.length > 0 ? remainingTabs[0].pageId : ""
+        if (replacementId === "") {
+            replacementId = root.replacementPageIdAfterShareRevocation(pageId)
+        }
+        if (replacementId !== "") {
+            console.log("SHAREUI: leaving revoked page localPageId=", pageId,
+                        "replacementPageId=", replacementId)
+            root.navigateToPage(replacementId, {
+                recordHistory: false,
+                syncSelection: true,
+                openMobileEditor: false
+            })
+            return
+        }
+
+        root.currentPage = null
+        root.activeEditorTabId = ""
+        if (pageTree) pageTree.selectedPageId = ""
+        if (typeof mobilePageTree !== "undefined" && mobilePageTree) {
+            mobilePageTree.selectedPageId = ""
+        }
+        if (!isMobile) {
+            if (blockEditor && blockEditor.clearPage) blockEditor.clearPage()
+            if (markdownEditor && markdownEditor.clearPage) markdownEditor.clearPage()
+        }
     }
 
     function navigateBackInHistory() {
@@ -4776,6 +5162,10 @@ ApplicationWindow {
             root.scheduleOutgoingSnapshot()
         }
 
+        function onIncomingSharedPageRevoked(pageId) {
+            root.handleIncomingSharedPageRevoked(pageId)
+        }
+
         function onPageConflictDetected(conflict) {
             root.showSyncConflict(conflict)
         }
@@ -4810,31 +5200,6 @@ ApplicationWindow {
         function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
             if (!DataStore) return
             if (!deviceId || !workspaceId) return
-            const pendingPromotion = pendingPostPairPromotion
-            if (pendingPromotion) {
-                if (pendingPromotion.expiresAt && Date.now() > pendingPromotion.expiresAt) {
-                    pendingPostPairPromotion = null
-                } else if (workspaceId === pendingPromotion.workspaceName &&
-                           host && host !== "" &&
-                           host === pendingPromotion.peerHost &&
-                           port && port > 0) {
-                    const resolvedName = deviceName && deviceName !== ""
-                        ? deviceName
-                        : (pendingPromotion.peerDeviceName && pendingPromotion.peerDeviceName !== ""
-                            ? pendingPromotion.peerDeviceName
-                            : "Paired device")
-                    DataStore.savePairedDevice(deviceId, resolvedName, workspaceId)
-                    DataStore.updatePairedDeviceEndpoint(deviceId, host, port)
-                    if (appSyncController && appSyncController.approvePeer) {
-                        appSyncController.approvePeer(deviceId, true)
-                    }
-                    if (appSyncController && appSyncController.connectToPeer) {
-                        appSyncController.connectToPeer(deviceId, host, port)
-                    }
-                    console.log("SYNCUI: promoted post-pair live peer", deviceId, resolvedName, workspaceId, host, port)
-                    pendingPostPairPromotion = null
-                }
-            }
             if (deviceName && deviceName !== "") {
                 DataStore.setPairedDeviceName(deviceId, deviceName)
             }
@@ -4863,33 +5228,24 @@ ApplicationWindow {
             incomingHostnamePairDialog.open()
         }
 
-        function onPairingResponseReceived(deviceId, accepted, reason, workspaceId) {
-            console.log("SYNCUI: pairingResponseReceived", deviceId, accepted, reason, workspaceId)
-            const pending = pendingPairByHostname
-            if (!pending) return
-            if (!DataStore || !appSyncController) return
-            if (!deviceId || deviceId === "") return
-            if (!accepted) {
-                pendingPairByHostname = null
+        function onDirectShareRequestReceived(deviceId, deviceName, userName,
+                                              host, port, shareChannelId) {
+            console.log("SYNCUI: directShareRequestReceived",
+                        deviceId, deviceName, userName, host, port)
+            if (!deviceId || deviceId === "" || !shareChannelId || shareChannelId === "") return
+            if (DataStore && DataStore.isDeviceUnpaired(deviceId)) {
+                appSyncController.respondToDirectShare(
+                    deviceId, shareChannelId, DataStore.currentUserName(),
+                    false, true, "This user is blocked")
                 return
             }
-            const ws = appSyncController.workspaceId
-            if (!ws || ws === "") {
-                pendingPairByHostname = null
-                return
-            }
-            // Save paired device using our current workspace id.
-            const name = pending.peerDeviceName && pending.peerDeviceName !== ""
-                ? pending.peerDeviceName
-                : "Paired device"
-            DataStore.savePairedDevice(deviceId, name, ws)
-            if (DataStore.setPairedDevicePreferredEndpoint) {
-                DataStore.setPairedDevicePreferredEndpoint(deviceId, pending.host, pending.port)
-            } else {
-                DataStore.updatePairedDeviceEndpoint(deviceId, pending.host, pending.port)
-            }
-            appSyncController.approvePeer(deviceId, true)
-            pendingPairByHostname = null
+            incomingDirectShareDialog.deviceId = deviceId
+            incomingDirectShareDialog.deviceName = deviceName || "Unknown device"
+            incomingDirectShareDialog.userName = userName || ""
+            incomingDirectShareDialog.host = host || ""
+            incomingDirectShareDialog.port = port || 0
+            incomingDirectShareDialog.shareChannelId = shareChannelId
+            incomingDirectShareDialog.open()
         }
 
         function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
@@ -4899,17 +5255,6 @@ ApplicationWindow {
             }
             if (DataStore && deviceId && deviceId !== "" && host && host !== "" && port && port > 0) {
                 DataStore.updatePairedDeviceEndpoint(deviceId, host, port)
-            }
-            const pending = pendingPairByHostname
-            if (!pending) return
-            if (!pending.peerDeviceId || pending.peerDeviceId === "") {
-                pendingPairByHostname = {
-                    host: pending.host,
-                    port: pending.port,
-                    startedAt: pending.startedAt,
-                    peerDeviceId: deviceId || "",
-                    peerDeviceName: deviceName || ""
-                }
             }
         }
 

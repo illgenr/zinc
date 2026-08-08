@@ -15,7 +15,7 @@ Dialog {
         Qt.callLater(callback)
     }
     signal pairDeviceRequested()
-    signal manualDeviceAddRequested(string host, int port, string deviceId, string deviceName)
+    signal pairUserRequested()
     property var syncController: null
     property bool developerConsoleEnabled: false
     property bool focusDebugLogging: true
@@ -42,11 +42,11 @@ Dialog {
         const label = (pending.deviceName && pending.deviceName !== "") ? pending.deviceName : pending.deviceId
         connectResultDialog.standardButtons = Dialog.Ok
         connectResultDialog.title = reachable
-                ? (pending.mode === "pair" ? "Pairing In Progress" : "Device Reachable")
+                ? (pending.mode === "pair" ? "Device Paired" : "Device Reachable")
                 : (pending.mode === "pair" ? "Pairing Failed" : "Device Unreachable")
         connectResultDialog.resultText = reachable
                 ? (pending.mode === "pair"
-                    ? (label + " is pairing at " + pending.host + ":" + pending.port + ".")
+                    ? (label + " was paired at " + pending.host + ":" + pending.port + ".")
                     : (label + " responded at " + pending.host + ":" + pending.port + "."))
                 : (pending.mode === "pair"
                     ? ("Could not pair with " + label + " at " + pending.host + ":" + pending.port + ".")
@@ -323,13 +323,6 @@ Dialog {
         }
         return 0
     }
-    function openManualAddDialog() {
-        manualAddDialog.hostText = ""
-        manualAddDialog.portText = ""
-        manualAddDialog.statusText = ""
-        manualAddDialog.open()
-    }
-
     ListModel {
         id: pairedDevicesModel
     }
@@ -418,15 +411,9 @@ Dialog {
         function onError(message) {
             console.log("SettingsDialog: sync error:", message)
             logConnectProbe("signal-error", message)
-            if (manualAddDialog.visible) manualAddDialog.statusText = message
             if (endpointEditDialog.visible) endpointEditDialog.statusText = message
             if (connectProbePending) {
                 resolveConnectProbe(false, message)
-            }
-
-            if (manualAddDialog.visible && manualAddDialog.pending && message && message.indexOf("closed the connection") >= 0) {
-                manualAddDialog.statusText =
-                    message + "\n\nTip: manual connections require both devices to already be in the same workspace (paired)."
             }
         }
 
@@ -435,9 +422,6 @@ Dialog {
             logConnectProbe("signal-peerApprovalRequired", {
                                 deviceId: deviceId, deviceName: deviceName, host: host, port: port
                             })
-            if (manualAddDialog.visible && manualAddDialog.pending) {
-                manualAddDialog.statusText = "Awaiting confirmation on the other device…"
-            }
             if (isCurrentConnectProbe(deviceId, host, port)) {
                 resolveConnectProbe(true, "The device responded and requires approval on the remote side.")
             }
@@ -455,11 +439,6 @@ Dialog {
                     (!connectProbePending || connectProbePending.mode !== "pair")) {
                 resolveConnectProbe(true, "Handshake succeeded.")
             }
-            if (!manualAddDialog.visible) return
-            if (!manualAddDialog.pending) return
-            manualAddDialog.statusText = "Device responded. Check the other device for confirmation."
-            manualAddDialog.pending = null
-            manualAddDialog.close()
         }
 
         function onPeerIdentityMismatch(expectedDeviceId, actualDeviceId, deviceName, host, port) {
@@ -472,9 +451,6 @@ Dialog {
                                 host: host,
                                 port: port
                             })
-            if (manualAddDialog.visible && manualAddDialog.pending) {
-                manualAddDialog.statusText = "Device was reset/reinstalled. Re-pair is required."
-            }
             if (endpointEditDialog.visible) {
                 endpointEditDialog.statusText = "Device was reset/reinstalled. Re-pair is required."
             }
@@ -493,9 +469,6 @@ Dialog {
                                 host: host,
                                 port: port
                             })
-            if (manualAddDialog.visible && manualAddDialog.pending) {
-                manualAddDialog.statusText = "Device is not in this workspace. Re-pair is required."
-            }
             if (endpointEditDialog.visible) {
                 endpointEditDialog.statusText = "Device is not in this workspace. Re-pair is required."
             }
@@ -550,6 +523,16 @@ Dialog {
                             })
             if (!isCurrentConnectProbe(deviceId, "", 0)) return
             if (accepted) {
+                const pending = connectProbePending
+                if (DataStore && pending && syncController) {
+                    DataStore.savePairedDevice(
+                        deviceId,
+                        pending.deviceName && pending.deviceName !== ""
+                            ? pending.deviceName : "Paired device",
+                        syncController.workspaceId)
+                    DataStore.updatePairedDeviceEndpoint(
+                        deviceId, pending.host, pending.port)
+                }
                 resolveConnectProbe(true, "Pairing accepted.")
                 return
             }
@@ -748,7 +731,12 @@ Dialog {
                 currentIndex: 0
 
                 SettingsPages.GeneralSettingsPage {}
-                SettingsPages.UserSettingsPage {}
+                SettingsPages.UserSettingsPage {
+                    onPairUser: {
+                        root.pairUserRequested()
+                        root.close()
+                    }
+                }
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
                 SettingsPages.LlmSettingsPage {}
@@ -773,7 +761,7 @@ Dialog {
                             root.syncController.connectToPeer(deviceId, host, port)
                             return
                         }
-                        root.manualDeviceAddRequested(host, port, deviceId, deviceName)
+                        root.syncController.requestDevicePairing(deviceId, host, port)
                     }
                     openEndpointEditor: function(deviceId, deviceName, host, portText) {
                         endpointEditDialog.deviceId = deviceId
@@ -873,7 +861,12 @@ Dialog {
                 currentIndex: Math.max(0, settingsTabs.currentIndex)
 
                 SettingsPages.GeneralSettingsPage {}
-                SettingsPages.UserSettingsPage {}
+                SettingsPages.UserSettingsPage {
+                    onPairUser: {
+                        root.pairUserRequested()
+                        root.close()
+                    }
+                }
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
                 SettingsPages.LlmSettingsPage {}
@@ -898,7 +891,7 @@ Dialog {
                             root.syncController.connectToPeer(deviceId, host, port)
                             return
                         }
-                        root.manualDeviceAddRequested(host, port, deviceId, deviceName)
+                        root.syncController.requestDevicePairing(deviceId, host, port)
                     }
                     openEndpointEditor: function(deviceId, deviceName, host, portText) {
                         endpointEditDialog.deviceId = deviceId
@@ -1291,113 +1284,4 @@ Dialog {
         }
     }
 
-    Dialog {
-        id: manualAddDialog
-        title: "Add via Hostname"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(420, root.width - 40)
-        standardButtons: Dialog.NoButton
-
-        property string hostText: ""
-        property string portText: ""
-        property string statusText: ""
-        property var pending: null
-
-        function trimmed(text) { return text ? text.trim() : "" }
-        function parsedPortOrDefault() {
-            const t = trimmed(portText)
-            if (t === "") return 47888
-            const n = parseInt(t, 10)
-            if (isNaN(n)) return -1
-            return n
-        }
-
-        background: Rectangle {
-            color: ThemeManager.surface
-            border.width: 1
-            border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
-            radius: ThemeManager.radiusMedium
-        }
-
-        contentItem: Item {
-            implicitWidth: 420
-            implicitHeight: manualAddContentLayout.implicitHeight + ThemeManager.spacingMedium * 2
-
-            ColumnLayout {
-                id: manualAddContentLayout
-                anchors.fill: parent
-                anchors.margins: ThemeManager.spacingMedium
-                spacing: ThemeManager.spacingMedium
-
-                Text {
-                    Layout.fillWidth: true
-                    text: "Enter a DNS name resolvable on this device (e.g. MagicDNS). If port is empty, 47888 is used."
-                    color: ThemeManager.textSecondary
-                    font.pixelSize: ThemeManager.fontSizeSmall
-                    wrapMode: Text.Wrap
-                }
-
-                TextField {
-                    Layout.fillWidth: true
-                    placeholderText: "devicename or devicename.tailnet.ts.net"
-                    text: manualAddDialog.hostText
-                    onTextChanged: manualAddDialog.hostText = text
-                }
-
-                TextField {
-                    Layout.fillWidth: true
-                    placeholderText: "Port (optional)"
-                    inputMethodHints: Qt.ImhDigitsOnly
-                    text: manualAddDialog.portText
-                    onTextChanged: manualAddDialog.portText = text
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: manualAddDialog.statusText
-                    visible: manualAddDialog.statusText !== ""
-                    color: ThemeManager.textMuted
-                    font.pixelSize: ThemeManager.fontSizeSmall
-                    wrapMode: Text.Wrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: ThemeManager.spacingSmall
-
-                    SettingsPages.SettingsButton {
-                        Layout.fillWidth: true
-                        text: "Cancel"
-                        onClicked: {
-                            manualAddDialog.pending = null
-                            manualAddDialog.close()
-                        }
-                    }
-
-                    SettingsPages.SettingsButton {
-                        Layout.fillWidth: true
-                        text: "Add Device"
-                        enabled: manualAddDialog.trimmed(manualAddDialog.hostText).length > 0
-                        onClicked: {
-                            if (!syncController || !syncController.syncing) {
-                                manualAddDialog.statusText = "Sync is not running. Pair devices first, then try again."
-                                return
-                            }
-                            const host = manualAddDialog.trimmed(manualAddDialog.hostText)
-                            const port = manualAddDialog.parsedPortOrDefault()
-                            if (port <= 0 || port > 65535) {
-                                manualAddDialog.statusText = "Invalid port"
-                                return
-                            }
-                            console.log("SettingsDialog: manualDeviceAddRequested host=", host, "port=", port)
-                            manualAddDialog.pending = { host: host, port: port, startedAt: Date.now() }
-                            manualAddDialog.statusText = "Connecting…"
-                            root.manualDeviceAddRequested(host, port, "", "")
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

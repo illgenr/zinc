@@ -250,7 +250,20 @@ TEST_CASE("QML: Main repair dialog unpairs through the sync controller", "[qml][
     const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!mainQml.isEmpty());
 
-    REQUIRE(mainQml.contains(QStringLiteral("appSyncController.unpairDevice(repairRequiredDialog.pairedDeviceId)")));
+    const auto removePairingStart = mainQml.indexOf(QStringLiteral("text: \"Remove Pairing\""));
+    const auto removePairingEnd = mainQml.indexOf(QStringLiteral("text: \"Use Peer Workspace\""),
+                                                   removePairingStart);
+    REQUIRE(removePairingStart >= 0);
+    REQUIRE(removePairingEnd > removePairingStart);
+
+    const auto removePairingButton =
+        mainQml.mid(removePairingStart, removePairingEnd - removePairingStart);
+    REQUIRE(removePairingButton.contains(
+        QStringLiteral("rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)")));
+    REQUIRE(removePairingButton.contains(
+        QStringLiteral("appSyncController.unpairDevice(repairRequiredDialog.pairedDeviceId)")));
+    REQUIRE_FALSE(removePairingButton.contains(
+        QStringLiteral("clearRepairRejection(repairRequiredDialog.pairedDeviceId)")));
 }
 
 TEST_CASE("SyncManager: setBlockedPeerIds disconnects an existing connection", "[qml][sync][unpair]") {

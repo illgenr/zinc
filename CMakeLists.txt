@@ -454,6 +454,7 @@ set(ZINC_QML_FILES
 	    qml/components/PageTree.qml
 	    qml/components/SearchDialog.qml
     qml/dialogs/PairingDialog.qml
+    qml/dialogs/SharedUserPairingDialog.qml
     qml/dialogs/SettingsDialog.qml
     qml/dialogs/settings/SettingsPage.qml
     qml/dialogs/settings/SettingsSection.qml

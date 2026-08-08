@@ -318,6 +318,20 @@ SyncController::SyncController(QObject* parent)
                 this, refresh_trusted_peers);
         connect(data_store, &DataStore::unpairedDevicesChanged,
                 this, refresh_blocked_peers);
+        connect(data_store, &DataStore::currentUserNameChanged,
+                this, [this]() {
+                    if (!configured_ || workspace_name_.isEmpty()) {
+                        return;
+                    }
+                    const auto wasSyncing = sync_manager_->isSyncing();
+                    if (wasSyncing) {
+                        stopSync();
+                    }
+                    configureInternal(workspace_name_, device_name_, false, true);
+                    if (wasSyncing) {
+                        startSync();
+                    }
+                });
         connect(sync_manager_.get(), &network::SyncManager::peerUnpaired,
                 this, [data_store](const Uuid& device_id) {
                     // The peer unpaired us: drop our side of the pairing so we stop
@@ -329,6 +343,7 @@ SyncController::SyncController(QObject* parent)
     const auto upsertDiscoveredPeer =
         [this](const QString& deviceId,
                const QString& deviceName,
+               const QString& userName,
                const QString& workspaceName,
                const QString& host,
                int port) {
@@ -338,6 +353,7 @@ SyncController::SyncController(QObject* parent)
             QVariantMap device;
             device["deviceId"] = deviceId;
             device["deviceName"] = deviceName;
+            device["userName"] = userName;
             device["workspaceName"] = workspaceName;
             device["workspaceId"] = workspaceName;
             device["host"] = host;
@@ -348,6 +364,9 @@ SyncController::SyncController(QObject* parent)
             for (auto i = 0; i < discovered_peers_.size(); ++i) {
                 const auto existing = discovered_peers_[i].toMap();
                 if (existing.value("deviceId").toString() == deviceId) {
+                    if (device.value("userName").toString().isEmpty()) {
+                        device["userName"] = existing.value("userName");
+                    }
                     discovered_peers_[i] = device;
                     updated = true;
                     break;
@@ -413,6 +432,7 @@ SyncController::SyncController(QObject* parent)
                 upsertDiscoveredPeer(
                     QString::fromStdString(peer.device_id.to_string()),
                     peer.device_name,
+                    peer.user_name,
                     peer.workspace_name,
                     peer.host.toString(),
                     static_cast<int>(peer.port));
@@ -426,21 +446,13 @@ SyncController::SyncController(QObject* parent)
                 upsertDiscoveredPeer(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
+                    QString{},
                     workspace_name_,
                     host,
                     static_cast<int>(port));
-                // If we're in the middle of a "pair to host" attempt and the remote isn't yet in our workspace,
-                // send an explicit pairing request.
-                if (pending_pair_to_host_.has_value() && !workspace_name_.isEmpty()) {
-                    const auto ageMs = QDateTime::currentDateTimeUtc().toMSecsSinceEpoch() - pending_pair_to_host_->started_ms;
-                    if (ageMs >= 0 && ageMs < 30000) {
-                        qInfo() << "SYNC: pairToHost hello received; sending PairingRequest"
-                                << "peer=" << QString::fromStdString(device_id.to_string())
-                                << "ws=" << workspace_name_;
-                        sync_manager_->sendPairingRequest(device_id, workspace_name_);
-                    }
-                    pending_pair_to_host_.reset();
-                }
+                sendPendingDirectShareRequest(device_id);
+                sendPendingDirectShareResponse(device_id);
+                sendPendingDevicePairingRequest(device_id);
                 emit peerHelloReceived(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
@@ -514,6 +526,7 @@ SyncController::SyncController(QObject* parent)
                 upsertDiscoveredPeer(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
+                    QString{},
                     workspace_name_,
                     host,
                     static_cast<int>(port));
@@ -541,11 +554,62 @@ SyncController::SyncController(QObject* parent)
                          bool accepted,
                          const QString& reason,
                          const QString& workspace_name) {
+                if (pending_device_pairing_request_ &&
+                    pending_device_pairing_request_->device_id == device_id) {
+                    pending_device_pairing_request_.reset();
+                }
                 emit pairingResponseReceived(
                     QString::fromStdString(device_id.to_string()),
                     accepted,
                     reason,
                     workspace_name);
+            });
+    connect(sync_manager_.get(), &network::SyncManager::directShareRequestReceived,
+            this, [this](const Uuid& device_id,
+                         const QString& device_name,
+                         const QString& user_name,
+                         const QString& host,
+                         uint16_t port,
+                         const QString& share_channel_id) {
+                pending_direct_share_response_ = PendingDirectShareResponse{
+                    device_id,
+                    host,
+                    port,
+                    share_channel_id,
+                };
+                emit directShareRequestReceived(
+                    QString::fromStdString(device_id.to_string()),
+                    device_name, user_name, host, static_cast<int>(port),
+                    share_channel_id);
+            });
+    connect(sync_manager_.get(), &network::SyncManager::directShareResponseReceived,
+            this, [this](const Uuid& device_id,
+                         const QString& device_name,
+                         const QString& user_name,
+                         bool accepted,
+                         bool blocked,
+                         const QString& reason,
+                         const QString& share_channel_id,
+                         const QString& host,
+                         uint16_t port) {
+                if (pending_direct_share_request_ &&
+                    pending_direct_share_request_->device_id == device_id &&
+                    pending_direct_share_request_->channel_id == share_channel_id) {
+                    pending_direct_share_request_.reset();
+                }
+                emit directShareResponseReceived(
+                    QString::fromStdString(device_id.to_string()),
+                    device_name, user_name, accepted, blocked, reason,
+                    share_channel_id, host, static_cast<int>(port));
+            });
+    connect(sync_manager_.get(), &network::SyncManager::directSharePayloadReceived,
+            this, [this](const Uuid& device_id,
+                         const QString& share_channel_id,
+                         const QByteArray& payload) {
+                emit directSharePayloadReceived(
+                    QString::fromStdString(device_id.to_string()),
+                    share_channel_id,
+                    QString::fromUtf8(payload));
             });
     connect(sync_manager_.get(), &network::SyncManager::pageSnapshotReceived,
             this, qOverload<const QByteArray&, const QJsonObject&, const Uuid&, const QString&>(
@@ -1090,7 +1154,9 @@ bool SyncController::configureInternal(const QString& workspaceId,
                 << "workspace=" << workspace_name_
                 << "device=" << resolved_name;
     }
-    sync_manager_->initialize(keys, workspace_name_, resolved_name, device_id);
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    const auto userName = store ? store->currentUserName() : QString{};
+    sync_manager_->initialize(keys, workspace_name_, resolved_name, device_id, userName);
     if (outbound_coordinator_) {
         outbound_coordinator_->setWorkspaceId(workspace_name_);
         outbound_coordinator_->resetSessionState();
@@ -1117,11 +1183,6 @@ bool SyncController::configure(const QString& workspaceId, const QString& device
 
 bool SyncController::configureTransient(const QString& workspaceId, const QString& deviceName) {
     return configureInternal(workspaceId, deviceName, false, true);
-}
-
-bool SyncController::configureDirectShare(const QString& shareChannelId,
-                                          const QString& deviceName) {
-    return configureInternal(shareChannelId, deviceName, false, true);
 }
 
 bool SyncController::configureTransientEphemeral(const QString& workspaceId, const QString& deviceName) {
@@ -1245,7 +1306,9 @@ bool SyncController::startPairingListener(const QString& defaultDeviceName) {
     device_name_ = name;
     emit deviceNameChanged();
     // Unconfigured listener uses an empty workspace name and does not advertise/browse.
-    sync_manager_->initialize(keys, QString{}, name, device_id);
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    const auto userName = store ? store->currentUserName() : QString{};
+    sync_manager_->initialize(keys, QString{}, name, device_id, userName);
     static constexpr uint16_t preferred_port = 47888;
     return sync_manager_->start(preferred_port);
 }
@@ -1296,6 +1359,134 @@ void SyncController::connectToPeer(const QString& deviceId,
                                      false);
 }
 
+QString SyncController::requestDirectShare(const QString& deviceId,
+                                           const QString& host,
+                                           int port,
+                                           const QString& userName) {
+    const auto parsed = Uuid::parse(deviceId.toStdString());
+    const auto trimmedHost = host.trimmed();
+    const auto trimmedUserName = userName.trimmed();
+    if (!parsed || trimmedHost.isEmpty() || port <= 0 || port > 65535) {
+        emit error(QStringLiteral("Invalid share device endpoint"));
+        return {};
+    }
+    if (trimmedUserName.isEmpty()) {
+        emit error(QStringLiteral("Set a username before pairing with another user"));
+        return {};
+    }
+    if (!sync_manager_->isSyncing()) {
+        emit error(QStringLiteral("Sync must be running to discover shared users"));
+        return {};
+    }
+
+    const auto channelId = QString::fromStdString(Uuid::generate().to_string());
+    pending_direct_share_request_ = PendingDirectShareRequest{
+        *parsed, channelId, trimmedUserName, false};
+    sync_manager_->connectToEndpoint(
+        *parsed, trimmedHost, static_cast<uint16_t>(port), false, true);
+    sendPendingDirectShareRequest(*parsed);
+    return channelId;
+}
+
+bool SyncController::respondToDirectShare(const QString& deviceId,
+                                          const QString& shareChannelId,
+                                          const QString& userName,
+                                          bool accepted,
+                                          bool blocked,
+                                          const QString& reason) {
+    const auto parsed = Uuid::parse(deviceId.toStdString());
+    if (!parsed || shareChannelId.trimmed().isEmpty()) {
+        emit error(QStringLiteral("Invalid direct share request"));
+        return false;
+    }
+
+    if (!pending_direct_share_response_ ||
+        pending_direct_share_response_->device_id != *parsed ||
+        pending_direct_share_response_->channel_id != shareChannelId.trimmed()) {
+        return sync_manager_->sendDirectShareResponse(
+            *parsed, shareChannelId, userName, accepted, blocked, reason);
+    }
+
+    auto& response = *pending_direct_share_response_;
+    response.user_name = userName;
+    response.reason = reason;
+    response.accepted = accepted;
+    response.blocked = blocked;
+    response.decision_set = true;
+
+    if (sendPendingDirectShareResponse(*parsed)) {
+        return true;
+    }
+
+    if (response.host.trimmed().isEmpty() || response.port == 0) {
+        return false;
+    }
+    sync_manager_->connectToEndpoint(
+        *parsed, response.host, response.port, false, true);
+    sendPendingDirectShareResponse(*parsed);
+    return true;
+}
+
+void SyncController::connectDirectSharePeer(const QString& deviceId,
+                                            const QString& host,
+                                            int port) {
+    const auto parsed = Uuid::parse(deviceId.toStdString());
+    const auto trimmedHost = host.trimmed();
+    if (!parsed || trimmedHost.isEmpty() || port <= 0 || port > 65535) {
+        emit error(QStringLiteral("Invalid shared user endpoint"));
+        return;
+    }
+    sync_manager_->connectToEndpoint(
+        *parsed, trimmedHost, static_cast<uint16_t>(port), false, true);
+}
+
+bool SyncController::sendDirectSharePayload(const QString& deviceId,
+                                            const QString& shareChannelId,
+                                            const QString& jsonPayload) {
+    const auto parsed = Uuid::parse(deviceId.toStdString());
+    if (!parsed || shareChannelId.trimmed().isEmpty() || jsonPayload.isEmpty()) {
+        return false;
+    }
+    const auto bytes = jsonPayload.toUtf8();
+    return sync_manager_->sendDirectSharePayload(
+        *parsed, shareChannelId,
+        std::vector<uint8_t>(bytes.begin(), bytes.end()));
+}
+
+void SyncController::sendPendingDirectShareRequest(const Uuid& deviceId) {
+    if (!pending_direct_share_request_ ||
+        pending_direct_share_request_->device_id != deviceId ||
+        pending_direct_share_request_->sent) {
+        return;
+    }
+    pending_direct_share_request_->sent =
+        sync_manager_->sendDirectShareRequest(
+            deviceId,
+            pending_direct_share_request_->channel_id,
+            pending_direct_share_request_->user_name);
+}
+
+bool SyncController::sendPendingDirectShareResponse(const Uuid& deviceId) {
+    if (!pending_direct_share_response_ ||
+        pending_direct_share_response_->device_id != deviceId ||
+        !pending_direct_share_response_->decision_set) {
+        return false;
+    }
+
+    const auto& response = *pending_direct_share_response_;
+    if (!sync_manager_->sendDirectShareResponse(
+            deviceId,
+            response.channel_id,
+            response.user_name,
+            response.accepted,
+            response.blocked,
+            response.reason)) {
+        return false;
+    }
+    pending_direct_share_response_.reset();
+    return true;
+}
+
 void SyncController::connectToHost(const QString& host) {
     connectToHostWithPort(host, 47888);
 }
@@ -1317,31 +1508,36 @@ void SyncController::connectToHostWithPort(const QString& host, int port) {
                                      false);
 }
 
-void SyncController::pairToHostWithPort(const QString& host, int port) {
-    if (!configured_ || workspace_name_.isEmpty()) {
-        emit error("Sync not configured. Pairing requires an existing workspace.");
-        return;
-    }
-    if (!sync_manager_->isSyncing()) {
-        emit error("Sync is not running");
-        return;
-    }
-    if (port <= 0 || port > 65535) {
-        emit error("Invalid peer port");
-        return;
-    }
+bool SyncController::requestDevicePairing(const QString& deviceId,
+                                          const QString& host,
+                                          int port) {
+    const auto parsed = Uuid::parse(deviceId.toStdString());
     const auto trimmedHost = host.trimmed();
-    if (trimmedHost.isEmpty()) {
-        emit error("Invalid peer host");
+    if (!parsed || trimmedHost.isEmpty() || port <= 0 || port > 65535) {
+        emit error(QStringLiteral("Invalid device endpoint"));
+        return false;
+    }
+    if (!sync_manager_->isSyncing() || workspace_name_.isEmpty()) {
+        emit error(QStringLiteral("Sync must be configured before pairing a device"));
+        return false;
+    }
+
+    pending_device_pairing_request_ = PendingDevicePairingRequest{*parsed, false};
+    sync_manager_->connectToEndpoint(
+        *parsed, trimmedHost, static_cast<uint16_t>(port), false, true);
+    sendPendingDevicePairingRequest(*parsed);
+    return true;
+}
+
+void SyncController::sendPendingDevicePairingRequest(const Uuid& deviceId) {
+    if (!pending_device_pairing_request_ ||
+        pending_device_pairing_request_->device_id != deviceId ||
+        pending_device_pairing_request_->sent ||
+        !sync_manager_->isPeerConnected(deviceId)) {
         return;
     }
-    pending_pair_to_host_ = PendingPairToHost{
-        .host = trimmedHost,
-        .port = port,
-        .started_ms = QDateTime::currentDateTimeUtc().toMSecsSinceEpoch(),
-    };
-    qInfo() << "SYNC: pairToHost connect host=" << trimmedHost << "port=" << port;
-    sync_manager_->connectToEndpoint(Uuid::generate(), trimmedHost, static_cast<uint16_t>(port), true, true);
+    sync_manager_->sendPairingRequest(deviceId, workspace_name_);
+    pending_device_pairing_request_->sent = true;
 }
 
 void SyncController::sendPairingResponse(const QString& deviceId,

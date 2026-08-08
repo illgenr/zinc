@@ -20,6 +20,7 @@ QJsonObject to_json(const ServiceInfo& info) {
     obj["ws"] = normalize_workspace_name(info.workspace_name);
     obj["wsDisplay"] = info.workspace_name.trimmed();
     obj["name"] = info.device_name;
+    obj["user"] = info.user_name;
     obj["port"] = static_cast<int>(info.port);
     obj["pk"] = QString::fromStdString(crypto::to_base64(info.public_key_fingerprint));
     obj["ts"] = QDateTime::currentMSecsSinceEpoch();
@@ -68,6 +69,7 @@ Result<PeerInfo, Error> decode_discovery_datagram(const QByteArray& datagram,
     peer.device_id = *id;
     peer.workspace_name = workspaceName;
     peer.device_name = obj["name"].toString();
+    peer.user_name = obj["user"].toString();
     peer.host = sender;
     peer.port = static_cast<uint16_t>(port_int);
     peer.protocol_version = obj["v"].toInt();

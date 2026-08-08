@@ -83,15 +83,15 @@ TEST_CASE("QML: Main refreshes paired device metadata from live peer announcemen
     REQUIRE(main.contains(QStringLiteral("DataStore.setPairedDeviceName(deviceId, deviceName)")));
 }
 
-TEST_CASE("QML: Main approves pairing bootstrap after acceptance", "[qml][sync][devices]") {
+TEST_CASE("QML: Main adopts the requested workspace after device pairing acceptance", "[qml][sync][devices]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("onManualDeviceAddRequested: function(host, port, deviceId, deviceName)")));
-    REQUIRE(main.contains(QStringLiteral("peerDeviceId: deviceId ? deviceId : \"\"")));
-    REQUIRE(main.contains(QStringLiteral("peerDeviceName: deviceName ? deviceName : \"\"")));
-    REQUIRE(main.contains(QStringLiteral("function onPairingResponseReceived(deviceId, accepted, reason, workspaceId)")));
-    REQUIRE(main.contains(QStringLiteral("appSyncController.approvePeer(deviceId, true)")));
+    REQUIRE(main.contains(QStringLiteral("id: incomingHostnamePairDialog")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.sendPairingResponse(id, true, \"\", ws)")));
+    REQUIRE(main.contains(QStringLiteral("DataStore.savePairedDevice(id, name, ws)")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.approvePeer(id, true)")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.configure(ws, currentDeviceName)")));
 }
 
 TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][sync][devices]") {

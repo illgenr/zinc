@@ -8,37 +8,43 @@ Item {
     height: 0
 
     property var contact: ({})
+    property var syncController: null
     property bool applyingIncoming: false
-    property bool configured: false
 
     readonly property string contactId: contact && contact.contactId ? contact.contactId : ""
     readonly property string channelId: contact && contact.shareChannelId ? contact.shareChannelId : ""
 
-    function start() {
-        if (contactId === "" || channelId === "") return
-        if (!controller.configured || controller.workspaceId !== channelId) {
-            if (!controller.configureDirectShare(channelId, DataStore.currentUserName())) return
-        }
-        configured = controller.startSync()
-        connectToStoredEndpoint()
-    }
-
     function connectToStoredEndpoint() {
-        if (!configured || !contact || !contact.host || !contact.port) return
-        controller.connectToPeer(contactId, contact.host, contact.port)
+        if (!syncController || contactId === "" || channelId === "") return
+        if (!contact || !contact.host || !contact.port) return
+        syncController.connectDirectSharePeer(contactId, contact.host, contact.port)
+        if (syncController.isPeerConnected(contactId)) sendPages()
     }
 
     function sendPages() {
-        if (applyingIncoming || !configured || !controller.syncing || controller.peerCount <= 0) return
+        if (applyingIncoming || !syncController || contactId === "" || channelId === "") return
         const pages = DataStore.getSharePagesForContact(contactId)
         const revocations = DataStore.getPendingShareRevocations(contactId)
+        const connected = syncController.isPeerConnected
+            ? syncController.isPeerConnected(contactId) : false
+        console.log("SHARESYNC: send evaluation contactId=", contactId,
+                    "pages=", pages ? pages.length : 0,
+                    "revocations=", revocations ? revocations.length : 0,
+                    "connected=", connected)
         if ((!pages || pages.length === 0) && (!revocations || revocations.length === 0)) return
-        controller.sendPageSnapshot(JSON.stringify({
-            kind: "directSharePages",
-            shareChannelId: channelId,
-            sharedPages: pages,
-            revokedSourcePageIds: revocations
-        }))
+        if (revocations && revocations.length > 0) {
+            console.log("SHARESYNC: sending revocations contactId=", contactId,
+                        "sourcePageIds=", JSON.stringify(revocations))
+        }
+        const sent = syncController.sendDirectSharePayload(
+            contactId,
+            channelId,
+            JSON.stringify({
+                kind: "directSharePages",
+                sharedPages: pages,
+                revokedSourcePageIds: revocations
+            }))
+        console.log("SHARESYNC: send result contactId=", contactId, "sent=", sent)
     }
 
     function applyPayload(jsonPayload) {
@@ -48,31 +54,49 @@ Item {
         } catch (error) {
             return
         }
-        if (!payload || payload.kind !== "directSharePages" || payload.shareChannelId !== channelId) return
+        if (!payload || payload.kind !== "directSharePages" ||
+                payload.shareChannelId !== channelId) return
+        console.log("SHARESYNC: receiving pages contactId=", contactId,
+                    "pages=", payload.sharedPages ? payload.sharedPages.length : 0,
+                    "revocations=", payload.revokedSourcePageIds
+                        ? payload.revokedSourcePageIds.length : 0)
         applyingIncoming = true
         DataStore.applyIncomingSharedPages(contactId, payload.sharedPages || [])
-        DataStore.freezeIncomingSharedPages(contactId, payload.revokedSourcePageIds || [])
+        const revocations = payload.revokedSourcePageIds || []
+        if (revocations.length > 0) {
+            console.log("SHARESYNC: receiving revocations contactId=", contactId,
+                        "sourcePageIds=", JSON.stringify(revocations))
+        }
+        DataStore.revokeIncomingSharedPages(contactId, revocations)
         applyingIncoming = false
     }
 
-    SyncController {
-        id: controller
+    Connections {
+        target: root.syncController
+        enabled: root.syncController !== null
 
-        onPeerDiscovered: function(deviceId, deviceName, scopeId, host, port) {
-            if (deviceId === root.contactId && scopeId === root.channelId) {
-                controller.connectToPeer(deviceId, host, port)
+        function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
+            if (deviceId === root.contactId) {
+                root.syncController.connectDirectSharePeer(deviceId, host, port)
             }
         }
-        onPeerApprovalRequired: function(deviceId) {
-            if (deviceId === root.contactId) controller.approvePeer(deviceId, true)
+
+        function onPeerHelloReceived(deviceId, deviceName, workspaceId, host, port) {
+            if (deviceId !== root.contactId) return
+            root.sendPages()
+            DataStore.saveSharedContact(
+                deviceId, root.contact.displayName || deviceName,
+                deviceName, root.channelId, host, port)
         }
-        onPeerHelloReceived: function(deviceId, deviceName, scopeId, host, port) {
-            if (deviceId !== root.contactId || scopeId !== root.channelId) return
-            DataStore.saveSharedContact(deviceId, root.contact.displayName || deviceName,
-                                        deviceName, root.channelId, host, port)
+
+        function onPeerConnected(deviceId) {
+            if (deviceId === root.contactId) root.sendPages()
         }
-        onPeerConnected: root.sendPages()
-        onPageSnapshotReceived: function(jsonPayload) { root.applyPayload(jsonPayload) }
+
+        function onDirectSharePayloadReceived(deviceId, shareChannelId, jsonPayload) {
+            if (deviceId !== root.contactId || shareChannelId !== root.channelId) return
+            root.applyPayload(jsonPayload)
+        }
     }
 
     Timer {
@@ -88,11 +112,16 @@ Item {
         function onPagesChanged() {
             if (!root.applyingIncoming) sendTimer.restart()
         }
+
         function onPageContentChanged() {
             if (!root.applyingIncoming) sendTimer.restart()
         }
+
+        function onSharedContactRevocationReady(removedContactId) {
+            if (removedContactId === root.contactId) root.sendPages()
+        }
     }
 
-    Component.onCompleted: start()
-    onContactChanged: start()
+    Component.onCompleted: connectToStoredEndpoint()
+    onContactChanged: connectToStoredEndpoint()
 }

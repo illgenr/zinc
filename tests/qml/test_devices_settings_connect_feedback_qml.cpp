@@ -32,8 +32,8 @@ TEST_CASE("QML: Devices settings connect action reports reachability", "[qml][se
     REQUIRE(settingsDialogQml.contains(QStringLiteral("root.syncController.connectToPeer(deviceId, host, port)")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("connectProbePending.mode !== \"pair\"")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairingResponseReceived(deviceId, accepted, reason, workspaceId)")));
-    REQUIRE(settingsDialogQml.contains(QStringLiteral("root.manualDeviceAddRequested(host, port, deviceId, deviceName)")));
-    REQUIRE(settingsDialogQml.contains(QStringLiteral("pending.mode === \"pair\" ? \"Pairing In Progress\" : \"Device Reachable\"")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("root.syncController.requestDevicePairing(deviceId, host, port)")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("pending.mode === \"pair\" ? \"Device Paired\" : \"Device Reachable\"")));
 }
 
 TEST_CASE("QML: Available devices prefer paired device names", "[qml][settings][devices]") {
@@ -45,4 +45,17 @@ TEST_CASE("QML: Available devices prefer paired device names", "[qml][settings][
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairedDevicesChanged()")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("refreshAvailableDevices()")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("if (pairedName && pairedName !== \"\") return pairedName")));
+}
+
+TEST_CASE("QML: Devices settings identifies shared user devices", "[qml][settings][devices][share]") {
+    const auto devicesPageQml =
+        readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
+    REQUIRE(!devicesPageQml.isEmpty());
+    REQUIRE(devicesPageQml.contains(QStringLiteral("property var sharedUserDevices: []")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("DataStore.getSharedUsers()")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("title: \"Shared User Devices\"")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("objectName: \"sharedUserDeviceIcon\"")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("text: \"\\u2194\"")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("color: ThemeManager.accent")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("DataStore.removeSharedContact(modelData.contactId)")));
 }

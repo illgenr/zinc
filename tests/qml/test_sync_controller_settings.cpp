@@ -170,6 +170,7 @@ TEST_CASE("SyncController: stale discovered peers are removed after repeated con
     zinc::network::PeerInfo peer{
         .device_id = peerId,
         .device_name = QStringLiteral("Laptop"),
+        .user_name = QStringLiteral("Raleigh"),
         .host = QHostAddress::LocalHost,
         .port = static_cast<uint16_t>(closedPort),
         .workspace_name = QStringLiteral("Shared Notes"),
@@ -178,6 +179,8 @@ TEST_CASE("SyncController: stale discovered peers are removed after repeated con
 
     manager->peerDiscovered(peer);
     REQUIRE(controller.discoveredPeers().size() == 1);
+    REQUIRE(controller.discoveredPeers().first().toMap().value(QStringLiteral("userName")).toString() ==
+            QStringLiteral("Raleigh"));
 
     for (int attempt = 0; attempt < 2; ++attempt) {
         QSignalSpy disconnectedSpy(&controller, &zinc::ui::SyncController::peerDisconnected);

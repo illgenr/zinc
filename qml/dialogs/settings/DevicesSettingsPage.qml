@@ -19,9 +19,14 @@ SettingsPage {
     property string pendingDeviceName: ""
     property string statusMessage: ""
     property var unpairedDevices: []
+    property var sharedUserDevices: []
 
     function refreshUnpairedDevices() {
         page.unpairedDevices = DataStore ? DataStore.getUnpairedDevices() : []
+    }
+
+    function refreshSharedUserDevices() {
+        page.sharedUserDevices = DataStore ? DataStore.getSharedUsers() : []
     }
 
     // Unpair through the sync controller so the peer is notified and the
@@ -92,11 +97,18 @@ SettingsPage {
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
         page.refreshUnpairedDevices()
-        if (DataStore) DataStore.unpairedDevicesChanged.connect(page.refreshUnpairedDevices)
+        page.refreshSharedUserDevices()
+        if (DataStore) {
+            DataStore.unpairedDevicesChanged.connect(page.refreshUnpairedDevices)
+            DataStore.sharedUsersChanged.connect(page.refreshSharedUserDevices)
+        }
     }
 
     Component.onDestruction: {
-        if (DataStore) DataStore.unpairedDevicesChanged.disconnect(page.refreshUnpairedDevices)
+        if (DataStore) {
+            DataStore.unpairedDevicesChanged.disconnect(page.refreshUnpairedDevices)
+            DataStore.sharedUsersChanged.disconnect(page.refreshSharedUserDevices)
+        }
     }
 
     onVisibleChanged: {
@@ -106,6 +118,7 @@ SettingsPage {
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
         page.refreshUnpairedDevices()
+        page.refreshSharedUserDevices()
     }
 
     SettingsSection {
@@ -232,7 +245,7 @@ SettingsPage {
                     }
 
                     SettingsButton {
-                        text: "Connect"
+                        text: pairedDeviceName && pairedDeviceName !== "" ? "Connect" : "Pair"
                         enabled: page.syncController && page.syncController.syncing &&
                                  deviceId && deviceId !== "" &&
                                  host && host !== "" && port && port > 0
@@ -432,7 +445,7 @@ SettingsPage {
         SettingsButton {
             id: pairNewDeviceButton
             Layout.fillWidth: true
-            text: "+ Pair New Device"
+            text: "Pair from Available Devices"
 
             background: Rectangle {
                 implicitHeight: 44
@@ -449,6 +462,128 @@ SettingsPage {
             }
 
             onClicked: page.pairDevice()
+        }
+    }
+
+    SettingsSection {
+        title: "Shared User Devices"
+
+        Text {
+            text: "No shared user devices paired"
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeNormal
+            visible: page.sharedUserDevices.length === 0
+        }
+
+        Repeater {
+            model: page.sharedUserDevices
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: implicitHeight
+                implicitHeight: sharedUserDeviceRow.implicitHeight + ThemeManager.spacingSmall * 2
+                radius: ThemeManager.radiusSmall
+                color: ThemeManager.surfaceHover
+                border.width: 1
+                border.color: ThemeManager.border
+
+                Flow {
+                    id: sharedUserDeviceRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: ThemeManager.spacingSmall
+                    spacing: ThemeManager.spacingSmall
+
+                    Text {
+                        id: sharedUserDeviceIcon
+                        objectName: "sharedUserDeviceIcon"
+                        text: "\u2194"
+                        color: ThemeManager.accent
+                        font.pixelSize: 20
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        width: 28
+                        height: 28
+
+                        HoverHandler {
+                            id: sharedUserDeviceIconHover
+                        }
+
+                        ToolTip.visible: sharedUserDeviceIconHover.hovered
+                        ToolTip.text: "Shared user device"
+                    }
+
+                    ColumnLayout {
+                        width: Math.max(
+                                   120,
+                                   sharedUserDeviceRow.width - 28 - 80 -
+                                   ThemeManager.spacingSmall * 2)
+                        spacing: 2
+                        clip: true
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.displayName && modelData.displayName !== ""
+                                  ? modelData.displayName : "Unknown user"
+                            color: ThemeManager.text
+                            font.pixelSize: ThemeManager.fontSizeNormal
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
+                            maximumLineCount: 1
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.deviceName && modelData.deviceName !== ""
+                                  ? modelData.deviceName : modelData.contactId
+                            color: ThemeManager.textSecondary
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
+                            maximumLineCount: 1
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.host && modelData.host !== "" &&
+                                  modelData.port && modelData.port > 0
+                                  ? modelData.host + ":" + modelData.port
+                                  : "unknown endpoint"
+                            color: ThemeManager.textMuted
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            elide: Text.ElideRight
+                            wrapMode: Text.NoWrap
+                            maximumLineCount: 1
+                        }
+                    }
+
+                    SettingsButton {
+                        text: "Remove"
+                        width: 80
+                        height: 28
+
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
+                            border.width: 1
+                            border.color: (parent && parent.visualFocus)
+                                          ? ThemeManager.accent : ThemeManager.border
+                        }
+
+                        contentItem: Text {
+                            text: parent.text
+                            color: ThemeManager.text
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        onClicked: DataStore.removeSharedContact(modelData.contactId)
+                    }
+                }
+            }
         }
     }
 

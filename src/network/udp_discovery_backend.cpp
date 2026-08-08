@@ -148,7 +148,8 @@ void UdpDiscoveryBackend::onReadyRead() {
                            (it->second.info.port != info.port) ||
                            (normalize_workspace_name(it->second.info.workspace_name) !=
                             normalize_workspace_name(info.workspace_name)) ||
-                           (it->second.info.device_name != info.device_name);
+                           (it->second.info.device_name != info.device_name) ||
+                           (it->second.info.user_name != info.user_name);
             it->second.info = info;
             // Emit updates even when the endpoint hasn't changed, so consumers can
             // treat it as a presence heartbeat.

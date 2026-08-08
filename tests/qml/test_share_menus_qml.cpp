@@ -20,39 +20,64 @@ TEST_CASE("QML: PageTree exposes share actions for pages and notebooks", "[qml][
     REQUIRE(!qml.isEmpty());
     REQUIRE(qml.contains(QStringLiteral("signal sharePageRequested(string pageId, string title)")));
     REQUIRE(qml.contains(QStringLiteral("signal shareNotebookRequested(string notebookId, string title)")));
+    REQUIRE(qml.contains(QStringLiteral("signal sharedWithPageRequested(string pageId, string title)")));
+    REQUIRE(qml.contains(QStringLiteral("signal sharedWithNotebookRequested(string notebookId, string title)")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"pageTreeSharePageMenuItem\"")));
     REQUIRE(qml.contains(QStringLiteral("text: \"Share Page\"")));
     REQUIRE(qml.contains(QStringLiteral("root.sharePageRequested(pageContextMenu.targetPageId")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"pageTreeShareNotebookMenuItem\"")));
     REQUIRE(qml.contains(QStringLiteral("text: \"Share Notebook\"")));
     REQUIRE(qml.contains(QStringLiteral("root.shareNotebookRequested(pageContextMenu.targetNotebookId")));
+    REQUIRE(qml.contains(QStringLiteral("objectName: \"pageTreeSharedWithPageMenuItem\"")));
+    REQUIRE(qml.contains(QStringLiteral("objectName: \"pageTreeSharedWithNotebookMenuItem\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Shared With…\"")));
 }
 
 TEST_CASE("QML: Main routes page tree and editor share actions", "[qml][share][main]") {
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto pairing = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/SharedUserPairingDialog.qml"));
     REQUIRE(!qml.isEmpty());
+    REQUIRE(!pairing.isEmpty());
     REQUIRE(qml.contains(QStringLiteral("function openShareDialog(kind, targetId, title)")));
     REQUIRE(qml.contains(QStringLiteral("id: shareTargetDialog")));
+    REQUIRE(qml.contains(QStringLiteral("id: sharedWithDialog")));
     REQUIRE(qml.contains(QStringLiteral("DataStore.getSharedUsers()")));
-    REQUIRE(qml.contains(QStringLiteral("DataStore.saveSharedContact(contactId, userName, deviceName,")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.getPageShareGrants(")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.getNotebookShareGrants(")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.revokePageShareAccess(")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.revokeNotebookShareAccess(")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.saveSharedContact(")));
     REQUIRE(qml.contains(QStringLiteral("onSharePageRequested: function(pageId, title)")));
     REQUIRE(qml.contains(QStringLiteral("onShareNotebookRequested: function(notebookId, title)")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"desktopEditorSharePageMenuItem\"")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"mobileEditorSharePageMenuItem\"")));
+    REQUIRE(qml.contains(QStringLiteral("objectName: \"desktopEditorSharedWithMenuItem\"")));
+    REQUIRE(qml.contains(QStringLiteral("objectName: \"mobileEditorSharedWithMenuItem\"")));
+    REQUIRE(qml.contains(QStringLiteral("objectName: \"poppedEditorSharedWithMenuItem\"")));
     REQUIRE(qml.contains(QStringLiteral("text: \"Share Page\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Shared With…\"")));
+    REQUIRE(qml.contains(QStringLiteral("sharedUserPairingDialog.open()")));
+    REQUIRE(qml.contains(QStringLiteral("onPairUserRequested:")));
+    REQUIRE(pairing.contains(QStringLiteral("syncController.discoveredPeers")));
+    REQUIRE(pairing.contains(QStringLiteral("requestDirectShare(")));
+    REQUIRE(pairing.contains(QStringLiteral("text: \"Pair\"")));
+    REQUIRE(pairing.contains(QStringLiteral("userName")));
+    REQUIRE(pairing.contains(QStringLiteral("deviceName")));
+    REQUIRE_FALSE(pairing.contains(QStringLiteral("pairedContactIds[device.deviceId]")));
+    REQUIRE_FALSE(pairing.contains(QStringLiteral("Pairing Code")));
 }
 
-TEST_CASE("QML: PairingDialog emits share-paired users", "[qml][share][pairing]") {
-    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/PairingDialog.qml"));
+TEST_CASE("QML: direct share requests require an explicit remote decision", "[qml][share][pairing]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!qml.isEmpty());
-    REQUIRE(qml.contains(QStringLiteral("signal shareUserPaired(string contactId, string userName, string deviceName,")));
-    REQUIRE(qml.contains(QStringLiteral("property bool sharePairingRequested: false")));
-    REQUIRE(qml.contains(QStringLiteral("property bool peerSharePairingRequested: false")));
-    REQUIRE(qml.contains(QStringLiteral("property string peerUserName: \"\"")));
-    REQUIRE(qml.contains(QStringLiteral("userName: DataStore.currentUserName()")));
-    REQUIRE(qml.contains(QStringLiteral("sharePairingRequested: sharePairingRequested")));
-    REQUIRE(qml.contains(QStringLiteral("root.shareUserPaired(peerDeviceId, userName, deviceName,")));
-    REQUIRE(qml.contains(QStringLiteral("directSharePairing: sharePairingRequested")));
+    REQUIRE(qml.contains(QStringLiteral("id: incomingDirectShareDialog")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Accept\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Don't Accept\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Block User\"")));
+    REQUIRE(qml.contains(QStringLiteral("respondToDirectShare(")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.addUnpairedDevice(")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.removeSharedContact(")));
+    REQUIRE(qml.contains(QStringLiteral("onDirectShareRequestReceived")));
 }
 
 TEST_CASE("QML: shared view-only pages disable editor focus and selection", "[qml][share][readonly]") {
@@ -72,9 +97,46 @@ TEST_CASE("QML: direct share sync is contact-scoped", "[qml][share][direct-sync]
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/sync/ShareContactSync.qml"));
     REQUIRE(!qml.isEmpty());
     REQUIRE(qml.contains(QStringLiteral("property string channelId")));
-    REQUIRE(qml.contains(QStringLiteral("configureDirectShare(channelId")));
+    REQUIRE(qml.contains(QStringLiteral("property var syncController")));
+    REQUIRE(qml.contains(QStringLiteral("connectDirectSharePeer(")));
+    REQUIRE(qml.contains(QStringLiteral("sendDirectSharePayload(")));
+    REQUIRE(qml.contains(QStringLiteral("onDirectSharePayloadReceived")));
     REQUIRE(qml.contains(QStringLiteral("kind: \"directSharePages\"")));
     REQUIRE(qml.contains(QStringLiteral("DataStore.getSharePagesForContact(contactId)")));
     REQUIRE(qml.contains(QStringLiteral("DataStore.applyIncomingSharedPages(contactId")));
-    REQUIRE(qml.contains(QStringLiteral("DataStore.freezeIncomingSharedPages(contactId")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.revokeIncomingSharedPages(contactId")));
+    REQUIRE(qml.contains(QStringLiteral("onSharedContactRevocationReady")));
+    REQUIRE_FALSE(qml.contains(QStringLiteral("configureDirectShare(")));
+    REQUIRE_FALSE(qml.contains(QStringLiteral("SyncController {")));
+
+    const auto helloHandlerStart =
+        qml.indexOf(QStringLiteral("function onPeerHelloReceived("));
+    const auto helloHandlerEnd =
+        qml.indexOf(QStringLiteral("function onPeerConnected("), helloHandlerStart);
+    REQUIRE(helloHandlerStart >= 0);
+    REQUIRE(helloHandlerEnd > helloHandlerStart);
+
+    const auto helloHandler =
+        qml.mid(helloHandlerStart, helloHandlerEnd - helloHandlerStart);
+    REQUIRE(helloHandler.indexOf(QStringLiteral("root.sendPages()")) <
+            helloHandler.indexOf(QStringLiteral("DataStore.saveSharedContact(")));
+}
+
+TEST_CASE("QML: page tree snapshot includes incoming share state",
+          "[qml][share][pagetree][revocation]") {
+    const auto pageTree =
+        readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(!pageTree.isEmpty());
+    REQUIRE(pageTree.contains(QStringLiteral("p.shareState || \"\"")));
+}
+
+TEST_CASE("QML: incoming share revocation evicts open editor pages",
+          "[qml][share][revocation]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+    REQUIRE(main.contains(
+        QStringLiteral("function handleIncomingSharedPageRevoked(pageId)")));
+    REQUIRE(main.contains(
+        QStringLiteral("function onIncomingSharedPageRevoked(pageId)")));
+    REQUIRE(main.contains(QStringLiteral("root.navigateToPage(replacementId")));
 }
