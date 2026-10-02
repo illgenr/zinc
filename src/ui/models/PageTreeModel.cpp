@@ -458,13 +458,19 @@ void PageTreeModel::rebuild(const QVariantList& pages,
 
     beginResetModel();
     rows_ = std::move(next_rows);
+    updateDerivedState();
     endResetModel();
-    refreshDerivedState();
     emit countChanged();
 }
 
 void PageTreeModel::refreshDerivedState() {
-    if (rows_.empty()) return;
+    if (updateDerivedState()) {
+        emit dataChanged(index(0, 0), index(count() - 1, 0), {HasChildrenRole, RowVisibleRole});
+    }
+}
+
+bool PageTreeModel::updateDerivedState() {
+    if (rows_.empty()) return false;
 
     std::vector<bool> next_has_children(rows_.size(), false);
     std::vector<bool> next_visible(rows_.size(), false);
@@ -503,9 +509,7 @@ void PageTreeModel::refreshDerivedState() {
         }
     }
 
-    if (changed) {
-        emit dataChanged(index(0, 0), index(count() - 1, 0), {HasChildrenRole, RowVisibleRole});
-    }
+    return changed;
 }
 
 PageTreeModel::TreeRow PageTreeModel::normalize(TreeRow row) {

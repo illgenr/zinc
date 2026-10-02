@@ -77,6 +77,58 @@ qreal maxContentY(QObject* pageList) {
 
 } // namespace
 
+TEST_CASE("QML: Collapsed descendants do not create row controls", "[qml][pagetree][layout][performance]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        Window {
+            width: 500
+            height: 600
+            visible: true
+            PageTree {
+                id: tree
+                objectName: "tree"
+                anchors.fill: parent
+            }
+            function populate() {
+                const pages = []
+                for (let i = 0; i < 100; ++i)
+                    pages.push({ pageId: "child-" + i, notebookId: "test-notebook", title: "Child " + i })
+                tree.rebuildModel(pages, [{ notebookId: "test-notebook", name: "Test" }],
+                                  { "notebook:test-notebook": false })
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/CollapsedRowControls.qml")));
+    std::unique_ptr<QObject> root(component.create());
+    INFO(formatErrors(component.errors()).toStdString());
+    REQUIRE(root);
+    QTest::qWait(50);
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "populate"));
+    auto* tree = findOrNull(root.get(), "tree");
+    auto* list = findOrNull(tree, "tree_list");
+    REQUIRE(list);
+    REQUIRE(waitUntil([&]() { return list->property("count").toInt() == 101; }));
+    const auto rowAt = [&](int index) {
+        QQuickItem* row = nullptr;
+        QMetaObject::invokeMethod(list, "forceLayout");
+        QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index));
+        return row;
+    };
+    REQUIRE(waitUntil([&]() { return rowAt(1) && rowAt(1)->height() == 0; }));
+    CHECK(rowAt(1)->childItems().isEmpty());
+
+    REQUIRE(QMetaObject::invokeMethod(tree, "setExpandedAtIndex", Q_ARG(QVariant, 0), Q_ARG(QVariant, true)));
+    REQUIRE(waitUntil([&]() { return rowAt(1) && rowAt(1)->height() > 0; }));
+    CHECK_FALSE(rowAt(1)->childItems().isEmpty());
+
+    REQUIRE(QMetaObject::invokeMethod(tree, "setExpandedAtIndex", Q_ARG(QVariant, 0), Q_ARG(QVariant, false)));
+    REQUIRE(waitUntil([&]() { return rowAt(1) && rowAt(1)->height() == 0; }));
+    CHECK(rowAt(1)->childItems().isEmpty());
+}
+
 TEST_CASE("QML: Collapsing a notebook does not leave blank spacing rows", "[qml][pagetree][notebook][layout]") {
     registerTypesOnce();
 
@@ -914,6 +966,8 @@ TEST_CASE("QML: PageTree node icons render stored icons with theme text color", 
         return pageIndex >= 0;
     }));
 
+    // Collapsed descendants intentionally have no icon controls.
+    REQUIRE(QMetaObject::invokeMethod(pageTree, "setExpandedForAllRows", Q_ARG(QVariant, true)));
     QQuickItem* pageRow = nullptr;
     REQUIRE(waitUntil([&]() {
         QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, pageIndex), Q_ARG(int, 3));

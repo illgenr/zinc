@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQml.Models
 import zinc
 
 Item {
@@ -3521,7 +3522,21 @@ Item {
                 }
             }
 
-            delegate: Item {
+            delegate: DelegateChooser {
+                role: "rowVisible"
+                DelegateChoice {
+                    roleValue: false
+                    delegate: Item {
+                        width: pageList.width
+                        height: 0
+                    }
+                }
+                DelegateChoice { delegate: visibleRowDelegate }
+            }
+
+            Component {
+                id: visibleRowDelegate
+            Item {
                 id: delegateItem
                 objectName: "pageTreeRow_" + index
                 width: pageList.width
@@ -3599,7 +3614,10 @@ Item {
                 height: rowIsVisible ? (rowIsDraggedSource ? 0 : (rowHeight + rowGap + dragPlaceholderGap)) : 0
                 visible: rowIsVisible
                 z: root._dragActive && (model.pageId || "") === root._draggedPageId ? 100 : 0
-                Behavior on height { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+                Behavior on height {
+                    enabled: root._dragActive
+                    NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+                }
 
                 Rectangle {
                     id: rowBackground
@@ -4146,6 +4164,7 @@ Item {
                         }
                     }
                 }
+            }
             }
 	        }
 	    }

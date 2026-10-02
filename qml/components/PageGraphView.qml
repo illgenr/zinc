@@ -28,6 +28,8 @@ Item {
     property real _dragStartY: 0
     property string _draggedPageId: ""
     property int _settleTicks: 0
+    property bool _graphDirty: true
+    property bool _simulationRunning: false
     property bool physicsControlsCollapsed: false
     property int _pairCursor: 0
     readonly property int _allPairsSimulationNodeLimit: 90
@@ -37,6 +39,10 @@ Item {
     signal openPageRequested(string pageId)
 
     function refreshGraph() {
+        _graphDirty = true
+        if (!visible) return
+        _graphDirty = false
+        _simulationRunning = false
         if (!currentPageId || currentPageId === "" || !PageGraphController) {
             graph = ({ nodes: [], edges: [] })
             positions = ({})
@@ -128,13 +134,13 @@ Item {
 
     function startSimulation(ticks) {
         _settleTicks = Math.max(_settleTicks, ticks || 90)
-        forceTimer.start()
+        _simulationRunning = true
     }
 
     function forceStep() {
         const nodes = (graph && graph.nodes) ? graph.nodes : []
         if (nodes.length <= 1 || !positions) {
-            forceTimer.stop()
+            _simulationRunning = false
             return
         }
 
@@ -270,7 +276,7 @@ Item {
         if (_draggedPageId === "") _settleTicks = Math.max(0, _settleTicks - 1)
         if (_draggedPageId === "" && _settleTicks <= 0 && !moving) {
             PageGraphController.cachePositions(positions)
-            forceTimer.stop()
+            _simulationRunning = false
         }
     }
 
@@ -284,6 +290,9 @@ Item {
 
     onCurrentPageIdChanged: refreshGraph()
     onShowAllNotebooksChanged: refreshGraph()
+    onVisibleChanged: {
+        if (visible && _graphDirty) refreshGraph()
+    }
     Component.onCompleted: refreshGraph()
 
     Connections {
@@ -298,6 +307,7 @@ Item {
         id: forceTimer
         interval: 16
         repeat: true
+        running: root.visible && root._simulationRunning
         onTriggered: root.forceStep()
     }
 

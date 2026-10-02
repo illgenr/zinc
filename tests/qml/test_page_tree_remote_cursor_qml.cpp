@@ -140,7 +140,11 @@ TEST_CASE("QML: PageTree drag placeholder gives rows a smooth gap", "[qml][paget
     REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property int dragPlaceholderGap: showsDragPlaceholder")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property bool rowIsDraggedSource: root._dragActive && (model.pageId || \"\") === root._draggedPageId")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("height: rowIsVisible ? (rowIsDraggedSource ? 0 : (rowHeight + rowGap + dragPlaceholderGap)) : 0")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("Behavior on height { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral(
+        "Behavior on height {\n"
+        "                    enabled: root._dragActive\n"
+        "                    NumberAnimation { duration: 90; easing.type: Easing.OutCubic }\n"
+        "                }")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("function updateDragPlaceholderAtScene(sceneX, sceneY)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("root._dragPlaceholderIndex = nextIndex")));

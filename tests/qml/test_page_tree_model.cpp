@@ -62,6 +62,20 @@ QVariantMap incomingSharedPage(const QString& pageId,
 
 } // namespace
 
+TEST_CASE("PageTreeModel: reset publishes final descendant visibility", "[qml][model][pagetree][performance]") {
+    zinc::ui::PageTreeModel model;
+    bool resetObserved = false;
+    QObject::connect(&model, &QAbstractItemModel::modelReset, &model, [&]() {
+        resetObserved = true;
+        REQUIRE(model.count() == 2);
+        CHECK(model.get(0).value(QStringLiteral("hasChildren")).toBool());
+        CHECK_FALSE(model.get(1).value(QStringLiteral("rowVisible")).toBool());
+    });
+    model.rebuild({page("child", "Child", "nb")}, {notebook("nb", "Notebook")},
+                  {{QStringLiteral("notebook:nb"), false}}, QStringLiteral("alphabetical"));
+    CHECK(resetObserved);
+}
+
 TEST_CASE("PageTreeModel: rebuild sorts and flattens tree rows", "[qml][model][pagetree]") {
     zinc::ui::PageTreeModel model;
 

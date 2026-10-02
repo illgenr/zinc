@@ -60,6 +60,7 @@ signals:
     void countChanged();
 
 private:
+    bool updateDerivedState();
     struct TreeRow {
         QString kind = QStringLiteral("page");
         QString page_id;

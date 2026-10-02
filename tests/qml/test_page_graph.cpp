@@ -3,6 +3,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <memory>
+
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QTest>
+
+#include "ui/qml_types.hpp"
 
 using namespace zinc::ui::graph;
 
@@ -36,6 +43,74 @@ const PageNode* findNode(const PageGraph& graph, const QString& id) {
 }
 
 } // namespace
+
+TEST_CASE("PageGraph: hidden views defer refresh and pause physics", "[qml][graph][visibility]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        Window {
+            id: host
+            visible: true
+            width: 640
+            height: 480
+            property alias graphVisible: container.visible
+            property alias view: graphView
+            Item {
+                id: container
+                visible: false
+                PageGraphView {
+                    id: graphView
+                    property int refreshCount: 0
+                    onGraphChanged: refreshCount += 1
+                }
+            }
+            function simulate() {
+                graphView.graph = { nodes: [{id: "a"}, {id: "b"}], edges: [] }
+                graphView.positions = { a: {x: -100, y: 0}, b: {x: 100, y: 0} }
+                graphView.velocities = graphView.initialVelocities(graphView.graph.nodes)
+                graphView._settleTicks = 0
+                graphView.startSimulation(90)
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/GraphVisibility.qml")));
+    std::unique_ptr<QObject> host(component.create());
+    INFO(component.errorString().toStdString());
+    REQUIRE(host);
+    auto* view = host->property("view").value<QObject*>();
+    REQUIRE(view);
+
+    // The initial graph property assignment emits once, without a refresh.
+    CHECK(view->property("refreshCount").toInt() == 1);
+    view->setProperty("currentPageId", "hidden-page");
+    view->setProperty("showAllNotebooks", true);
+    REQUIRE(QMetaObject::invokeMethod(view, "refreshGraph"));
+    CHECK(view->property("refreshCount").toInt() == 1);
+
+    host->setProperty("graphVisible", true);
+    CHECK(view->property("refreshCount").toInt() == 2);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "simulate"));
+    QTest::qWait(80);
+    CHECK(view->property("_settleTicks").toInt() < 90);
+
+    host->setProperty("graphVisible", false);
+    const auto pausedTicks = view->property("_settleTicks").toInt();
+    QTest::qWait(80);
+    CHECK(view->property("_settleTicks").toInt() == pausedTicks);
+    host->setProperty("graphVisible", true);
+    QTest::qWait(80);
+    CHECK(view->property("_settleTicks").toInt() < pausedTicks);
+
+    host->setProperty("graphVisible", false);
+    const auto refreshCount = view->property("refreshCount").toInt();
+    view->setProperty("currentPageId", "another-page");
+    REQUIRE(QMetaObject::invokeMethod(view, "refreshGraph"));
+    CHECK(view->property("refreshCount").toInt() == refreshCount);
+    host->setProperty("graphVisible", true);
+    CHECK(view->property("refreshCount").toInt() == refreshCount + 1);
+}
 
 TEST_CASE("PageGraph: notebook graph includes all current-notebook pages", "[qml][graph]") {
     const QVariantList pages{
