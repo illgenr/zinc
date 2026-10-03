@@ -1,11 +1,18 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import QtCore
 import zinc
 
 SettingsPage {
     id: page
+    property FileDialog dictionaryDialog: FileDialog {
+        title: "Add spelling dictionary"
+        currentFolder: SpellChecker.dictionaryFolder
+        nameFilters: ["Spelling dictionary (*.aff)"]
+        onAccepted: dictionaryError.text = SpellChecker.importDictionary(selectedFile)
+    }
     property ListModel startupPagesModel: ListModel {}
 
     function focusFirstControl() {
@@ -47,7 +54,10 @@ SettingsPage {
         }
     }
 
-    Component.onCompleted: refreshStartupPages()
+    Component.onCompleted: {
+        refreshStartupPages()
+        SpellChecker.refreshDictionaries()
+    }
 
     property Connections dataStoreConnections: Connections {
         target: DataStore
@@ -81,6 +91,74 @@ SettingsPage {
 
                 onCurrentIndexChanged: ThemeManager.setFontScale(currentIndex)
             }
+        }
+    }
+
+    SettingsSection {
+        title: "Spelling"
+        visible: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+
+        SettingsRow {
+            label: "Check spelling"
+            SettingsSwitch {
+                objectName: "spellCheckSwitch"
+                checked: GeneralPreferences.spellCheckEnabled
+                onToggled: GeneralPreferences.spellCheckEnabled = checked
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: ThemeManager.spacingSmall
+
+            Text {
+                text: "Dictionary"
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                height: 36
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            SettingsComboBox {
+                id: dictionaryCombo
+                objectName: "spellCheckDictionaryCombo"
+                width: Math.min(220, parent.width)
+                model: SpellChecker.dictionaries
+                textRole: "name"
+                valueRole: "id"
+                currentIndex: {
+                    const dictionary = SpellChecker.currentDictionary
+                    return count > 0 ? indexOfValue(dictionary) : -1
+                }
+                onActivated: SpellChecker.currentDictionary = currentValue
+            }
+
+            SettingsButton {
+                objectName: "addDictionaryButton"
+                text: "Add dictionary…"
+                onClicked: {
+                    dictionaryDialog.currentFolder = SpellChecker.dictionaryFolder
+                    dictionaryDialog.open()
+                }
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: "Add an .aff file and its matching .dic file from the same folder."
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+
+        Text {
+            id: dictionaryError
+            objectName: "dictionaryImportError"
+            Layout.fillWidth: true
+            visible: text.length > 0
+            color: ThemeManager.danger
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
         }
     }
 

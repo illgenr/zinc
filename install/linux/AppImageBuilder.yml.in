@@ -9,6 +9,9 @@ script:
   - strip --strip-unneeded "$TARGET_APPDIR/usr/bin/zinc"
   - mkdir -p "$TARGET_APPDIR/usr/lib" "$TARGET_APPDIR/usr/plugins" "$TARGET_APPDIR/usr/qml"
   - cp -a "{{QT_ROOT}}"/lib/*.so* "$TARGET_APPDIR/usr/lib/"
+  - >-
+    ldd "$TARGET_APPDIR/usr/bin/zinc" | awk '/libicu.*=>/ {print $3}' |
+    xargs -r -I '{}' cp -L '{}' "$TARGET_APPDIR/usr/lib/"
   - cp -a "{{QT_ROOT}}/plugins/platforms" "$TARGET_APPDIR/usr/plugins/"
   - cp -a "{{QT_ROOT}}/plugins/platforminputcontexts" "$TARGET_APPDIR/usr/plugins/"
   - cp -a "{{QT_ROOT}}/plugins/imageformats" "$TARGET_APPDIR/usr/plugins/"

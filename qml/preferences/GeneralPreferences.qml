@@ -8,6 +8,8 @@ Item {
     readonly property bool settingsEnabled: Qt.application.name !== "zinc_qml_tests"
     property var settings: settingsLoader.item
 
+    property bool spellCheckEnabled: true
+
     // When a page is created (new page / new child page), jump to it or stay on the current page.
     property bool jumpToNewPageOnCreate: true
     // If enabled on desktop, restore the previous window position on launch.
@@ -44,6 +46,7 @@ Item {
         active: settingsEnabled
         sourceComponent: Settings {
             category: "General"
+            property bool spellCheckEnabled: true
             property bool jumpToNewPageOnCreate: true
             property bool rememberWindowPositionOnStartup: true
             property bool saveEditorTabLayoutOnClose: false
@@ -61,6 +64,7 @@ Item {
 
         onLoaded: {
             if (item) {
+                root.spellCheckEnabled = item.spellCheckEnabled
                 root.jumpToNewPageOnCreate = item.jumpToNewPageOnCreate
                 root.rememberWindowPositionOnStartup = item.rememberWindowPositionOnStartup
                 root.saveEditorTabLayoutOnClose = item.saveEditorTabLayoutOnClose
@@ -81,6 +85,11 @@ Item {
     Connections {
         target: settingsLoader.item
         enabled: settingsLoader.item
+
+        function onSpellCheckEnabledChanged() {
+            if (root.spellCheckEnabled !== settingsLoader.item.spellCheckEnabled)
+                root.spellCheckEnabled = settingsLoader.item.spellCheckEnabled
+        }
 
         function onJumpToNewPageOnCreateChanged() {
             if (root.jumpToNewPageOnCreate !== settingsLoader.item.jumpToNewPageOnCreate) {
@@ -170,6 +179,11 @@ Item {
     Connections {
         target: root
         enabled: settingsLoader.item
+
+        function onSpellCheckEnabledChanged() {
+            if (settingsLoader.item && settingsLoader.item.spellCheckEnabled !== root.spellCheckEnabled)
+                settingsLoader.item.spellCheckEnabled = root.spellCheckEnabled
+        }
 
         function onJumpToNewPageOnCreateChanged() {
             if (settingsLoader.item && settingsLoader.item.jumpToNewPageOnCreate !== root.jumpToNewPageOnCreate) {

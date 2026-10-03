@@ -632,6 +632,46 @@ Item {
                         border.color: ThemeManager.border
                     }
 
+                    SpellCheckHighlighter {
+                        document: editor.textDocument
+                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                        spellingColor: ThemeManager.danger
+                    }
+
+                    function openContextMenuAt(x, y) {
+                        const position = editor.positionAt(x, y)
+                        if (position < editor.selectionStart || position >= editor.selectionEnd)
+                            editor.cursorPosition = Math.max(0, position)
+                        markdownSpellingMenu.prepare(editor, position)
+                        markdownContextMenu.popup(x, y)
+                    }
+
+                    TapHandler {
+                        enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                        acceptedButtons: Qt.RightButton
+                        onTapped: function(point) { editor.openContextMenuAt(point.position.x, point.position.y) }
+                    }
+
+                    Menu {
+                        id: markdownContextMenu
+                        palette.window: ThemeManager.surface
+                        palette.windowText: ThemeManager.text
+                        palette.text: ThemeManager.text
+                        palette.buttonText: ThemeManager.text
+                        palette.highlight: ThemeManager.surfaceHover
+                        palette.highlightedText: ThemeManager.text
+
+                        SpellCheckMenu {
+                            id: markdownSpellingMenu
+                            objectName: "markdownSpellingMenu"
+                        }
+                        MenuItem { text: "Cut"; enabled: !editor.readOnly && editor.selectedText !== ""; onTriggered: editor.cut() }
+                        MenuItem { text: "Copy"; enabled: editor.selectedText !== ""; onTriggered: editor.copy() }
+                        MenuItem { text: "Paste"; enabled: !editor.readOnly; onTriggered: editor.paste() }
+                        MenuSeparator {}
+                        MenuItem { text: "Select all"; onTriggered: editor.selectAll() }
+                    }
+
                     Component.onCompleted: ensureEditorPadding()
                     onWidthChanged: ensureEditorPadding()
                     onTextChanged: scheduleAutosave()
@@ -676,6 +716,12 @@ Item {
                     }
 
                     Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                            markdownSpellingMenu.prepare(editor, editor.cursorPosition)
+                            markdownContextMenu.popup(editor.cursorRectangle.x, editor.cursorRectangle.y + editor.cursorRectangle.height)
+                            event.accepted = true
+                            return
+                        }
                         if (event.key === Qt.Key_Tab) {
                             const line = currentLineRange()
                             const m = line.text.match(/^(\\s*)(-\\s+\\[[ xX]\\]\\s+|-\\s+)(.*)$/)

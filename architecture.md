@@ -119,7 +119,9 @@ Markdown helpers:
 - `src/ui/MarkdownBlocks.*`: parse/serialize block lists to markdown.
 - `src/ui/Cmark.*`: markdown → HTML rendering.
 - `src/ui/InlineRichText.*`: inline formatting spans used by block `TextEdit`s.
-- `src/ui/InlineRichTextHighlighter.*`: applies inline spans to a `QTextDocument` via `QSyntaxHighlighter` (used by block components).
+- `src/ui/InlineRichTextHighlighter.*`: applies inline spans and caches spelling results per text paragraph via `QSyntaxHighlighter`. It checks existing text when attached or when the underlying document changes, and rechecks changed paragraphs on edits.
+- `qml/components/SpellCheckHighlighter.qml` positions small `src/ui/SpellingUnderline.*` painted strips beneath misspellings, including wrapped words. The strips draw a triangular wave in `ThemeManager.danger` independently of the text renderer.
+- `src/ui/SpellChecker.*`: shared Nuspell checks, suggestions, and undoable text replacements. Nuspell 5.1.6 is vendored in `third_party/nuspell` and links ICU on desktop; the embedded English (US) dictionary is in `src/assets/dictionaries`. General Settings selects an embedded, imported, or installed dictionary. Discovery uses Nuspell’s default and LibreOffice folders plus legacy Myspell `dicts` folders, and refreshes when settings open. Complete readable `.aff`/`.dic` pairs are listed without loading them until selected. Imported pairs are copied into the app data `dictionaries` folder; installed pairs are loaded from their existing location. Selection and personal accepted-word lists for each dictionary are stored there in `settings.ini`, and changes recheck all open documents. The spelling menu adds words to these lists. The dictionary import picker opens in the selected dictionary’s actual folder, using the app data dictionary folder for embedded English. `GeneralPreferences.spellCheckEnabled` controls desktop checking and `qml/components/SpellCheckMenu.qml` supplies correction menus.
 
 Attachments:
 

@@ -103,7 +103,9 @@ Item {
                     }
                 }
 
-                InlineRichTextHighlighter {
+                SpellCheckHighlighter {
+                    spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                    spellingColor: ThemeManager.danger
                     document: textEdit.textDocument
                     runs: root.inlineRuns
                 }

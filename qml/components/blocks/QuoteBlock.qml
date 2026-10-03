@@ -154,6 +154,12 @@ Item {
         selectByMouse: false
         visible: root.showRendered
 
+        SpellCheckHighlighter {
+            document: rendered.textDocument
+            spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+            spellingColor: ThemeManager.danger
+        }
+
         MouseArea {
             id: renderedMouse
             anchors.fill: parent
@@ -251,7 +257,9 @@ Item {
         visible: !root.showRendered
         Keys.priority: Keys.BeforeItem
 
-        InlineRichTextHighlighter {
+        SpellCheckHighlighter {
+            spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+            spellingColor: ThemeManager.danger
             document: textEdit.textDocument
             runs: root.inlineRuns
         }

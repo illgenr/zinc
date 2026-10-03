@@ -5,6 +5,9 @@ This repository uses CMake + Ninja for native builds and CMake (Android toolchai
 ## Prerequisites
 
 ### Common
+- Nuspell 5.1.6 and the English (US) dictionary are vendored; no system Nuspell executable is required. Dictionary resources are embedded in the app.
+- Desktop builds require ICU 60+ development libraries (`libicu-dev` on Debian; `brew install icu4c` on macOS; an ICU build matching the Qt compiler/architecture on Windows). Set `ICU_ROOT` when CMake cannot find it, e.g. `-DICU_ROOT=/path/to/icu`. Mobile builds do not require ICU for spellcheck.
+- Desktop distribution packages must include the ICU runtime libraries used by the build. Linux AppImage deployment tools collect these linked dependencies; Windows portable/installer packages need the corresponding ICU DLLs copied beside `zinc.exe`, and macOS bundles need ICU libraries deployed with their install names updated.
 - CMake
 - Ninja
 - Qt 6.10.1 installed under `~/Qt/6.10.1/`

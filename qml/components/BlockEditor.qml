@@ -906,6 +906,9 @@ FocusScope {
             }
         }
 
+        spellingMenu.prepare(tc, localX !== undefined && localY !== undefined
+                             ? tc.positionAt(localX, localY) : tc.cursorPosition)
+
         if (localX !== undefined && localY !== undefined && "mapToItem" in tc) {
             const p = tc.mapToItem(root, localX, localY)
             textEditContextMenu.popup(p.x, p.y)
@@ -2978,6 +2981,17 @@ FocusScope {
     Menu {
         id: textEditContextMenu
         objectName: "textEditContextMenu"
+        palette.window: ThemeManager.surface
+        palette.windowText: ThemeManager.text
+        palette.text: ThemeManager.text
+        palette.buttonText: ThemeManager.text
+        palette.highlight: ThemeManager.surfaceHover
+        palette.highlightedText: ThemeManager.text
+
+        SpellCheckMenu {
+            id: spellingMenu
+            objectName: "blockSpellingMenu"
+        }
 
         readonly property bool hasTarget: root.textEditContextTarget !== null
         readonly property bool hasSelection: root.textControlHasSelection(root.textEditContextTarget)

@@ -325,6 +325,12 @@ Item {
                     selectByMouse: false
                     visible: cellFrame.showRendered
 
+                    SpellCheckHighlighter {
+                        document: rendered.textDocument
+                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                        spellingColor: ThemeManager.danger
+                    }
+
                     TapHandler {
                         acceptedButtons: Qt.LeftButton
                         onTapped: colEdit.forceActiveFocus()
@@ -344,7 +350,9 @@ Item {
                     visible: !cellFrame.showRendered
                     Keys.priority: Keys.BeforeItem
 
-                    InlineRichTextHighlighter {
+                    SpellCheckHighlighter {
+                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                        spellingColor: ThemeManager.danger
                         document: colEdit.textDocument
                         runs: cellFrame.inlineRuns
                     }

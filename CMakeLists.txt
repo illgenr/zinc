@@ -277,6 +277,10 @@ add_library(zinc_ui STATIC
     src/ui/InlineFormatting.cpp
     src/ui/InlineRichText.hpp
     src/ui/InlineRichText.cpp
+    src/ui/SpellingUnderline.hpp
+    src/ui/SpellingUnderline.cpp
+    src/ui/SpellChecker.hpp
+    src/ui/SpellChecker.cpp
     src/ui/InlineRichTextHighlighter.hpp
     src/ui/InlineRichTextHighlighter.cpp
     src/ui/models/BlockModel.hpp
@@ -319,6 +323,19 @@ qt_add_resources(zinc_ui zinc_default_pages
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/assets"
     FILES
         ${ZINC_DEFAULT_PAGE_FILES}
+)
+
+# Desktop spelling uses bundled Nuspell and the platform ICU libraries.
+if(NOT ANDROID AND NOT IOS)
+    add_subdirectory(third_party/nuspell)
+    target_link_libraries(zinc_ui PRIVATE zinc_nuspell)
+    target_compile_definitions(zinc_ui PRIVATE ZINC_DESKTOP_SPELLCHECK)
+endif()
+qt_add_resources(zinc_ui zinc_dictionaries
+    PREFIX "/zinc/dictionaries"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/dictionaries"
+    FILES src/assets/dictionaries/en_US.aff src/assets/dictionaries/en_US.dic
+          src/assets/dictionaries/README_en_US.txt src/assets/dictionaries/license.txt
 )
 
 # GitHub Flavored Markdown renderer (vendored cmark-gfm)
@@ -421,6 +438,8 @@ set(ZINC_QML_FILES
     qml/llm/LlmPreferences.qml
     qml/preferences/GeneralPreferences.qml
     qml/preferences/ShortcutPreferences.qml
+    qml/components/SpellCheckHighlighter.qml
+    qml/components/SpellCheckMenu.qml
     qml/components/MarkdownEditor.qml
     qml/components/BlockEditor.qml
     qml/components/BreadcrumbTrail.qml
@@ -863,6 +882,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_snapshot_builder.cpp
 			        tests/qml/test_inline_formatting.cpp
 			        tests/qml/test_inline_rich_text.cpp
+                tests/qml/test_spellcheck.cpp
 			        tests/qml/test_inline_highlighter_binding_loop.cpp
 				        tests/qml/test_cmark.cpp
 				        tests/qml/test_inline_format_bar_qml.cpp

@@ -8,6 +8,8 @@
 #include "ui/InlineFormatting.hpp"
 #include "ui/InlineRichText.hpp"
 #include "ui/InlineRichTextHighlighter.hpp"
+#include "ui/SpellChecker.hpp"
+#include "ui/SpellingUnderline.hpp"
 #include "ui/FontUtils.hpp"
 #include "ui/models/BlockModel.hpp"
 #include "ui/models/PageTreeModel.hpp"
@@ -42,6 +44,13 @@ void registerQmlTypes() {
 	qmlRegisterSingletonType<InlineRichText>("zinc", 1, 0, "InlineRichText", InlineRichText::create);
 	qmlRegisterSingletonType<FontUtils>("zinc", 1, 0, "FontUtils", FontUtils::create);
     qmlRegisterSingletonType<graph::PageGraphController>("zinc", 1, 0, "PageGraphController", graph::PageGraphController::create);
+	qmlRegisterSingletonType<SpellChecker>("zinc", 1, 0, "SpellChecker",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* checker = &SpellChecker::instance();
+            QQmlEngine::setObjectOwnership(checker, QQmlEngine::CppOwnership);
+            return checker;
+        });
+	qmlRegisterType<SpellingUnderline>("zinc", 1, 0, "SpellingUnderline");
 	qmlRegisterType<InlineRichTextHighlighter>("zinc", 1, 0, "InlineRichTextHighlighter");
 	    
 	// Platform utilities
