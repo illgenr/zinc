@@ -18,6 +18,7 @@ SettingsPage {
         { key: "navigateForwardShortcut", label: "Navigate forward" },
         { key: "openCurrentPageInNewTabShortcut", label: "Open current page in new tab" },
         { key: "closeEditorTabShortcut", label: "Close tab" },
+        { key: "reopenClosedEditorTabShortcut", label: "Reopen last closed tab" },
         { key: "previousEditorTabShortcut", label: "Previous tab" },
         { key: "nextEditorTabShortcut", label: "Next tab" },
         { key: "boldShortcut", label: "Bold (hybrid editor)" },
@@ -48,6 +49,7 @@ SettingsPage {
         case "navigateForwardShortcut": return ShortcutPreferences.navigateForwardShortcut
         case "openCurrentPageInNewTabShortcut": return ShortcutPreferences.openCurrentPageInNewTabShortcut
         case "closeEditorTabShortcut": return ShortcutPreferences.closeEditorTabShortcut
+        case "reopenClosedEditorTabShortcut": return ShortcutPreferences.reopenClosedEditorTabShortcut
         case "previousEditorTabShortcut": return ShortcutPreferences.previousEditorTabShortcut
         case "nextEditorTabShortcut": return ShortcutPreferences.nextEditorTabShortcut
         case "boldShortcut": return ShortcutPreferences.boldShortcut
@@ -72,6 +74,7 @@ SettingsPage {
         case "navigateForwardShortcut": ShortcutPreferences.navigateForwardShortcut = sequence; break
         case "openCurrentPageInNewTabShortcut": ShortcutPreferences.openCurrentPageInNewTabShortcut = sequence; break
         case "closeEditorTabShortcut": ShortcutPreferences.closeEditorTabShortcut = sequence; break
+        case "reopenClosedEditorTabShortcut": ShortcutPreferences.reopenClosedEditorTabShortcut = sequence; break
         case "previousEditorTabShortcut": ShortcutPreferences.previousEditorTabShortcut = sequence; break
         case "nextEditorTabShortcut": ShortcutPreferences.nextEditorTabShortcut = sequence; break
         case "boldShortcut": ShortcutPreferences.boldShortcut = sequence; break

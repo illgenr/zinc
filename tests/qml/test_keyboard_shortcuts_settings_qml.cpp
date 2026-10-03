@@ -1,6 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QFile>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QTest>
+#include <memory>
+#include "ui/qml_types.hpp"
 #include <QString>
 
 namespace {
@@ -63,4 +70,41 @@ TEST_CASE("QML: Keyboard shortcut help defaults to unshifted slash", "[qml][sett
 
     REQUIRE(prefsContents.contains(QStringLiteral("property string showShortcutHelpShortcut: \"Ctrl+/\"")));
     REQUIRE_FALSE(prefsContents.contains(QStringLiteral("property string showShortcutHelpShortcut: \"Ctrl+Shift+?\"")));
+}
+
+TEST_CASE("QML: settings controls support forward and reverse tab traversal", "[qml][settings][keyboard-regression]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 900; height: 700; visible: true
+            SettingsDialog { id: settings; objectName: "settings" }
+            Component.onCompleted: settings.open()
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/SettingsKeyboardHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    window->requestActivate();
+    QTest::qWait(100);
+    auto* settings = host->findChild<QObject*>("settings");
+    REQUIRE(settings);
+    REQUIRE(QMetaObject::invokeMethod(settings, "focusFirstSettingControl"));
+    auto* first = window->activeFocusItem();
+    REQUIRE(first);
+    QTest::keyClick(window, Qt::Key_Tab);
+    auto* second = window->activeFocusItem();
+    REQUIRE(second != first);
+    QTest::keyClick(window, Qt::Key_Tab);
+    REQUIRE(window->activeFocusItem() != second);
+    QTest::keyClick(window, Qt::Key_Tab, Qt::ShiftModifier);
+    REQUIRE(window->activeFocusItem() == second);
+    QTest::keyClick(window, Qt::Key_Tab, Qt::ShiftModifier);
+    REQUIRE(window->activeFocusItem() == first);
 }

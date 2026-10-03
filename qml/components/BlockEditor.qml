@@ -18,6 +18,7 @@ FocusScope {
     property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
     property bool debugKanban: Qt.application.arguments.indexOf("--debug-kanban") !== -1
     property var textEditContextTarget: null
+    readonly property var contextMenuTextControl: textEditContextMenu.visible ? root.textEditContextTarget : null
     property int textEditContextBlockIndex: -1
 
     // Keep undo/redo centralized (avoid per-TextEdit undo stacks).
@@ -912,6 +913,10 @@ FocusScope {
         if (localX !== undefined && localY !== undefined && "mapToItem" in tc) {
             const p = tc.mapToItem(root, localX, localY)
             textEditContextMenu.popup(p.x, p.y)
+        } else if ("cursorRectangle" in tc && "mapToItem" in tc) {
+            const caret = tc.cursorRectangle
+            const p = tc.mapToItem(root, caret.x, caret.y + caret.height)
+            textEditContextMenu.popup(p.x, p.y)
         } else {
             textEditContextMenu.popup()
         }
@@ -923,13 +928,7 @@ FocusScope {
         const tc = state.target
         if (!tc) return false
 
-        let localX = undefined
-        let localY = undefined
-        if ("cursorRectangle" in tc) {
-            localX = tc.cursorRectangle.x
-            localY = tc.cursorRectangle.y + tc.cursorRectangle.height
-        }
-        return openTextContextMenuForBlock(state.index, tc, localX, localY)
+        return openTextContextMenuForBlock(state.index, tc)
     }
 
     function pasteFromClipboard(atIndex) {
@@ -2998,6 +2997,8 @@ FocusScope {
 
         MenuItem {
             text: "Cut"
+            palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+            palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
             enabled: textEditContextMenu.hasTarget && textEditContextMenu.hasSelection
             onTriggered: {
                 if (root.textEditContextTarget && "cut" in root.textEditContextTarget) {
@@ -3008,6 +3009,8 @@ FocusScope {
 
         MenuItem {
             text: "Copy"
+            palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+            palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
             enabled: textEditContextMenu.hasTarget && textEditContextMenu.hasSelection
             onTriggered: {
                 if (root.textEditContextTarget && "copy" in root.textEditContextTarget) {

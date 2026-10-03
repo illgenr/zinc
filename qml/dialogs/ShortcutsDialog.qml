@@ -27,6 +27,7 @@ Dialog {
         { key: ShortcutPreferences.navigateForwardShortcut, desc: "Navigate forward" },
         { key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: "Open current page in new tab" },
         { key: ShortcutPreferences.closeEditorTabShortcut, desc: "Close tab" },
+        { key: ShortcutPreferences.reopenClosedEditorTabShortcut, desc: "Reopen last closed tab" },
         { key: ShortcutPreferences.previousEditorTabShortcut + " / " + ShortcutPreferences.nextEditorTabShortcut, desc: "Cycle tabs" },
         { key: ShortcutPreferences.boldShortcut, desc: "Bold (hybrid editor)" },
         { key: ShortcutPreferences.italicShortcut, desc: "Italic (hybrid editor)" },

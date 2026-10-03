@@ -19,6 +19,7 @@ Item {
     property string navigateForwardShortcut: "Ctrl+Alt+Right"
     property string openCurrentPageInNewTabShortcut: "Ctrl+T"
     property string closeEditorTabShortcut: "Ctrl+W"
+    property string reopenClosedEditorTabShortcut: "Ctrl+Shift+T"
     property string previousEditorTabShortcut: "Ctrl+PgUp"
     property string nextEditorTabShortcut: "Ctrl+PgDown"
 
@@ -45,6 +46,7 @@ Item {
             property string navigateForwardShortcut: "Ctrl+Alt+Right"
             property string openCurrentPageInNewTabShortcut: "Ctrl+T"
             property string closeEditorTabShortcut: "Ctrl+W"
+            property string reopenClosedEditorTabShortcut: "Ctrl+Shift+T"
             property string previousEditorTabShortcut: "Ctrl+PgUp"
             property string nextEditorTabShortcut: "Ctrl+PgDown"
 
@@ -68,6 +70,7 @@ Item {
             root.navigateForwardShortcut = item.navigateForwardShortcut
             root.openCurrentPageInNewTabShortcut = item.openCurrentPageInNewTabShortcut
             root.closeEditorTabShortcut = item.closeEditorTabShortcut
+            root.reopenClosedEditorTabShortcut = item.reopenClosedEditorTabShortcut
             root.previousEditorTabShortcut = item.previousEditorTabShortcut
             root.nextEditorTabShortcut = item.nextEditorTabShortcut
             root.boldShortcut = item.boldShortcut
@@ -91,6 +94,7 @@ Item {
         if (root.navigateForwardShortcut !== settingsLoader.item.navigateForwardShortcut) root.navigateForwardShortcut = settingsLoader.item.navigateForwardShortcut
         if (root.openCurrentPageInNewTabShortcut !== settingsLoader.item.openCurrentPageInNewTabShortcut) root.openCurrentPageInNewTabShortcut = settingsLoader.item.openCurrentPageInNewTabShortcut
         if (root.closeEditorTabShortcut !== settingsLoader.item.closeEditorTabShortcut) root.closeEditorTabShortcut = settingsLoader.item.closeEditorTabShortcut
+        if (root.reopenClosedEditorTabShortcut !== settingsLoader.item.reopenClosedEditorTabShortcut) root.reopenClosedEditorTabShortcut = settingsLoader.item.reopenClosedEditorTabShortcut
         if (root.previousEditorTabShortcut !== settingsLoader.item.previousEditorTabShortcut) root.previousEditorTabShortcut = settingsLoader.item.previousEditorTabShortcut
         if (root.nextEditorTabShortcut !== settingsLoader.item.nextEditorTabShortcut) root.nextEditorTabShortcut = settingsLoader.item.nextEditorTabShortcut
         if (root.boldShortcut !== settingsLoader.item.boldShortcut) root.boldShortcut = settingsLoader.item.boldShortcut
@@ -113,6 +117,7 @@ Item {
         if (settingsLoader.item.navigateForwardShortcut !== root.navigateForwardShortcut) settingsLoader.item.navigateForwardShortcut = root.navigateForwardShortcut
         if (settingsLoader.item.openCurrentPageInNewTabShortcut !== root.openCurrentPageInNewTabShortcut) settingsLoader.item.openCurrentPageInNewTabShortcut = root.openCurrentPageInNewTabShortcut
         if (settingsLoader.item.closeEditorTabShortcut !== root.closeEditorTabShortcut) settingsLoader.item.closeEditorTabShortcut = root.closeEditorTabShortcut
+        if (settingsLoader.item.reopenClosedEditorTabShortcut !== root.reopenClosedEditorTabShortcut) settingsLoader.item.reopenClosedEditorTabShortcut = root.reopenClosedEditorTabShortcut
         if (settingsLoader.item.previousEditorTabShortcut !== root.previousEditorTabShortcut) settingsLoader.item.previousEditorTabShortcut = root.previousEditorTabShortcut
         if (settingsLoader.item.nextEditorTabShortcut !== root.nextEditorTabShortcut) settingsLoader.item.nextEditorTabShortcut = root.nextEditorTabShortcut
         if (settingsLoader.item.boldShortcut !== root.boldShortcut) settingsLoader.item.boldShortcut = root.boldShortcut
@@ -136,6 +141,7 @@ Item {
         function onNavigateForwardShortcutChanged() { root.syncRootFromSettings() }
         function onOpenCurrentPageInNewTabShortcutChanged() { root.syncRootFromSettings() }
         function onCloseEditorTabShortcutChanged() { root.syncRootFromSettings() }
+        function onReopenClosedEditorTabShortcutChanged() { root.syncRootFromSettings() }
         function onPreviousEditorTabShortcutChanged() { root.syncRootFromSettings() }
         function onNextEditorTabShortcutChanged() { root.syncRootFromSettings() }
         function onBoldShortcutChanged() { root.syncRootFromSettings() }
@@ -159,6 +165,7 @@ Item {
         function onNavigateForwardShortcutChanged() { root.syncSettingsFromRoot() }
         function onOpenCurrentPageInNewTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onCloseEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
+        function onReopenClosedEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onPreviousEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onNextEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onBoldShortcutChanged() { root.syncSettingsFromRoot() }

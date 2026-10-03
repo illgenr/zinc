@@ -47,6 +47,7 @@ ApplicationWindow {
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
     property bool editorFullWidth: false
     property var editorTabs: []
+    property var closedEditorTabs: []
     property string activeEditorTabId: ""
     property var poppedEditorTabs: []
     readonly property bool editorTabsVisible: root.editorTabs.length >= 2
@@ -508,6 +509,7 @@ ApplicationWindow {
             if (!DataStore || DataStore.schemaVersion >= 0) return
             root.currentPage = null
             root.editorTabHistoryById = ({})
+            root.closedEditorTabs = []
             root.pendingStartupCursorHint = null
             root.pendingSearchBlockIndex = -1
             root.pendingSearchBlockId = ""
@@ -609,6 +611,13 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.closeEditorTabShortcut
         onActivated: root.closeActiveEditorTab()
+    }
+
+    Shortcut {
+        enabled: root.databaseActive && root.closedEditorTabs.length > 0
+        context: Qt.ApplicationShortcut
+        sequence: ShortcutPreferences.reopenClosedEditorTabShortcut
+        onActivated: root.reopenClosedEditorTab()
     }
 
     Shortcut {
@@ -898,6 +907,10 @@ ApplicationWindow {
         Page {
             id: mobileEditorPage
             background: Rectangle { color: ThemeManager.background }
+
+            function focusEditorContent() {
+                mobileBlockEditor.focusContent()
+            }
 
             function loadPageInMobileEditor(pageId) {
                 if (!pageId || pageId === "") return false
@@ -2300,6 +2313,11 @@ ApplicationWindow {
                 }
             }
 
+            function focusEditorContent() {
+                const editor = root.editorMode === 1 ? poppedMarkdownEditor : poppedBlockEditor
+                editor.focusContent()
+            }
+
             onActiveTabChanged: {
                 if (!activeTab) return
                 root.debugUiLog("secondary active tab", root.tabLogTitle(activeTab))
@@ -2697,7 +2715,9 @@ ApplicationWindow {
                 context: Qt.WindowShortcut
                 sequence: ShortcutPreferences.previousEditorTabShortcut
                 onActivated: {
-                    if (poppedEditorWindow.windowModel) root.cyclePoppedEditorTabs(poppedEditorWindow.windowModel.windowId, -1)
+                    if (poppedEditorWindow.windowModel && root.cyclePoppedEditorTabs(poppedEditorWindow.windowModel.windowId, -1)) {
+                        scheduleLater(() => poppedEditorWindow.focusEditorContent())
+                    }
                 }
             }
 
@@ -2705,7 +2725,9 @@ ApplicationWindow {
                 context: Qt.WindowShortcut
                 sequence: ShortcutPreferences.nextEditorTabShortcut
                 onActivated: {
-                    if (poppedEditorWindow.windowModel) root.cyclePoppedEditorTabs(poppedEditorWindow.windowModel.windowId, 1)
+                    if (poppedEditorWindow.windowModel && root.cyclePoppedEditorTabs(poppedEditorWindow.windowModel.windowId, 1)) {
+                        scheduleLater(() => poppedEditorWindow.focusEditorContent())
+                    }
                 }
             }
         }
@@ -4000,6 +4022,10 @@ ApplicationWindow {
     }
 
     function focusActiveEditor() {
+        if (isMobile) {
+            if (root.mobileEditorPageItem) root.mobileEditorPageItem.focusEditorContent()
+            return
+        }
         if (root.editorMode === 1) {
             if (markdownEditor && markdownEditor.focusContent) {
                 markdownEditor.focusContent()
@@ -4328,11 +4354,23 @@ ApplicationWindow {
             }
         }
         if (removedIndex < 0) return
+        root.closedEditorTabs = root.closedEditorTabs.concat([{ tab: tabs[removedIndex], index: removedIndex }])
         root.editorTabs = remaining
         if (tabId === root.activeEditorTabId) {
             const next = remaining[Math.min(removedIndex, remaining.length - 1)]
             if (next) root.activateEditorTab(next.tabId)
         }
+    }
+
+    function reopenClosedEditorTab() {
+        while (root.closedEditorTabs.length > 0) {
+            const closed = root.closedEditorTabs[root.closedEditorTabs.length - 1]
+            root.closedEditorTabs = root.closedEditorTabs.slice(0, -1)
+            if (!root.pageById(closed.tab.pageId)) continue
+            root.editorTabs = root.insertTabAt(root.editorTabs, closed.tab, Math.min(closed.index, root.editorTabs.length))
+            return root.activateEditorTab(closed.tab.tabId)
+        }
+        return false
     }
 
     function closeActiveEditorTab() {
@@ -4351,7 +4389,9 @@ ApplicationWindow {
         const delta = direction < 0 ? -1 : 1
         const nextIndex = (idx + delta + tabs.length) % tabs.length
         const next = tabs[nextIndex]
-        return next ? root.activateEditorTab(next.tabId) : false
+        if (!next || !root.activateEditorTab(next.tabId)) return false
+        scheduleLater(() => root.focusActiveEditor())
+        return true
     }
 
     function popOutEditorTab(tabId) {
@@ -4404,6 +4444,7 @@ ApplicationWindow {
 
     function closePoppedEditorTab(tabId) {
         const removed = root.removePoppedEditorTab(tabId)
+        if (removed.tab) root.closedEditorTabs = root.closedEditorTabs.concat([{ tab: removed.tab, index: root.editorTabs.length }])
         root.debugUiLog("close popped tab", root.tabLogTitle(removed.tab), "removed", !!removed.tab)
         return !!removed.tab
     }
@@ -4415,6 +4456,7 @@ ApplicationWindow {
         for (let i = 0; i < windows.length; i++) {
             const win = root.normalizedPoppedEditorWindow(windows[i])
             if (win && win.windowId === windowId) {
+                root.closedEditorTabs = root.closedEditorTabs.concat(win.tabs.map(tab => ({ tab: tab, index: root.editorTabs.length })))
                 removed = true
             } else if (win) {
                 out.push(win)

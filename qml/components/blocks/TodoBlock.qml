@@ -25,6 +25,7 @@ Item {
     signal blockFocused()
     
     readonly property bool showRendered: root.editor && root.editor.renderBlocksWhenNotFocused && !textEdit.activeFocus
+        && root.editor.contextMenuTextControl !== textEdit
     property var inlineRuns: []
     property var typingAttrs: ({})
     property string currentLinkHref: ""

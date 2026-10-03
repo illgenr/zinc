@@ -1,6 +1,15 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <QFile>
+#include <QJSEngine>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QTest>
+#include <memory>
+#include "ui/qml_types.hpp"
 #include <QString>
 
 namespace {
@@ -255,4 +264,148 @@ TEST_CASE("QML: General preferences can persist editor tab layout", "[qml][edito
     REQUIRE(main.contains(QStringLiteral("id: editorTabLayoutSettings")));
     REQUIRE(main.contains(QStringLiteral("function persistEditorTabLayout()")));
     REQUIRE(main.contains(QStringLiteral("function restoreEditorTabLayoutIfEnabled()")));
+}
+
+TEST_CASE("QML: closed tabs reopen in reverse closing order", "[qml][editor][tabs][keyboard-regression]") {
+    const auto main = readAllText(":/qt/qml/zinc/qml/Main.qml");
+    QJSEngine engine;
+    auto result = engine.evaluate(R"(
+        var root = {
+            editorTabs: [{tabId: 'a', pageId: 'one'}, {tabId: 'b', pageId: 'two'}, {tabId: 'c', pageId: 'three'}],
+            closedEditorTabs: [], activeEditorTabId: 'c',
+            pageById: function(id) { return id !== 'deleted'; },
+            activateEditorTab: function(id) { this.activeEditorTabId = id; return true; },
+            insertTabAt: function(tabs, tab, index) { var out = tabs.slice(); out.splice(index, 0, tab); return out; }
+        };
+    )");
+    REQUIRE_FALSE(result.isError());
+    for (const auto& name : {QString("closeEditorTab"), QString("reopenClosedEditorTab")}) {
+        const auto start = main.indexOf("function " + name + "(");
+        REQUIRE(start >= 0);
+        const auto bodyStart = main.indexOf('{', start);
+        int depth = 1;
+        int end = bodyStart + 1;
+        while (end < main.size() && depth > 0) {
+            if (main[end] == '{') ++depth;
+            if (main[end] == '}') --depth;
+            ++end;
+        }
+        result = engine.evaluate("root." + name + " = " + main.mid(start, end - start));
+        INFO(result.toString().toStdString());
+        REQUIRE_FALSE(result.isError());
+    }
+    REQUIRE(engine.evaluate("root.reopenClosedEditorTab()").toBool() == false);
+    engine.evaluate("root.closeEditorTab('c'); root.closeEditorTab('b')");
+    REQUIRE(engine.evaluate("root.editorTabs.length").toInt() == 1);
+    engine.evaluate("root.closeEditorTab('a')");
+    REQUIRE(engine.evaluate("root.closedEditorTabs.length").toInt() == 2);
+    REQUIRE(engine.evaluate("root.reopenClosedEditorTab()").toBool());
+    REQUIRE(engine.evaluate("root.activeEditorTabId").toString() == "b");
+    REQUIRE(engine.evaluate("root.reopenClosedEditorTab()").toBool());
+    REQUIRE(engine.evaluate("root.editorTabs.map(function(t) { return t.tabId; }).join(',')").toString() == "a,b,c");
+    REQUIRE(engine.evaluate("root.activeEditorTabId").toString() == "c");
+    REQUIRE_FALSE(engine.evaluate("root.reopenClosedEditorTab()").toBool());
+    engine.evaluate("root.closeEditorTab('c'); root.closedEditorTabs[0].tab.pageId = 'deleted'");
+    REQUIRE_FALSE(engine.evaluate("root.reopenClosedEditorTab()").toBool());
+}
+
+TEST_CASE("QML: reopen closed tab shortcut appears in shortcut help and settings", "[qml][editor][tabs][keyboard-regression]") {
+    const auto prefs = readAllText(":/qt/qml/zinc/qml/preferences/ShortcutPreferences.qml");
+    const auto main = readAllText(":/qt/qml/zinc/qml/Main.qml");
+    const auto help = readAllText(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml");
+    const auto settings = readAllText(":/qt/qml/zinc/qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml");
+    REQUIRE(prefs.contains("property string reopenClosedEditorTabShortcut: \"Ctrl+Shift+T\""));
+    REQUIRE(main.contains("sequence: ShortcutPreferences.reopenClosedEditorTabShortcut"));
+    REQUIRE(help.contains("key: ShortcutPreferences.reopenClosedEditorTabShortcut, desc: \"Reopen last closed tab\""));
+    REQUIRE(settings.contains("key: \"reopenClosedEditorTabShortcut\", label: \"Reopen last closed tab\""));
+}
+
+TEST_CASE("QML: keyboard tab cycling focuses the active editor", "[qml][editor][tabs][keyboard-regression]") {
+    const auto mode = GENERATE(0, 1, 2);
+    const bool mobile = mode == 2;
+    INFO("Editor variant: " << mode);
+    zinc::ui::registerQmlTypes();
+    const auto main = readAllText(":/qt/qml/zinc/qml/Main.qml");
+    QString functions;
+    for (const auto& name : {QString("cycleEditorTabs"), QString("activeEditorTabIndex"), QString("focusActiveEditor")}) {
+        const auto start = main.indexOf("function " + name + "(");
+        REQUIRE(start >= 0);
+        int end = main.indexOf('{', start) + 1;
+        int depth = 1;
+        while (end < main.size() && depth > 0) {
+            if (main[end] == '{') ++depth;
+            if (main[end] == '}') --depth;
+            ++end;
+        }
+        functions += main.mid(start, end - start) + '\n';
+    }
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    const auto source = QString(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            id: root
+            width: 900; height: 700; visible: true
+            property var editorTabs: [{tabId: "a"}, {tabId: "b"}]
+            property string activeEditorTabId: "a"
+            property int editorMode: 0
+            property bool isMobile: false
+            property var mobileEditorPageItem: Item {
+                function focusEditorContent() { blockEditor.focusContent() }
+            }
+            function scheduleLater(callback) { Qt.callLater(callback) }
+            function activateEditorTab(tabId) {
+                activeEditorTabId = tabId
+                blockEditor.blocksModel.clear()
+                blockEditor.blocksModel.append({blockId: tabId, blockType: "paragraph", content: "Tab " + tabId})
+                return true
+            }
+            function focusEditor() { root.focusActiveEditor() }
+            function editorHasFocus() {
+                if (editorMode === 1) {
+                    let focus = root.activeFocusItem
+                    while (focus) {
+                        if (focus === markdownEditor) return true
+                        focus = focus.parent
+                    }
+                    return false
+                }
+                const block = blockEditor.blockItemAt(0)
+                return block && block.textControl && block.textControl.activeFocus
+            }
+            BlockEditor { id: blockEditor; anchors.fill: parent; visible: root.editorMode === 0 }
+            MarkdownEditor { id: markdownEditor; anchors.fill: parent; visible: root.editorMode === 1 }
+            Shortcut { sequence: ShortcutPreferences.previousEditorTabShortcut; onActivated: root.cycleEditorTabs(-1) }
+            Shortcut { sequence: ShortcutPreferences.nextEditorTabShortcut; onActivated: root.cycleEditorTabs(1) }
+            Component.onCompleted: activateEditorTab("a")
+    )") + functions + "}";
+    component.setData(source.toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/EditorTabFocusHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    host->setProperty("editorMode", mode == 1 ? 1 : 0);
+    host->setProperty("isMobile", mobile);
+    window->requestActivate();
+    QTest::qWait(100);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "focusEditor"));
+    QTest::qWait(100);
+    QVariant focused;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "editorHasFocus", Q_RETURN_ARG(QVariant, focused)));
+    REQUIRE(focused.toBool());
+    for (const auto key : {Qt::Key_PageDown, Qt::Key_PageUp}) {
+        QTest::keyClick(window, key, Qt::ControlModifier);
+        QTest::qWait(100);
+        REQUIRE(host->property("activeEditorTabId").toString() == (key == Qt::Key_PageDown ? "b" : "a"));
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "editorHasFocus", Q_RETURN_ARG(QVariant, focused)));
+        REQUIRE(focused.toBool());
+        auto* text = window->activeFocusItem();
+        REQUIRE(text);
+        const auto before = text->property("text").toString();
+        QTest::keyClick(window, Qt::Key_X);
+        REQUIRE(text->property("text").toString().size() == before.size() + 1);
+    }
 }

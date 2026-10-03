@@ -171,11 +171,6 @@ Dialog {
         return isDescendantOf(focusItem, desktopTabList) || hasActiveFocusWithin(desktopTabList)
     }
 
-    function activeFocusInSettingsContent() {
-        const focusItem = currentWindowFocusItem()
-        return isDescendantOf(focusItem, settingsTabs) || hasActiveFocusWithin(settingsTabs)
-    }
-
     function focusFirstSettingControl() {
         const page = settingsPageAt(settingsTabs.currentIndex)
         if (!page) {
@@ -244,23 +239,9 @@ Dialog {
     }
 
     Shortcut {
-        sequence: "Backtab"
-        context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
-        onActivated: {
-            if (!root.activeFocusInSettingsContent()) return
-            if (root.focusDebugLogging) {
-                console.log("SettingsDialog keys: reverse transfer requested key=", Qt.Key_Backtab,
-                            "activeFocusItem=", root.currentWindowFocusItem())
-            }
-            desktopTabList.forceActiveFocus()
-        }
-    }
-
-    Shortcut {
         sequence: "Tab"
         context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
+        enabled: !isMobile && root.visible && desktopTabList.activeFocus
         onActivated: {
             if (!root.activeFocusInDesktopTabList()) return
             if (root.focusDebugLogging) {
@@ -274,7 +255,7 @@ Dialog {
     Shortcut {
         sequence: "Return"
         context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
+        enabled: !isMobile && root.visible && desktopTabList.activeFocus
         onActivated: {
             if (!root.activeFocusInDesktopTabList()) return
             if (root.focusDebugLogging) {
@@ -288,7 +269,7 @@ Dialog {
     Shortcut {
         sequence: "Enter"
         context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
+        enabled: !isMobile && root.visible && desktopTabList.activeFocus
         onActivated: {
             if (!root.activeFocusInDesktopTabList()) return
             if (root.focusDebugLogging) {
@@ -296,20 +277,6 @@ Dialog {
                             "activeFocusItem=", root.currentWindowFocusItem())
             }
             root.focusFirstSettingControl()
-        }
-    }
-
-    Shortcut {
-        sequence: "Shift+Tab"
-        context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
-        onActivated: {
-            if (!root.activeFocusInSettingsContent()) return
-            if (root.focusDebugLogging) {
-                console.log("SettingsDialog shortcut: Shift+Tab -> sidebar",
-                            "activeFocusItem=", root.currentWindowFocusItem())
-            }
-            desktopTabList.forceActiveFocus()
         }
     }
 

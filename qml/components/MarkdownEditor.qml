@@ -665,8 +665,20 @@ Item {
                             id: markdownSpellingMenu
                             objectName: "markdownSpellingMenu"
                         }
-                        MenuItem { text: "Cut"; enabled: !editor.readOnly && editor.selectedText !== ""; onTriggered: editor.cut() }
-                        MenuItem { text: "Copy"; enabled: editor.selectedText !== ""; onTriggered: editor.copy() }
+                        MenuItem {
+                            text: "Cut"
+                            enabled: !editor.readOnly && editor.selectedText !== ""
+                            palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+                            palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+                            onTriggered: editor.cut()
+                        }
+                        MenuItem {
+                            text: "Copy"
+                            enabled: editor.selectedText !== ""
+                            palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+                            palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+                            onTriggered: editor.copy()
+                        }
                         MenuItem { text: "Paste"; enabled: !editor.readOnly; onTriggered: editor.paste() }
                         MenuSeparator {}
                         MenuItem { text: "Select all"; onTriggered: editor.selectAll() }

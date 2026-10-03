@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <QClipboard>
 #include <QFile>
@@ -6,7 +7,9 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QQmlExpression>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
@@ -823,4 +826,176 @@ TEST_CASE("QML: BlockEditor Shift+Up and Shift+Down select multiline text before
         REQUIRE(selectionStart.toInt() == 4);
         REQUIRE(selectionEnd.toInt() == 8);
     }
+}
+
+TEST_CASE("QML: context menu key navigates all enabled editor commands", "[qml][editor][keyboard-regression]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine);
+    REQUIRE(host);
+    auto* window = requireWindow(host.get());
+    window->requestActivate();
+    QTest::qWait(100);
+    auto* editor = host->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    QVariant control;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "blockTextControl", Q_RETURN_ARG(QVariant, control), Q_ARG(QVariant, 0)));
+    auto* text = qobject_cast<QQuickItem*>(control.value<QObject*>());
+    REQUIRE(text);
+    text->setProperty("text", "zzzzmispelled");
+    text->forceActiveFocus();
+    REQUIRE(QMetaObject::invokeMethod(text, "selectAll"));
+    QTest::keyClick(window, Qt::Key_Menu);
+    QTest::qWait(100);
+    auto* menu = editor->findChild<QObject*>(QStringLiteral("textEditContextMenu"));
+    REQUIRE(menu);
+    REQUIRE(menu->property("visible").toBool());
+    QStringList visited;
+    for (int i = 0; i < 6; ++i) {
+        QTest::keyClick(window, Qt::Key_Down);
+        QCoreApplication::processEvents();
+        const auto label = window->activeFocusItem()->property("text").toString();
+        if (!label.isEmpty()) visited.append(label);
+    }
+    REQUIRE(visited.contains("Cut"));
+    REQUIRE(visited.contains("Copy"));
+    REQUIRE(visited.contains("Paste"));
+    REQUIRE(visited.contains("Select all"));
+    auto* last = window->activeFocusItem();
+    QTest::keyClick(window, Qt::Key_Up);
+    REQUIRE(window->activeFocusItem() != last);
+    QTest::keyClick(window, Qt::Key_Escape);
+    REQUIRE_FALSE(menu->property("visible").toBool());
+}
+
+TEST_CASE("QML: hybrid keyboard context menu keeps the word under the cursor", "[qml][editor][keyboard-regression]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine);
+    REQUIRE(host);
+    auto* window = requireWindow(host.get());
+    window->requestActivate();
+    QTest::qWait(100);
+    auto* editor = host->findChild<QObject*>("blockEditor");
+    REQUIRE(editor);
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    QVariant control;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "blockTextControl", Q_RETURN_ARG(QVariant, control), Q_ARG(QVariant, 0)));
+    auto* text = qobject_cast<QQuickItem*>(control.value<QObject*>());
+    REQUIRE(text);
+    text->setProperty("text", "mispell correctly spelled");
+    text->setProperty("cursorPosition", 3);
+    text->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Menu);
+    QTest::qWait(100);
+    auto* spelling = editor->findChild<QObject*>("blockSpellingMenu");
+    REQUIRE(spelling);
+    REQUIRE(text->property("cursorPosition").toInt() == 3);
+    REQUIRE(spelling->property("word").toMap().value("text").toString() == "mispell");
+    REQUIRE(spelling->property("enabled").toBool());
+    bool reachedSpelling = false;
+    for (int i = 0; i < 4; ++i) {
+        QTest::keyClick(window, Qt::Key_Down);
+        reachedSpelling = window->activeFocusItem()->property("text").toString() == "Spelling";
+        if (reachedSpelling) break;
+    }
+    REQUIRE(reachedSpelling);
+    QTest::keyClick(window, Qt::Key_Right);
+    QTest::qWait(50);
+    REQUIRE(spelling->property("visible").toBool());
+    QStringList suggestions;
+    const auto count = spelling->property("count").toInt();
+    for (int i = 0; i < count; ++i) {
+        QTest::keyClick(window, Qt::Key_Down);
+        suggestions.append(window->activeFocusItem()->property("text").toString());
+    }
+    REQUIRE(suggestions.contains("Add to dictionary"));
+    QTest::keyClick(window, Qt::Key_Left);
+    REQUIRE_FALSE(spelling->property("visible").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+}
+
+TEST_CASE("QML: hybrid selection stays visible while its context menu is open", "[qml][editor][menu-selection]") {
+    const auto type = GENERATE("paragraph", "heading", "todo", "quote");
+    const auto mouse = GENERATE(false, true);
+    INFO("Block type: " << type << "; mouse: " << mouse);
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine);
+    REQUIRE(host);
+    auto* window = requireWindow(host.get());
+    window->requestActivate();
+    QTest::qWait(100);
+    auto* editor = host->findChild<QObject*>("blockEditor");
+    REQUIRE(editor);
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    auto* model = editor->property("blocksModel").value<QObject*>();
+    REQUIRE(model);
+    REQUIRE(QMetaObject::invokeMethod(model, "transformBlock", Q_ARG(int, 0), Q_ARG(QString, type)));
+    QTest::qWait(50);
+    QVariant control;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "blockTextControl", Q_RETURN_ARG(QVariant, control), Q_ARG(QVariant, 0)));
+    auto* text = qobject_cast<QQuickItem*>(control.value<QObject*>());
+    REQUIRE(text);
+    text->forceActiveFocus();
+    REQUIRE(QMetaObject::invokeMethod(text, "selectAll"));
+    const auto selected = text->property("selectedText").toString();
+    REQUIRE_FALSE(selected.isEmpty());
+    if (mouse) {
+        const auto point = text->mapToScene(QPointF(6, 6)).toPoint();
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, point);
+    } else {
+        QTest::keyClick(window, Qt::Key_Menu);
+    }
+    QTest::qWait(100);
+    auto* menu = editor->findChild<QObject*>("textEditContextMenu");
+    REQUIRE(menu);
+    REQUIRE(menu->property("visible").toBool());
+    REQUIRE_FALSE(text->hasActiveFocus());
+    REQUIRE(text->property("persistentSelection").toBool());
+    REQUIRE(text->property("selectedText").toString() == selected);
+    REQUIRE(text->isVisible());
+    QTest::keyClick(window, Qt::Key_Escape);
+}
+
+TEST_CASE("QML: hybrid disabled clipboard actions use muted theme text", "[qml][editor][menu-selection]") {
+    const auto themeMode = GENERATE(0, 1);
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine);
+    REQUIRE(host);
+    QQmlExpression theme(qmlContext(host.get()), host.get(), QString("ThemeManager.setMode(%1)").arg(themeMode));
+    theme.evaluate();
+    REQUIRE_FALSE(theme.hasError());
+    auto* window = requireWindow(host.get());
+    window->requestActivate();
+    QTest::qWait(100);
+    auto* editor = host->findChild<QObject*>("blockEditor");
+    REQUIRE(editor);
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    QVariant control;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "blockTextControl", Q_RETURN_ARG(QVariant, control), Q_ARG(QVariant, 0)));
+    auto* text = qobject_cast<QQuickItem*>(control.value<QObject*>());
+    REQUIRE(text);
+    text->forceActiveFocus();
+    REQUIRE(QMetaObject::invokeMethod(text, "deselect"));
+    QTest::keyClick(window, Qt::Key_Menu);
+    QTest::qWait(100);
+    auto* menu = editor->findChild<QObject*>("textEditContextMenu");
+    REQUIRE(menu);
+    QQmlExpression muted(qmlContext(host.get()), host.get(), "ThemeManager.textMuted");
+    const auto mutedColor = muted.evaluate().value<QColor>();
+    for (const int index : {1, 2}) {
+        QQuickItem* action = nullptr;
+        REQUIRE(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, action), Q_ARG(int, index)));
+        REQUIRE(action);
+        REQUIRE_FALSE(action->isEnabled());
+        auto* label = action->property("contentItem").value<QObject*>();
+        REQUIRE(label);
+        INFO("Theme " << themeMode << ", actual " << label->property("color").value<QColor>().name().toStdString()
+             << ", expected " << mutedColor.name().toStdString());
+        REQUIRE(label->property("color").value<QColor>() == mutedColor);
+    }
+    QTest::keyClick(window, Qt::Key_Escape);
 }

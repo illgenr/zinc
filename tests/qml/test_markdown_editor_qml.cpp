@@ -1,9 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QQmlExpression>
 #include <QQuickTextDocument>
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QTest>
 #include <QRegularExpression>
 #include <QStringList>
 #include <QUrl>
@@ -208,4 +213,115 @@ TEST_CASE("QML: MarkdownEditor maps todo raw cursor offsets to rendered block of
     const auto end = atRawEnd.toMap();
     REQUIRE(end.value(QStringLiteral("blockIndex")).toInt() == 0);
     REQUIRE(end.value(QStringLiteral("cursorPos")).toInt() == 4);
+}
+
+TEST_CASE("QML: Markdown context menu key navigates enabled commands", "[qml][editor][keyboard-regression]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            MarkdownEditor { anchors.fill: parent }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/MarkdownMenuKeyboardHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    auto* text = host->findChild<QQuickItem*>("markdownEditorTextArea");
+    REQUIRE(window);
+    REQUIRE(text);
+    window->requestActivate();
+    QTest::qWait(100);
+    text->setProperty("text", "hello");
+    text->forceActiveFocus();
+    SECTION("selected text") { REQUIRE(QMetaObject::invokeMethod(text, "selectAll")); }
+    SECTION("unselected text") {}
+    const bool selected = text->property("selectedText").toString() != "";
+    QTest::keyClick(window, Qt::Key_Menu);
+    QTest::qWait(100);
+    QStringList visited;
+    for (int i = 0; i < 5; ++i) {
+        QTest::keyClick(window, Qt::Key_Down);
+        auto* focus = window->activeFocusItem();
+        REQUIRE(focus);
+        visited.append(focus->property("text").toString());
+    }
+    if (selected) {
+        REQUIRE(visited.contains("Cut"));
+        REQUIRE(visited.contains("Copy"));
+    }
+    REQUIRE(visited.contains("Paste"));
+    REQUIRE(visited.contains("Select all"));
+    QTest::keyClick(window, Qt::Key_Escape);
+}
+
+TEST_CASE("QML: Markdown context menu keeps selection and mutes disabled clipboard actions", "[qml][editor][menu-selection]") {
+    const auto selected = GENERATE(false, true);
+    const auto mouse = GENERATE(false, true);
+    const auto themeMode = GENERATE(0, 1);
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            MarkdownEditor { anchors.fill: parent }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/MarkdownMenuSelectionHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    QQmlExpression theme(qmlContext(host.get()), host.get(), QString("ThemeManager.setMode(%1)").arg(themeMode));
+    theme.evaluate();
+    REQUIRE_FALSE(theme.hasError());
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    auto* text = host->findChild<QQuickItem*>("markdownEditorTextArea");
+    REQUIRE(window);
+    REQUIRE(text);
+    window->requestActivate();
+    QTest::qWait(100);
+    text->setProperty("text", "selected text");
+    text->forceActiveFocus();
+    if (selected) REQUIRE(QMetaObject::invokeMethod(text, "selectAll"));
+    if (mouse) {
+        const auto point = text->mapToScene(QPointF(20, 20)).toPoint();
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, point);
+    } else {
+        QTest::keyClick(window, Qt::Key_Menu);
+    }
+    QTest::qWait(100);
+    auto* spelling = host->findChild<QObject*>("markdownSpellingMenu");
+    REQUIRE(spelling);
+    auto* menu = spelling->parent();
+    REQUIRE(menu);
+    REQUIRE(menu->property("visible").toBool());
+    QQmlExpression expected(qmlContext(host.get()), host.get(), selected ? "ThemeManager.text" : "ThemeManager.textMuted");
+    const auto expectedColor = expected.evaluate().value<QColor>();
+    for (const int index : {1, 2}) {
+        QQuickItem* action = nullptr;
+        REQUIRE(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, action), Q_ARG(int, index)));
+        REQUIRE(action);
+        REQUIRE(action->isEnabled() == selected);
+        auto* label = action->property("contentItem").value<QObject*>();
+        REQUIRE(label);
+        INFO("Theme " << themeMode << ", selected " << selected << ", mouse " << mouse
+             << ", actual " << label->property("color").value<QColor>().name().toStdString()
+             << ", expected " << expectedColor.name().toStdString());
+        REQUIRE(label->property("color").value<QColor>() == expectedColor);
+    }
+    if (selected) {
+        REQUIRE_FALSE(text->hasActiveFocus());
+        REQUIRE(text->isVisible());
+        REQUIRE(text->property("persistentSelection").toBool());
+        REQUIRE(text->property("selectedText").toString() == "selected text");
+    }
+    QTest::keyClick(window, Qt::Key_Escape);
 }
