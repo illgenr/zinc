@@ -312,7 +312,7 @@ Cmark::Cmark(QObject* parent)
     : QObject(parent) {
 }
 
-QString Cmark::toHtml(const QString& markdown) const {
+QString Cmark::toHtml(const QString& markdown, const QVariantMap& pageTitles) const {
     if (markdown.isEmpty()) {
         return QString();
     }
@@ -364,7 +364,27 @@ QString Cmark::toHtml(const QString& markdown) const {
     }
     out = std::move(rebuilt);
 
-    return sanitizeHtmlForNotes(out);
+    out = sanitizeHtmlForNotes(out);
+    static const QRegularExpression pageLink(
+        QStringLiteral(R"((<a\b[^>]*\bhref=["']zinc://page/([^"']+)["'][^>]*>).*?</a>)"),
+        QRegularExpression::DotMatchesEverythingOption);
+    QString resolved;
+    int last = 0;
+    auto links = pageLink.globalMatch(out);
+    while (links.hasNext()) {
+        const auto link = links.next();
+        resolved += out.mid(last, link.capturedStart() - last);
+        const auto id = link.captured(2);
+        if (pageTitles.contains(id)) {
+            auto title = pageTitles.value(id).toString();
+            if (title.isEmpty()) title = QStringLiteral("Untitled");
+            resolved += link.captured(1) + title.toHtmlEscaped() + QStringLiteral("</a>");
+        } else {
+            resolved += link.captured();
+        }
+        last = link.capturedEnd();
+    }
+    return resolved + out.mid(last);
 }
 
 } // namespace zinc::ui

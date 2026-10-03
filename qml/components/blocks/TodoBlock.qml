@@ -39,13 +39,25 @@ Item {
         const markup = root.content || ""
         if (markup === root._lastAppliedMarkup) return
         root._syncingFromModel = true
-        const parsed = InlineRichText.parse(markup)
+        const parsed = InlineRichText.parse(markup, DataStore.pageTitles)
         const plain = parsed && ("text" in parsed) ? (parsed.text || "") : ""
         root.inlineRuns = parsed && ("runs" in parsed) ? (parsed.runs || []) : []
         root._lastAppliedMarkup = markup
+        const cursorPos = textEdit.cursorPosition
+        const wasAtEnd = cursorPos === textEdit.text.length
+        const textChanged = textEdit.text !== plain
         root._lastPlainText = plain
         if (textEdit.text !== plain) textEdit.text = plain
+        if (textChanged) textEdit.cursorPosition = wasAtEnd ? plain.length : Math.min(cursorPos, plain.length)
         root._syncingFromModel = false
+    }
+
+    Connections {
+        target: DataStore
+        function onPageTitlesChanged() {
+            root._lastAppliedMarkup = ""
+            root._syncFromMarkup()
+        }
     }
 
     onContentChanged: _syncFromMarkup()
@@ -206,7 +218,7 @@ Item {
             Layout.alignment: Qt.AlignVCenter
 
             textFormat: Text.RichText
-            text: BlockRenderStyle.bodyText(Cmark.toHtml(root.markdownForRender()),
+            text: BlockRenderStyle.bodyText(Cmark.toHtml(root.markdownForRender(), DataStore.pageTitles),
                                             ThemeManager.fontFamily,
                                             ThemeManager.fontSizeNormal,
                                             root.checkedTextExtraStyle())

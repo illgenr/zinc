@@ -361,7 +361,8 @@ QString html_document_for_page(const QString& title,
                                const QString& markdown,
                                const QString& pageId,
                                const QString& notebookId,
-                               const QHash<QString, QString>& pageIdToFileName) {
+                               const QHash<QString, QString>& pageIdToFileName,
+                               const QVariantMap& pageTitles) {
     const Cmark cmark;
     const auto render_task_list_checkboxes = [](const QString& html) -> QString {
         if (html.isEmpty()) return html;
@@ -417,10 +418,11 @@ QString html_document_for_page(const QString& title,
         return out;
     };
 
-    auto body = cmark.toHtml(markdown);
+    auto body = cmark.toHtml(markdown, pageTitles);
     body = render_task_list_checkboxes(body);
     body = rewrite_page_links(body);
     const auto embeddedMarkdown = markdown.toHtmlEscaped();
+    const auto canonicalUrl = QString::fromLatin1(QUrl::toPercentEncoding(pageIdToFileName.value(pageId)));
     return QStringLiteral(
                "<!doctype html>\n"
                "<html>\n"
@@ -430,6 +432,7 @@ QString html_document_for_page(const QString& title,
                "  <meta name=\"zinc-page-id\" content=\"%3\" />\n"
                "  <meta name=\"zinc-notebook-id\" content=\"%4\" />\n"
                "  <meta name=\"zinc-export\" content=\"1\" />\n"
+               "  <link rel=\"canonical\" href=\"%6\" />\n"
                "  <title>%1</title>\n"
                "  <style>\n"
                "    :root { color-scheme: light dark; }\n"
@@ -447,7 +450,7 @@ QString html_document_for_page(const QString& title,
                "%2\n"
                "</body>\n"
                "</html>\n")
-        .arg(title.toHtmlEscaped(), body, pageId.toHtmlEscaped(), notebookId.toHtmlEscaped(), embeddedMarkdown);
+        .arg(title.toHtmlEscaped(), body, pageId.toHtmlEscaped(), notebookId.toHtmlEscaped(), embeddedMarkdown, canonicalUrl);
 }
 
 QString attachment_extension_for_mime(const QString& mime) {
@@ -1470,6 +1473,10 @@ QString merge_conflict_title(const QString& baseTitle,
 DataStore::DataStore(QObject* parent)
     : QObject(parent)
 {
+    connect(this, &DataStore::pagesChanged, this, [this] {
+        m_pageTitlesValid = false;
+        emit pageTitlesChanged();
+    });
 }
 
 DataStore::~DataStore() {
@@ -1735,6 +1742,17 @@ void DataStore::createTables() {
     query.exec("CREATE INDEX IF NOT EXISTS idx_attachments_updated_at ON attachments(updated_at, id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_page_conflicts_created_at ON page_conflicts(created_at, page_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_pending_page_sync_updated_at_id ON pending_page_sync(updated_at, page_id)");
+}
+
+QVariantMap DataStore::pageTitles() {
+    if (!m_ready) return {};
+    if (m_pageTitlesValid) return m_pageTitles;
+    m_pageTitles.clear();
+    QSqlQuery query(m_db);
+    query.exec("SELECT id, title FROM pages");
+    while (query.next()) m_pageTitles.insert(query.value(0).toString(), query.value(1).toString());
+    m_pageTitlesValid = true;
+    return m_pageTitles;
 }
 
 QVariantList DataStore::getAllPages() {
@@ -7714,7 +7732,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
             const auto filePath = QDir(notebookDirPath).filePath(fileName);
 
             const auto payload = (normalizedFormat == QStringLiteral("html"))
-                ? html_document_for_page(title, markdown, pageId, notebookId, pageIdToFileName)
+                ? html_document_for_page(title, markdown, pageId, notebookId, pageIdToFileName, pageTitles())
                 : (markdown.endsWith(QLatin1Char('\n')) ? markdown : (markdown + QLatin1Char('\n')));
 
             QString err;

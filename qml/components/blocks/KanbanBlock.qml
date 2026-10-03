@@ -385,7 +385,7 @@ Item {
     }
 
     function cardRenderHtml(text) {
-        const html = Cmark.toHtml(text || "")
+        const html = Cmark.toHtml(text || "", DataStore.pageTitles)
         const singleParagraph = /^<p>([\s\S]*)<\/p>\s*$/.exec(html)
         if (singleParagraph && singleParagraph.length > 1) {
             return singleParagraph[1]

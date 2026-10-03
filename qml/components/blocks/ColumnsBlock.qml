@@ -120,7 +120,7 @@ Item {
     function applySlashCommandToColumn(columnIndex, command, tokenStart, tokenEnd) {
         if (columnIndex < 0 || columnIndex >= colTexts.length || !command) return false
         const cell = columnsRepeater.itemAt(columnIndex)
-        const parsed = InlineRichText.parse(colTexts[columnIndex] || "")
+        const parsed = InlineRichText.parse(colTexts[columnIndex] || "", DataStore.pageTitles)
         const plainText = cell ? (cell.editorControl.text || "") : (parsed.text || "")
         const runs = cell ? (cell.inlineRuns || []) : (parsed.runs || [])
         const typing = cell ? (cell.typingAttrs || ({})) : ({})
@@ -268,7 +268,7 @@ Item {
                                                               ThemeManager.fontSizeNormal,
                                                               "")
                     }
-                    return BlockRenderStyle.bodyText(Cmark.toHtml(markdown),
+                    return BlockRenderStyle.bodyText(Cmark.toHtml(markdown, DataStore.pageTitles),
                                                      ThemeManager.fontFamily,
                                                      ThemeManager.fontSizeNormal,
                                                      "")
@@ -277,12 +277,25 @@ Item {
                 function syncFromMarkup() {
                     if (syncing || markup === lastMarkup) return
                     syncing = true
-                    const parsed = InlineRichText.parse(markup)
+                    const parsed = InlineRichText.parse(markup, DataStore.pageTitles)
                     inlineRuns = parsed && ("runs" in parsed) ? (parsed.runs || []) : []
-                    lastPlainText = parsed && ("text" in parsed) ? (parsed.text || "") : ""
+                    const cursorPos = colEdit.cursorPosition
+                    const wasAtEnd = cursorPos === colEdit.text.length
+                    const plain = parsed && ("text" in parsed) ? (parsed.text || "") : ""
+                    const textChanged = colEdit.text !== plain
+                    lastPlainText = plain
                     lastMarkup = markup
                     if (colEdit.text !== lastPlainText) colEdit.text = lastPlainText
+                    if (textChanged) colEdit.cursorPosition = wasAtEnd ? plain.length : Math.min(cursorPos, plain.length)
                     syncing = false
+                }
+
+                Connections {
+                    target: DataStore
+                    function onPageTitlesChanged() {
+                        lastMarkup = ""
+                        syncFromMarkup()
+                    }
                 }
 
                 function applyExternalState(result) {

@@ -22,7 +22,7 @@ public:
         return &instance;
     }
 
-    Q_INVOKABLE QVariantMap parse(const QString& markup) const;
+    Q_INVOKABLE QVariantMap parse(const QString& markup, const QVariantMap& pageTitles = {}) const;
     Q_INVOKABLE QString serialize(const QString& text, const QVariantList& runs) const;
     Q_INVOKABLE QVariantMap linkAt(const QVariantList& runs, int pos) const;
     Q_INVOKABLE QVariantMap insertLink(const QString& text,

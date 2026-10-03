@@ -170,7 +170,10 @@ Popup {
                 verticalAlignment: Text.AlignVCenter
             }
 
-            onClicked: root.acceptCurrent()
+            onClicked: {
+                root.createPageRequested((root.queryText || "").trim())
+                root.close()
+            }
         }
     }
 }

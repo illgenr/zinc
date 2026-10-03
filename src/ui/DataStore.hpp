@@ -21,6 +21,7 @@ class DataStore : public QObject {
 
     Q_PROPERTY(QString databasePath READ databasePath NOTIFY databasePathChanged)
     Q_PROPERTY(int schemaVersion READ schemaVersion NOTIFY schemaVersionChanged)
+    Q_PROPERTY(QVariantMap pageTitles READ pageTitles NOTIFY pageTitlesChanged)
     
 public:
     explicit DataStore(QObject* parent = nullptr);
@@ -31,6 +32,7 @@ public:
     
     // Page operations
     Q_INVOKABLE QVariantList getAllPages();
+    QVariantMap pageTitles();
     Q_INVOKABLE QVariantList getPagesForNotebook(const QString& notebookId);
     Q_INVOKABLE QVariantList getPagesForSync();
     Q_INVOKABLE QVariantList getPagesForSyncSince(const QString& updatedAtCursor,
@@ -294,6 +296,7 @@ public:
     Q_INVOKABLE QUrl createFolder(const QUrl& parentFolder, const QString& name);
     
 signals:
+    void pageTitlesChanged();
     void databasePathChanged();
     void schemaVersionChanged();
     void pagesChanged();
@@ -322,6 +325,8 @@ private:
     
     QSqlDatabase m_db;
     bool m_ready = false;
+    QVariantMap m_pageTitles;
+    bool m_pageTitlesValid = false;
 };
 
 } // namespace zinc::ui

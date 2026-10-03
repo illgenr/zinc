@@ -32,6 +32,30 @@ QString hrefFrom(const QVariantMap& run) {
 
 } // namespace
 
+TEST_CASE("InlineRichText: page labels resolve by ID without changing stored markup", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+    const auto markup = QStringLiteral("See <a href='zinc://page/child'>Old</a> and <a href='https://example.com'>Web</a>.");
+    const QVariantMap titles{{"child", "Longer & <new> title"}};
+    const auto parsed = rt.parse(markup, titles);
+    REQUIRE(textFrom(parsed) == QStringLiteral("See Longer & <new> title and Web."));
+    REQUIRE(rt.linkAt(runsFrom(parsed), 8).value("href").toString() == QStringLiteral("zinc://page/child"));
+    REQUIRE(rt.linkAt(runsFrom(parsed), textFrom(parsed).indexOf("Web") + 1).value("href").toString() ==
+            QStringLiteral("https://example.com"));
+    REQUIRE(textFrom(rt.parse(markup)) == QStringLiteral("See Old and Web."));
+    REQUIRE(textFrom(rt.parse(markup, {{"child", ""}})) == QStringLiteral("See Untitled and Web."));
+}
+
+TEST_CASE("InlineRichText: newline exits page link formatting", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+    const auto parsed = rt.parse(QStringLiteral("<a href='zinc://page/child'>Child</a>"));
+    const auto newline = rt.reconcileTextChange(QStringLiteral("Child"), QStringLiteral("Child\n"),
+                                               runsFrom(parsed), rt.attrsAt(runsFrom(parsed), 4), 6);
+    const auto typed = rt.reconcileTextChange(QStringLiteral("Child\n"), QStringLiteral("Child\nPlain"),
+                                             runsFrom(newline), newline.value("typingAttrs").toMap(), 11);
+    REQUIRE(rt.serialize(QStringLiteral("Child\nPlain"), runsFrom(typed)) ==
+            QStringLiteral("<a href='zinc://page/child'>Child</a>\nPlain"));
+}
+
 TEST_CASE("InlineRichText: parse strips supported tags and returns runs", "[qml][formatting]") {
     zinc::ui::InlineRichText rt;
 

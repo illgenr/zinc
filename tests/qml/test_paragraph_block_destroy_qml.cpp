@@ -4,6 +4,7 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
@@ -38,6 +39,65 @@ QQuickWindow* requireWindow(QObject* root) {
 }
 
 } // namespace
+
+TEST_CASE("QML: page link newline is plain and rename refreshes without editing the note", "[qml][paragraph][links]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            property string targetId: ""
+            property int edits: 0
+            property string renamedTitle: ""
+            function renameTarget() {
+                DataStore.renamePage(targetId, "Renamed child")
+                renamedTitle = DataStore.getPage(targetId).title
+            }
+            ParagraphBlock {
+                id: paragraph
+                objectName: "paragraph"
+                width: 600
+                onContentEdited: function(markup) { content = markup; edits++ }
+            }
+            Component.onCompleted: {
+                DataStore.initialize()
+                targetId = DataStore.createPage("Child", "", "", 0, 0)
+                paragraph.content = "<a href='zinc://page/" + targetId + "'>Child</a>"
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/ParagraphLinkNewline.qml")));
+    INFO(formatErrors(component.errors()).toStdString());
+    REQUIRE(component.isReady());
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    REQUIRE_FALSE(root->property("targetId").toString().isEmpty());
+    auto* paragraph = root->findChild<QObject*>(QStringLiteral("paragraph"));
+    REQUIRE(paragraph);
+    auto* text = paragraph->findChild<QQuickItem*>(QStringLiteral("editableBlockText"));
+    REQUIRE(text);
+    QTest::qWait(50);
+    text->forceActiveFocus();
+    text->setProperty("cursorPosition", 5);
+    QTest::keyClick(window, Qt::Key_Return, Qt::ShiftModifier);
+    for (const auto ch : QByteArray("Plain")) QTest::keyClick(window, ch);
+    const auto stored = paragraph->property("content").toString();
+    REQUIRE(stored.endsWith(QStringLiteral("</a>\nPlain")));
+    text->setProperty("cursorPosition", text->property("text").toString().size());
+    const auto edits = root->property("edits").toInt();
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "renameTarget"));
+    REQUIRE(root->property("renamedTitle").toString() == QStringLiteral("Renamed child"));
+    QTest::qWait(20);
+    INFO(text->property("text").toString().toStdString());
+    REQUIRE(text->property("text").toString() == QStringLiteral("Renamed child\nPlain"));
+    REQUIRE(text->property("cursorPosition").toInt() == QStringLiteral("Renamed child\nPlain").size());
+    REQUIRE(paragraph->property("content").toString() == stored);
+    REQUIRE(root->property("edits").toInt() == edits);
+}
 
 TEST_CASE("QML: Destroying a ParagraphBlock does not abort", "[qml][paragraph]") {
     registerTypesOnce();

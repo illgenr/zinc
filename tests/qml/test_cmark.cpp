@@ -2,6 +2,16 @@
 
 #include "ui/Cmark.hpp"
 
+TEST_CASE("Cmark: page links display current titles and preserve IDs", "[qml][cmark][links]") {
+    zinc::ui::Cmark cmark;
+    const auto markdown = QStringLiteral("[Old](zinc://page/child) <a href='zinc://page/child'>Old</a> [Web](https://example.com) [Missing](zinc://page/missing)");
+    const auto html = cmark.toHtml(markdown, {{"child", "New & <title>"}});
+    REQUIRE(html.count(QStringLiteral("New &amp; &lt;title&gt;")) == 2);
+    REQUIRE(html.count(QStringLiteral("zinc://page/child")) == 2);
+    REQUIRE(html.contains(QStringLiteral(">Web</a>")));
+    REQUIRE(html.contains(QStringLiteral(">Missing</a>")));
+}
+
 TEST_CASE("Cmark: renders markdown to HTML", "[qml][cmark]") {
     zinc::ui::Cmark cmark;
     const auto html = cmark.toHtml(QStringLiteral("*Hi*"));

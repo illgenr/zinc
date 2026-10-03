@@ -401,7 +401,7 @@ struct TagState {
 InlineRichText::InlineRichText(QObject* parent)
     : QObject(parent) {}
 
-QVariantMap InlineRichText::parse(const QString& markup) const {
+QVariantMap InlineRichText::parse(const QString& markup, const QVariantMap& pageTitles) const {
     const auto expandedMarkup = expandMarkdownEmphasisToHtml(markup);
     QString plain;
     plain.reserve(expandedMarkup.size());
@@ -565,6 +565,29 @@ QVariantMap InlineRichText::parse(const QString& markup) const {
     // Flush final run.
     flushRunTo(plain.size());
     runs = normalizeRuns(runs, plain.size());
+
+    // Work backwards so replacing a label cannot shift the remaining link ranges.
+    const auto originalRuns = runs;
+    for (int end = static_cast<int>(originalRuns.size()); end > 0;) {
+        const auto& last = originalRuns[end - 1];
+        int begin = end - 1;
+        while (begin > 0 && originalRuns[begin - 1].attrs.href == last.attrs.href) --begin;
+        const auto& first = originalRuns[begin];
+        const auto prefix = QStringLiteral("zinc://page/");
+        if (last.attrs.href.startsWith(prefix)) {
+            const auto id = last.attrs.href.mid(prefix.size());
+            if (pageTitles.contains(id)) {
+                auto title = pageTitles.value(id).toString();
+                if (title.isEmpty()) title = QStringLiteral("Untitled");
+                const int length = last.end - first.start;
+                if (plain.mid(first.start, length) != title) {
+                    plain.replace(first.start, length, title);
+                    runs = applyDelta(std::move(runs), first.start, length, title.size(), first.attrs, plain.size());
+                }
+            }
+        }
+        end = begin;
+    }
 
     QVariantMap out;
     out.insert(QStringLiteral("text"), plain);
@@ -757,6 +780,9 @@ QVariantMap InlineRichText::reconcileTextChange(const QString& beforeText,
         insertAttrs = attrsAtPos(runs, inheritPos);
     }
 
+    const bool exitsLink = diff.insertedLen > 0 && !insertAttrs.href.isEmpty() &&
+                          afterText.mid(diff.start, diff.insertedLen).contains(QLatin1Char('\n'));
+    if (exitsLink) insertAttrs.href.clear();
     runs = applyDelta(std::move(runs), diff.start, diff.removedLen, diff.insertedLen, insertAttrs, afterText.size());
 
     QVariantMap out;
@@ -764,6 +790,7 @@ QVariantMap InlineRichText::reconcileTextChange(const QString& beforeText,
 
     // Keep typing attrs stable unless the edit was pure deletion (so caret moved into new context).
     QVariantMap nextTyping = typingAttrsVar;
+    if (exitsLink) nextTyping = attrsToVariantMap(insertAttrs);
     if (diff.insertedLen == 0 && diff.removedLen > 0) {
         const int last = static_cast<int>(afterText.size()) - 1;
         const int p = std::max(0, std::min(cursorPosition, last));
