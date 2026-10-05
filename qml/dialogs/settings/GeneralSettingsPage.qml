@@ -241,6 +241,16 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: "Search collapsed pages"
+
+            SettingsSwitch {
+                objectName: "pageTreeSearchCollapsedSwitch"
+                checked: GeneralPreferences.pageTreeTypeaheadSearchCollapsed
+                onToggled: GeneralPreferences.pageTreeTypeaheadSearchCollapsed = checked
+            }
+        }
+
+        SettingsRow {
             label: "Page search timeout"
 
             SpinBox {

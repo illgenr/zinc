@@ -3,6 +3,8 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QQmlProperty>
+#include <QColor>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QPoint>
@@ -1521,4 +1523,122 @@ TEST_CASE("QML: PageTree typeahead honors case-sensitive matching when enabled",
         Q_RETURN_ARG(QVariant, normalized),
         Q_ARG(QVariant, QVariant(QStringLiteral("P")))));
     REQUIRE(normalized.toString() == QStringLiteral("p"));
+}
+
+
+TEST_CASE("QML: PageTree instant navigation, collapsed search and focus outline", "[qml][pagetree][navigation]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+import QtQuick
+import QtQuick.Controls
+import zinc
+ApplicationWindow {
+    width: 420
+    height: 180
+    visible: true
+    property color accent: ThemeManager.accent
+    function searchCollapsed(enabled) { GeneralPreferences.pageTreeTypeaheadSearchCollapsed = enabled }
+    TextField { id: otherFocus; visible: false }
+    GeneralSettingsPage { visible: false; width: 400; height: 600 }
+    function blurTree() { otherFocus.forceActiveFocus() }
+    PageTree {
+        id: tree
+        objectName: "pageTree"
+        anchors.fill: parent
+        showNewPageButton: false
+        showNewNotebookButton: false
+        showSortButton: false
+        Component.onCompleted: {
+            DataStore.resetDatabase()
+            resetToDefaults()
+            let pages = getAllPages()
+            const notebookId = DataStore.createNotebook("Search notebook")
+            pages.push({ pageId: "search_parent", notebookId: notebookId, title: "Parent", parentId: "", depth: 0 })
+            pages.push({ pageId: "search_child", notebookId: notebookId, title: "Nested", parentId: "search_parent", depth: 1 })
+            pages.push({ pageId: "search_target", notebookId: notebookId, title: "Xylophone", parentId: "search_child", depth: 2 })
+            for (let i = 0; i < 140; i++) {
+                pages.push({ pageId: "bulk_" + i, notebookId: "", title: "Middle " + String(i).padStart(3, "0"), parentId: "", depth: 0 })
+            }
+            pages.push({ pageId: "last", notebookId: "", title: "Zzz Last", parentId: "", depth: 0 })
+            DataStore.saveAllPages(pages)
+            loadPagesFromStorage()
+            expandAll()
+            selectPage("default-getting-started")
+        }
+    }
+}
+)QML", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeNavigationHost.qml")));
+    INFO(formatErrors(component.errors()).toStdString());
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(50);
+    auto* tree = findOrNull(root.get(), "pageTree");
+    auto* list = findOrNull(root.get(), "pageTree_list");
+    REQUIRE(tree);
+    REQUIRE(list);
+    REQUIRE(QMetaObject::invokeMethod(tree, "focusTree"));
+
+    SECTION("paging and boundary keys reveal their destination immediately") {
+        for (auto key : {Qt::Key_End, Qt::Key_Home, Qt::Key_PageDown, Qt::Key_PageDown, Qt::Key_PageUp}) {
+            QTest::keyClick(window, key);
+            requireCurrentItemVisible(list);
+            REQUIRE_FALSE(list->property("moving").toBool());
+            const auto y = list->property("contentY").toDouble();
+            QTest::qWait(100);
+            REQUIRE(list->property("contentY").toDouble() == y);
+        }
+    }
+
+    SECTION("search setting controls hidden matches and expands all ancestors") {
+        REQUIRE(QMetaObject::invokeMethod(tree, "collapseAll"));
+        const auto target = requirePageIndex(tree, QStringLiteral("search_target"));
+        REQUIRE(target >= 0);
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "searchCollapsed", Q_ARG(QVariant, QVariant(false))));
+        QTest::keyClick(window, Qt::Key_X);
+        REQUIRE(list->property("currentIndex").toInt() != target);
+        REQUIRE(QMetaObject::invokeMethod(tree, "clearTypeaheadSearch", Q_ARG(QVariant, QVariant(true))));
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "searchCollapsed", Q_ARG(QVariant, QVariant(true))));
+        QTest::keyClick(window, Qt::Key_X);
+        REQUIRE(list->property("currentIndex").toInt() == target);
+        REQUIRE(tree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
+        for (auto pageId : {"search_parent", "search_child"}) {
+            QVariant expanded;
+            REQUIRE(QMetaObject::invokeMethod(tree, "expandedAtIndex", Q_RETURN_ARG(QVariant, expanded),
+                Q_ARG(QVariant, QVariant(requirePageIndex(tree, QString::fromLatin1(pageId))))));
+            REQUIRE(expanded.toBool());
+        }
+        QTest::qWait(50);
+        requireCurrentItemVisible(list);
+        QTest::keyClick(window, Qt::Key_Return);
+        REQUIRE(tree->property("selectedPageId").toString() == QStringLiteral("search_target"));
+    }
+
+    SECTION("general settings toggle updates the tree") {
+        auto* toggle = findOrNull(root.get(), "pageTreeSearchCollapsedSwitch");
+        REQUIRE(toggle);
+        for (bool enabled : {false, true}) {
+            toggle->setProperty("checked", enabled);
+            REQUIRE(QMetaObject::invokeMethod(toggle, "toggled"));
+            REQUIRE(tree->property("typeaheadSearchCollapsed").toBool() == enabled);
+        }
+    }
+
+    SECTION("only the focused keyboard row has a theme colored outline") {
+        auto* item = list->property("currentItem").value<QObject*>();
+        REQUIRE(item);
+        QObject* background = nullptr;
+        for (auto* child : qobject_cast<QQuickItem*>(item)->childItems()) {
+            if (child->objectName() == QStringLiteral("pageTree_rowBackground")) background = child;
+        }
+        REQUIRE(background);
+        REQUIRE(QQmlProperty::read(background, "border.width").toInt() == 2);
+        REQUIRE(QQmlProperty::read(background, "border.color").value<QColor>() == root->property("accent").value<QColor>());
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blurTree"));
+        REQUIRE(QQmlProperty::read(background, "border.width").toInt() == 0);
+    }
 }

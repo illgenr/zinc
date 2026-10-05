@@ -50,7 +50,7 @@ TEST_CASE("QML: PageTree preserves scroll position when reloading pages", "[qml]
     REQUIRE(pageTreeQml.contains(QStringLiteral("active: pageTreeHoverHandler.hovered || pageList.moving || pageList.flicking")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("HoverHandler {")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("id: pageTreeHoverHandler")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("function jumpToTypeaheadMatch(rowIndex)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("function jumpToRow(rowIndex)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("function setTypeaheadViewportY(y, label)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("function minPageListContentY()")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("return pageList.originY !== undefined ? pageList.originY : 0")));

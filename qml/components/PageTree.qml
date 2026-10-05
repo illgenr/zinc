@@ -42,6 +42,7 @@ Item {
     property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
     property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
         || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
+    property bool typeaheadSearchCollapsed: GeneralPreferences.pageTreeTypeaheadSearchCollapsed
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
     property int typeaheadTimeoutMs: GeneralPreferences.pageTreeTypeaheadTimeoutMs
 
@@ -1288,7 +1289,7 @@ Item {
 
     function rowMatchesPrefix(rowIndex, query) {
         if (rowIndex < 0 || rowIndex >= pageModel.count) return false
-        if (!rowVisible(rowIndex)) return false
+        if (!root.typeaheadSearchCollapsed && !rowVisible(rowIndex)) return false
         const row = pageModel.get(rowIndex)
         if (!row || row.kind !== "page") return false
         const title = normalizeTypeaheadText(row.title || "")
@@ -1432,8 +1433,7 @@ Item {
             matchRow: debugRowSummary(matchIndex)
         })
         if (matchIndex >= 0) {
-            highlightIndex(matchIndex)
-            jumpToTypeaheadMatch(matchIndex)
+            revealTypeaheadMatch(matchIndex)
             root._typeaheadPinnedByArrow = true
             root.showTypeaheadPopup()
             typeaheadTimer.stop()
@@ -1519,8 +1519,7 @@ Item {
         })
 
         if (matchIndex >= 0) {
-            highlightIndex(matchIndex)
-            jumpToTypeaheadMatch(matchIndex)
+            revealTypeaheadMatch(matchIndex)
             root.debugTypeahead("keyFocused", { query: query, matchIndex: matchIndex, matchRow: debugRowSummary(matchIndex) })
         } else {
             root.debugTypeahead("keyNoMatch", { query: query, startIndex: start })
@@ -1540,7 +1539,17 @@ Item {
         return true
     }
 
-    function jumpToTypeaheadMatch(rowIndex) {
+    function revealTypeaheadMatch(rowIndex) {
+        let ancestor = parentIndexForRow(rowIndex)
+        while (ancestor >= 0) {
+            setExpandedAtIndex(ancestor, true)
+            ancestor = parentIndexForRow(ancestor)
+        }
+        highlightIndex(rowIndex)
+        jumpToRow(rowIndex)
+    }
+
+    function jumpToRow(rowIndex) {
         if (rowIndex < 0 || rowIndex >= pageModel.count) {
             root.debugTypeahead("jump:invalidIndex", { rowIndex: rowIndex })
             return
@@ -1549,6 +1558,7 @@ Item {
             root.debugTypeahead("jump:noList", { rowIndex: rowIndex })
             return
         }
+        pageList.cancelFlick()
         pageList.positionViewAtIndex(rowIndex, ListView.Contain)
         setTypeaheadViewportY(pageList.contentY, "contain")
         root.debugTypeahead("jump:contain", { rowIndex: rowIndex })
@@ -1591,17 +1601,24 @@ Item {
     function navigatePageByScreen(direction) {
         const from = currentKeyboardIndex()
         if (from < 0) {
-            return selectIndex(direction >= 0 ? nextVisiblePageIndex(-1) : previousVisiblePageIndex(pageModel.count))
+            const target = direction >= 0 ? nextVisiblePageIndex(-1) : previousVisiblePageIndex(pageModel.count)
+            const selected = selectIndex(target)
+            if (selected) jumpToRow(target)
+            return selected
         }
         const target = pageStepIndex(from, direction)
         if (target < 0 || target === from) return false
-        return selectIndex(target)
+        const selected = selectIndex(target)
+        if (selected) jumpToRow(target)
+        return selected
     }
 
     function navigateToBoundary(direction) {
         const target = direction < 0 ? nextVisiblePageIndex(-1) : previousVisiblePageIndex(pageModel.count)
         if (target < 0) return false
-        return selectIndex(target)
+        const selected = selectIndex(target)
+        if (selected) jumpToRow(target)
+        return selected
     }
 
     function focusTree() {
@@ -3621,6 +3638,7 @@ Item {
 
                 Rectangle {
                     id: rowBackground
+                    objectName: "pageTree_rowBackground"
                     width: parent.width
                     height: delegateItem.rowHeight
                     y: delegateItem.dragPlaceholderGap
@@ -3628,6 +3646,8 @@ Item {
                     radius: ThemeManager.radiusSmall
                     readonly property bool selected: root.isRowSelectedAtIndex(index)
                     readonly property bool keyboardCurrent: pageList.activeFocus && pageList.currentIndex === index
+                    border.width: keyboardCurrent ? 2 : 0
+                    border.color: ThemeManager.accent
                     readonly property string pageId: model.pageId || ""
                     readonly property bool draggingThisRow: root._isMobile ? mobileDragHandler.active : desktopDragHandler.active
                     readonly property bool rowLifted: draggingThisRow || delegateItem.rowPressHeld
