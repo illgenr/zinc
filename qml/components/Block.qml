@@ -86,17 +86,6 @@ Item {
         }
     }
 
-    Rectangle {
-        id: localCursorIndicator
-        objectName: "localCursorIndicator"
-        visible: false
-        color: ThemeManager.text
-        width: 2
-        height: 0
-        x: 0
-        y: 0
-    }
-
     function refreshRemoteCursorIndicator() {
         const cursorControl = root.remoteCursorTextControl
         if (!root.editor || !cursorControl) {
@@ -157,32 +146,6 @@ Item {
         }
         addEntry(root.editor.remoteCursorPos, 0)
         root.activeRemoteCursors = entries
-    }
-
-    function refreshLocalCursorIndicator() {
-        if (!root.editor || !root.textControl) {
-            localCursorIndicator.visible = false
-            return
-        }
-        if (!("cursorMotionIndicatorActive" in root.editor) || !root.editor.cursorMotionIndicatorActive) {
-            localCursorIndicator.visible = false
-            return
-        }
-        if (!root.textControl.activeFocus) {
-            localCursorIndicator.visible = false
-            return
-        }
-        if (!("cursorRectangle" in root.textControl) || !("mapToItem" in root.textControl)) {
-            localCursorIndicator.visible = false
-            return
-        }
-
-        localCursorIndicator.visible = true
-        const rect = root.textControl.cursorRectangle
-        const p = root.textControl.mapToItem(root, rect.x, rect.y)
-        localCursorIndicator.x = p.x
-        localCursorIndicator.y = p.y
-        localCursorIndicator.height = rect.height > 0 ? rect.height : root.textControl.cursorRectangle.height
     }
 
     RowLayout {
@@ -354,7 +317,6 @@ Item {
             if (root.textControl.activeFocus) {
                 root.cursorMoved(root.textControl.cursorPosition)
             }
-            root.refreshLocalCursorIndicator()
         }
 
         function onActiveFocusChanged() {
@@ -362,12 +324,10 @@ Item {
             if (root.textControl.activeFocus) {
                 root.cursorMoved(root.textControl.cursorPosition)
             }
-            root.refreshLocalCursorIndicator()
         }
 
         function onTextChanged() {
             root.refreshRemoteCursorIndicator()
-            root.refreshLocalCursorIndicator()
         }
 
         function onXChanged() { root.scheduleRemoteCursorRefresh() }
@@ -398,16 +358,13 @@ Item {
         function onRemoteCursorBlockIndexChanged() { root.refreshRemoteCursorIndicator() }
         function onRemoteCursorPosChanged() { root.refreshRemoteCursorIndicator() }
         function onPageIdChanged() { root.refreshRemoteCursorIndicator() }
-        function onCursorMotionIndicatorActiveChanged() { root.refreshLocalCursorIndicator() }
     }
 
     Component.onCompleted: {
         root.scheduleRemoteCursorRefresh()
-        root.refreshLocalCursorIndicator()
     }
     onBlockIndexChanged: {
         root.scheduleRemoteCursorRefresh()
-        root.refreshLocalCursorIndicator()
     }
     onWidthChanged: root.scheduleRemoteCursorRefresh()
     onHeightChanged: root.scheduleRemoteCursorRefresh()

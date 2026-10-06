@@ -24,6 +24,114 @@ QString readAllText(const QString& path) {
 
 } // namespace
 
+TEST_CASE("QML: tabs restore independent cursor locations", "[qml][editor][tabs][cursor-regression]") {
+    const auto markdown = GENERATE(false, true);
+    const auto samePage = GENERATE(false, true);
+    const auto width = GENERATE(480, 900);
+    INFO("Markdown: " << markdown << ", same page: " << samePage << ", width: " << width);
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    const auto source = QString(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            id: root
+            width: %4; height: 640; visible: true
+            property string tabId: "a"
+            property bool samePage: %1
+            function switchTab(id) {
+                tabId = id
+                editor.loadPage(samePage ? "cursor-a" : "cursor-" + id)
+                Qt.callLater(() => editor.focusContent())
+            }
+            function focusSecondBlock() { %2 }
+            function focusedBlock() {
+                for (let i = 0; i < editor.blocksModel.count; ++i) {
+                    const block = editor.blockItemAt(i)
+                    if (block && block.textControl && block.textControl.activeFocus) return i
+                }
+                return -1
+            }
+            %3 {
+                id: editor
+                anchors.fill: parent
+                cursorTabId: root.tabId
+                pageTitle: "Title " + root.tabId
+            }
+            Component.onCompleted: {
+                DataStore.resetDatabase()
+                DataStore.applyPageUpdates([
+                    {pageId: "cursor-a", title: "A", contentMarkdown: "First paragraph\n\nSecond paragraph", updatedAt: "2026-01-01 00:00:00"},
+                    {pageId: "cursor-b", title: "B", contentMarkdown: "Other paragraph\n\nAnother paragraph", updatedAt: "2026-01-01 00:00:00"}
+                ])
+                switchTab("a")
+            }
+        }
+    )").arg(samePage ? "true" : "false",
+            markdown ? "editor.focusContentAt(20)" : "editor.focusBlockAt(1, 4)",
+            markdown ? "MarkdownEditor" : "BlockEditor", QString::number(width));
+    component.setData(source.toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/TabCursorHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    window->requestActivate();
+    QTest::qWait(150);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "focusSecondBlock"));
+    QTest::qWait(100);
+    REQUIRE(window->activeFocusItem());
+    REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == (markdown ? 20 : 4));
+    QTest::keyClick(window, Qt::Key_Right);
+    QTest::qWait(50);
+    const auto hasCursorOverlay = [](auto&& self, QQuickItem* item) -> bool {
+        if (item->objectName() == "localCursorIndicator") return true;
+        for (auto* child : item->childItems()) {
+            if (self(self, child)) return true;
+        }
+        return false;
+    };
+    CHECK_FALSE(hasCursorOverlay(hasCursorOverlay, window->contentItem()));
+    window->contentItem()->forceActiveFocus();
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    QTest::qWait(150);
+    REQUIRE(window->activeFocusItem());
+    window->activeFocusItem()->setProperty("cursorPosition", 2);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "a")));
+    QTest::qWait(150);
+    REQUIRE(window->activeFocusItem());
+    REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == (markdown ? 21 : 5));
+    if (!markdown) {
+        QVariant index;
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "focusedBlock", Q_RETURN_ARG(QVariant, index)));
+        REQUIRE(index.toInt() == 1);
+    }
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    QTest::qWait(150);
+    REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == 2);
+
+    const auto findTitle = [](auto&& self, QQuickItem* item) -> QQuickItem* {
+        if (item->property("text").toString() == "Title b"
+            && item->property("cursorPosition").isValid()) return item;
+        for (auto* child : item->childItems()) {
+            if (auto* title = self(self, child)) return title;
+        }
+        return nullptr;
+    };
+    auto* title = findTitle(findTitle, window->contentItem());
+    REQUIRE(title);
+    title->forceActiveFocus();
+    title->setProperty("cursorPosition", 3);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "a")));
+    QTest::qWait(150);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    QTest::qWait(150);
+    REQUIRE(window->activeFocusItem()->property("text").toString() == "Title b");
+    REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == 3);
+}
+
 TEST_CASE("QML: editor tabs stay hidden until multiple tabs are open", "[qml][editor][tabs]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());

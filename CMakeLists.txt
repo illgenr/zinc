@@ -446,7 +446,6 @@ set(ZINC_QML_FILES
     qml/components/InlineFormatBar.qml
     qml/components/InlinePagePickerPopup.qml
     qml/components/BlockEditorEnterLogic.js
-    qml/components/CursorMotionIndicatorLogic.js
     qml/components/ScrollMath.js
     qml/components/PagePaths.js
 	    qml/components/Block.qml
@@ -887,7 +886,6 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_inline_highlighter_binding_loop.cpp
 				        tests/qml/test_cmark.cpp
 				        tests/qml/test_inline_format_bar_qml.cpp
-		        tests/qml/test_cursor_motion_indicator_logic_qml.cpp
                 tests/qml/test_multi_remote_cursor_qml.cpp
                 tests/qml/test_page_tree_remote_cursor_qml.cpp
 		        tests/qml/test_sync_controller_settings.cpp

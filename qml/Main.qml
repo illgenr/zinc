@@ -46,6 +46,7 @@ ApplicationWindow {
     property var pendingCursorPersist: null
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
     property bool editorFullWidth: false
+    property var editorCursorStates: ({})
     property var editorTabs: []
     property var closedEditorTabs: []
     property string activeEditorTabId: ""
@@ -1137,6 +1138,8 @@ ApplicationWindow {
 
                 BlockEditor {
                 id: mobileBlockEditor
+                cursorTabId: root.activeEditorTabId
+                cursorStates: root.editorCursorStates
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 enabled: root.databaseActive
@@ -1795,6 +1798,8 @@ ApplicationWindow {
 
                         BlockEditor {
                             id: blockEditor
+                            cursorTabId: root.activeEditorTabId
+                            cursorStates: root.editorCursorStates
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                         topLeftReservedWidth: ThemeManager.spacingMedium
@@ -1926,6 +1931,8 @@ ApplicationWindow {
 
                     MarkdownEditor {
                         id: markdownEditor
+                        cursorTabId: root.activeEditorTabId
+                        cursorStates: root.editorCursorStates
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         enabled: root.databaseActive
@@ -2613,6 +2620,8 @@ ApplicationWindow {
 
                         BlockEditor {
                             id: poppedBlockEditor
+                            cursorTabId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.tabId : ""
+                            cursorStates: root.editorCursorStates
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             enabled: root.databaseActive
@@ -2656,6 +2665,8 @@ ApplicationWindow {
 
                         MarkdownEditor {
                             id: poppedMarkdownEditor
+                            cursorTabId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.tabId : ""
+                            cursorStates: root.editorCursorStates
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             enabled: root.databaseActive

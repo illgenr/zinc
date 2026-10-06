@@ -5,10 +5,22 @@ import zinc
 import Zinc 1.0
 import "ScrollMath.js" as ScrollMath
 import "BlockEditorEnterLogic.js" as EnterLogic
-import "CursorMotionIndicatorLogic.js" as CursorMotionLogic
 
 FocusScope {
     id: root
+
+    property string cursorTabId: ""
+    property var cursorStates: ({})
+    property string loadedCursorKey: ""
+
+    Connections {
+        target: root
+        function onCursorMoved(blockIndex, cursorPos) {
+            if (root.loadedCursorKey === JSON.stringify([root.cursorTabId, root.pageId, "block"])) {
+                root.cursorStates[root.loadedCursorKey] = { index: blockIndex, pos: cursorPos }
+            }
+        }
+    }
 
     function scheduleLater(callback) {
         if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
@@ -64,20 +76,6 @@ FocusScope {
         onTriggered: root.updateEditorStats()
     }
 
-    property bool cursorMotionIndicatorActive: false
-
-    Timer {
-        id: cursorMotionIndicatorTimer
-        interval: 250
-        repeat: false
-        onTriggered: root.cursorMotionIndicatorActive = false
-    }
-
-    function armCursorMotionIndicator() {
-        cursorMotionIndicatorActive = true
-        cursorMotionIndicatorTimer.restart()
-    }
-    
     // UUID generator (Qt.uuidCreate requires Qt 6.4+)
     function generateUuid() {
         function s4() {
@@ -1283,6 +1281,8 @@ FocusScope {
         if (root.debugSearchUi) {
             console.log("SEARCHUI: BlockEditor.loadPage id=", id, "current=", pageId)
         }
+        loadedCursorKey = ""
+        focusTimer.stop()
         clearCrossBlockSelection()
         // Save current page first if we have one
         if (pageId && pageId !== "" && pageId !== id) {
@@ -1307,10 +1307,14 @@ FocusScope {
                 headingLevel: 0
             })
         }
+        loadedCursorKey = JSON.stringify([cursorTabId, id, "block"])
+        if (cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
         scheduleEditorStatsUpdate()
     }
 
     function clearPage() {
+        loadedCursorKey = ""
+        focusTimer.stop()
         clearCrossBlockSelection()
         pendingRemoteRefresh = false
         dirty = false
@@ -1910,10 +1914,6 @@ FocusScope {
     function handleEditorKeyEvent(event) {
         const mod = event.modifiers
         const ctrl = (mod & Qt.ControlModifier) || (mod & Qt.MetaModifier)
-
-        if (CursorMotionLogic.shouldArm(mod, event.key)) {
-            root.armCursorMotionIndicator()
-        }
 
         if (ctrl && event.key === Qt.Key_X && hasCrossBlockSelection) {
             event.accepted = true
@@ -3498,6 +3498,13 @@ FocusScope {
 
     function focusContent() {
         if (blockModel.count <= 0) return
-        focusBlockAtDeferred(0, -1)
+        const state = cursorStates[loadedCursorKey]
+        if (state && state.index < 0) {
+            titleInput.forceActiveFocus()
+            titleInput.cursorPosition = Math.min(state.pos, titleInput.text.length)
+            return
+        }
+        focusBlockAtDeferred(state ? Math.min(state.index, blockModel.count - 1) : 0,
+                             state ? state.pos : -1)
     }
 }

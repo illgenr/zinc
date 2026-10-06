@@ -6,6 +6,22 @@ import zinc
 Item {
     id: root
 
+    property string cursorTabId: ""
+    property var cursorStates: ({})
+    property string loadedCursorKey: ""
+
+    Connections {
+        target: root
+        function onCursorMoved(blockIndex, cursorPos) {
+            if (root.loadedCursorKey === JSON.stringify([root.cursorTabId, root.pageId, "markdown"])) {
+                root.cursorStates[root.loadedCursorKey] = {
+                    title: titleInput.activeFocus,
+                    pos: titleInput.activeFocus ? titleInput.cursorPosition : editor.cursorPosition
+                }
+            }
+        }
+    }
+
     function scheduleLater(callback) {
         if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
         Qt.callLater(callback)
@@ -151,12 +167,16 @@ Item {
         if (pageId && pageId !== "" && pageId !== id) {
             saveBlocks()
         }
+        loadedCursorKey = ""
         pageId = id
         loadFromStorage()
+        loadedCursorKey = JSON.stringify([cursorTabId, id, "markdown"])
+        if (cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
         scheduleEditorStatsUpdate()
     }
     
     function clearPage() {
+        loadedCursorKey = ""
         pageId = ""
         editor.text = ""
         blockSpans = []
@@ -220,7 +240,13 @@ Item {
     }
 
     function focusContent() {
-        focusContentAt(0)
+        const state = cursorStates[loadedCursorKey]
+        if (state && state.title) {
+            titleInput.forceActiveFocus()
+            titleInput.cursorPosition = Math.min(state.pos, titleInput.text.length)
+            return
+        }
+        focusContentAt(state ? state.pos : 0)
     }
 
     function focusSearchResult(blockIndex) {
