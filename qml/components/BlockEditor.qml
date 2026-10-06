@@ -1308,7 +1308,7 @@ FocusScope {
             })
         }
         loadedCursorKey = JSON.stringify([cursorTabId, id, "block"])
-        if (cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
+        if (visible && enabled && cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
         scheduleEditorStatsUpdate()
     }
 

@@ -49,6 +49,7 @@ ApplicationWindow {
     readonly property var blockEditor: desktopBlockEditorCache.activeEditor
     readonly property var markdownEditor: desktopMarkdownEditorCache.activeEditor
     property var editorCursorStates: ({})
+    property bool restoredEditorTabsReady: false
     property var editorTabs: []
     property var closedEditorTabs: []
     property string activeEditorTabId: ""
@@ -1141,6 +1142,7 @@ ApplicationWindow {
 
                 EditorTabCache {
                     id: mobileEditorCache
+                    startupWarmupEnabled: root.restoredEditorTabsReady
                     enabled: root.databaseActive
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -1811,6 +1813,7 @@ ApplicationWindow {
 
                         EditorTabCache {
                             id: desktopBlockEditorCache
+                            startupWarmupEnabled: root.restoredEditorTabsReady
                             enabled: root.databaseActive
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -1954,6 +1957,7 @@ ApplicationWindow {
 
                     EditorTabCache {
                         id: desktopMarkdownEditorCache
+                        startupWarmupEnabled: root.restoredEditorTabsReady
                         enabled: root.databaseActive
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -2655,6 +2659,7 @@ ApplicationWindow {
 
                         EditorTabCache {
                             id: poppedBlockEditorCache
+                            startupWarmupEnabled: root.restoredEditorTabsReady
                             enabled: root.databaseActive
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -2708,6 +2713,7 @@ ApplicationWindow {
 
                         EditorTabCache {
                             id: poppedMarkdownEditorCache
+                            startupWarmupEnabled: root.restoredEditorTabsReady
                             enabled: root.databaseActive
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -4972,6 +4978,7 @@ ApplicationWindow {
                 root.setCurrentPageFromEditorTab(tabToActivate)
             }
         }
+        root.restoredEditorTabsReady = true
         return true
     }
 

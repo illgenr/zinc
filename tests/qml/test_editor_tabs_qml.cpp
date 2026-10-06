@@ -8,6 +8,8 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QPointer>
+#include <QSignalSpy>
+#include <QQmlIncubationController>
 #include <QTest>
 #include <memory>
 #include "ui/qml_types.hpp"
@@ -263,6 +265,129 @@ TEST_CASE("QML: secondary tab activation preserves the window model", "[qml][edi
     REQUIRE(engine.evaluate("root.poppedEditorTabs[0].activeTabId").toString() == "b");
     REQUIRE(engine.evaluate("root.poppedEditorRevision").toInt() == 1);
     REQUIRE_FALSE(engine.evaluate("root.activatePoppedEditorTab('window', 'missing')").toBool());
+}
+
+TEST_CASE("QML: restored tabs warm after the first frame without taking focus", "[qml][editor][tabs][warmup]") {
+    const auto markdown = GENERATE(false, true);
+    const auto scenario = GENERATE(0, 1, 2);
+    INFO("Markdown: " << markdown << ", scenario: " << scenario);
+    zinc::ui::registerQmlTypes();
+    QQmlIncubationController incubation;
+    QQmlEngine engine;
+    engine.setIncubationController(&incubation);
+    QQmlComponent component(&engine);
+    component.setData(QString(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            id: root
+            width: 480; height: 640; visible: false
+            property alias cache: cache
+            property var created: ({})
+            property var cursorStates: ({})
+            function cached(id) { return cache.entries[id] ? cache.entries[id].editor : null }
+            function switchTab(id) {
+                cache.activeTabId = id
+                cache.currentPage = {id: "warm-" + id, title: "Title " + id}
+                cache.loadPage("warm-" + id)
+            }
+            function removeThirdTab() { cache.tabs = cache.tabs.slice(0, 2) }
+            function creationCount(id) { return created[id] || 0 }
+            EditorTabCache {
+                id: cache
+                anchors.fill: parent
+                startupWarmupEnabled: true
+                tabs: [{tabId: "a", pageId: "warm-a"}, {tabId: "b", pageId: "warm-b"}, {tabId: "c", pageId: "warm-c"}]
+                editorComponent: Component {
+                    %1 {
+                        property var tabPage: null
+                        anchors.fill: parent
+                        cursorStates: root.cursorStates
+                        pageTitle: tabPage ? tabPage.title : ""
+                        Component.onCompleted: root.created[cursorTabId] = (root.created[cursorTabId] || 0) + 1
+                    }
+                }
+            }
+            Component.onCompleted: {
+                root.cursorStates[JSON.stringify(["b", "warm-b", "block"])] = {index: 0, pos: 3}
+                root.cursorStates[JSON.stringify(["b", "warm-b", "markdown"])] = {title: false, pos: 3}
+                DataStore.resetDatabase()
+                DataStore.applyPageUpdates([
+                    {pageId: "warm-a", title: "A", contentMarkdown: "First paragraph", updatedAt: "2026-01-01 00:00:00"},
+                    {pageId: "warm-b", title: "B", contentMarkdown: "Second paragraph", updatedAt: "2026-01-01 00:00:00"},
+                    {pageId: "warm-c", title: "C", contentMarkdown: "Third paragraph", updatedAt: "2026-01-01 00:00:00"}
+                ])
+                switchTab("a")
+            }
+        }
+    )").arg(markdown ? "MarkdownEditor" : "BlockEditor").toUtf8(),
+        QUrl("qrc:/qt/qml/zinc/tests/TabWarmupHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    auto* cache = host->property("cache").value<QObject*>();
+    REQUIRE(window);
+    REQUIRE(cache);
+    const auto cached = [&](const QString& id) {
+        QVariant result;
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "cached", Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, id)));
+        return result.value<QObject*>();
+    };
+    QTest::qWait(100);
+    REQUIRE(cached("a"));
+    REQUIRE_FALSE(cached("b"));
+    REQUIRE_FALSE(cached("c"));
+    REQUIRE(incubation.incubatingObjectCount() == 0);
+    auto* firstEditor = cached("a");
+    QSignalSpy frames(window, &QQuickWindow::frameSwapped);
+    window->show();
+    window->requestActivate();
+    for (int i = 0; i < 100 && incubation.incubatingObjectCount() == 0; ++i) QTest::qWait(10);
+    REQUIRE_FALSE(frames.isEmpty());
+    REQUIRE(incubation.incubatingObjectCount() > 0);
+    REQUIRE(cache->property("activeEditor").value<QObject*>() == firstEditor);
+    REQUIRE(window->activeFocusItem());
+    REQUIRE(window->activeFocusItem()->property("text").toString() == "First paragraph");
+    if (scenario == 1) REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    if (scenario == 2) REQUIRE(QMetaObject::invokeMethod(cache, "clear"));
+    if (scenario == 1) REQUIRE(QMetaObject::invokeMethod(host.get(), "removeThirdTab"));
+    for (int i = 0; i < 100; ++i) {
+        incubation.incubateFor(5);
+        QTest::qWait(10);
+    }
+    if (scenario == 0) {
+        REQUIRE(cached("c"));
+        REQUIRE_FALSE(cached("c")->property("visible").toBool());
+        REQUIRE_FALSE(cached("c")->property("enabled").toBool());
+        REQUIRE(cached("c")->property("pageId").toString() == "warm-c");
+    } else {
+        REQUIRE_FALSE(cached("c"));
+    }
+    if (scenario == 2) {
+        REQUIRE_FALSE(cached("a"));
+        REQUIRE_FALSE(cached("b"));
+        REQUIRE(cache->property("activeEditor").value<QObject*>() == nullptr);
+        return;
+    }
+    auto* secondEditor = cached("b");
+    REQUIRE(secondEditor);
+    REQUIRE_FALSE(secondEditor->property("dirty").toBool());
+    if (scenario == 0) {
+        REQUIRE_FALSE(secondEditor->property("visible").toBool());
+        REQUIRE_FALSE(secondEditor->property("enabled").toBool());
+        REQUIRE(cache->property("activeEditor").value<QObject*>() == firstEditor);
+        REQUIRE(window->activeFocusItem()->property("text").toString() == "First paragraph");
+    }
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    QTest::qWait(100);
+    REQUIRE(cache->property("activeEditor").value<QObject*>() == secondEditor);
+    REQUIRE(window->activeFocusItem()->property("text").toString() == "Second paragraph");
+    REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == 3);
+    QVariant count;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "creationCount", Q_RETURN_ARG(QVariant, count), Q_ARG(QVariant, "b")));
+    REQUIRE(count.toInt() == 1);
 }
 
 TEST_CASE("QML: editor tabs stay hidden until multiple tabs are open", "[qml][editor][tabs]") {

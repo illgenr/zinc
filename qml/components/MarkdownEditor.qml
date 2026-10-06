@@ -174,7 +174,7 @@ Item {
         pageId = id
         loadFromStorage()
         loadedCursorKey = JSON.stringify([cursorTabId, id, "markdown"])
-        if (cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
+        if (visible && enabled && cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
         scheduleEditorStatsUpdate()
     }
     

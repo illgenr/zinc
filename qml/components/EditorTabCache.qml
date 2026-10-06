@@ -9,9 +9,71 @@ Item {
     property Component editorComponent
     property var activeEditor: null
     property var entries: ({})
+    property bool startupWarmupEnabled: false
+    property bool startupFrameRendered: false
+    property var warmupQueue: []
+    property var warmupIncubator: null
+    property string warmupTabId: ""
+
+    Connections {
+        target: root.Window.window
+        enabled: root.startupWarmupEnabled && root.visible && root.enabled
+        function onFrameSwapped() {
+            if (root.startupFrameRendered || !root.activeEditor) return
+            root.startupFrameRendered = true
+            root.warmupQueue = root.tabs.filter(tab => tab.pageId && !root.entries[tab.tabId])
+            warmupTimer.start()
+        }
+    }
+
+    Timer {
+        id: warmupTimer
+        interval: 32
+        onTriggered: root.warmNextTab()
+    }
+
+    function warmNextTab() {
+        if (!startupWarmupEnabled || !visible || !enabled || warmupIncubator || warmupQueue.length === 0) return
+        const tab = warmupQueue[0]
+        warmupQueue = warmupQueue.slice(1)
+        const stillOpen = tabs.some(open => open.tabId === tab.tabId && open.pageId === tab.pageId)
+        const page = stillOpen && !entries[tab.tabId] ? DataStore.getPage(tab.pageId) : null
+        if (!page || !page.pageId) {
+            if (warmupQueue.length > 0) warmupTimer.start()
+            return
+        }
+        const originalEntries = entries
+        const incubator = editorComponent.incubateObject(root, {
+            cursorTabId: tab.tabId,
+            tabPage: Object.assign({}, page, { id: tab.pageId }),
+            visible: false, enabled: false
+        }, Qt.Asynchronous)
+        warmupIncubator = incubator
+        warmupTabId = tab.tabId
+        const finish = function(status) {
+            if (status !== Component.Ready && status !== Component.Error) return
+            if (status === Component.Ready) {
+                const open = root.tabs.some(item => item.tabId === tab.tabId && item.pageId === tab.pageId)
+                if (root.entries === originalEntries && open && !root.entries[tab.tabId]) {
+                    root.entries[tab.tabId] = { editor: incubator.object, stale: false }
+                    incubator.object.loadPage(tab.pageId)
+                } else {
+                    incubator.object.destroy()
+                }
+            }
+            if (root.warmupIncubator === incubator) {
+                root.warmupIncubator = null
+                root.warmupTabId = ""
+                if (root.warmupQueue.length > 0) warmupTimer.start()
+            }
+        }
+        if (incubator.status === Component.Loading) incubator.onStatusChanged = finish
+        else finish(incubator.status)
+    }
 
     function loadPage(pageId) {
         if (!pageId || !editorComponent) return
+        if (warmupIncubator && warmupTabId === activeTabId) warmupIncubator.forceCompletion()
         let entry = entries[activeTabId]
         if (!entry) {
             entry = {
@@ -51,6 +113,7 @@ Item {
 
     onVisibleChanged: {
         if (visible && currentPage) loadPage(currentPage.id)
+        if (visible && startupFrameRendered && warmupQueue.length > 0) warmupTimer.start()
     }
     Component.onCompleted: if (visible && currentPage) loadPage(currentPage.id)
     Component.onDestruction: {
@@ -58,6 +121,11 @@ Item {
     }
 
     function clear() {
+        warmupTimer.stop()
+        warmupQueue = []
+        warmupIncubator = null
+        warmupTabId = ""
+        startupFrameRendered = false
         activeEditor = null
         const previous = entries
         entries = ({})
