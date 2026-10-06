@@ -13,6 +13,7 @@
 #include <QUrl>
 #include <QVariant>
 #include <chrono>
+#include <cmath>
 #include <memory>
 
 #include "ui/qml_types.hpp"
@@ -1558,6 +1559,7 @@ ApplicationWindow {
             pages.push({ pageId: "search_parent", notebookId: notebookId, title: "Parent", parentId: "", depth: 0 })
             pages.push({ pageId: "search_child", notebookId: notebookId, title: "Nested", parentId: "search_parent", depth: 1 })
             pages.push({ pageId: "search_target", notebookId: notebookId, title: "Xylophone", parentId: "search_child", depth: 2 })
+            pages.push({ pageId: "search_after", notebookId: notebookId, title: "Zzz After", parentId: "", depth: 0 })
             for (let i = 0; i < 140; i++) {
                 pages.push({ pageId: "bulk_" + i, notebookId: "", title: "Middle " + String(i).padStart(3, "0"), parentId: "", depth: 0 })
             }
@@ -1582,6 +1584,113 @@ ApplicationWindow {
     REQUIRE(tree);
     REQUIRE(list);
     REQUIRE(QMetaObject::invokeMethod(tree, "focusTree"));
+
+    SECTION("left and right only collapse and expand the current node") {
+        QTest::qWait(100);
+        const auto checkNode = [&](int index, bool hasChildren) {
+            REQUIRE(QMetaObject::invokeMethod(tree, "highlightIndex", Q_ARG(QVariant, QVariant(index))));
+            for (auto key : {Qt::Key_Right, Qt::Key_Right, Qt::Key_Left, Qt::Key_Left, Qt::Key_Right}) {
+                CAPTURE(key, index);
+                QTest::keyClick(window, key);
+                QTest::qWait(50);
+                REQUIRE(list->property("currentIndex").toInt() == index);
+                REQUIRE(tree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
+                if (hasChildren) {
+                    QVariant expanded;
+                    REQUIRE(QMetaObject::invokeMethod(tree, "expandedAtIndex", Q_RETURN_ARG(QVariant, expanded),
+                        Q_ARG(QVariant, QVariant(index))));
+                    REQUIRE(expanded.toBool() == (key == Qt::Key_Right));
+                }
+            }
+        };
+        checkNode(requirePageIndex(tree, QStringLiteral("search_parent")), true);
+        QVariant notebookIndex;
+        REQUIRE(QMetaObject::invokeMethod(tree, "parentIndexForRow", Q_RETURN_ARG(QVariant, notebookIndex),
+            Q_ARG(QVariant, QVariant(requirePageIndex(tree, QStringLiteral("search_parent"))))));
+        REQUIRE(notebookIndex.toInt() >= 0);
+        checkNode(notebookIndex.toInt(), true);
+        checkNode(requirePageIndex(tree, QStringLiteral("search_target")), false);
+    }
+
+    SECTION("keyboard and mouse expansion keep the node at the same screen position") {
+        QTest::qWait(100);
+        const auto parent = requirePageIndex(tree, QStringLiteral("search_parent"));
+        REQUIRE(QMetaObject::invokeMethod(tree, "highlightIndex", Q_ARG(QVariant, QVariant(parent))));
+        REQUIRE(QMetaObject::invokeMethod(tree, "jumpToRow", Q_ARG(QVariant, QVariant(parent))));
+        QTest::qWait(100);
+        const auto screenY = [&]() {
+            return requireListItemAt(list, parent)->mapToScene(QPointF(0, 0)).y();
+        };
+        const auto before = screenY();
+        for (auto key : {Qt::Key_Left, Qt::Key_Right}) {
+            QTest::keyClick(window, key);
+            REQUIRE(std::abs(screenY() - before) < 0.5);
+            QTest::qWait(100);
+            REQUIRE(std::abs(screenY() - before) < 0.5);
+            REQUIRE_FALSE(list->property("moving").toBool());
+        }
+        for (int i = 0; i < 2; ++i) {
+            auto* row = requireListItemAt(list, parent);
+            auto* arrow = row->findChild<QQuickItem*>(QStringLiteral("pageTreeExpandButton_%1").arg(parent));
+            REQUIRE(arrow);
+            QTest::mouseMove(window, centerPointInWindow(arrow));
+            QTest::qWait(100);
+            const auto beforeClick = screenY();
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centerPointInWindow(arrow));
+            REQUIRE(std::abs(screenY() - beforeClick) < 0.5);
+            QTest::qWait(100);
+            REQUIRE(std::abs(screenY() - beforeClick) < 0.5);
+            REQUIRE_FALSE(list->property("moving").toBool());
+        }
+    }
+
+    SECTION("expansion changes preserve the viewport without animated scrolling") {
+        QTest::qWait(100);
+        const auto parent = requirePageIndex(tree, QStringLiteral("search_parent"));
+        REQUIRE(QMetaObject::invokeMethod(tree, "highlightIndex", Q_ARG(QVariant, QVariant(parent))));
+        QTest::qWait(300);
+        list->setProperty("contentY", 1000.0);
+        const auto verifyViewport = [&]() {
+            REQUIRE_FALSE(list->property("moving").toBool());
+            REQUIRE(std::abs(list->property("contentY").toDouble() - 1000.0) < 0.5);
+            for (int i = 0; i < 10; ++i) {
+                QTest::qWait(20);
+                REQUIRE_FALSE(list->property("moving").toBool());
+                REQUIRE(std::abs(list->property("contentY").toDouble() - 1000.0) < 0.5);
+            }
+        };
+        for (auto key : {Qt::Key_Left, Qt::Key_Right}) {
+            QTest::keyClick(window, key);
+            verifyViewport();
+            REQUIRE(list->property("currentIndex").toInt() == parent);
+        }
+        for (bool expanded : {false, true}) {
+            REQUIRE(QMetaObject::invokeMethod(tree, "setExpandedAtIndex",
+                Q_ARG(QVariant, QVariant(parent)), Q_ARG(QVariant, QVariant(expanded))));
+            verifyViewport();
+        }
+        for (auto method : {"collapseAll", "expandAll"}) {
+            REQUIRE(QMetaObject::invokeMethod(tree, method));
+            verifyViewport();
+        }
+    }
+
+    SECTION("collapse at the bottom clamps to the shorter list immediately") {
+        list->setProperty("cacheBuffer", 10000);
+        QTest::qWait(100);
+        QVariant bottom;
+        REQUIRE(QMetaObject::invokeMethod(tree, "maxPageListContentY", Q_RETURN_ARG(QVariant, bottom)));
+        list->setProperty("contentY", bottom.toDouble());
+        REQUIRE(QMetaObject::invokeMethod(tree, "collapseAll"));
+        QVariant newBottom;
+        REQUIRE(QMetaObject::invokeMethod(tree, "maxPageListContentY", Q_RETURN_ARG(QVariant, newBottom)));
+        REQUIRE(newBottom.toDouble() < bottom.toDouble());
+        REQUIRE(std::abs(list->property("contentY").toDouble() - newBottom.toDouble()) < 0.5);
+        REQUIRE_FALSE(list->property("moving").toBool());
+        QTest::qWait(200);
+        REQUIRE(std::abs(list->property("contentY").toDouble() - newBottom.toDouble()) < 0.5);
+        REQUIRE_FALSE(list->property("moving").toBool());
+    }
 
     SECTION("paging and boundary keys reveal their destination immediately") {
         for (auto key : {Qt::Key_End, Qt::Key_Home, Qt::Key_PageDown, Qt::Key_PageDown, Qt::Key_PageUp}) {

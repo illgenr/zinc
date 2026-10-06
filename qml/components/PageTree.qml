@@ -1671,20 +1671,6 @@ Item {
         return true
     }
 
-    function firstChildIndex(parentIndex) {
-        if (parentIndex < 0 || parentIndex >= pageModel.count) return -1
-        const parent = pageModel.get(parentIndex)
-        if (!parent) return -1
-        const wantDepth = parent.depth + 1
-        for (let i = parentIndex + 1; i < pageModel.count; i++) {
-            const row = pageModel.get(i)
-            if (!row) continue
-            if (row.depth <= parent.depth) break
-            if (row.depth === wantDepth) return i
-        }
-        return -1
-    }
-
     function parentIndex(childIndex) {
         if (childIndex < 0 || childIndex >= pageModel.count) return -1
         const row = pageModel.get(childIndex)
@@ -2917,12 +2903,47 @@ Item {
         const expandedNow = !!row.expanded
         const next = !!nextExpanded
         if (expandedNow === next) return
+        const viewport = snapshotExpansionViewport(rowIndex)
+        const currentIndex = pageList.currentIndex
+        pageList.highlightFollowsCurrentItem = false
         pageModel.setProperty(rowIndex, "expanded", next)
         refreshTreeDerivedState()
+        settleExpansionViewport(viewport, currentIndex)
         persistExpandedState(snapshotExpandedState())
     }
 
+    function snapshotExpansionViewport(rowIndex) {
+        const viewport = snapshotPageListViewport()
+        const item = pageList.itemAtIndex(rowIndex)
+        if (item) {
+            const screenY = item.mapToItem(pageList, 0, 0).y
+            if (screenY >= 0 && screenY < pageList.height) {
+                viewport.rowIndex = rowIndex
+                viewport.screenY = screenY
+            }
+        }
+        return viewport
+    }
+
+    function settleExpansionViewport(viewport, currentIndex) {
+        pageList.forceLayout()
+        pageList.currentIndex = currentIndex
+        let targetY = clampPageListContentY(viewport.contentY)
+        if (viewport.rowIndex !== undefined) {
+            pageList.positionViewAtIndex(viewport.rowIndex, ListView.Contain)
+            pageList.forceLayout()
+            const item = pageList.itemAtIndex(viewport.rowIndex)
+            if (item) targetY = pageList.contentY + item.mapToItem(pageList, 0, 0).y - viewport.screenY
+        }
+        pageList.highlightFollowsCurrentItem = true
+        pageList.cancelFlick()
+        pageList["contentY"] = targetY
+    }
+
     function setExpandedForAllRows(nextExpanded) {
+        const viewport = snapshotPageListViewport()
+        const currentIndex = pageList.currentIndex
+        pageList.highlightFollowsCurrentItem = false
         let changed = false
         for (let i = 0; i < pageModel.count; i++) {
             if (!hasChildrenAtIndex(i)) continue
@@ -2933,7 +2954,10 @@ Item {
         }
         if (changed) {
             refreshTreeDerivedState()
+            settleExpansionViewport(viewport, currentIndex)
             persistExpandedState(snapshotExpandedState())
+        } else {
+            pageList.highlightFollowsCurrentItem = true
         }
     }
 
@@ -3332,6 +3356,8 @@ Item {
             model: pageModel
             clip: true
             pixelAligned: true
+            highlightMoveDuration: 0
+            highlightResizeDuration: 0
             spacing: 0
             displayMarginBeginning: 400
             displayMarginEnd: 800
@@ -3466,33 +3492,12 @@ Item {
                     highlightIndex(previousVisibleIndex(from))
                     return
                 }
-                if (event.key === Qt.Key_Right) {
+                if (event.key === Qt.Key_Right || event.key === Qt.Key_Left) {
                     event.accepted = true
-                    const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
-                    if (idx < 0) return
-                    const row = pageModel.get(idx)
-                    if (!row) return
-                    const hasKids = root.hasChildrenAtIndex(idx)
-                    if (!hasKids) return
-                    if (!row.expanded) {
-                        root.setExpandedAtIndex(idx, true)
-                        return
+                    const idx = currentKeyboardIndex()
+                    if (root.expandedAtIndex(idx) !== (event.key === Qt.Key_Right)) {
+                        root.toggleExpandedAtIndex(idx)
                     }
-                    highlightIndex(firstChildIndex(idx))
-                    return
-                }
-                if (event.key === Qt.Key_Left) {
-                    event.accepted = true
-                    const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
-                    if (idx < 0) return
-                    const row = pageModel.get(idx)
-                    if (!row) return
-                    const hasKids = root.hasChildrenAtIndex(idx)
-                    if (hasKids && row.expanded) {
-                        root.setExpandedAtIndex(idx, false)
-                        return
-                    }
-                    highlightIndex(parentIndexForRow(idx))
                     return
                 }
                 if (event.key === Qt.Key_Tab && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
