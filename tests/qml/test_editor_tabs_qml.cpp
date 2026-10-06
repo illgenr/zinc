@@ -533,7 +533,7 @@ TEST_CASE("QML: editor tab drop targets stay available for secondary windows", "
     REQUIRE(main.contains(QStringLiteral("visible: root.shouldShowEditorTabDropTarget")));
     REQUIRE(main.contains(QStringLiteral("readonly property bool shouldShowEditorTabDropTarget: root.editorTabsVisible || root.poppedEditorTabs.length > 0")));
     REQUIRE(main.contains(QStringLiteral("function popInEditorTabAtIndex(tabId, insertIndex)")));
-    REQUIRE(main.contains(QStringLiteral("root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, drop.x - editorTabFlow.x))")));
+    REQUIRE(main.contains(QStringLiteral("root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, editorTabFlow.mapFromItem(editorTabDropArea, drop.x, drop.y).x))")));
 }
 
 TEST_CASE("QML: editor tab drags route cross-window drops from global release position", "[qml][editor][tabs][window]") {

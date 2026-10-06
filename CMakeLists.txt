@@ -442,6 +442,7 @@ set(ZINC_QML_FILES
     qml/components/SpellCheckMenu.qml
     qml/components/MarkdownEditor.qml
     qml/components/BlockEditor.qml
+    qml/components/ScrollableTabStrip.qml
     qml/components/EditorTabCache.qml
     qml/components/BreadcrumbTrail.qml
     qml/components/InlineFormatBar.qml

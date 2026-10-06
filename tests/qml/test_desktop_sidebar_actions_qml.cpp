@@ -252,7 +252,7 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
     auto* logoText = logo->property("contentItem").value<QObject*>();
     REQUIRE(logoText);
     CHECK(logoText->property("color").value<QColor>() == QColor(Qt::white));
-    CHECK(tabs->childItems().size() == 1); // Only the tab row, without a surrounding rectangle.
+    CHECK(tabs->childItems().size() == 1); // The scrolling strip.
     const auto buttons = settings->parentItem()->childItems();
     REQUIRE(buttons.size() == 5);
     for (const auto width : {400, 900, 1200}) {
@@ -278,14 +278,89 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
             }
             if (showTabs) {
                 QQuickItem* tab = nullptr;
-                for (auto* item : tabs->childItems().first()->childItems()) {
+                auto* tabRow = tabs->childItems().first()->property("tabRow").value<QQuickItem*>();
+                REQUIRE(tabRow);
+                for (auto* item : tabRow->childItems()) {
                     if (item->objectName() == QStringLiteral("editorTabDelegate")) tab = item;
                 }
                 REQUIRE(tab);
+                CHECK(tab->width() < 112);
                 CHECK(tab->mapToItem(headerItem, QPointF(0, tab->height() / 2)).y() == centerY);
                 CHECK(tabs->mapToItem(headerItem, QPointF(tabs->width(), 0)).x()
                       <= settings->mapToItem(headerItem, QPointF()).x());
             }
         }
     }
+}
+
+TEST_CASE("QML: header tabs are compact and mode labels have tooltips", "[qml][compact-header]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    for (const auto* id : {"mobileTabRow", "tabRow", "poppedTabButtonRow"}) {
+        const auto start = main.indexOf(QStringLiteral("id: ") + id + "\n");
+        REQUIRE(start >= 0);
+        const auto row = main.mid(start, main.indexOf(QStringLiteral("onClicked:"), start) - start);
+        CHECK_FALSE(row.contains(QStringLiteral("text: modelData.icon")));
+        CHECK(row.contains(QStringLiteral("anchors.rightMargin: 0")));
+        CHECK(row.contains(QStringLiteral("spacing: 0")));
+    }
+    for (const auto* id : {"mobileEditorTabFlow", "editorTabFlow", "poppedTabRow"}) {
+        const auto start = main.indexOf(QStringLiteral("id: ") + id + "\n");
+        REQUIRE(start >= 0);
+        CHECK(main.mid(start, main.indexOf(QStringLiteral("Repeater {"), start) - start)
+                  .contains(QStringLiteral("spacing: 0")));
+    }
+    CHECK(main.contains(QStringLiteral("return root.editorMode === 1 ? \"Hy\" : \"MD\"")));
+    CHECK(main.count(QStringLiteral("ToolTip.text: root.editorMode === 1 ? \"Hybrid\" : \"Markdown\"")) == 2);
+}
+
+TEST_CASE("QML: tab strip scrolls and reveals the active tab", "[qml][tab-scroll]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        import "qrc:/qt/qml/zinc/qml/components"
+        Item {
+            width: 200; height: 34
+            property alias activeTabId: strip.activeTabId
+            ScrollableTabStrip {
+                id: strip; objectName: "strip"; anchors.fill: parent
+                activeTabId: "0"; tabRow: row
+                Row {
+                    id: row
+                    Repeater {
+                        model: 10
+                        Rectangle { property string tabId: String(index); width: 80; height: 32 }
+                    }
+                }
+            }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/TabScrollTest.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* strip = host->findChild<QQuickItem*>("strip");
+    auto* viewport = host->findChild<QQuickItem*>("tabViewport");
+    auto* left = host->findChild<QQuickItem*>("scrollTabsLeft");
+    auto* right = host->findChild<QQuickItem*>("scrollTabsRight");
+    REQUIRE(strip); REQUIRE(viewport); REQUIRE(left); REQUIRE(right);
+    QTest::qWait(30);
+    CHECK_FALSE(left->isEnabled());
+    CHECK(right->isEnabled());
+    REQUIRE(QMetaObject::invokeMethod(right, "clicked"));
+    CHECK(viewport->property("contentX").toReal() > 0);
+    host->setProperty("activeTabId", "9");
+    QTest::qWait(30);
+    CHECK(viewport->property("contentX").toReal() + viewport->width() >= 800);
+    host->setProperty("width", 160);
+    QTest::qWait(30);
+    CHECK(viewport->property("contentX").toReal() + viewport->width() >= 800);
+    host->setProperty("activeTabId", "0");
+    QTest::qWait(30);
+    CHECK(viewport->property("contentX").toReal() == 0);
+    host->setProperty("width", 900);
+    QTest::qWait(30);
+    CHECK_FALSE(left->isVisible());
+    CHECK_FALSE(right->isVisible());
 }

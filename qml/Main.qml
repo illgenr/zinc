@@ -1134,69 +1134,70 @@ ApplicationWindow {
                     border.width: 1
                     border.color: ThemeManager.border
 
-                    Flow {
-                        id: mobileEditorTabFlow
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
+                    ScrollableTabStrip {
+                        id: mobileTabStrip
+                        anchors.fill: parent
                         anchors.margins: ThemeManager.spacingSmall
-                        spacing: ThemeManager.spacingSmall
+                        tabRow: mobileEditorTabFlow
+                        activeTabId: root.activeEditorTabId
 
-                        Repeater {
-                            model: root.editorTabs
+                        Row {
+                            id: mobileEditorTabFlow
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 0
 
-                            delegate: Rectangle {
-                                width: Math.min(parent.width, Math.max(112, mobileTabRow.implicitWidth + ThemeManager.spacingMedium))
-                                height: 34
-                                radius: ThemeManager.radiusSmall
-                                color: modelData.tabId === root.activeEditorTabId ? ThemeManager.surfaceActive : ThemeManager.background
-                                border.width: 1
-                                border.color: modelData.tabId === root.activeEditorTabId ? ThemeManager.accent : ThemeManager.border
+                            Repeater {
+                                model: root.editorTabs
 
-	                                RowLayout {
-	                                    id: mobileTabRow
-                                        z: 2
-	                                    anchors.fill: parent
-	                                    anchors.leftMargin: ThemeManager.spacingSmall
-	                                    anchors.rightMargin: ThemeManager.spacingSmall
-                                    spacing: ThemeManager.spacingSmall
+                                delegate: Rectangle {
+                                    property string tabId: modelData.tabId
+                                    width: Math.min(220, mobileTabStrip.maximumTabWidth, mobileTabRow.implicitWidth + ThemeManager.spacingSmall / 2)
+                                    height: 34
+                                    radius: ThemeManager.radiusSmall
+                                    color: modelData.tabId === root.activeEditorTabId ? ThemeManager.surfaceActive : ThemeManager.background
+                                    border.width: 1
+                                    border.color: modelData.tabId === root.activeEditorTabId ? ThemeManager.accent : ThemeManager.border
 
-                                    Text {
-                                        text: modelData.icon || "📄"
-                                        color: ThemeManager.text
-                                    }
+    	                                RowLayout {
+    	                                    id: mobileTabRow
+                                            z: 2
+    	                                    anchors.fill: parent
+    	                                    anchors.leftMargin: ThemeManager.spacingSmall / 2
+    	                                    anchors.rightMargin: 0
+                                        spacing: 0
 
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: root.displayPageTitle(modelData.pageId, modelData.title)
-                                        color: ThemeManager.text
-                                        elide: Text.ElideRight
-                                        font.pixelSize: ThemeManager.fontSizeSmall
-                                    }
-
-                                    ToolButton {
-                                        width: 24
-                                        height: 24
-                                        text: "×"
-                                        contentItem: Text {
-                                            text: parent.text
-                                            color: ThemeManager.textSecondary
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                            color: ThemeManager.text
+                                            elide: Text.ElideRight
+                                            font.pixelSize: ThemeManager.fontSizeSmall
                                         }
-                                        background: Rectangle {
-                                            radius: ThemeManager.radiusSmall
-                                            color: parent.hovered ? ThemeManager.surfaceHover : "transparent"
-                                        }
-                                        onClicked: root.closeEditorTab(modelData.tabId)
-                                    }
-                                }
 
-	                                MouseArea {
-                                        z: 1
-	                                    anchors.fill: parent
-	                                    acceptedButtons: Qt.LeftButton
-	                                    onClicked: root.activateEditorTab(modelData.tabId)
+                                        ToolButton {
+                                            width: 24
+                                            height: 24
+                                            text: "×"
+                                            contentItem: Text {
+                                                text: parent.text
+                                                color: ThemeManager.textSecondary
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                            background: Rectangle {
+                                                radius: ThemeManager.radiusSmall
+                                                color: parent.hovered ? ThemeManager.surfaceHover : "transparent"
+                                            }
+                                            onClicked: root.closeEditorTab(modelData.tabId)
+                                        }
+                                    }
+
+    	                                MouseArea {
+                                            z: 1
+    	                                    anchors.fill: parent
+    	                                    acceptedButtons: Qt.LeftButton
+    	                                    onClicked: root.activateEditorTab(modelData.tabId)
+                                    }
                                 }
                             }
                         }
@@ -1581,158 +1582,158 @@ ApplicationWindow {
                     if (!drop.hasText) return
                     if (drop.text === root.draggingEditorTabId) return
                     root.debugUiLog("main tab dropped from Qt drop", editorTabDragProxy.dragTitle || drop.text)
-                    if (root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, drop.x - editorTabFlow.x))) {
+                    if (root.popInEditorTabAtIndex(drop.text, root.editorTabInsertIndexAtX(editorTabFlow, editorTabFlow.mapFromItem(editorTabDropArea, drop.x, drop.y).x))) {
                         drop.accept(Qt.MoveAction)
                     }
                 }
 
-                Row {
-                    id: editorTabFlow
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                ScrollableTabStrip {
+                    id: desktopTabStrip
+                    anchors.fill: parent
                     anchors.margins: ThemeManager.spacingSmall
-                    spacing: ThemeManager.spacingSmall
+                    tabRow: editorTabFlow
+                    activeTabId: root.activeEditorTabId
 
-                    Repeater {
-                        model: root.editorTabs
+                    Row {
+                        id: editorTabFlow
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 0
 
-                        delegate: Rectangle {
-                            id: editorTabDelegate
-                            objectName: "editorTabDelegate"
-                            property bool draggingAfterThreshold: false
-                            property real normalWidth: Math.min(220, Math.max(112, tabRow.implicitWidth + ThemeManager.spacingMedium))
-                            opacity: modelData.tabId === root.draggingEditorTabId ? 0 : 1
-                            width: modelData.tabId === root.draggingEditorTabId ? 0 : normalWidth
-                            height: 32
-                            radius: ThemeManager.radiusSmall
-                            color: modelData.tabId === root.activeEditorTabId ? ThemeManager.surfaceActive : ThemeManager.background
-                            border.width: 1
-                            border.color: modelData.tabId === root.activeEditorTabId ? ThemeManager.accent : ThemeManager.border
+                        Repeater {
+                            model: root.editorTabs
 
-                            MouseArea {
-                                id: tabMouse
-                                property real pressX: 0
-                                property real pressY: 0
-                                z: 10
-                                anchors.fill: parent
-                                acceptedButtons: Qt.LeftButton
-                                drag.target: editorTabDragProxy
-                                drag.threshold: root.editorTabDragThresholdPx
-                                onPressed: function(mouse) {
-                                    pressX = mouse.x
-                                    pressY = mouse.y
-                                    const mapped = tabMouse.mapToItem(editorTabDragProxy.parent, mouse.x, mouse.y)
-                                    const global = tabMouse.mapToGlobal(mouse.x, mouse.y)
-                                    editorTabDragProxy.x = mapped.x
-                                    editorTabDragProxy.y = mapped.y
-                                    editorTabDragProxy.width = editorTabDelegate.width
-                                    editorTabDragProxy.height = editorTabDelegate.height
-                                    editorTabDragProxy.dragTabId = modelData.tabId
-                                    editorTabDragProxy.dragTitle = root.displayPageTitle(modelData.pageId, modelData.title)
-                                    editorTabDragProxy.dragIcon = modelData.icon || "📄"
-                                    root.draggingEditorTabIcon = editorTabDragProxy.dragIcon
-                                    editorTabDragWindow.x = global.x - editorTabDelegate.width / 2
-                                    editorTabDragWindow.y = global.y - editorTabDelegate.height / 2
-                                    editorTabDragWindow.width = editorTabDelegate.width
-                                    editorTabDragWindow.height = editorTabDelegate.height
-                                    editorTabDelegate.draggingAfterThreshold = false
-                                }
-                                onPositionChanged: function(mouse) {
-                                    if (tabMouse.pressed && root.editorTabDragThresholdReached(tabMouse, mouse)
-                                            && !editorTabDelegate.draggingAfterThreshold
-                                            && root.beginMainEditorTabDrag(modelData.tabId, editorTabDragProxy.dragTitle)) {
-                                        editorTabDelegate.draggingAfterThreshold = true
+                            delegate: Rectangle {
+                                id: editorTabDelegate
+                                objectName: "editorTabDelegate"
+                                property string tabId: modelData.tabId
+                                property bool draggingAfterThreshold: false
+                                property real normalWidth: Math.min(220, desktopTabStrip.maximumTabWidth, tabRow.implicitWidth + ThemeManager.spacingSmall / 2)
+                                opacity: modelData.tabId === root.draggingEditorTabId ? 0 : 1
+                                width: modelData.tabId === root.draggingEditorTabId ? 0 : normalWidth
+                                height: 32
+                                radius: ThemeManager.radiusSmall
+                                color: modelData.tabId === root.activeEditorTabId ? ThemeManager.surfaceActive : ThemeManager.background
+                                border.width: 1
+                                border.color: modelData.tabId === root.activeEditorTabId ? ThemeManager.accent : ThemeManager.border
+
+                                MouseArea {
+                                    id: tabMouse
+                                    property real pressX: 0
+                                    property real pressY: 0
+                                    z: 10
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton
+                                    drag.target: editorTabDragProxy
+                                    drag.threshold: root.editorTabDragThresholdPx
+                                    onPressed: function(mouse) {
+                                        pressX = mouse.x
+                                        pressY = mouse.y
+                                        const mapped = tabMouse.mapToItem(editorTabDragProxy.parent, mouse.x, mouse.y)
+                                        const global = tabMouse.mapToGlobal(mouse.x, mouse.y)
+                                        editorTabDragProxy.x = mapped.x
+                                        editorTabDragProxy.y = mapped.y
+                                        editorTabDragProxy.width = editorTabDelegate.width
+                                        editorTabDragProxy.height = editorTabDelegate.height
+                                        editorTabDragProxy.dragTabId = modelData.tabId
+                                        editorTabDragProxy.dragTitle = root.displayPageTitle(modelData.pageId, modelData.title)
+                                        editorTabDragProxy.dragIcon = modelData.icon || "📄"
+                                        root.draggingEditorTabIcon = editorTabDragProxy.dragIcon
+                                        editorTabDragWindow.x = global.x - editorTabDelegate.width / 2
+                                        editorTabDragWindow.y = global.y - editorTabDelegate.height / 2
+                                        editorTabDragWindow.width = editorTabDelegate.width
+                                        editorTabDragWindow.height = editorTabDelegate.height
+                                        editorTabDelegate.draggingAfterThreshold = false
                                     }
-                                    if (editorTabDelegate.draggingAfterThreshold) {
-                                        const proxyPos = tabMouse.mapToItem(editorTabDragProxy.parent, mouse.x, mouse.y)
-                                        const global = root.currentCursorGlobalPoint(tabMouse, mouse.x, mouse.y)
-                                        editorTabDragProxy.x = proxyPos.x - editorTabDragProxy.width / 2
-                                        editorTabDragProxy.y = proxyPos.y - editorTabDragProxy.height / 2
-                                        editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
-                                        editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
+                                    onPositionChanged: function(mouse) {
+                                        if (tabMouse.pressed && root.editorTabDragThresholdReached(tabMouse, mouse)
+                                                && !editorTabDelegate.draggingAfterThreshold
+                                                && root.beginMainEditorTabDrag(modelData.tabId, editorTabDragProxy.dragTitle)) {
+                                            editorTabDelegate.draggingAfterThreshold = true
+                                        }
+                                        if (editorTabDelegate.draggingAfterThreshold) {
+                                            const proxyPos = tabMouse.mapToItem(editorTabDragProxy.parent, mouse.x, mouse.y)
+                                            const global = root.currentCursorGlobalPoint(tabMouse, mouse.x, mouse.y)
+                                            editorTabDragProxy.x = proxyPos.x - editorTabDragProxy.width / 2
+                                            editorTabDragProxy.y = proxyPos.y - editorTabDragProxy.height / 2
+                                            editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
+                                            editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
+                                        }
                                     }
-                                }
-                                onReleased: function(mouse) {
-                                    const appRoot = root
-                                    if (editorTabDelegate.draggingAfterThreshold) {
-                                        const global = appRoot.currentCursorGlobalPoint(tabMouse, mouse.x, mouse.y)
-                                        const insideTabBar = appRoot.globalPointInMainEditorTabBar(global.x, global.y)
-                                        const local = appRoot.globalPointToMainEditorTabFlow(global.x, global.y)
-                                        const insertIndex = appRoot.editorTabInsertIndexAtX(editorTabFlow, local.x)
-                                        appRoot.debugUiLog("main tab release", editorTabDragProxy.dragTitle,
-                                            "global", global.x, global.y,
-                                            "insideMainTabBar", insideTabBar,
-                                            "insertIndex", insertIndex)
-                                        if (insideTabBar) {
-                                            appRoot.finishMainEditorTabDrag(editorTabDragProxy.dragTabId,
-                                                editorTabDragProxy.dragTitle,
-                                                true,
-                                                insertIndex)
-                                        } else {
-                                            const targetWindowId = appRoot.poppedEditorWindowIdAtGlobalPoint(global.x, global.y)
-                                            if (targetWindowId !== "") {
-                                                appRoot.moveEditorTabToPoppedWindowById(editorTabDragProxy.dragTabId, targetWindowId)
-                                                appRoot.resetMainEditorTabDrag()
-                                            } else {
+                                    onReleased: function(mouse) {
+                                        const appRoot = root
+                                        if (editorTabDelegate.draggingAfterThreshold) {
+                                            const global = appRoot.currentCursorGlobalPoint(tabMouse, mouse.x, mouse.y)
+                                            const insideTabBar = appRoot.globalPointInMainEditorTabBar(global.x, global.y)
+                                            const local = appRoot.globalPointToMainEditorTabFlow(global.x, global.y)
+                                            const insertIndex = appRoot.editorTabInsertIndexAtX(editorTabFlow, local.x)
+                                            appRoot.debugUiLog("main tab release", editorTabDragProxy.dragTitle,
+                                                "global", global.x, global.y,
+                                                "insideMainTabBar", insideTabBar,
+                                                "insertIndex", insertIndex)
+                                            if (insideTabBar) {
                                                 appRoot.finishMainEditorTabDrag(editorTabDragProxy.dragTabId,
                                                     editorTabDragProxy.dragTitle,
-                                                    false,
+                                                    true,
                                                     insertIndex)
+                                            } else {
+                                                const targetWindowId = appRoot.poppedEditorWindowIdAtGlobalPoint(global.x, global.y)
+                                                if (targetWindowId !== "") {
+                                                    appRoot.moveEditorTabToPoppedWindowById(editorTabDragProxy.dragTabId, targetWindowId)
+                                                    appRoot.resetMainEditorTabDrag()
+                                                } else {
+                                                    appRoot.finishMainEditorTabDrag(editorTabDragProxy.dragTabId,
+                                                        editorTabDragProxy.dragTitle,
+                                                        false,
+                                                        insertIndex)
+                                                }
                                             }
+                                            editorTabDelegate.draggingAfterThreshold = false
+                                            return
                                         }
+                                        appRoot.resetMainEditorTabDrag()
+                                        appRoot.activateEditorTab(modelData.tabId)
+                                    }
+                                    onCanceled: function() {
                                         editorTabDelegate.draggingAfterThreshold = false
-                                        return
+                                        root.debugUiLog("main tab drag canceled", editorTabDragProxy.dragTitle)
+                                        root.resetMainEditorTabDrag()
                                     }
-                                    appRoot.resetMainEditorTabDrag()
-                                    appRoot.activateEditorTab(modelData.tabId)
-                                }
-                                onCanceled: function() {
-                                    editorTabDelegate.draggingAfterThreshold = false
-                                    root.debugUiLog("main tab drag canceled", editorTabDragProxy.dragTitle)
-                                    root.resetMainEditorTabDrag()
-                                }
-                            }
-
-                            RowLayout {
-                                id: tabRow
-                                z: 20
-                                anchors.fill: parent
-                                anchors.leftMargin: ThemeManager.spacingSmall
-                                anchors.rightMargin: ThemeManager.spacingSmall
-                                spacing: ThemeManager.spacingSmall
-
-                                Text {
-                                    text: modelData.icon || "📄"
-                                    color: ThemeManager.text
-                                    Layout.alignment: Qt.AlignVCenter
                                 }
 
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: root.displayPageTitle(modelData.pageId, modelData.title)
-                                    color: ThemeManager.text
-                                    elide: Text.ElideRight
-                                    font.pixelSize: ThemeManager.fontSizeSmall
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
+                                RowLayout {
+                                    id: tabRow
+                                    z: 20
+                                    anchors.fill: parent
+                                    anchors.leftMargin: ThemeManager.spacingSmall / 2
+                                    anchors.rightMargin: 0
+                                    spacing: 0
 
-                                ToolButton {
-                                    objectName: "editorTabCloseButton"
-                                    width: 22
-                                    height: 22
-                                    text: "×"
-                                    contentItem: Text {
-                                        text: parent.text
-                                        color: ThemeManager.textSecondary
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                        color: ThemeManager.text
+                                        elide: Text.ElideRight
+                                        font.pixelSize: ThemeManager.fontSizeSmall
+                                        Layout.alignment: Qt.AlignVCenter
                                     }
-                                    background: Rectangle {
-                                        radius: ThemeManager.radiusSmall
-                                        color: parent.hovered ? ThemeManager.surfaceHover : "transparent"
+
+                                    ToolButton {
+                                        objectName: "editorTabCloseButton"
+                                        width: 22
+                                        height: 22
+                                        text: "×"
+                                        contentItem: Text {
+                                            text: parent.text
+                                            color: ThemeManager.textSecondary
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        background: Rectangle {
+                                            radius: ThemeManager.radiusSmall
+                                            color: parent.hovered ? ThemeManager.surfaceHover : "transparent"
+                                        }
+                                        onClicked: root.closeEditorTab(modelData.tabId)
                                     }
-                                    onClicked: root.closeEditorTab(modelData.tabId)
                                 }
                             }
                         }
@@ -1843,6 +1844,8 @@ ApplicationWindow {
                                                 : "transparent"
                     }
                     onClicked: root.switchEditorMode()
+                    ToolTip.visible: hovered
+                    ToolTip.text: root.editorMode === 1 ? "Hybrid" : "Markdown"
                 }
 
                 ToolButton {
@@ -2668,135 +2671,137 @@ ApplicationWindow {
                             anchors.margins: ThemeManager.spacingSmall
                             spacing: ThemeManager.spacingSmall
 
-                            Row {
-                                id: poppedTabRow
+                            ScrollableTabStrip {
+                                id: poppedTabStrip
                                 Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: ThemeManager.spacingSmall
+                                Layout.preferredHeight: 32
+                                tabRow: poppedTabRow
+                                activeTabId: poppedEditorWindow.windowModel ? poppedEditorWindow.windowModel.activeTabId : ""
 
-                                Repeater {
-                                    model: {
-                                        root.poppedEditorRevision
-                                        return poppedEditorWindow.windowModel ? poppedEditorWindow.windowModel.tabs : []
-                                    }
+                                Row {
+                                    id: poppedTabRow
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 0
 
-                                    delegate: Rectangle {
-                                        id: poppedTabButton
-                                        objectName: "poppedEditorTabButton"
-                                        property bool draggingAfterThreshold: false
-                                        width: Math.min(220, Math.max(112, poppedTabButtonRow.implicitWidth + ThemeManager.spacingMedium))
-                                        height: 32
-                                        radius: ThemeManager.radiusSmall
-                                        color: modelData.tabId === poppedEditorWindow.windowModel.activeTabId ? ThemeManager.surfaceActive : ThemeManager.background
-                                        border.width: 1
-                                        border.color: modelData.tabId === poppedEditorWindow.windowModel.activeTabId ? ThemeManager.accent : ThemeManager.border
-
-                                        Drag.active: draggingAfterThreshold && poppedTabMouse.drag.active
-                                        Drag.keys: ["zinc-editor-tab"]
-                                        Drag.supportedActions: Qt.MoveAction
-                                        Drag.hotSpot.x: width / 2
-                                        Drag.hotSpot.y: height / 2
-                                        Drag.mimeData: { "text/plain": modelData.tabId }
-
-                                        MouseArea {
-                                            id: poppedTabMouse
-                                            property real pressX: 0
-                                            property real pressY: 0
-                                            anchors.fill: parent
-                                            acceptedButtons: Qt.LeftButton
-                                            drag.target: poppedTabButton
-                                            drag.threshold: root.editorTabDragThresholdPx
-                                            onPressed: function(mouse) {
-                                                pressX = mouse.x
-                                                pressY = mouse.y
-                                                root.draggingEditorTabTitle = root.displayPageTitle(modelData.pageId, modelData.title)
-                                                root.draggingEditorTabIcon = modelData.icon || "📄"
-                                                poppedTabButton.draggingAfterThreshold = false
-                                            }
-                                            onPositionChanged: function(mouse) {
-                                                if (poppedTabMouse.pressed && root.editorTabDragThresholdReached(poppedTabMouse, mouse)
-                                                        && !poppedTabButton.draggingAfterThreshold) {
-                                                    poppedTabButton.draggingAfterThreshold = true
-                                                    const global = root.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
-                                                    editorTabDragWindow.width = poppedTabButton.width
-                                                    editorTabDragWindow.height = poppedTabButton.height
-                                                    editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
-                                                    editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
-                                                    root.beginMainEditorTabDrag(modelData.tabId, root.draggingEditorTabTitle)
-                                                    root.debugUiLog("secondary tab picked up", root.draggingEditorTabTitle)
-                                                }
-                                                if (poppedTabButton.draggingAfterThreshold) {
-                                                    const global = root.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
-                                                    editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
-                                                    editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
-                                                }
-                                            }
-                                            onReleased: function(mouse) {
-                                                const appRoot = root
-                                                if (poppedTabButton.draggingAfterThreshold) {
-                                                    const global = appRoot.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
-                                                    const insideMainTabBar = appRoot.globalPointInMainEditorTabBar(global.x, global.y)
-                                                    const insideMainWindow = appRoot.cursorIsInsideMainWindow()
-                                                    const local = appRoot.globalPointToMainEditorTabFlow(global.x, global.y)
-                                                    const insertIndex = insideMainTabBar
-                                                        ? appRoot.editorTabInsertIndexAtX(editorTabFlow, local.x)
-                                                        : (appRoot.editorTabs || []).length
-                                                    appRoot.debugUiLog("secondary tab release", appRoot.draggingEditorTabTitle,
-                                                        "global", global.x, global.y,
-                                                        "insideMainTabBar", insideMainTabBar,
-                                                        "insideMainWindow", insideMainWindow,
-                                                        "insertIndex", insertIndex)
-                                                    if (insideMainWindow) {
-                                                        appRoot.popInEditorTabAtIndex(modelData.tabId, insertIndex)
-                                                    } else {
-                                                        const targetWindowId = appRoot.poppedEditorWindowIdAtGlobalPoint(global.x, global.y)
-                                                        if (targetWindowId !== "" && targetWindowId !== poppedEditorWindow.windowModel.windowId) {
-                                                            appRoot.moveEditorTabToPoppedWindowById(modelData.tabId, targetWindowId)
-                                                        } else {
-                                                            appRoot.debugUiLog("secondary tab returned to main fallback", appRoot.draggingEditorTabTitle)
-                                                            appRoot.popInEditorTabAtIndex(modelData.tabId, insertIndex)
-                                                        }
-                                                    }
-                                                    poppedTabButton.draggingAfterThreshold = false
-                                                    poppedTabButton.x = 0
-                                                    poppedTabButton.y = 0
-                                                    appRoot.resetMainEditorTabDrag()
-                                                    return
-                                                }
-                                                appRoot.resetMainEditorTabDrag()
-                                                appRoot.activatePoppedEditorTab(poppedEditorWindow.windowModel.windowId, modelData.tabId)
-                                            }
+                                    Repeater {
+                                        model: {
+                                            root.poppedEditorRevision
+                                            return poppedEditorWindow.windowModel ? poppedEditorWindow.windowModel.tabs : []
                                         }
 
-                                        RowLayout {
-                                            id: poppedTabButtonRow
-                                            anchors.fill: parent
-                                            anchors.leftMargin: ThemeManager.spacingSmall
-                                            anchors.rightMargin: ThemeManager.spacingSmall
-                                            spacing: ThemeManager.spacingSmall
+                                        delegate: Rectangle {
+                                            id: poppedTabButton
+                                            objectName: "poppedEditorTabButton"
+                                            property string tabId: modelData.tabId
+                                            property bool draggingAfterThreshold: false
+                                            width: Math.min(220, poppedTabStrip.maximumTabWidth, poppedTabButtonRow.implicitWidth + ThemeManager.spacingSmall / 2)
+                                            height: 32
+                                            radius: ThemeManager.radiusSmall
+                                            color: modelData.tabId === poppedEditorWindow.windowModel.activeTabId ? ThemeManager.surfaceActive : ThemeManager.background
+                                            border.width: 1
+                                            border.color: modelData.tabId === poppedEditorWindow.windowModel.activeTabId ? ThemeManager.accent : ThemeManager.border
 
-                                            Text {
-                                                text: modelData.icon || "📄"
-                                                color: ThemeManager.text
-                                                Layout.alignment: Qt.AlignVCenter
+                                            Drag.active: draggingAfterThreshold && poppedTabMouse.drag.active
+                                            Drag.keys: ["zinc-editor-tab"]
+                                            Drag.supportedActions: Qt.MoveAction
+                                            Drag.hotSpot.x: width / 2
+                                            Drag.hotSpot.y: height / 2
+                                            Drag.mimeData: { "text/plain": modelData.tabId }
+
+                                            MouseArea {
+                                                id: poppedTabMouse
+                                                property real pressX: 0
+                                                property real pressY: 0
+                                                anchors.fill: parent
+                                                acceptedButtons: Qt.LeftButton
+                                                drag.target: poppedTabButton
+                                                drag.threshold: root.editorTabDragThresholdPx
+                                                onPressed: function(mouse) {
+                                                    pressX = mouse.x
+                                                    pressY = mouse.y
+                                                    root.draggingEditorTabTitle = root.displayPageTitle(modelData.pageId, modelData.title)
+                                                    root.draggingEditorTabIcon = modelData.icon || "📄"
+                                                    poppedTabButton.draggingAfterThreshold = false
+                                                }
+                                                onPositionChanged: function(mouse) {
+                                                    if (poppedTabMouse.pressed && root.editorTabDragThresholdReached(poppedTabMouse, mouse)
+                                                            && !poppedTabButton.draggingAfterThreshold) {
+                                                        poppedTabButton.draggingAfterThreshold = true
+                                                        const global = root.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
+                                                        editorTabDragWindow.width = poppedTabButton.width
+                                                        editorTabDragWindow.height = poppedTabButton.height
+                                                        editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
+                                                        editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
+                                                        root.beginMainEditorTabDrag(modelData.tabId, root.draggingEditorTabTitle)
+                                                        root.debugUiLog("secondary tab picked up", root.draggingEditorTabTitle)
+                                                    }
+                                                    if (poppedTabButton.draggingAfterThreshold) {
+                                                        const global = root.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
+                                                        editorTabDragWindow.x = global.x - editorTabDragWindow.width / 2
+                                                        editorTabDragWindow.y = global.y - editorTabDragWindow.height / 2
+                                                    }
+                                                }
+                                                onReleased: function(mouse) {
+                                                    const appRoot = root
+                                                    if (poppedTabButton.draggingAfterThreshold) {
+                                                        const global = appRoot.currentCursorGlobalPoint(poppedTabMouse, mouse.x, mouse.y)
+                                                        const insideMainTabBar = appRoot.globalPointInMainEditorTabBar(global.x, global.y)
+                                                        const insideMainWindow = appRoot.cursorIsInsideMainWindow()
+                                                        const local = appRoot.globalPointToMainEditorTabFlow(global.x, global.y)
+                                                        const insertIndex = insideMainTabBar
+                                                            ? appRoot.editorTabInsertIndexAtX(editorTabFlow, local.x)
+                                                            : (appRoot.editorTabs || []).length
+                                                        appRoot.debugUiLog("secondary tab release", appRoot.draggingEditorTabTitle,
+                                                            "global", global.x, global.y,
+                                                            "insideMainTabBar", insideMainTabBar,
+                                                            "insideMainWindow", insideMainWindow,
+                                                            "insertIndex", insertIndex)
+                                                        if (insideMainWindow) {
+                                                            appRoot.popInEditorTabAtIndex(modelData.tabId, insertIndex)
+                                                        } else {
+                                                            const targetWindowId = appRoot.poppedEditorWindowIdAtGlobalPoint(global.x, global.y)
+                                                            if (targetWindowId !== "" && targetWindowId !== poppedEditorWindow.windowModel.windowId) {
+                                                                appRoot.moveEditorTabToPoppedWindowById(modelData.tabId, targetWindowId)
+                                                            } else {
+                                                                appRoot.debugUiLog("secondary tab returned to main fallback", appRoot.draggingEditorTabTitle)
+                                                                appRoot.popInEditorTabAtIndex(modelData.tabId, insertIndex)
+                                                            }
+                                                        }
+                                                        poppedTabButton.draggingAfterThreshold = false
+                                                        poppedTabButton.x = 0
+                                                        poppedTabButton.y = 0
+                                                        appRoot.resetMainEditorTabDrag()
+                                                        return
+                                                    }
+                                                    appRoot.resetMainEditorTabDrag()
+                                                    appRoot.activatePoppedEditorTab(poppedEditorWindow.windowModel.windowId, modelData.tabId)
+                                                }
                                             }
 
-                                            Text {
-                                                Layout.fillWidth: true
-                                                text: root.displayPageTitle(modelData.pageId, modelData.title)
-                                                color: ThemeManager.text
-                                                elide: Text.ElideRight
-                                                font.pixelSize: ThemeManager.fontSizeSmall
-                                                Layout.alignment: Qt.AlignVCenter
-                                            }
+                                            RowLayout {
+                                                id: poppedTabButtonRow
+                                                anchors.fill: parent
+                                                anchors.leftMargin: ThemeManager.spacingSmall / 2
+                                                anchors.rightMargin: 0
+                                                spacing: 0
 
-                                            ToolButton {
-                                                enabled: root.draggingEditorTabId === ""
-                                                z: 11
-                                                width: 24
-                                                height: 24
-                                                text: "×"
-                                                onClicked: root.closePoppedEditorTab(modelData.tabId)
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                                    color: ThemeManager.text
+                                                    elide: Text.ElideRight
+                                                    font.pixelSize: ThemeManager.fontSizeSmall
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                }
+
+                                                ToolButton {
+                                                    enabled: root.draggingEditorTabId === ""
+                                                    z: 11
+                                                    width: 24
+                                                    height: 24
+                                                    text: "×"
+                                                    onClicked: root.closePoppedEditorTab(modelData.tabId)
+                                                }
                                             }
                                         }
                                     }
@@ -2821,6 +2826,8 @@ ApplicationWindow {
                                                             : "transparent"
                                 }
                                 onClicked: poppedEditorWindow.switchPoppedEditorMode()
+                                ToolTip.visible: hovered
+                                ToolTip.text: root.editorMode === 1 ? "Hybrid" : "Markdown"
                             }
 
                             ToolButton {
@@ -4315,7 +4322,7 @@ ApplicationWindow {
     }
 
     function editorModeToggleLabel() {
-        return root.editorMode === 1 ? "Hybrid" : "Markdown"
+        return root.editorMode === 1 ? "Hy" : "MD"
     }
 
     function switchEditorMode() {
