@@ -147,6 +147,7 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
             id: root
             width: 1200; height: 800; visible: true
             property bool isMobile: false
+            property bool sidebarCollapsed: false
             property bool databaseActive: true
             property var currentPage: null
             property bool shouldShowEditorTabDropTarget: false

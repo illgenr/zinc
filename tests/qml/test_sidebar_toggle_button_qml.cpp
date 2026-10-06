@@ -4,6 +4,12 @@
 #include <QRegularExpression>
 #include <QString>
 #include <QJSEngine>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QTest>
+#include <memory>
+#include "ui/qml_types.hpp"
 
 namespace {
 
@@ -68,10 +74,74 @@ TEST_CASE("QML: Desktop sidebar toggle button collapses left panel", "[qml][side
     REQUIRE(containsRegex(local, QRegularExpression(QStringLiteral(R"(onClicked:\s*sidebarCollapsed\s*=\s*!sidebarCollapsed)"))));
     REQUIRE(containsRegex(
         local,
-        QRegularExpression(QStringLiteral(R"(text:\s*sidebarCollapsed\s*\?\s*"⟩"\s*:\s*"⟨")"))));
+        QRegularExpression(QStringLiteral(R"(text:\s*"⟨")"))));
     REQUIRE(contents.contains(QStringLiteral("objectName: \"sidebarActionsToggleButton\"")));
     REQUIRE(containsRegex(
         contents,
         QRegularExpression(QStringLiteral(R"(onClicked:\s*sidebarActionsCollapsed\s*=\s*!sidebarActionsCollapsed)"))));
     REQUIRE(!local.contains(QStringLiteral("newNotebookDialog.open")));
+}
+
+TEST_CASE("QML: collapsed page tree leaves only an editor pull tab", "[qml][sidebar][pull-tab]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto sidebarStart = main.indexOf(QStringLiteral("id: sidebar"));
+    REQUIRE(sidebarStart >= 0);
+    const auto sidebar = main.mid(sidebarStart, main.indexOf(QStringLiteral("// Main content"), sidebarStart) - sidebarStart);
+    REQUIRE(sidebar.contains(QStringLiteral("visible: !sidebarCollapsed")));
+    REQUIRE(sidebar.contains(QStringLiteral("SplitView.preferredWidth: root.pageTreeSidebarWidth")));
+    REQUIRE_FALSE(sidebar.contains(QStringLiteral("sidebarCollapsed ? ThemeManager.sidebarCollapsedWidth")));
+    REQUIRE(sidebar.contains(QStringLiteral("visible: !sidebarCollapsed && !sidebarActionsCollapsed")));
+    const auto pullStart = main.indexOf(QStringLiteral("id: sidebarPullTab"));
+    REQUIRE(pullStart >= 0);
+    const auto pull = main.mid(pullStart, main.indexOf(QStringLiteral("// Desktop layout using SplitView"), pullStart) - pullStart);
+    REQUIRE(pull.contains(QStringLiteral("visible: !root.isMobile && root.sidebarCollapsed")));
+    REQUIRE(pull.contains(QStringLiteral("anchors.top: desktopHeader.bottom")));
+    REQUIRE(pull.contains(QStringLiteral("text: \"☰\"")));
+    REQUIRE(pull.contains(QStringLiteral("radius: ThemeManager.radiusMedium")));
+    REQUIRE(pull.contains(QStringLiteral("root.sidebarCollapsed = false")));
+    REQUIRE(pull.contains(QStringLiteral("sidebar.forceActiveFocus()")));
+    REQUIRE_FALSE(pull.contains(QStringLiteral("DesktopSidebarActions")));
+}
+
+TEST_CASE("QML: pull tab restores the page tree and transfers focus", "[qml][sidebar][pull-tab]") {
+    zinc::ui::registerQmlTypes();
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto start = main.indexOf(QStringLiteral("    ToolButton {\n        id: sidebarPullTab"));
+    REQUIRE(start >= 0);
+    const auto button = main.mid(start, main.indexOf(QStringLiteral("    // Desktop layout using SplitView"), start) - start);
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData((QStringLiteral(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            id: root
+            width: 400; height: 600; visible: true
+            property bool isMobile: false
+            property bool sidebarCollapsed: true
+            Item { id: desktopHeader; width: parent.width; height: 56 }
+            Item { id: sidebar; objectName: "sidebar"; visible: !root.sidebarCollapsed }
+    )") + button + QStringLiteral("}")).toUtf8(), QUrl("qrc:/qt/qml/zinc/PullTabTest.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    QTest::qWait(30);
+    auto* pull = host->findChild<QQuickItem*>(QStringLiteral("sidebarPullTab"));
+    auto* sidebar = host->findChild<QQuickItem*>(QStringLiteral("sidebar"));
+    REQUIRE(pull);
+    REQUIRE(sidebar);
+    CHECK(pull->isVisible());
+    CHECK(pull->x() == 0);
+    CHECK(pull->y() >= 56);
+    CHECK(pull->property("text").toString() == QStringLiteral("☰"));
+    CHECK_FALSE(sidebar->isVisible());
+    REQUIRE(QMetaObject::invokeMethod(pull, "clicked"));
+    CHECK_FALSE(host->property("sidebarCollapsed").toBool());
+    CHECK_FALSE(pull->isVisible());
+    CHECK(sidebar->isVisible());
+    CHECK(sidebar->hasFocus());
+    host->setProperty("sidebarCollapsed", true);
+    host->setProperty("isMobile", true);
+    CHECK_FALSE(pull->isVisible());
 }

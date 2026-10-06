@@ -1837,6 +1837,41 @@ ApplicationWindow {
         }
     }
 
+    ToolButton {
+        id: sidebarPullTab
+        objectName: "sidebarPullTab"
+        anchors.left: parent.left
+        anchors.top: desktopHeader.bottom
+        anchors.topMargin: ThemeManager.spacingSmall
+        width: 32
+        height: 40
+        z: 1
+        visible: !root.isMobile && root.sidebarCollapsed
+        text: "☰"
+        Accessible.name: "Expand page tree"
+
+        contentItem: Text {
+            text: parent.text
+            color: ThemeManager.text
+            font.pixelSize: 20
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: ThemeManager.radiusMedium
+            color: parent.pressed ? ThemeManager.surfaceActive
+                   : parent.hovered ? ThemeManager.surfaceHover : ThemeManager.surface
+            border.width: 1
+            border.color: ThemeManager.border
+        }
+        ToolTip.visible: hovered
+        ToolTip.text: "Expand page tree (Ctrl+\\)"
+        onClicked: {
+            root.sidebarCollapsed = false
+            sidebar.forceActiveFocus()
+        }
+    }
+
     // Desktop layout using SplitView
     SplitView {
         anchors.left: parent.left
@@ -1860,8 +1895,9 @@ ApplicationWindow {
         // Sidebar
         Rectangle {
             id: sidebar
+            visible: !sidebarCollapsed
             
-            SplitView.preferredWidth: sidebarCollapsed ? ThemeManager.sidebarCollapsedWidth : root.pageTreeSidebarWidth
+            SplitView.preferredWidth: root.pageTreeSidebarWidth
             SplitView.minimumWidth: ThemeManager.sidebarCollapsedWidth
             SplitView.maximumWidth: 400
             
@@ -1904,7 +1940,7 @@ ApplicationWindow {
 	                        height: 24
 
 	                        contentItem: Text {
-	                            text: sidebarCollapsed ? "⟩" : "⟨"
+	                            text: "⟨"
 	                            color: ThemeManager.textSecondary
 	                            font.pixelSize: ThemeManager.fontSizeNormal
 	                            horizontalAlignment: Text.AlignHCenter
@@ -1962,7 +1998,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: visible ? implicitHeight : 0
                     Layout.maximumHeight: Layout.preferredHeight
-                    visible: !sidebarActionsCollapsed
+                    visible: !sidebarCollapsed && !sidebarActionsCollapsed
                     collapsed: sidebarActionsCollapsed
                     debugResizeLogging: root.debugSidebarResizeLogging
                     sortMode: pageTree.sortMode
@@ -2046,11 +2082,6 @@ ApplicationWindow {
                     }
                 }
                 
-                // Collapsed sidebar icon
-                Item {
-                    Layout.fillHeight: true
-                    visible: sidebarCollapsed
-                }
             }
         }
         
@@ -2092,6 +2123,7 @@ ApplicationWindow {
                                     cursorStates: root.editorCursorStates
                                     anchors.fill: parent
                                     topLeftReservedWidth: ThemeManager.spacingMedium
+                                        + (sidebarPullTab.visible ? sidebarPullTab.width : 0)
                                     topRightReservedWidth: ThemeManager.spacingMedium
                                     enabled: root.databaseActive
                                     readOnly: tabPage ? !!tabPage.isReadOnly : false
