@@ -377,3 +377,106 @@ TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml]
     REQUIRE(clonedBlocks[0].toMap().value(QStringLiteral("blockId")).toString() != QStringLiteral("block_heading"));
     REQUIRE(clonedBlocks[1].toMap().value(QStringLiteral("blockId")).toString() != QStringLiteral("block_paragraph"));
 }
+
+TEST_CASE("DataStore: tree copy preserves descendants and content with fresh identities", "[qml][datastore][tree-transfer]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto sourceNotebook = store.createNotebook("Source");
+    const auto targetNotebook = store.createNotebook("Target");
+    const auto source = store.createPage("Parent", "", sourceNotebook, 1, 0);
+    const auto child = store.createPage("Child", source, sourceNotebook, 2, 0);
+    const auto grandchild = store.createPage("Grandchild", child, sourceNotebook, 3, 0);
+    store.savePageContentMarkdown(child, "![image](attachment://retained)\nBody");
+    store.setPageIcon(child, "⭐");
+    const auto target = store.createPage("Destination", "", targetNotebook, 1, 0);
+
+    const auto copied = store.transferTreeNode("page", source, "page", target, true);
+    REQUIRE_FALSE(copied.isEmpty());
+    REQUIRE(copied != source);
+    REQUIRE(store.getPage(copied).value("parentId").toString() == target);
+    const auto pages = store.getPagesForNotebook(targetNotebook);
+    REQUIRE(pages.size() == 4);
+    QString copiedChild;
+    QString copiedGrandchild;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        if (page.value("title") == "Child") copiedChild = page.value("pageId").toString();
+        if (page.value("title") == "Grandchild") copiedGrandchild = page.value("pageId").toString();
+    }
+    REQUIRE_FALSE(copiedChild.isEmpty());
+    REQUIRE(copiedChild != child);
+    REQUIRE(copiedGrandchild != grandchild);
+    REQUIRE(store.getPage(copiedChild).value("parentId").toString() == copied);
+    REQUIRE(store.getPage(copiedGrandchild).value("parentId").toString() == copiedChild);
+    REQUIRE(store.getPage(copiedGrandchild).value("depth").toInt() == 4);
+    REQUIRE(store.getPage(copiedChild).value("icon").toString() == "⭐");
+    REQUIRE(store.getPageContentMarkdown(copiedChild) == store.getPageContentMarkdown(child));
+    REQUIRE(store.getPagesForNotebook(sourceNotebook).size() == 3);
+
+    // Copying into a descendant uses a finite snapshot; moving there would create a cycle.
+    REQUIRE(store.transferTreeNode("page", source, "page", grandchild, false).isEmpty());
+    REQUIRE_FALSE(store.transferTreeNode("page", source, "page", grandchild, true).isEmpty());
+}
+
+TEST_CASE("DataStore: tree move preserves identities and rejects invalid destinations", "[qml][datastore][tree-transfer]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto notebook = store.createNotebook("Source");
+    const auto targetNotebook = store.createNotebook("Target");
+    const auto source = store.createPage("Parent", "", notebook, 1, 0);
+    const auto child = store.createPage("Child", source, notebook, 2, 0);
+    store.savePageContentMarkdown(child, "Preserved");
+    REQUIRE(store.transferTreeNode("page", source, "page", source, false).isEmpty());
+    REQUIRE(store.transferTreeNode("page", source, "notebook", "missing", false).isEmpty());
+    REQUIRE(store.transferTreeNode("page", source, "notebook", targetNotebook, false) == source);
+    REQUIRE(store.getPage(source).value("parentId").toString().isEmpty());
+    REQUIRE(store.getPage(child).value("notebookId").toString() == targetNotebook);
+    REQUIRE(store.getPage(child).value("depth").toInt() == 2);
+    REQUIRE(store.getPageContentMarkdown(child) == "Preserved");
+    REQUIRE(store.getPage(child).value("parentId").toString() == source);
+}
+
+TEST_CASE("DataStore: notebook transfer keeps a named container and complete hierarchy", "[qml][datastore][tree-transfer]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto sourceNotebook = store.createNotebook("Source");
+    const auto targetNotebook = store.createNotebook("Target");
+    const auto parent = store.createPage("Parent", "", sourceNotebook, 1, 0);
+    const auto child = store.createPage("Child", parent, sourceNotebook, 2, 0);
+    store.savePageContentMarkdown(child, "Notebook body");
+    QSignalSpy pagesSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    REQUIRE(store.transferTreeNode("notebook", sourceNotebook, "page", child, false).isEmpty());
+    REQUIRE(store.transferTreeNode("notebook", sourceNotebook, "notebook", sourceNotebook, false).isEmpty());
+    REQUIRE(pagesSpy.count() == 0);
+    const auto copy = store.transferTreeNode("notebook", sourceNotebook, "notebook", targetNotebook, true);
+    REQUIRE_FALSE(copy.isEmpty());
+    REQUIRE(store.getPage(copy).value("title").toString() == "Source");
+    REQUIRE(store.getPagesForNotebook(targetNotebook).size() == 3);
+    REQUIRE(store.getPagesForNotebook(sourceNotebook).size() == 2);
+    REQUIRE(pagesSpy.count() == 1);
+
+    const auto moved = store.transferTreeNode("notebook", sourceNotebook, "page", copy, false);
+    REQUIRE_FALSE(moved.isEmpty());
+    REQUIRE(store.getNotebook(sourceNotebook).isEmpty());
+    REQUIRE(store.getPage(moved).value("parentId").toString() == copy);
+    REQUIRE(store.getPage(parent).value("parentId").toString() == moved);
+    REQUIRE(store.getPage(child).value("parentId").toString() == parent);
+    REQUIRE(store.getPage(child).value("notebookId").toString() == targetNotebook);
+    REQUIRE(store.getPageContentMarkdown(child) == "Notebook body");
+    REQUIRE(pagesSpy.count() == 2);
+    const auto emptyNotebook = store.createNotebook("Empty");
+    REQUIRE_FALSE(store.transferTreeNode("notebook", emptyNotebook, "notebook", targetNotebook, true).isEmpty());
+}
+
+TEST_CASE("DataStore: tree destinations derive depth from hierarchy", "[qml][datastore][tree-transfer]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    // Seeded pages historically have depth zero even though they belong to a notebook.
+    const auto copy = store.transferTreeNode("page", "default-personal", "page", "default-getting-started", true);
+    REQUIRE_FALSE(copy.isEmpty());
+    REQUIRE(store.getPage(copy).value("depth").toInt() == 2);
+}

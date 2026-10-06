@@ -76,6 +76,13 @@ public:
                                                const QString& notebookId,
                                                int depth,
                                                int sortOrder);
+    // Copies or moves a subtree beneath a page or into a notebook; empty on invalid input.
+    // A transferred notebook becomes a parent page bearing the notebook's name.
+    Q_INVOKABLE QString transferTreeNode(const QString& sourceKind,
+                                         const QString& sourceId,
+                                         const QString& targetKind,
+                                         const QString& targetId,
+                                         bool copy);
     Q_INVOKABLE void renamePage(const QString& pageId, const QString& title);
     Q_INVOKABLE void setPageIcon(const QString& pageId, const QString& icon);
     Q_INVOKABLE void savePage(const QVariantMap& page);

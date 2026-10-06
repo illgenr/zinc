@@ -22,6 +22,7 @@
 #include <QSet>
 #include <QDebug>
 #include <QHash>
+#include <QSignalBlocker>
 #include <QRegularExpression>
 #include <QStringConverter>
 #include <QTextStream>
@@ -3112,6 +3113,104 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
     }
 
     return pageId;
+}
+
+QString DataStore::transferTreeNode(const QString& sourceKind,
+                                     const QString& sourceId,
+                                     const QString& targetKind,
+                                     const QString& targetId,
+                                     bool copy) {
+    if (!m_ready || sourceId.isEmpty() || targetId.isEmpty()) return {};
+    if (sourceKind != "page" && sourceKind != "notebook") return {};
+    if (targetKind != "page" && targetKind != "notebook") return {};
+
+    const auto source = sourceKind == "page" ? getPage(sourceId) : getNotebook(sourceId);
+    const auto target = targetKind == "page" ? getPage(targetId) : getNotebook(targetId);
+    if (source.isEmpty() || target.isEmpty()) return {};
+    // Incoming shares have their own hierarchy and cannot be relocated locally.
+    if (source.value("isIncomingSharedPage").toBool()
+        || target.value("isIncomingSharedPage").toBool()) return {};
+    const QString notebookId = targetKind == "page"
+        ? target.value("notebookId").toString() : targetId;
+    const QString parentId = targetKind == "page" ? targetId : QString();
+
+    // Capture the complete source before creating anything, including for copies into descendants.
+    const auto pages = getAllPages();
+    QHash<QString, QVariantMap> byId;
+    QHash<QString, QStringList> children;
+    QStringList orderedIds;
+    int nextOrder = 0;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        const auto id = page.value("pageId").toString();
+        byId.insert(id, page);
+        children[page.value("parentId").toString()].append(id);
+        if (page.value("notebookId").toString() == notebookId
+            && page.value("parentId").toString() == parentId) {
+            nextOrder = std::max(nextOrder, page.value("sortOrder").toInt() + 1);
+        }
+        if (sourceKind == "notebook" && page.value("notebookId").toString() == sourceId
+            && page.value("parentId").toString().isEmpty()) {
+            orderedIds.append(id);
+        }
+    }
+    int depth = notebookId.isEmpty() ? 0 : 1;
+    QSet<QString> ancestors;
+    for (QString ancestor = parentId; !ancestor.isEmpty();
+         ancestor = byId.value(ancestor).value("parentId").toString()) {
+        if (ancestors.contains(ancestor)) return {};
+        ancestors.insert(ancestor);
+        ++depth;
+    }
+    if (sourceKind == "page") orderedIds.append(sourceId);
+    QSet<QString> included;
+    for (int i = 0; i < orderedIds.size(); ++i) {
+        const auto id = orderedIds[i];
+        if (included.contains(id)) return {};
+        included.insert(id);
+        if (byId.value(id).value("isIncomingSharedPage").toBool()) return {};
+        orderedIds.append(children.value(id));
+    }
+    if (!copy && ((targetKind == "page" && included.contains(targetId))
+        || (sourceKind == "notebook" && notebookId == sourceId))) return {};
+
+    // Existing helpers persist sync metadata; publish only the finished hierarchy to the UI.
+    QSignalBlocker blocker(this);
+    QString resultId = sourceId;
+    QString destinationParent = parentId;
+    int rootDepth = depth;
+    if (sourceKind == "notebook") {
+        resultId = createPage(source.value("name").toString(), parentId, notebookId, depth, nextOrder);
+        if (resultId.isEmpty()) return {};
+        destinationParent = resultId;
+        rootDepth++;
+    }
+    QHash<QString, QString> transferredIds;
+    QHash<QString, int> transferredDepths;
+    QVariantList placements;
+    for (const auto& id : orderedIds) {
+        const auto page = byId.value(id);
+        const auto oldParent = page.value("parentId").toString();
+        const bool isRoot = !included.contains(oldParent);
+        const QString newParent = isRoot ? destinationParent : transferredIds.value(oldParent);
+        const int newDepth = isRoot ? rootDepth : transferredDepths.value(oldParent) + 1;
+        const int order = isRoot && sourceKind == "page" ? nextOrder : page.value("sortOrder").toInt();
+        const QString newId = copy
+            ? createPageFromTemplate(id, page.value("title").toString(), newParent, notebookId, newDepth, order)
+            : id;
+        if (newId.isEmpty()) return {};
+        transferredIds.insert(id, newId);
+        transferredDepths.insert(id, newDepth);
+        placements.append(QVariantMap{{"pageId", newId}, {"notebookId", notebookId},
+                                     {"parentId", newParent}, {"depth", newDepth}, {"sortOrder", order}});
+        if (sourceKind == "page" && id == sourceId) resultId = newId;
+    }
+    updatePageTreePlacements(placements);
+    if (sourceKind == "notebook" && !copy) deleteNotebook(sourceId, false);
+    blocker.unblock();
+    if (sourceKind == "notebook" && !copy) emit notebooksChanged();
+    emit pagesChanged();
+    return resultId;
 }
 
 void DataStore::renamePage(const QString& pageId, const QString& title) {

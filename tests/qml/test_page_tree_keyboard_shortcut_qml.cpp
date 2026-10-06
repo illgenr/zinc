@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QJSValue>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -1750,4 +1751,136 @@ ApplicationWindow {
         REQUIRE(QMetaObject::invokeMethod(root.get(), "blurTree"));
         REQUIRE(QQmlProperty::read(background, "border.width").toInt() == 0);
     }
+}
+
+TEST_CASE("QML: tree copy paste shortcuts and move picker transfer subtrees", "[qml][pagetree][tree-transfer][shortcuts]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            property string sourceId: ""
+            property string targetId: ""
+            property string childId: ""
+            property string targetNotebook: ""
+            property color themeText: ThemeManager.text
+            property int targetCount: DataStore.getPagesForNotebook(targetNotebook).length
+            function refreshCount() { targetCount = DataStore.getPagesForNotebook(targetNotebook).length }
+            function collapseTarget() { tree.setExpandedAtIndex(tree.indexOfPageId(targetId), false) }
+            function pastedVisible() { return tree.rowVisible(tree.indexOfPageId(tree.selectedPageId)) }
+            function pastedParent() { return DataStore.getPage(tree.selectedPageId).parentId }
+            function copiedContent() {
+                const pages = DataStore.getPagesForNotebook(targetNotebook)
+                return pages.some(p => p.title === "Child" && DataStore.getPageContentMarkdown(p.pageId) === "Body")
+            }
+            TextField { objectName: "transferEditor"; visible: false; text: "Editor text" }
+            PageTree {
+                id: tree; objectName: "transferTree"; anchors.fill: parent
+                leftClickFocusBehavior: "tree"
+                Component.onCompleted: {
+                    ThemeManager.currentMode = ThemeManager.Mode.Dark
+                    DataStore.resetDatabase()
+                    const notebook = DataStore.createNotebook("Source")
+                    targetNotebook = DataStore.createNotebook("Target")
+                    sourceId = DataStore.createPage("Parent", "", notebook, 1, 0)
+                    childId = DataStore.createPage("Child", sourceId, notebook, 2, 0)
+                    DataStore.savePageContentMarkdown(childId, "Body")
+                    targetId = DataStore.createPage("Destination", "", targetNotebook, 1, 0)
+                    DataStore.createPage("Existing child", targetId, targetNotebook, 2, 0)
+                    loadPagesFromStorage()
+                    selectPage(sourceId)
+                    focusTree()
+                }
+            }
+        }
+    )QML", QUrl("qrc:/qt/qml/zinc/tests/TreeTransferHost.qml"));
+    INFO(formatErrors(component.errors()).toStdString());
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    auto* tree = findOrNull(root.get(), "transferTree");
+    REQUIRE(tree);
+    SECTION("desktop") { window->setWidth(800); }
+    SECTION("mobile width") { window->setWidth(360); }
+    window->show();
+    QTest::qWait(50);
+    REQUIRE(QMetaObject::invokeMethod(tree, "focusTree"));
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    REQUIRE(tree->property("_copiedTreeNode").value<QJSValue>().property("kind").toString() == "page");
+    REQUIRE(QMetaObject::invokeMethod(tree, "selectPage", Q_ARG(QVariant, root->property("targetId"))));
+    REQUIRE(QMetaObject::invokeMethod(tree, "focusTree"));
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "collapseTarget"));
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+    REQUIRE(tree->property("selectedPageId").toString() != root->property("targetId").toString());
+    QVariant pastedParent;
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "pastedParent", Q_RETURN_ARG(QVariant, pastedParent)));
+    REQUIRE(pastedParent.toString() == root->property("targetId").toString());
+    QVariant pastedVisible;
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "pastedVisible", Q_RETURN_ARG(QVariant, pastedVisible)));
+    REQUIRE(pastedVisible.toBool());
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "refreshCount"));
+    REQUIRE(root->property("targetCount").toInt() == 4);
+    QVariant content;
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "copiedContent", Q_RETURN_ARG(QVariant, content)));
+    REQUIRE(content.toBool());
+    auto* editor = qobject_cast<QQuickItem*>(findOrNull(root.get(), "transferEditor"));
+    REQUIRE(editor);
+    editor->setVisible(true);
+    editor->forceActiveFocus();
+    REQUIRE(QMetaObject::invokeMethod(editor, "selectAll"));
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+    REQUIRE(editor->property("text").toString() == "Editor text");
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "refreshCount"));
+    REQUIRE(root->property("targetCount").toInt() == 4);
+    editor->setVisible(false);
+
+    REQUIRE(QMetaObject::invokeMethod(tree, "beginMoveTreeNode",
+        Q_ARG(QVariant, "page"), Q_ARG(QVariant, root->property("sourceId"))));
+    auto* picker = findOrNull(root.get(), "pageTreeMoveDialog");
+    REQUIRE(picker);
+    REQUIRE(picker->property("visible").toBool());
+    REQUIRE(picker->property("modal").toBool());
+    REQUIRE(picker->property("width").toDouble() <= window->width());
+    const auto destinations = picker->property("pages").value<QJSValue>().toVariant().toList();
+    REQUIRE_FALSE(destinations.isEmpty());
+    for (const auto& entry : destinations) {
+        const auto id = entry.toMap().value("pageId").toString();
+        REQUIRE(id != "page:" + root->property("sourceId").toString());
+        REQUIRE(id != "page:" + root->property("childId").toString());
+    }
+    REQUIRE(QMetaObject::invokeMethod(picker, "pageSelected",
+        Q_ARG(QString, "notebook:" + root->property("targetNotebook").toString()),
+        Q_ARG(QString, "Target")));
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "refreshCount"));
+    REQUIRE(root->property("targetCount").toInt() == 6);
+    REQUIRE(QMetaObject::invokeMethod(picker, "close"));
+    REQUIRE(QMetaObject::invokeMethod(tree, "openContextMenu",
+        Q_ARG(QVariant, "page"), Q_ARG(QVariant, root->property("sourceId")),
+        Q_ARG(QVariant, root->property("targetNotebook")), Q_ARG(QVariant, "Parent")));
+    auto* copyItem = findOrNull(root.get(), "pageTreeCopyMenuItem");
+    auto* pasteItem = findOrNull(root.get(), "pageTreePasteMenuItem");
+    auto* moveItem = findOrNull(root.get(), "pageTreeMoveMenuItem");
+    REQUIRE(copyItem);
+    REQUIRE(pasteItem);
+    REQUIRE(moveItem);
+    REQUIRE(QQmlProperty::read(copyItem, "palette.windowText").value<QColor>()
+        == root->property("themeText").value<QColor>());
+    REQUIRE(QQmlProperty::read(pasteItem, "palette.windowText").value<QColor>()
+        == root->property("themeText").value<QColor>());
+    REQUIRE(moveItem->property("text").toString() == "Move page to…");
+    REQUIRE(QMetaObject::invokeMethod(copyItem, "triggered"));
+    REQUIRE(QMetaObject::invokeMethod(tree, "openContextMenu",
+        Q_ARG(QVariant, "notebook"), Q_ARG(QVariant, ""),
+        Q_ARG(QVariant, root->property("targetNotebook")), Q_ARG(QVariant, "Target")));
+    REQUIRE(moveItem->property("text").toString() == "Move notebook to…");
+    REQUIRE(pasteItem->property("enabled").toBool());
+    REQUIRE(QMetaObject::invokeMethod(pasteItem, "triggered"));
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "refreshCount"));
+    REQUIRE(root->property("targetCount").toInt() == 8);
 }

@@ -112,6 +112,8 @@ Item {
 
     property string _pendingDeleteNotebookId: ""
     property string _pendingDeleteNotebookTitle: ""
+    property var _copiedTreeNode: null
+    property var _movingTreeNode: null
     property string _pendingTemplateParentPageId: ""
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
@@ -3024,6 +3026,70 @@ Item {
         root.pageSelected(pageId, title)
     }
 
+    function canTransferTreeNode(kind, id) {
+        if (!root.databaseActive || !id) return false
+        const node = kind === "page" ? DataStore.getPage(id)
+                   : kind === "notebook" ? DataStore.getNotebook(id) : null
+        return !!node && Object.keys(node).length > 0 && !node.isIncomingSharedPage
+    }
+
+    function copyTreeNode(kind, id) {
+        if (!canTransferTreeNode(kind, id)) return false
+        root._copiedTreeNode = { kind: kind, id: id }
+        return true
+    }
+
+    function pasteTreeNode(kind, id) {
+        const source = root._copiedTreeNode
+        if (!source || !canTransferTreeNode(kind, id)) return false
+        const copiedId = DataStore.transferTreeNode(source.kind, source.id, kind, id, true)
+        if (!copiedId) return false
+        root.loadPagesFromStorage()
+        root.revealTypeaheadMatch(root.indexOfPageId(copiedId))
+        root.selectPage(copiedId)
+        return true
+    }
+
+    function moveDestinations(kind, id) {
+        const excluded = {}
+        const pages = DataStore.getAllPages()
+        if (kind === "page") excluded[id] = true
+        else pages.forEach(p => { if (p.notebookId === id) excluded[p.pageId] = true })
+        // Include descendants even when their rows are collapsed.
+        let changed = true
+        while (changed) {
+            changed = false
+            pages.forEach(p => {
+                if (excluded[p.parentId] && !excluded[p.pageId]) {
+                    excluded[p.pageId] = true
+                    changed = true
+                }
+            })
+        }
+        const destinations = []
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row.isIncomingSharedPage) continue
+            if (row.kind === "notebook" && !(kind === "notebook" && row.notebookId === id)) {
+                destinations.push({ pageId: "notebook:" + row.notebookId,
+                                    title: row.title, icon: "📁", depth: 0 })
+            } else if (row.kind === "page" && !excluded[row.pageId]) {
+                destinations.push({ pageId: "page:" + row.pageId,
+                                    title: row.title, icon: row.icon, depth: row.depth })
+            }
+        }
+        return destinations
+    }
+
+    function beginMoveTreeNode(kind, id) {
+        if (!canTransferTreeNode(kind, id)) return false
+        root._movingTreeNode = { kind: kind, id: id }
+        moveTreePicker.dialogTitle = kind === "notebook" ? "Move notebook to…" : "Move page to…"
+        moveTreePicker.pages = moveDestinations(kind, id)
+        moveTreePicker.open()
+        return true
+    }
+
     function openContextMenu(kind, pageId, notebookId, title) {
         if (!root.enableContextMenu) return
         if (kind !== "page" && kind !== "notebook") return
@@ -3467,6 +3533,16 @@ Item {
             }
 
             Keys.onPressed: function(event) {
+                if (event.matches(StandardKey.Copy) || event.matches(StandardKey.Paste)) {
+                    const row = pageModel.get(root.currentKeyboardIndex())
+                    if (row && (row.kind === "page" || row.kind === "notebook")) {
+                        const id = row.kind === "page" ? row.pageId : row.notebookId
+                        if (event.matches(StandardKey.Copy)) root.copyTreeNode(row.kind, id)
+                        else root.pasteTreeNode(row.kind, id)
+                    }
+                    event.accepted = true
+                    return
+                }
                 if (event.key === Qt.Key_Menu ||
                     (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
                     event.accepted = root.openContextMenuForCurrentRow()
@@ -4202,6 +4278,12 @@ Item {
 
         sourceComponent: Menu {
             id: pageContextMenu
+            palette.window: ThemeManager.surface
+            palette.windowText: ThemeManager.text
+            palette.text: ThemeManager.text
+            palette.buttonText: ThemeManager.text
+            palette.highlight: ThemeManager.surfaceHover
+            palette.highlightedText: ThemeManager.text
             property string targetKind: "page"
             property string targetPageId: ""
             property string targetNotebookId: ""
@@ -4233,6 +4315,41 @@ Item {
                 text: "Expand all"
                 enabled: pageContextMenu.canExpandAll
                 onTriggered: root.expandAll()
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                objectName: "pageTreeCopyMenuItem"
+                palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+                palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+                text: "Copy"
+                enabled: root.canTransferTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+                onTriggered: root.copyTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+            }
+
+            MenuItem {
+                objectName: "pageTreePasteMenuItem"
+                palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+                palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+                text: "Paste"
+                enabled: !!root._copiedTreeNode && root.canTransferTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+                onTriggered: root.pasteTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+            }
+
+            MenuItem {
+                objectName: "pageTreeMoveMenuItem"
+                palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+                palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+                text: pageContextMenu.targetKind === "notebook" ? "Move notebook to…" : "Move page to…"
+                enabled: root.canTransferTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+                onTriggered: root.beginMoveTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
             }
 
             MenuSeparator {}
@@ -4351,6 +4468,34 @@ Item {
                 }
             }
         }
+    }
+
+    PagePickerDialog {
+        id: moveTreePicker
+        objectName: "pageTreeMoveDialog"
+        parent: Overlay.overlay
+        dialogIcon: "📁"
+        searchPlaceholderText: "Search destinations..."
+        emptyText: "No available destinations"
+        palette.windowText: ThemeManager.text
+        palette.buttonText: ThemeManager.text
+        palette.button: ThemeManager.surface
+        palette.highlight: ThemeManager.accent
+
+        onPageSelected: function(destinationId, title) {
+            const source = root._movingTreeNode
+            if (!source) return
+            const separator = destinationId.indexOf(":")
+            const kind = destinationId.slice(0, separator)
+            const id = destinationId.slice(separator + 1)
+            const movedId = DataStore.transferTreeNode(source.kind, source.id, kind, id, false)
+            if (movedId) {
+                root.loadPagesFromStorage()
+                root.revealTypeaheadMatch(root.indexOfPageId(movedId))
+                root.selectPage(movedId)
+            }
+        }
+        onClosed: root._movingTreeNode = null
     }
 
     PagePickerDialog {
