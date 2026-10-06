@@ -224,7 +224,7 @@ Item {
                     root.editor.openDateEditor(root.blockIndex, link.substring("zinc://date/".length))
                     return
                 }
-                if (mouse.modifiers & Qt.ControlModifier) {
+                if (root._mobilePlatform || (mouse.modifiers & Qt.ControlModifier)) {
                     if (link && link.indexOf("zinc://page/") === 0) {
                         root.editor.navigateToPage(link.substring("zinc://page/".length))
                         return
@@ -235,6 +235,18 @@ Item {
                     }
                 }
                 textEdit.forceActiveFocus()
+            }
+
+            pressAndHoldInterval: 900
+            onPressAndHold: function(mouse) {
+                if (!root._mobilePlatform || !rendered.linkAt(mouse.x, mouse.y)) {
+                    mouse.accepted = false
+                    return
+                }
+                const pos = rendered.positionAt(mouse.x, mouse.y)
+                textEdit.forceActiveFocus()
+                textEdit.deselect()
+                textEdit.cursorPosition = pos
             }
 
             onPositionChanged: function(mouse) {
@@ -288,9 +300,20 @@ Item {
         TapHandler {
             enabled: root._mobilePlatform
             acceptedButtons: Qt.LeftButton
-            longPressThreshold: 900
-            onLongPressed: function(eventPoint) {
-                root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+            longPressThreshold: 0.9
+            onTapped: function(eventPoint) {
+                const pos = textEdit.positionAt(eventPoint.position.x, eventPoint.position.y)
+                root.activateLink(root.linkInfoAt(pos))
+            }
+            onLongPressed: {
+                const pos = textEdit.positionAt(point.position.x, point.position.y)
+                if (root.linkInfoAt(pos).href) {
+                    textEdit.forceActiveFocus()
+                    textEdit.deselect()
+                    textEdit.cursorPosition = pos
+                } else {
+                    root.openContextMenuAt(point.position.x, point.position.y)
+                }
             }
         }
         

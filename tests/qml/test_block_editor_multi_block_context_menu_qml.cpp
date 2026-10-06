@@ -291,7 +291,7 @@ TEST_CASE("QML: text block context menus use desktop right click and mobile long
         REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.RightButton")));
         REQUIRE(qml.contains(QStringLiteral("enabled: root._mobilePlatform")));
         REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.LeftButton")));
-        REQUIRE(qml.contains(QStringLiteral("onLongPressed: function(eventPoint)")));
+        REQUIRE(qml.contains(QStringLiteral("onLongPressed:")));
     }
 }
 
