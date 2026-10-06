@@ -3459,6 +3459,7 @@ FocusScope {
     }
 
     function focusTitleAtEnd() {
+        focusTimer.stop()
         titleInput.forceActiveFocus()
         titleInput.cursorPosition = titleInput.text.length
     }
@@ -3504,15 +3505,15 @@ FocusScope {
         focusTimer.start()
     }
 
-    function focusContent() {
+    function focusContent(contentOnly) {
         if (blockModel.count <= 0) return
         const state = cursorStates[loadedCursorKey]
-        if (state && state.index < 0) {
+        if (!contentOnly && state && state.index < 0) {
             titleInput.forceActiveFocus()
             titleInput.cursorPosition = Math.min(state.pos, titleInput.text.length)
             return
         }
-        focusBlockAtDeferred(state ? Math.min(state.index, blockModel.count - 1) : 0,
-                             state ? state.pos : -1)
+        focusBlockAtDeferred(state && state.index >= 0 ? Math.min(state.index, blockModel.count - 1) : 0,
+                             state && state.index >= 0 ? state.pos : -1)
     }
 }

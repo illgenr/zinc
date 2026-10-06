@@ -4,6 +4,7 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QTest>
 #include <QUrl>
 #include <atomic>
@@ -113,4 +114,53 @@ TEST_CASE("QML: InlineRichTextHighlighter does not cause runs binding loop warni
 
     restoreHandler();
     REQUIRE_FALSE(sawBindingLoop.load());
+}
+
+TEST_CASE("QML: imported links keep their labels when focused and remain editable", "[qml][links][importedlinks]") {
+    registerTypesOnce();
+    QString blockType;
+    SECTION("Paragraph") { blockType = "ParagraphBlock"; }
+    SECTION("Heading") { blockType = "HeadingBlock"; }
+    SECTION("Quote") { blockType = "QuoteBlock"; }
+    SECTION("Todo") { blockType = "TodoBlock"; }
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData((R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            property string followed: ""
+            QtObject {
+                id: mockEditor
+                property bool renderBlocksWhenNotFocused: true
+                property var contextMenuTextControl: null
+                function externalLinkRequested(url) { followed = url }
+            }
+    )" + blockType + R"( {
+                anchors.fill: parent
+                editor: mockEditor
+                content: "Before [Imported](https://example.com/a_(b)) after"
+            }
+        }
+    )").toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/ImportedLinkFocusHost.qml"));
+    INFO(component.errorString().toStdString());
+    REQUIRE(component.isReady());
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    QTest::qWait(50);
+    auto* text = root->findChild<QQuickItem*>("editableBlockText");
+    REQUIRE(text);
+    text->forceActiveFocus();
+    for (int pos = 0; pos <= 21; ++pos) {
+        text->setProperty("cursorPosition", pos);
+        REQUIRE(text->property("text").toString() == "Before Imported after");
+    }
+    text->setProperty("cursorPosition", 9);
+    QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+    REQUIRE(root->property("followed").toString() == "https://example.com/a_(b)");
+    QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);
+    REQUIRE(text->property("text").toString() == "Before [Imported](https://example.com/a_(b)) after");
 }

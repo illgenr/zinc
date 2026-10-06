@@ -3,6 +3,10 @@
 #include <QColor>
 #include <QRegularExpression>
 #include <QStringBuilder>
+#include <QTextDocumentFragment>
+#include <cmark-gfm.h>
+
+#include <cstdlib>
 
 #include <cmath>
 #include <algorithm>
@@ -318,6 +322,50 @@ QString html_escape_attr(const QString& value) {
     return out;
 }
 
+QString decodeHtmlEntities(const QString& value) {
+    static const QRegularExpression entity(QStringLiteral("&(?:#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);"));
+    QString out;
+    qsizetype offset = 0;
+    auto matches = entity.globalMatch(value);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        out += value.mid(offset, match.capturedStart() - offset);
+        out += QTextDocumentFragment::fromHtml(match.captured()).toPlainText();
+        offset = match.capturedEnd();
+    }
+    return out + value.mid(offset);
+}
+
+QString expandMarkdownLinksToHtml(const QString& markup) {
+    if (!markup.contains(QLatin1Char('['))) return markup;
+    auto utf8 = markup.toUtf8();
+    auto* document = cmark_parse_document(utf8.constData(), utf8.size(), CMARK_OPT_DEFAULT);
+    auto* iterator = cmark_iter_new(document);
+    std::vector<qsizetype> lineOffsets{0};
+    for (qsizetype i = 0; i < utf8.size(); ++i) {
+        if (utf8[i] == '\n') lineOffsets.push_back(i + 1);
+    }
+    struct LinkReplacement { qsizetype start; qsizetype length; QByteArray html; };
+    std::vector<LinkReplacement> links;
+    while (cmark_iter_next(iterator) != CMARK_EVENT_DONE) {
+        auto* node = cmark_iter_get_node(iterator);
+        if (cmark_iter_get_event_type(iterator) != CMARK_EVENT_ENTER || cmark_node_get_type(node) != CMARK_NODE_LINK) continue;
+        const auto start = lineOffsets[cmark_node_get_start_line(node) - 1] + cmark_node_get_start_column(node) - 1;
+        const auto end = lineOffsets[cmark_node_get_end_line(node) - 1] + cmark_node_get_end_column(node);
+        // Keep autolinks and literal HTML anchors on their existing parsing paths.
+        if (utf8[start] != '[') continue;
+        auto* html = cmark_render_html(node, CMARK_OPT_UNSAFE, nullptr);
+        links.push_back({start, end - start, QByteArray(html)});
+        std::free(html);
+    }
+    cmark_iter_free(iterator);
+    cmark_node_free(document);
+    for (auto it = links.rbegin(); it != links.rend(); ++it) {
+        utf8.replace(it->start, it->length, it->html);
+    }
+    return QString::fromUtf8(utf8);
+}
+
 QString expandMarkdownEmphasisToHtml(const QString& markup) {
     struct Replacement {
         QString marker;
@@ -402,7 +450,7 @@ InlineRichText::InlineRichText(QObject* parent)
     : QObject(parent) {}
 
 QVariantMap InlineRichText::parse(const QString& markup, const QVariantMap& pageTitles) const {
-    const auto expandedMarkup = expandMarkdownEmphasisToHtml(markup);
+    const auto expandedMarkup = expandMarkdownEmphasisToHtml(expandMarkdownLinksToHtml(markup));
     QString plain;
     plain.reserve(expandedMarkup.size());
 
@@ -437,6 +485,16 @@ QVariantMap InlineRichText::parse(const QString& markup, const QVariantMap& page
         const QChar ch = expandedMarkup[i];
         if (ch != '<') {
             maybeSwitchAttrs(plain.size());
+            if (ch == '&') {
+                static const QRegularExpression entity(QStringLiteral("&(?:#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);"));
+                const auto match = entity.match(expandedMarkup, i, QRegularExpression::NormalMatch,
+                                                QRegularExpression::AnchorAtOffsetMatchOption);
+                if (match.hasMatch()) {
+                    plain.append(decodeHtmlEntities(match.captured()));
+                    i = match.capturedEnd();
+                    continue;
+                }
+            }
             plain.append(ch);
             ++i;
             continue;
@@ -525,7 +583,7 @@ QVariantMap InlineRichText::parse(const QString& markup, const QVariantMap& page
             const auto m = hrefAttrRe.match(tag);
             if (m.hasMatch()) {
                 InlineAttrs overlay;
-                overlay.href = m.captured(2);
+                overlay.href = decodeHtmlEntities(m.captured(2));
                 stack.push_back(TagState{overlay, current});
                 current = mergeAttrs(current, overlay);
                 consume();

@@ -65,6 +65,7 @@ Item {
     }
     
     signal pageSelected(string pageId, string title)
+    signal createdPageSelected(string pageId)
     signal pagesChanged()
     signal pageActivatedByKeyboard(string pageId, string title)
     signal editorFocusRequested()
@@ -2008,6 +2009,7 @@ Item {
                 pageList.currentIndex = createdIndex
             }
             pageSelected(id, actualTitle)
+            createdPageSelected(id)
         }
         return id
     }

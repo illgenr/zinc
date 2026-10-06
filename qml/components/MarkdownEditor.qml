@@ -266,14 +266,19 @@ Item {
         editor.cursorPosition = p
     }
 
-    function focusContent() {
+    function focusTitleAtEnd() {
+        titleInput.forceActiveFocus()
+        titleInput.cursorPosition = titleInput.text.length
+    }
+
+    function focusContent(contentOnly) {
         const state = cursorStates[loadedCursorKey]
-        if (state && state.title) {
+        if (!contentOnly && state && state.title) {
             titleInput.forceActiveFocus()
             titleInput.cursorPosition = Math.min(state.pos, titleInput.text.length)
             return
         }
-        focusContentAt(state ? state.pos : 0)
+        focusContentAt(state && !state.title ? state.pos : 0)
     }
 
     function focusSearchResult(blockIndex) {

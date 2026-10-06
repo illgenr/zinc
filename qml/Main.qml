@@ -827,6 +827,12 @@ ApplicationWindow {
 
                     onNewNotebookRequested: mobilePageTree.beginNewNotebook()
 
+                    onCreatedPageSelected: function(pageId) {
+                        scheduleLater(() => {
+                            if (root.currentPage && root.currentPage.id === pageId) root.focusActiveEditor("title")
+                        })
+                    }
+
                     onPageSelected: function(pageId, title) {
                         root.navigateToPage(pageId, {
                             recordHistory: true,
@@ -927,8 +933,9 @@ ApplicationWindow {
             readonly property var mobileBlockEditor: mobileEditorCache.activeEditor
             background: Rectangle { color: ThemeManager.background }
 
-            function focusEditorContent() {
-                mobileBlockEditor.focusContent()
+            function focusEditorContent(target) {
+                if (target === "title") mobileBlockEditor.focusTitleAtEnd()
+                else mobileBlockEditor.focusContent(target === "content")
             }
 
             function loadPageInMobileEditor(pageId) {
@@ -1248,7 +1255,8 @@ ApplicationWindow {
                                 root.navigateToPage(targetPageId, {
                                     recordHistory: true,
                                     syncSelection: true,
-                                    openMobileEditor: false
+                                    openMobileEditor: false,
+                                    focusTarget: "content"
                                 })
                             }
 
@@ -1263,7 +1271,7 @@ ApplicationWindow {
                                 const actualTitle = created && created.title ? created.title : title
                                 mobileBlockEditor.setLinkAtIndex(blockIndex, newId, actualTitle)
                                 if (GeneralPreferences.jumpToNewPageOnCreate) {
-                                    pageTree.selectPage(newId)
+                                    root.navigateToPage(newId, { focusTarget: "content" })
                                 }
                             }
 
@@ -1280,7 +1288,7 @@ ApplicationWindow {
                                     mobileBlockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
                                 }
                                 if (GeneralPreferences.jumpToNewPageOnCreate) {
-                                    pageTree.selectPage(newId)
+                                    root.navigateToPage(newId, { focusTarget: "content" })
                                 }
                             }
 
@@ -1513,6 +1521,12 @@ ApplicationWindow {
                         scheduleLater(() => root.focusActiveEditor())
                     }
                     
+                    onCreatedPageSelected: function(pageId) {
+                        scheduleLater(() => {
+                            if (root.currentPage && root.currentPage.id === pageId) root.focusActiveEditor("title")
+                        })
+                    }
+
                     onPageSelected: function(pageId, title) {
                         root.navigateToPage(pageId, {
                             recordHistory: true,
@@ -1909,7 +1923,8 @@ ApplicationWindow {
                                         root.navigateToPage(targetPageId, {
                                             recordHistory: true,
                                             syncSelection: true,
-                                            openMobileEditor: false
+                                            openMobileEditor: false,
+                                            focusTarget: "content"
                                         })
                                     }
 
@@ -1924,7 +1939,7 @@ ApplicationWindow {
                                         const actualTitle = created && created.title ? created.title : title
                                         blockEditor.setLinkAtIndex(blockIndex, newId, actualTitle)
                                         if (GeneralPreferences.jumpToNewPageOnCreate) {
-                                            pageTree.selectPage(newId)
+                                            root.navigateToPage(newId, { focusTarget: "content" })
                                         }
                                     }
 
@@ -1941,7 +1956,7 @@ ApplicationWindow {
                                             blockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
                                         }
                                         if (GeneralPreferences.jumpToNewPageOnCreate) {
-                                            pageTree.selectPage(newId)
+                                            root.navigateToPage(newId, { focusTarget: "content" })
                                         }
                                     }
 
@@ -2032,7 +2047,8 @@ ApplicationWindow {
                                     root.navigateToPage(targetPageId, {
                                         recordHistory: true,
                                         syncSelection: true,
-                                        openMobileEditor: false
+                                        openMobileEditor: false,
+                                        focusTarget: "content"
                                     })
                                 }
 
@@ -4103,19 +4119,21 @@ ApplicationWindow {
         }
     }
 
-    function focusActiveEditor() {
+    function focusActiveEditor(target) {
         if (isMobile) {
-            if (root.mobileEditorPageItem) root.mobileEditorPageItem.focusEditorContent()
+            if (root.mobileEditorPageItem) root.mobileEditorPageItem.focusEditorContent(target)
             return
         }
         if (root.editorMode === 1) {
             if (markdownEditor && markdownEditor.focusContent) {
-                markdownEditor.focusContent()
+                if (target === "title") markdownEditor.focusTitleAtEnd()
+                else markdownEditor.focusContent(target === "content")
             }
             return
         }
         if (blockEditor && blockEditor.focusContent) {
-            blockEditor.focusContent()
+            if (target === "title") blockEditor.focusTitleAtEnd()
+            else blockEditor.focusContent(target === "content")
         }
     }
 
@@ -5103,6 +5121,11 @@ ApplicationWindow {
             root.loadCurrentPageInMobileEditor(id)
         } else {
             root.loadCurrentPageInActiveEditor(id)
+        }
+        if (opts.focusTarget) {
+            scheduleLater(() => {
+                if (root.currentPage && root.currentPage.id === id) root.focusActiveEditor(opts.focusTarget)
+            })
         }
         return true
     }

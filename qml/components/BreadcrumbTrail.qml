@@ -7,6 +7,12 @@ Flow {
     property string pageId: ""
     property string pageTitle: ""
     property var availablePages: []
+    property var availableNotebooks: DataStore.getAllNotebooks()
+
+    Connections {
+        target: DataStore
+        function onNotebooksChanged() { root.availableNotebooks = DataStore.getAllNotebooks() }
+    }
     property string alignment: "left"
     readonly property var breadcrumbPages: buildBreadcrumbPages()
     readonly property var displayTokens: buildDisplayTokens(breadcrumbPages)
@@ -67,6 +73,11 @@ Flow {
             parentId = parentPage.parentId || ""
         }
 
+        const notebookId = current.notebookId || ""
+        const notebook = (availableNotebooks || []).find(book => (book.id || book.notebookId) === notebookId)
+        if (notebookId !== "" && notebook) {
+            out.unshift({ pageId: "", title: notebook.name, current: false })
+        }
         return out
     }
 
@@ -101,7 +112,7 @@ Flow {
             MouseArea {
                 id: crumbMouse
                 anchors.fill: parent
-                enabled: modelData.kind === "page" && !modelData.current
+                enabled: modelData.kind === "page" && !!modelData.pageId && !modelData.current
                 hoverEnabled: enabled
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: root.pageSelected(modelData.pageId || "")

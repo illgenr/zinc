@@ -239,3 +239,49 @@ TEST_CASE("InlineRichText: replaceLinkWithMarkdown expands a live link back to m
     const auto link = rt.linkAt(out.value(QStringLiteral("runs")).toList(), 10);
     REQUIRE(link.value(QStringLiteral("href")).toString().isEmpty());
 }
+
+TEST_CASE("InlineRichText: imported Markdown links stay live in editable text", "[qml][formatting][links][importedlinks]") {
+    zinc::ui::InlineRichText rt;
+    QString markup, expected, href;
+    SECTION("Notion page link") {
+        markup = "See [Child](zinc://page/child) next";
+        expected = "See Child next";
+        href = "zinc://page/child";
+    }
+    SECTION("URL with parentheses and a title") {
+        markup = "See [Child](https://example.com/a_(b) \"Title\") next";
+        expected = "See Child next";
+        href = "https://example.com/a_(b)";
+    }
+    SECTION("Unicode and entities") {
+        markup = QString::fromUtf8("前 [Child & **bold**](https://example.com/?a=1&b=2) 後");
+        expected = QString::fromUtf8("前 Child & bold 後");
+        href = "https://example.com/?a=1&b=2";
+    }
+    SECTION("Multiple links across lines") {
+        markup = "See [Child](https://example.com)\n[Other](https://other.example)";
+        expected = "See Child\nOther";
+        href = "https://example.com";
+    }
+    const auto parsed = rt.parse(markup);
+    REQUIRE(textFrom(parsed) == expected);
+    const int pos = expected.indexOf("Child") + 1;
+    REQUIRE(rt.linkAt(runsFrom(parsed), pos).value("href").toString() == href);
+    const auto saved = rt.serialize(expected, runsFrom(parsed));
+    INFO(saved.toStdString());
+    INFO(textFrom(rt.parse(saved)).toStdString());
+    REQUIRE(textFrom(rt.parse(saved)) == expected);
+    REQUIRE(rt.linkAt(runsFrom(rt.parse(saved)), pos).value("href").toString() == href);
+    const auto editable = rt.replaceLinkWithMarkdown(expected, runsFrom(parsed), pos);
+    REQUIRE(textFrom(editable).contains("[Child"));
+    REQUIRE(rt.linkAt(runsFrom(editable), pos).value("href").toString().isEmpty());
+}
+
+TEST_CASE("InlineRichText: incomplete and escaped Markdown links stay literal", "[qml][formatting][links][importedlinks]") {
+    zinc::ui::InlineRichText rt;
+    for (const auto& markup : {QStringLiteral("[unfinished](https://example.com"),
+                              QStringLiteral("\\[example](https://example.com)"),
+                              QStringLiteral("![image](https://example.com/image.png)")}) {
+        REQUIRE(textFrom(rt.parse(markup)) == markup);
+    }
+}
