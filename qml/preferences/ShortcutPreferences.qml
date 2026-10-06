@@ -12,6 +12,7 @@ Item {
     property string findShortcut: "Ctrl+F"
     property string toggleSidebarShortcut: "Ctrl+\\"
     property string focusPageTreeShortcut: "Ctrl+E"
+    property string openZincMenuShortcut: "Alt+F"
     property string openSettingsShortcut: "Ctrl+Alt+S"
     property string showShortcutHelpShortcut: "Ctrl+/"
     property string focusDocumentEndShortcut: "Ctrl+End"
@@ -39,6 +40,7 @@ Item {
             property string findShortcut: "Ctrl+F"
             property string toggleSidebarShortcut: "Ctrl+\\"
             property string focusPageTreeShortcut: "Ctrl+E"
+            property string openZincMenuShortcut: "Alt+F"
             property string openSettingsShortcut: "Ctrl+Alt+S"
             property string showShortcutHelpShortcut: "Ctrl+/"
             property string focusDocumentEndShortcut: "Ctrl+End"
@@ -63,6 +65,7 @@ Item {
             root.findShortcut = item.findShortcut
             root.toggleSidebarShortcut = item.toggleSidebarShortcut
             root.focusPageTreeShortcut = item.focusPageTreeShortcut
+            root.openZincMenuShortcut = item.openZincMenuShortcut
             root.openSettingsShortcut = item.openSettingsShortcut
             root.showShortcutHelpShortcut = item.showShortcutHelpShortcut
             root.focusDocumentEndShortcut = item.focusDocumentEndShortcut
@@ -87,6 +90,7 @@ Item {
         if (root.findShortcut !== settingsLoader.item.findShortcut) root.findShortcut = settingsLoader.item.findShortcut
         if (root.toggleSidebarShortcut !== settingsLoader.item.toggleSidebarShortcut) root.toggleSidebarShortcut = settingsLoader.item.toggleSidebarShortcut
         if (root.focusPageTreeShortcut !== settingsLoader.item.focusPageTreeShortcut) root.focusPageTreeShortcut = settingsLoader.item.focusPageTreeShortcut
+        if (root.openZincMenuShortcut !== settingsLoader.item.openZincMenuShortcut) root.openZincMenuShortcut = settingsLoader.item.openZincMenuShortcut
         if (root.openSettingsShortcut !== settingsLoader.item.openSettingsShortcut) root.openSettingsShortcut = settingsLoader.item.openSettingsShortcut
         if (root.showShortcutHelpShortcut !== settingsLoader.item.showShortcutHelpShortcut) root.showShortcutHelpShortcut = settingsLoader.item.showShortcutHelpShortcut
         if (root.focusDocumentEndShortcut !== settingsLoader.item.focusDocumentEndShortcut) root.focusDocumentEndShortcut = settingsLoader.item.focusDocumentEndShortcut
@@ -110,6 +114,7 @@ Item {
         if (settingsLoader.item.findShortcut !== root.findShortcut) settingsLoader.item.findShortcut = root.findShortcut
         if (settingsLoader.item.toggleSidebarShortcut !== root.toggleSidebarShortcut) settingsLoader.item.toggleSidebarShortcut = root.toggleSidebarShortcut
         if (settingsLoader.item.focusPageTreeShortcut !== root.focusPageTreeShortcut) settingsLoader.item.focusPageTreeShortcut = root.focusPageTreeShortcut
+        if (settingsLoader.item.openZincMenuShortcut !== root.openZincMenuShortcut) settingsLoader.item.openZincMenuShortcut = root.openZincMenuShortcut
         if (settingsLoader.item.openSettingsShortcut !== root.openSettingsShortcut) settingsLoader.item.openSettingsShortcut = root.openSettingsShortcut
         if (settingsLoader.item.showShortcutHelpShortcut !== root.showShortcutHelpShortcut) settingsLoader.item.showShortcutHelpShortcut = root.showShortcutHelpShortcut
         if (settingsLoader.item.focusDocumentEndShortcut !== root.focusDocumentEndShortcut) settingsLoader.item.focusDocumentEndShortcut = root.focusDocumentEndShortcut
@@ -134,6 +139,7 @@ Item {
         function onFindShortcutChanged() { root.syncRootFromSettings() }
         function onToggleSidebarShortcutChanged() { root.syncRootFromSettings() }
         function onFocusPageTreeShortcutChanged() { root.syncRootFromSettings() }
+        function onOpenZincMenuShortcutChanged() { root.syncRootFromSettings() }
         function onOpenSettingsShortcutChanged() { root.syncRootFromSettings() }
         function onShowShortcutHelpShortcutChanged() { root.syncRootFromSettings() }
         function onFocusDocumentEndShortcutChanged() { root.syncRootFromSettings() }
@@ -158,6 +164,7 @@ Item {
         function onFindShortcutChanged() { root.syncSettingsFromRoot() }
         function onToggleSidebarShortcutChanged() { root.syncSettingsFromRoot() }
         function onFocusPageTreeShortcutChanged() { root.syncSettingsFromRoot() }
+        function onOpenZincMenuShortcutChanged() { root.syncSettingsFromRoot() }
         function onOpenSettingsShortcutChanged() { root.syncSettingsFromRoot() }
         function onShowShortcutHelpShortcutChanged() { root.syncSettingsFromRoot() }
         function onFocusDocumentEndShortcutChanged() { root.syncSettingsFromRoot() }

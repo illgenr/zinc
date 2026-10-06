@@ -102,12 +102,12 @@ Flow {
         model: root.displayTokens
 
         delegate: Text {
+            width: root.width > 0 ? Math.min(implicitWidth, root.width) : implicitWidth
             text: modelData.text || ""
             color: crumbMouse.enabled ? ThemeManager.accent : ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             font.weight: modelData.current ? Font.Medium : Font.Normal
-            maximumLineCount: 1
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
 
             MouseArea {
                 id: crumbMouse

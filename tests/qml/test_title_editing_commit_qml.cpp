@@ -33,7 +33,7 @@ TEST_CASE("QML: Title editing commits on focus loss", "[qml][editor][title]") {
     REQUIRE(blockEditor.contains(QStringLiteral("function remoteTitleCursorPos()")));
     REQUIRE(blockEditor.contains(QStringLiteral("visible: root.showRemoteCursor && remotePos >= 0 && !titleInput.activeFocus")));
     REQUIRE(blockEditor.contains(QStringLiteral("root.cursorMoved(-1, cursorPosition)")));
-    REQUIRE(blockEditor.contains(QStringLiteral("wrapMode: TextEdit.Wrap")));
+    REQUIRE(blockEditor.contains(QStringLiteral("wrapMode: pageHeaderLayout.compact ? TextEdit.NoWrap : TextEdit.Wrap")));
     REQUIRE(blockEditor.contains(QStringLiteral("property string pageIcon")));
     REQUIRE(blockEditor.contains(QStringLiteral("signal pageIconSelected(string pageId, string icon)")));
     REQUIRE(!blockEditor.contains(QStringLiteral("Change Icon")));

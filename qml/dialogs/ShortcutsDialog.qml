@@ -22,6 +22,7 @@ Dialog {
         { key: ShortcutPreferences.findShortcut, desc: "Find" },
         { key: ShortcutPreferences.toggleSidebarShortcut, desc: "Toggle sidebar" },
         { key: ShortcutPreferences.focusPageTreeShortcut, desc: "Focus page tree" },
+        { key: ShortcutPreferences.openZincMenuShortcut, desc: "Open Zinc menu" },
         { key: ShortcutPreferences.openSettingsShortcut, desc: "Open settings" },
         { key: ShortcutPreferences.navigateBackShortcut, desc: "Navigate back" },
         { key: ShortcutPreferences.navigateForwardShortcut, desc: "Navigate forward" },

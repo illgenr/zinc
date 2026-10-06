@@ -116,7 +116,7 @@ TEST_CASE("QML: General settings expose editor breadcrumb alignment", "[qml][set
 
     REQUIRE(blockEditorContents.contains(QStringLiteral("objectName: \"blockEditorBreadcrumbTrail\"")));
     REQUIRE(markdownEditorContents.contains(QStringLiteral("objectName: \"markdownEditorBreadcrumbTrail\"")));
-    REQUIRE(blockEditorContents.contains(QStringLiteral("alignment: GeneralPreferences.breadcrumbAlignment")));
+    REQUIRE(blockEditorContents.contains(QStringLiteral("alignment: pageHeaderLayout.compact ? \"right\" : GeneralPreferences.breadcrumbAlignment")));
     REQUIRE(markdownEditorContents.contains(QStringLiteral("alignment: GeneralPreferences.breadcrumbAlignment")));
 
     REQUIRE(breadcrumbContents.contains(QStringLiteral("signal pageSelected(string pageId)")));

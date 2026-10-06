@@ -1405,19 +1405,109 @@ ApplicationWindow {
             anchors.margins: ThemeManager.spacingSmall
             spacing: ThemeManager.spacingSmall
 
-            Rectangle {
+            ToolButton {
+                id: zincMenuButton
                 objectName: "desktopZincLogo"
-                width: 28
-                height: 28
+                Layout.minimumWidth: 28
+                Layout.maximumWidth: 28
+                Layout.minimumHeight: 28
+                Layout.maximumHeight: 28
+                padding: 0
                 Layout.alignment: Qt.AlignVCenter
-                radius: ThemeManager.radiusSmall
-                color: ThemeManager.accent
-                Text {
-                    anchors.centerIn: parent
+                Accessible.name: "Zinc menu"
+                contentItem: Text {
                     text: "Z"
                     color: "white"
                     font.pixelSize: ThemeManager.fontSizeLarge
                     font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: ThemeManager.radiusSmall
+                    color: zincMenuButton.hovered ? ThemeManager.accentHover : ThemeManager.accent
+                }
+                onClicked: zincMenu.popup(0, height)
+                Shortcut {
+                    enabled: zincMenuButton.visible && !root.isMobile
+                    sequence: ShortcutPreferences.openZincMenuShortcut
+                    onActivated: zincMenu.popup(0, zincMenuButton.height)
+                }
+
+                Menu {
+                    id: zincMenu
+                    objectName: "zincMenu"
+                    implicitWidth: Math.max(200, zincSettingsMenuItem.implicitWidth + leftPadding + rightPadding)
+                    popupType: Popup.Item
+                    palette.window: ThemeManager.surface
+                    palette.base: ThemeManager.surface
+                    palette.button: ThemeManager.surface
+                    palette.text: ThemeManager.text
+                    palette.windowText: ThemeManager.text
+                    palette.buttonText: ThemeManager.text
+                    palette.highlight: ThemeManager.surfaceHover
+                    palette.highlightedText: ThemeManager.text
+
+                    Menu {
+                        objectName: "zincViewMenu"
+                        title: "View"
+                        implicitWidth: Math.max(zincFormattingBarMenuItem.implicitWidth, zincPageTreeMenuItem.implicitWidth)
+                            + leftPadding + rightPadding
+                        MenuItem {
+                            id: zincFormattingBarMenuItem
+                            objectName: "zincFormattingBarMenuItem"
+                            text: root.blockEditor && root.blockEditor.formattingBarCollapsed
+                                ? "Show formatting bar" : "Hide formatting bar"
+                            enabled: root.editorMode === 0 && !root.pageGraphVisible && !!root.blockEditor
+                            contentItem: Text {
+                                text: parent.text + "    " + ShortcutPreferences.toggleFormatBarShortcut
+                                font: parent.font
+                                color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
+                            }
+                            onTriggered: root.blockEditor.formattingBarCollapsed = !root.blockEditor.formattingBarCollapsed
+                        }
+                        MenuItem {
+                            id: zincPageTreeMenuItem
+                            objectName: "zincPageTreeMenuItem"
+                            text: root.sidebarCollapsed ? "Show page tree" : "Hide page tree"
+                            contentItem: Text {
+                                text: parent.text + "    " + ShortcutPreferences.toggleSidebarShortcut
+                                font: parent.font
+                                color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
+                            }
+                            onTriggered: {
+                                root.sidebarCollapsed = !root.sidebarCollapsed
+                                if (!root.sidebarCollapsed) sidebar.forceActiveFocus()
+                            }
+                        }
+                    }
+                    MenuItem {
+                        id: zincSettingsMenuItem
+                        objectName: "zincSettingsMenuItem"
+                        text: "Settings"
+                        contentItem: Text {
+                            text: parent.text + "    " + ShortcutPreferences.openSettingsShortcut
+                            font: parent.font
+                            color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
+                        }
+                        onTriggered: settingsDialog.open()
+                    }
+                    Menu {
+                        objectName: "zincHelpMenu"
+                        title: "Help"
+                        implicitWidth: zincKeyboardShortcutsMenuItem.implicitWidth + leftPadding + rightPadding
+                        MenuItem {
+                            id: zincKeyboardShortcutsMenuItem
+                            objectName: "zincKeyboardShortcutsMenuItem"
+                            text: "Show keyboard shortcuts"
+                            contentItem: Text {
+                                text: parent.text + "    " + ShortcutPreferences.showShortcutHelpShortcut
+                                font: parent.font
+                                color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
+                            }
+                            onTriggered: shortcutsDialog.open()
+                        }
+                    }
                 }
             }
 
@@ -1842,7 +1932,7 @@ ApplicationWindow {
         objectName: "sidebarPullTab"
         anchors.left: parent.left
         anchors.top: desktopHeader.bottom
-        anchors.topMargin: ThemeManager.spacingSmall
+        anchors.topMargin: ThemeManager.spacingMedium
         width: 32
         height: 40
         z: 1
@@ -1859,6 +1949,8 @@ ApplicationWindow {
         }
         background: Rectangle {
             radius: ThemeManager.radiusMedium
+            topLeftRadius: 0
+            bottomLeftRadius: 0
             color: parent.pressed ? ThemeManager.surfaceActive
                    : parent.hovered ? ThemeManager.surfaceHover : ThemeManager.surface
             border.width: 1

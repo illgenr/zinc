@@ -257,6 +257,7 @@ FocusScope {
     readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
     property int topLeftReservedWidth: 0
     property int topRightReservedWidth: 0
+    property alias formattingBarCollapsed: formatBar.collapsed
     readonly property int topOverlayReservedHeight: formatBarWrap.height
     property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || Qt.platform.os === "ios"
     property double lastLocalEditMs: 0
@@ -2285,7 +2286,9 @@ FocusScope {
             anchors.right: parent.right
             anchors.top: parent.top
             z: 100
-            height: formatBarContainer.height + ((AndroidUtils.isAndroid() || Qt.platform.os === "ios") ? Math.round(ThemeManager.spacingSmall / 2) : ThemeManager.spacingSmall)
+            height: formatBar.visible
+                ? formatBarContainer.height + ((AndroidUtils.isAndroid() || Qt.platform.os === "ios") ? Math.round(ThemeManager.spacingSmall / 2) : ThemeManager.spacingSmall)
+                : 0
 
 	        Item {
 	            id: formatBarContainer
@@ -2304,7 +2307,7 @@ FocusScope {
 	                const base = Math.min(ThemeManager.editorMaxWidth, available)
 	                const natural = Math.min(available, Math.ceil(formatBar.implicitWidth || 0))
 	                const expanded = Math.max(base, natural)
-	                return formatBar.collapsed ? Math.min(expanded, 320) : expanded
+	                return expanded
 	            }
                 x: {
                     if (AndroidUtils.isAndroid() || Qt.platform.os === "ios") {
@@ -2453,149 +2456,172 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 0
 
-            BreadcrumbTrail {
-                id: breadcrumbTrail
-                objectName: "blockEditorBreadcrumbTrail"
+            GridLayout {
+                id: pageHeaderLayout
+                readonly property bool compact: !formatBar._isMobile
+                columns: compact ? 2 : 1
+                columnSpacing: ThemeManager.spacingMedium
+                rowSpacing: ThemeManager.spacingSmall
                 Layout.fillWidth: true
-                Layout.topMargin: ThemeManager.spacingXLarge
-                Layout.leftMargin: ThemeManager.spacingSmall
-                Layout.rightMargin: ThemeManager.spacingSmall
-                pageId: root.pageId
-                pageTitle: root.pageTitle
-                availablePages: root.availablePages || []
-                alignment: GeneralPreferences.breadcrumbAlignment
-
-                onPageSelected: function(targetPageId) {
-                    if (!targetPageId || targetPageId === "" || targetPageId === root.pageId) return
-                    root.navigateToPage(targetPageId)
-                }
-            }
-            
-            Item {
-                id: titleHeader
-                Layout.fillWidth: true
-                Layout.preferredHeight: titleInput.height
-                Layout.topMargin: breadcrumbTrail.visible ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
+                Layout.minimumHeight: compact ? pageIconButton.height : 0
+                Layout.topMargin: compact ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingLarge
                 Layout.leftMargin: ThemeManager.spacingSmall
                 Layout.rightMargin: ThemeManager.spacingSmall
 
-                Item {
-                    id: pageIconButton
+                BreadcrumbTrail {
+                    id: breadcrumbTrail
+                    objectName: "blockEditorBreadcrumbTrail"
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.row: 0
+                    Layout.column: pageHeaderLayout.compact ? 1 : 0
+                    Layout.maximumWidth: pageHeaderLayout.compact ? pageHeaderLayout.width * 0.4 : Infinity
+                    pageId: root.pageId
+                    pageTitle: root.pageTitle
+                    availablePages: root.availablePages || []
+                    alignment: pageHeaderLayout.compact ? "right" : GeneralPreferences.breadcrumbAlignment
 
-                    width: 36
-                    height: 40
-                    x: -width - ThemeManager.spacingSmall
-                    y: 0
+                    onPageSelected: function(targetPageId) {
+                        if (!targetPageId || targetPageId === "" || targetPageId === root.pageId) return
+                        root.navigateToPage(targetPageId)
+                    }
+                }
+
+                Item {
+                    id: titleHeader
+                    Layout.row: pageHeaderLayout.compact ? 0 : 1
+                    Layout.column: 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: pageHeaderLayout.compact ? Math.max(pageIconButton.height, titleInput.height) : titleInput.height
+                    Layout.minimumWidth: pageHeaderLayout.compact ? Math.min(180, pageHeaderLayout.width * 0.6) : 0
+                    Layout.columnSpan: breadcrumbTrail.visible ? 1 : pageHeaderLayout.columns
+
+                    Item {
+                        id: pageIconButton
+                        objectName: "pageIconButton"
+
+                        width: 36
+                        height: 40
+                        x: pageHeaderLayout.compact ? 0 : -width - ThemeManager.spacingSmall
+                        anchors.verticalCenter: titleInput.verticalCenter
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: root.pageIcon && root.pageIcon !== "" ? root.pageIcon : "📄"
+                            font.pixelSize: 28
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        MouseArea {
+                            id: iconHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            enabled: !root.readOnly
+                            onClicked: pageIconSelector.open()
+                        }
+                    }
+
+                    // Page title
+                    TextEdit {
+                        id: titleInput
+                        objectName: "titleInput"
+
+                        x: pageHeaderLayout.compact ? pageIconButton.width + ThemeManager.spacingSmall : 0
+                        width: Math.max(0, parent.width - x)
+                        anchors.verticalCenter: parent.verticalCenter
+                        verticalAlignment: TextEdit.AlignVCenter
+                        horizontalAlignment: TextEdit.AlignLeft
+                        height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
+
+                    text: pageTitle
+                    readOnly: root.readOnly
+                    selectByMouse: !root.readOnly
+                    textFormat: TextEdit.PlainText
+                    wrapMode: pageHeaderLayout.compact ? TextEdit.NoWrap : TextEdit.Wrap
+                    clip: pageHeaderLayout.compact
+                    color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeH1
+                    font.weight: Font.Bold
 
                     Text {
-                        anchors.centerIn: parent
-                        text: root.pageIcon && root.pageIcon !== "" ? root.pageIcon : "📄"
-                        font.pixelSize: 28
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    MouseArea {
-                        id: iconHover
                         anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        enabled: !root.readOnly
-                        onClicked: pageIconSelector.open()
+                        text: "Untitled"
+                        color: ThemeManager.textPlaceholder
+                        font: parent.font
+                        verticalAlignment: Text.AlignVCenter
+                        visible: parent.text.length === 0 && !parent.activeFocus
                     }
+
+                    Rectangle {
+                        readonly property int remotePos: root.remoteTitleCursorPos()
+                        visible: root.showRemoteCursor && remotePos >= 0 && !titleInput.activeFocus
+                        color: ThemeManager.remoteCursor
+                        width: 2
+                        height: Math.max(20, titleInput.cursorRectangle.height)
+                        x: titleInput.positionToRectangle(remotePos).x
+                        y: titleInput.positionToRectangle(remotePos).y
+                    }
+
+                    onTextChanged: {
+                        if (root.debugSyncUi) {
+                            console.log("SYNCUI: BlockEditor titleInput textChanged pageId=", root.pageId,
+                                        "text=", text,
+                                        "pageTitle=", pageTitle,
+                                        "willEmit=", (text !== pageTitle))
+                        }
+                        if (text !== pageTitle) {
+                            root.titleEdited(text)
+                        }
+                        if (activeFocus) {
+                            root.cursorMoved(-1, cursorPosition)
+                        }
+                    }
+
+                    onCursorPositionChanged: {
+                        if (activeFocus) {
+                            root.cursorMoved(-1, cursorPosition)
+                        }
+                    }
+
+                    onActiveFocusChanged: {
+                        if (root.debugSyncUi) {
+                            console.log("SYNCUI: BlockEditor titleInput focusChanged pageId=", root.pageId,
+                                        "activeFocus=", activeFocus,
+                                        "text=", text)
+                        }
+                        if (activeFocus) {
+                            root.titleEditingPageId = root.pageId
+                            root.titleEditingOriginalTitle = text
+                            root.cursorMoved(-1, cursorPosition)
+                            return
+                        }
+                        root.cursorMoved(-1, -1)
+                        const editedId = root.titleEditingPageId
+                        const changed = editedId && editedId !== "" && text !== root.titleEditingOriginalTitle
+                        root.titleEditingPageId = ""
+                        root.titleEditingOriginalTitle = ""
+                        if (changed) {
+                            root.titleEditingFinished(editedId, text)
+                        }
+                    }
+
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            event.accepted = true
+                            scheduleLater(() => root.focusContent())
+                            return
+                        }
+                        if (isPlainArrowNavigationModifier(event.modifiers) && event.key === Qt.Key_Down) {
+                            event.accepted = true
+                            scheduleLater(() => root.focusBlockAtDeferred(0, 0))
+                            return
+                        }
+                    }
+                }
                 }
 
-                // Page title
-                TextEdit {
-                    id: titleInput
-                    objectName: "titleInput"
-
-                    width: parent.width
-                    height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
-                
-                text: pageTitle
-                readOnly: root.readOnly
-                selectByMouse: !root.readOnly
-                textFormat: TextEdit.PlainText
-                wrapMode: TextEdit.Wrap
-                color: ThemeManager.text
-                font.pixelSize: ThemeManager.fontSizeH1
-                font.weight: Font.Bold
-                
-                Text {
-                    anchors.fill: parent
-                    text: "Untitled"
-                    color: ThemeManager.textPlaceholder
-                    font: parent.font
-                    visible: parent.text.length === 0 && !parent.activeFocus
-                }
-
-                Rectangle {
-                    readonly property int remotePos: root.remoteTitleCursorPos()
-                    visible: root.showRemoteCursor && remotePos >= 0 && !titleInput.activeFocus
-                    color: ThemeManager.remoteCursor
-                    width: 2
-                    height: Math.max(20, titleInput.cursorRectangle.height)
-                    x: titleInput.positionToRectangle(remotePos).x
-                    y: titleInput.positionToRectangle(remotePos).y
-                }
-                
-                onTextChanged: {
-                    if (root.debugSyncUi) {
-                        console.log("SYNCUI: BlockEditor titleInput textChanged pageId=", root.pageId,
-                                    "text=", text,
-                                    "pageTitle=", pageTitle,
-                                    "willEmit=", (text !== pageTitle))
-                    }
-                    if (text !== pageTitle) {
-                        root.titleEdited(text)
-                    }
-                    if (activeFocus) {
-                        root.cursorMoved(-1, cursorPosition)
-                    }
-                }
-
-                onCursorPositionChanged: {
-                    if (activeFocus) {
-                        root.cursorMoved(-1, cursorPosition)
-                    }
-                }
-
-                onActiveFocusChanged: {
-                    if (root.debugSyncUi) {
-                        console.log("SYNCUI: BlockEditor titleInput focusChanged pageId=", root.pageId,
-                                    "activeFocus=", activeFocus,
-                                    "text=", text)
-                    }
-                    if (activeFocus) {
-                        root.titleEditingPageId = root.pageId
-                        root.titleEditingOriginalTitle = text
-                        root.cursorMoved(-1, cursorPosition)
-                        return
-                    }
-                    root.cursorMoved(-1, -1)
-                    const editedId = root.titleEditingPageId
-                    const changed = editedId && editedId !== "" && text !== root.titleEditingOriginalTitle
-                    root.titleEditingPageId = ""
-                    root.titleEditingOriginalTitle = ""
-                    if (changed) {
-                        root.titleEditingFinished(editedId, text)
-                    }
-                }
-
-                Keys.onPressed: function(event) {
-                    if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        event.accepted = true
-                        scheduleLater(() => root.focusContent())
-                        return
-                    }
-                    if (isPlainArrowNavigationModifier(event.modifiers) && event.key === Qt.Key_Down) {
-                        event.accepted = true
-                        scheduleLater(() => root.focusBlockAtDeferred(0, 0))
-                        return
-                    }
-                }
-            }
             }
 
             Flow {

@@ -97,7 +97,7 @@ TEST_CASE("QML: Main persists page tree width only when closing", "[qml][setting
     REQUIRE(mainContents.contains(QStringLiteral("property bool uiLayoutPersistenceEnabled")));
     REQUIRE(mainContents.contains(QStringLiteral("if (!root.uiLayoutPersistenceEnabled) return")));
     REQUIRE(mainContents.contains(QStringLiteral("uiLayoutSettings.value(\"pageTreeWidth\"")));
-    REQUIRE(mainContents.contains(QStringLiteral("SplitView.preferredWidth: sidebarCollapsed ? ThemeManager.sidebarCollapsedWidth : root.pageTreeSidebarWidth")));
+    REQUIRE(mainContents.contains(QStringLiteral("SplitView.preferredWidth: root.pageTreeSidebarWidth")));
     REQUIRE(mainContents.contains(QStringLiteral("onWidthChanged: root.capturePageTreeSidebarWidth()")));
     REQUIRE(mainContents.contains(QStringLiteral("uiLayoutSettings.setValue(\"pageTreeWidth\"")));
     REQUIRE(mainContents.contains(QStringLiteral("root.persistPageTreeSidebarWidth()")));

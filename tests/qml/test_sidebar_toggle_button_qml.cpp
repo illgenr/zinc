@@ -98,6 +98,8 @@ TEST_CASE("QML: collapsed page tree leaves only an editor pull tab", "[qml][side
     REQUIRE(pull.contains(QStringLiteral("anchors.top: desktopHeader.bottom")));
     REQUIRE(pull.contains(QStringLiteral("text: \"☰\"")));
     REQUIRE(pull.contains(QStringLiteral("radius: ThemeManager.radiusMedium")));
+    REQUIRE(pull.contains(QStringLiteral("topLeftRadius: 0")));
+    REQUIRE(pull.contains(QStringLiteral("bottomLeftRadius: 0")));
     REQUIRE(pull.contains(QStringLiteral("root.sidebarCollapsed = false")));
     REQUIRE(pull.contains(QStringLiteral("sidebar.forceActiveFocus()")));
     REQUIRE_FALSE(pull.contains(QStringLiteral("DesktopSidebarActions")));
@@ -120,6 +122,15 @@ TEST_CASE("QML: pull tab restores the page tree and transfers focus", "[qml][sid
             width: 400; height: 600; visible: true
             property bool isMobile: false
             property bool sidebarCollapsed: true
+            property int editorMode: 0
+            property bool pageGraphVisible: false
+            property var blockEditor: testEditor
+            QtObject {
+                id: testEditor
+                property bool formattingBarCollapsed: true
+                property real compactHeaderCenterY: 36
+                property int topOverlayReservedHeight: 0
+            }
             Item { id: desktopHeader; width: parent.width; height: 56 }
             Item { id: sidebar; objectName: "sidebar"; visible: !root.sidebarCollapsed }
     )") + button + QStringLiteral("}")).toUtf8(), QUrl("qrc:/qt/qml/zinc/PullTabTest.qml"));
@@ -134,6 +145,14 @@ TEST_CASE("QML: pull tab restores the page tree and transfers focus", "[qml][sid
     CHECK(pull->isVisible());
     CHECK(pull->x() == 0);
     CHECK(pull->y() >= 56);
+    CHECK(pull->y() == 56 + 12);
+    const auto initialY = pull->y();
+    auto* editor = host->property("blockEditor").value<QObject*>();
+    REQUIRE(editor);
+    editor->setProperty("compactHeaderCenterY", 400);
+    editor->setProperty("topOverlayReservedHeight", 200);
+    QTest::qWait(30);
+    CHECK(pull->y() == initialY);
     CHECK(pull->property("text").toString() == QStringLiteral("☰"));
     CHECK_FALSE(sidebar->isVisible());
     REQUIRE(QMetaObject::invokeMethod(pull, "clicked"));

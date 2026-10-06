@@ -15,6 +15,7 @@ Item {
     property var applyState: null // (result) => void; result from InlineFormatting.wrapSelection
     property bool collapsed: false
     readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    visible: root._isMobile || !root.collapsed
 
     readonly property int _mobileRowHeight: 44
     readonly property int _mobilePadding: 4
@@ -112,7 +113,7 @@ Item {
 
     ToolBar {
         id: toolbar
-        readonly property int desktopMinWidth: root.collapsed ? 0 : 400
+        readonly property int desktopMinWidth: 400
         anchors.left: root._isMobile ? parent.left : undefined
         anchors.right: root._isMobile ? parent.right : undefined
         anchors.horizontalCenter: root._isMobile ? undefined : parent.horizontalCenter
@@ -176,54 +177,8 @@ Item {
                 if (count > 1) total += (count - 1) * ThemeManager.spacingSmall
                 return Math.max(400, total)
             }
-            implicitWidth: root.collapsed ? collapsedRow.implicitWidth : expandedNaturalWidth
-            implicitHeight: root.collapsed ? collapsedRow.implicitHeight : fullFlow.implicitHeight
-
-            Row {
-                id: collapsedRow
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.collapsed
-                spacing: ThemeManager.spacingSmall
-                height: 32
-
-                ToolButton {
-                    text: "Formatting"
-                    height: 28
-                    focusPolicy: Qt.NoFocus
-                    contentItem: Text {
-                        text: parent.text
-                        color: ThemeManager.text
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: ThemeManager.radiusSmall
-                        color: parent.pressed ? ThemeManager.surfaceActive
-                               : parent.hovered ? ThemeManager.surfaceHover
-                                                : "transparent"
-                    }
-                    onClicked: root.collapsed = false
-                }
-
-                ToolButton {
-                    text: "▾"
-                    height: 28
-                    focusPolicy: Qt.NoFocus
-                    contentItem: Text {
-                        text: parent.text
-                        color: ThemeManager.text
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: ThemeManager.radiusSmall
-                        color: parent.pressed ? ThemeManager.surfaceActive
-                               : parent.hovered ? ThemeManager.surfaceHover
-                                                : "transparent"
-                    }
-                    onClicked: root.collapsed = false
-                }
-            }
+            implicitWidth: expandedNaturalWidth
+            implicitHeight: fullFlow.implicitHeight
 
             Flow {
                 id: fullFlow

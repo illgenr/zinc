@@ -108,3 +108,16 @@ TEST_CASE("QML: settings controls support forward and reverse tab traversal", "[
     QTest::keyClick(window, Qt::Key_Tab, Qt::ShiftModifier);
     REQUIRE(window->activeFocusItem() == first);
 }
+
+TEST_CASE("QML: Zinc menu shortcut is configurable and listed", "[qml][settings][shortcuts][zinc-menu]") {
+    const auto prefs = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/ShortcutPreferences.qml"));
+    const auto help = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml"));
+    const auto settings = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml"));
+    REQUIRE(prefs.count(QStringLiteral("property string openZincMenuShortcut: \"Alt+F\"")) == 2);
+    REQUIRE(prefs.contains(QStringLiteral("root.openZincMenuShortcut = item.openZincMenuShortcut")));
+    REQUIRE(prefs.count(QStringLiteral("function onOpenZincMenuShortcutChanged()")) == 2);
+    REQUIRE(help.contains(QStringLiteral("{ key: ShortcutPreferences.openZincMenuShortcut, desc: \"Open Zinc menu\" }")));
+    REQUIRE(settings.contains(QStringLiteral("{ key: \"openZincMenuShortcut\", label: \"Open Zinc menu\" }")));
+    REQUIRE(settings.contains(QStringLiteral("case \"openZincMenuShortcut\": return ShortcutPreferences.openZincMenuShortcut")));
+    REQUIRE(settings.contains(QStringLiteral("case \"openZincMenuShortcut\": ShortcutPreferences.openZincMenuShortcut = sequence; break")));
+}

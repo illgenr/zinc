@@ -3,6 +3,14 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QString>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
+#include <memory>
+#include <cmath>
+#include "ui/qml_types.hpp"
 
 namespace {
 
@@ -35,18 +43,16 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(qml.contains(QStringLiteral("anchors.horizontalCenter: root._isMobile ? undefined : parent.horizontalCenter")));
     REQUIRE(qml.contains(QStringLiteral("width: root._isMobile")));
     REQUIRE(qml.contains(QStringLiteral("implicitWidth: root._isMobile")));
-    REQUIRE(qml.contains(QStringLiteral("readonly property int desktopMinWidth: root.collapsed ? 0 : 400")));
+    REQUIRE(qml.contains(QStringLiteral("readonly property int desktopMinWidth: 400")));
     REQUIRE(qml.contains(QStringLiteral("readonly property int expandedNaturalWidth")));
-    REQUIRE(qml.contains(QStringLiteral("implicitWidth: root.collapsed ? collapsedRow.implicitWidth : expandedNaturalWidth")));
+    REQUIRE(qml.contains(QStringLiteral("implicitWidth: expandedNaturalWidth")));
     REQUIRE(qml.contains(QStringLiteral("readonly property int _desktopPadding: 4")));
     REQUIRE(qml.contains(QStringLiteral("anchors.margins: root._isMobile ? root._mobilePadding : root._desktopPadding")));
     REQUIRE(qml.contains(QStringLiteral("function controlNaturalWidth(child)")));
     REQUIRE(qml.contains(QStringLiteral("return Math.max(implicit, explicit)")));
-    REQUIRE(qml.contains(QStringLiteral("anchors.verticalCenter: parent.verticalCenter")));
     REQUIRE(qml.contains(QStringLiteral("id: fontCombo")));
     REQUIRE(qml.contains(QStringLiteral("id: sizeCombo")));
     REQUIRE(qml.contains(QStringLiteral("text: \"Formatting\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"▾\"")));
     REQUIRE(qml.contains(QStringLiteral("text: \"▴\"")));
     REQUIRE(qml.contains(QStringLiteral("color: ThemeManager.text")));
     REQUIRE(qml.contains(QStringLiteral("parent.hovered ? ThemeManager.surfaceHover")));
@@ -71,7 +77,7 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(blockEditor.contains(QStringLiteral("readonly property real desktopCenterX")));
     REQUIRE(blockEditor.contains(QStringLiteral("const natural = Math.min(available, Math.ceil(formatBar.implicitWidth || 0))")));
     REQUIRE(blockEditor.contains(QStringLiteral("const expanded = Math.max(base, natural)")));
-    REQUIRE(blockEditor.contains(QStringLiteral("return formatBar.collapsed ? Math.min(expanded, 320) : expanded")));
+    REQUIRE(blockEditor.contains(QStringLiteral("return expanded")));
     REQUIRE(blockEditor.contains(QStringLiteral("Math.min(desktopAvailableWidth,")));
     REQUIRE(blockEditor.contains(QStringLiteral("return Math.round(desktopCenterX - width / 2)")));
 
@@ -91,4 +97,96 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(mainQml.contains(QStringLiteral("text: \"→\"")));
     REQUIRE(mainQml.contains(QStringLiteral("color: ThemeManager.text")));
     REQUIRE(mainQml.contains(QStringLiteral("parent.hovered ? ThemeManager.surfaceHover")));
+}
+
+TEST_CASE("QML: hiding desktop formatting reclaims editor space", "[qml][formatting][format-bar-hidden]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 900; height: 640; visible: true
+            BlockEditor {
+                objectName: "editor"; anchors.fill: parent
+                pageId: "header-page"; pageTitle: "A longer page title for alignment"
+                availablePages: [
+                    { pageId: "header-parent", title: "Parent" },
+                    { pageId: "header-page", parentId: "header-parent", title: pageTitle }
+                ]
+            }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/FormatBarTest.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* editor = host->findChild<QQuickItem*>(QStringLiteral("editor"));
+    auto* bar = host->findChild<QQuickItem*>(QStringLiteral("blockEditorInlineFormatBar"));
+    auto* content = host->findChild<QQuickItem*>(QStringLiteral("blockEditorFlickable"));
+    REQUIRE(editor);
+    REQUIRE(bar);
+    REQUIRE(content);
+    auto* title = host->findChild<QQuickItem*>(QStringLiteral("titleInput"));
+    auto* icon = host->findChild<QQuickItem*>(QStringLiteral("pageIconButton"));
+    auto* breadcrumbs = host->findChild<QQuickItem*>(QStringLiteral("blockEditorBreadcrumbTrail"));
+    REQUIRE(title);
+    REQUIRE(icon);
+    REQUIRE(breadcrumbs);
+    const auto centerY = [editor](QQuickItem* item) {
+        return item->mapToItem(editor, QPointF(0, item->height() / 2)).y();
+    };
+    QTest::qWait(30);
+    CHECK(std::abs(centerY(icon) - centerY(title)) <= 1);
+    CHECK(std::abs(centerY(breadcrumbs) - centerY(title)) <= 1);
+    CHECK(icon->mapToItem(editor, QPointF()).x() < breadcrumbs->mapToItem(editor, QPointF()).x());
+    CHECK(breadcrumbs->property("alignment").toString() == QStringLiteral("right"));
+    const auto shownHeight = content->height();
+    REQUIRE(editor->property("topOverlayReservedHeight").toInt() > 0);
+    REQUIRE(editor->setProperty("formattingBarCollapsed", true));
+    QTest::qWait(30);
+    CHECK_FALSE(bar->isVisible());
+    CHECK(editor->property("topOverlayReservedHeight").toInt() == 0);
+    CHECK(content->y() == 0);
+    CHECK(content->height() > shownHeight);
+    CHECK(std::abs(centerY(icon) - centerY(title)) <= 1);
+    CHECK(std::abs(centerY(breadcrumbs) - centerY(title)) <= 1);
+    INFO("Title center: " << centerY(title) << ", title height: " << title->height() << ", breadcrumb height: " << breadcrumbs->height() << ", header height: " << title->parentItem()->height());
+    CHECK(icon->mapToItem(editor, QPointF()).x() < breadcrumbs->mapToItem(editor, QPointF()).x());
+    CHECK(breadcrumbs->property("alignment").toString() == QStringLiteral("right"));
+    qobject_cast<QQuickWindow*>(host.get())->setWidth(400);
+    QTest::qWait(30);
+    CHECK(std::abs(centerY(icon) - centerY(title)) <= 1);
+    CHECK(std::abs(centerY(breadcrumbs) - centerY(title)) <= 1);
+    INFO("Title center: " << centerY(title) << ", title height: " << title->height() << ", breadcrumb height: " << breadcrumbs->height() << ", header height: " << title->parentItem()->height());
+    CHECK(icon->mapToItem(editor, QPointF()).x() < breadcrumbs->mapToItem(editor, QPointF()).x());
+    CHECK(breadcrumbs->property("alignment").toString() == QStringLiteral("right"));
+    CHECK(title->width() > 0);
+    bool wrappedLabel = false;
+    for (auto* label : breadcrumbs->childItems()) {
+        if (!label->property("text").isValid()) continue;
+        CHECK(label->property("elide").toInt() == Qt::ElideNone);
+        CHECK_FALSE(label->property("truncated").toBool());
+        CHECK(label->width() <= breadcrumbs->width());
+        wrappedLabel |= label->property("lineCount").toInt() > 1;
+    }
+    CHECK(wrappedLabel);
+    qobject_cast<QQuickWindow*>(host.get())->setWidth(900);
+    QTest::qWait(30);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    window->requestActivate();
+    editor->forceActiveFocus();
+    QTest::qWait(30);
+    QTest::keyClick(window, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::qWait(30);
+    CHECK_FALSE(editor->property("formattingBarCollapsed").toBool());
+    CHECK(bar->isVisible());
+    CHECK(content->height() == shownHeight);
+    CHECK(std::abs(centerY(breadcrumbs) - centerY(title)) <= 1);
+    window->setWidth(400);
+    QTest::qWait(30);
+    CHECK(std::abs(centerY(breadcrumbs) - centerY(title)) <= 1);
+    CHECK(breadcrumbs->height() > 20);
 }

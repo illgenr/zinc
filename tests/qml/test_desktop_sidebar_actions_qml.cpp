@@ -9,6 +9,7 @@
 #include <QQuickWindow>
 #include <QTest>
 #include <memory>
+#include <utility>
 #include "ui/qml_types.hpp"
 
 namespace {
@@ -148,6 +149,7 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
             width: 1200; height: 800; visible: true
             property bool isMobile: false
             property bool sidebarCollapsed: false
+            Item { id: sidebar }
             property bool databaseActive: true
             property var currentPage: null
             property bool shouldShowEditorTabDropTarget: false
@@ -158,9 +160,14 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
             property string draggingEditorTabId: ""
             property string activeEditorTabId: ""
             property bool editorFullWidth: false
+            property int editorMode: 0
+            property bool pageGraphVisible: false
+            property var blockEditor: testEditor
+            QtObject { id: testEditor; property bool formattingBarCollapsed: false }
+            QtObject { id: shortcutsDialog; objectName: "shortcutsDialog"; property bool opened: false; function open() { opened = true } }
             function editorModeToggleLabel() { return "Markdown" }
             function displayPageTitle(pageId, title) { return title }
-            QtObject { id: settingsDialog; function open() {} }
+            QtObject { id: settingsDialog; objectName: "settingsDialog"; property bool opened: false; function open() { opened = true } }
     )") + header + QStringLiteral("}" )).toUtf8(), QUrl("qrc:/qt/qml/zinc/HeaderTest.qml"));
     INFO(component.errorString().toStdString());
     std::unique_ptr<QObject> host(component.create());
@@ -177,8 +184,74 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
     REQUIRE(settings);
     REQUIRE(menu);
     REQUIRE(tabs);
+    auto* formatting = host->findChild<QObject*>(QStringLiteral("zincFormattingBarMenuItem"));
+    auto* settingsEntry = host->findChild<QObject*>(QStringLiteral("zincSettingsMenuItem"));
+    auto* shortcutsEntry = host->findChild<QObject*>(QStringLiteral("zincKeyboardShortcutsMenuItem"));
+    REQUIRE(formatting);
+    REQUIRE(settingsEntry);
+    REQUIRE(shortcutsEntry);
+    auto* pageTreeEntry = host->findChild<QObject*>(QStringLiteral("zincPageTreeMenuItem"));
+    REQUIRE(pageTreeEntry);
+    CHECK(pageTreeEntry->property("text").toString() == QStringLiteral("Hide page tree"));
+    REQUIRE(QMetaObject::invokeMethod(pageTreeEntry, "triggered"));
+    CHECK(host->property("sidebarCollapsed").toBool());
+    CHECK(pageTreeEntry->property("text").toString() == QStringLiteral("Show page tree"));
+    REQUIRE(QMetaObject::invokeMethod(pageTreeEntry, "triggered"));
+    CHECK_FALSE(host->property("sidebarCollapsed").toBool());
+    auto* zincMenu = host->findChild<QObject*>(QStringLiteral("zincMenu"));
+    REQUIRE(zincMenu);
+    for (const auto& entry : {std::pair{formatting, QStringLiteral("Ctrl+Shift+M")},
+                              std::pair{settingsEntry, QStringLiteral("Ctrl+Alt+S")},
+                              std::pair{shortcutsEntry, QStringLiteral("Ctrl+/")},
+                              std::pair{pageTreeEntry, QStringLiteral("Ctrl+\\")}}) {
+        const auto menuName = entry.first == settingsEntry ? QStringLiteral("zincMenu")
+            : entry.first == shortcutsEntry ? QStringLiteral("zincHelpMenu") : QStringLiteral("zincViewMenu");
+        auto* popup = host->findChild<QObject*>(menuName);
+        REQUIRE(popup);
+        window->setWidth(400);
+        REQUIRE(QMetaObject::invokeMethod(logo, "clicked"));
+        QTest::qWait(30);
+        if (popup != zincMenu)
+            REQUIRE(QMetaObject::invokeMethod(popup, "open"));
+        QTest::qWait(30);
+        auto* label = entry.first->property("contentItem").value<QObject*>();
+        REQUIRE(label);
+        CHECK(label->property("text").toString().contains(entry.second));
+        auto* textItem = qobject_cast<QQuickItem*>(label);
+        REQUIRE(textItem);
+        CHECK(textItem->width() >= textItem->implicitWidth());
+        CHECK(popup->property("width").toDouble() <= window->width());
+        REQUIRE(QMetaObject::invokeMethod(zincMenu, "close"));
+        QTest::qWait(30);
+    }
+    REQUIRE(QMetaObject::invokeMethod(logo, "clicked"));
+    CHECK(zincMenu->property("visible").toBool());
+    REQUIRE(QMetaObject::invokeMethod(zincMenu, "close"));
+    window->requestActivate();
+    QTest::qWait(30);
+    QTest::keyClick(window, Qt::Key_F, Qt::AltModifier);
+    QTest::qWait(30);
+    CHECK(zincMenu->property("visible").toBool());
+    REQUIRE(QMetaObject::invokeMethod(zincMenu, "close"));
+    auto* editor = host->property("blockEditor").value<QObject*>();
+    REQUIRE(editor);
+    CHECK(formatting->property("text").toString() == QStringLiteral("Hide formatting bar"));
+    REQUIRE(QMetaObject::invokeMethod(formatting, "triggered"));
+    CHECK(editor->property("formattingBarCollapsed").toBool());
+    CHECK(formatting->property("text").toString() == QStringLiteral("Show formatting bar"));
+    REQUIRE(QMetaObject::invokeMethod(formatting, "triggered"));
+    CHECK_FALSE(editor->property("formattingBarCollapsed").toBool());
+    host->setProperty("editorMode", 1);
+    CHECK_FALSE(formatting->property("enabled").toBool());
+    host->setProperty("editorMode", 0);
+    REQUIRE(QMetaObject::invokeMethod(settingsEntry, "triggered"));
+    CHECK(host->findChild<QObject*>(QStringLiteral("settingsDialog"))->property("opened").toBool());
+    REQUIRE(QMetaObject::invokeMethod(shortcutsEntry, "triggered"));
+    CHECK(host->findChild<QObject*>(QStringLiteral("shortcutsDialog"))->property("opened").toBool());
     REQUIRE(!logo->childItems().isEmpty());
-    CHECK(logo->childItems().first()->property("color").value<QColor>() == QColor(Qt::white));
+    auto* logoText = logo->property("contentItem").value<QObject*>();
+    REQUIRE(logoText);
+    CHECK(logoText->property("color").value<QColor>() == QColor(Qt::white));
     CHECK(tabs->childItems().size() == 1); // Only the tab row, without a surrounding rectangle.
     const auto buttons = settings->parentItem()->childItems();
     REQUIRE(buttons.size() == 5);
@@ -188,6 +261,8 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
             host->setProperty("shouldShowEditorTabDropTarget", showTabs);
             QTest::qWait(30);
             CHECK(headerItem->width() == width);
+            CHECK(logo->width() == 28);
+            CHECK(logo->height() == 28);
             CHECK(headerItem->height() >= settings->height());
             CHECK(logo->mapToItem(headerItem, QPointF()).x() >= 0);
             CHECK(settings->mapToItem(headerItem, QPointF()).x() >= logo->x() + logo->width());

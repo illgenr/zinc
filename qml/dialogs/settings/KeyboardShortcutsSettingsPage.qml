@@ -11,6 +11,7 @@ SettingsPage {
         { key: "findShortcut", label: "Find" },
         { key: "toggleSidebarShortcut", label: "Toggle sidebar" },
         { key: "focusPageTreeShortcut", label: "Focus page tree" },
+        { key: "openZincMenuShortcut", label: "Open Zinc menu" },
         { key: "openSettingsShortcut", label: "Open settings" },
         { key: "showShortcutHelpShortcut", label: "Show keyboard shortcuts" },
         { key: "focusDocumentEndShortcut", label: "Focus document end" },
@@ -42,6 +43,7 @@ SettingsPage {
         case "findShortcut": return ShortcutPreferences.findShortcut
         case "toggleSidebarShortcut": return ShortcutPreferences.toggleSidebarShortcut
         case "focusPageTreeShortcut": return ShortcutPreferences.focusPageTreeShortcut
+        case "openZincMenuShortcut": return ShortcutPreferences.openZincMenuShortcut
         case "openSettingsShortcut": return ShortcutPreferences.openSettingsShortcut
         case "showShortcutHelpShortcut": return ShortcutPreferences.showShortcutHelpShortcut
         case "focusDocumentEndShortcut": return ShortcutPreferences.focusDocumentEndShortcut
@@ -67,6 +69,7 @@ SettingsPage {
         case "findShortcut": ShortcutPreferences.findShortcut = sequence; break
         case "toggleSidebarShortcut": ShortcutPreferences.toggleSidebarShortcut = sequence; break
         case "focusPageTreeShortcut": ShortcutPreferences.focusPageTreeShortcut = sequence; break
+        case "openZincMenuShortcut": ShortcutPreferences.openZincMenuShortcut = sequence; break
         case "openSettingsShortcut": ShortcutPreferences.openSettingsShortcut = sequence; break
         case "showShortcutHelpShortcut": ShortcutPreferences.showShortcutHelpShortcut = sequence; break
         case "focusDocumentEndShortcut": ShortcutPreferences.focusDocumentEndShortcut = sequence; break
