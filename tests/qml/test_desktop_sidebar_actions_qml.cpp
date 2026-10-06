@@ -3,6 +3,13 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QString>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
+#include <memory>
+#include "ui/qml_types.hpp"
 
 namespace {
 
@@ -99,4 +106,110 @@ TEST_CASE("QML: Desktop sidebar actions are grouped and responsive", "[qml][side
     REQUIRE(containsRegex(pageTreeQml,
         QRegularExpression(QStringLiteral(
             R"(visible:\s*root\.showNewPageButton\s*\|\|\s*root\.showNewNotebookButton\s*\|\|\s*root\.showSortButton)"))));
+}
+
+TEST_CASE("QML: desktop header spans sidebar and editor", "[qml][desktop-header]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto headerStart = main.indexOf(QStringLiteral("id: desktopHeader"));
+    const auto splitStart = main.indexOf(QStringLiteral("// Desktop layout using SplitView"));
+    REQUIRE(headerStart >= 0);
+    REQUIRE(splitStart > headerStart);
+    const auto header = main.mid(headerStart, splitStart - headerStart);
+    REQUIRE(header.contains(QStringLiteral("anchors.left: parent.left")));
+    REQUIRE(header.contains(QStringLiteral("anchors.right: parent.right")));
+    REQUIRE(header.contains(QStringLiteral("objectName: \"desktopZincLogo\"")));
+    REQUIRE(header.contains(QStringLiteral("objectName: \"editorTabBar\"")));
+    const auto settings = header.indexOf(QStringLiteral("objectName: \"desktopSettingsButton\""));
+    const auto back = header.indexOf(QStringLiteral("id: viewHistoryBackButton"));
+    REQUIRE(settings >= 0);
+    REQUIRE(back > settings);
+    REQUIRE(header.contains(QStringLiteral("onClicked: settingsDialog.open()")));
+    REQUIRE(main.mid(splitStart).contains(QStringLiteral("anchors.top: desktopHeader.bottom")));
+    const auto sidebar = main.mid(splitStart, main.indexOf(QStringLiteral("// Main content")) - splitStart);
+    REQUIRE_FALSE(sidebar.contains(QStringLiteral("text: \"Z\"")));
+    REQUIRE(sidebar.contains(QStringLiteral("showSettings: false")));
+}
+
+TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-header]") {
+    zinc::ui::registerQmlTypes();
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto start = main.indexOf(QStringLiteral("    Rectangle {\n        id: desktopHeader"));
+    REQUIRE(start >= 0);
+    const auto header = main.mid(start, main.indexOf(QStringLiteral("    // Desktop layout using SplitView"), start) - start);
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData((QStringLiteral(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Layouts
+        import zinc
+        ApplicationWindow {
+            id: root
+            width: 1200; height: 800; visible: true
+            property bool isMobile: false
+            property bool databaseActive: true
+            property var currentPage: null
+            property bool shouldShowEditorTabDropTarget: false
+            property var editorTabs: [
+                { tabId: "a", pageId: "a", title: "First" },
+                { tabId: "b", pageId: "b", title: "Second" }
+            ]
+            property string draggingEditorTabId: ""
+            property string activeEditorTabId: ""
+            property bool editorFullWidth: false
+            function editorModeToggleLabel() { return "Markdown" }
+            function displayPageTitle(pageId, title) { return title }
+            QtObject { id: settingsDialog; function open() {} }
+    )") + header + QStringLiteral("}" )).toUtf8(), QUrl("qrc:/qt/qml/zinc/HeaderTest.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    auto* headerItem = host->findChild<QQuickItem*>(QStringLiteral("desktopHeader"));
+    auto* logo = host->findChild<QQuickItem*>(QStringLiteral("desktopZincLogo"));
+    auto* settings = host->findChild<QQuickItem*>(QStringLiteral("desktopSettingsButton"));
+    auto* menu = host->findChild<QQuickItem*>(QStringLiteral("desktopEditorMenuButton"));
+    auto* tabs = host->findChild<QQuickItem*>(QStringLiteral("editorTabBar"));
+    REQUIRE(headerItem);
+    REQUIRE(logo);
+    REQUIRE(settings);
+    REQUIRE(menu);
+    REQUIRE(tabs);
+    REQUIRE(!logo->childItems().isEmpty());
+    CHECK(logo->childItems().first()->property("color").value<QColor>() == QColor(Qt::white));
+    CHECK(tabs->childItems().size() == 1); // Only the tab row, without a surrounding rectangle.
+    const auto buttons = settings->parentItem()->childItems();
+    REQUIRE(buttons.size() == 5);
+    for (const auto width : {400, 900, 1200}) {
+        window->setWidth(width);
+        for (const auto showTabs : {false, true}) {
+            host->setProperty("shouldShowEditorTabDropTarget", showTabs);
+            QTest::qWait(30);
+            CHECK(headerItem->width() == width);
+            CHECK(headerItem->height() >= settings->height());
+            CHECK(logo->mapToItem(headerItem, QPointF()).x() >= 0);
+            CHECK(settings->mapToItem(headerItem, QPointF()).x() >= logo->x() + logo->width());
+            CHECK(menu->mapToItem(headerItem, QPointF(menu->width(), 0)).x() <= width);
+            CHECK(tabs->isVisible() == showTabs);
+            const auto centerY = logo->mapToItem(headerItem, QPointF(0, logo->height() / 2)).y();
+            for (auto* button : buttons) {
+                CHECK(button->height() == 32);
+                CHECK(button->mapToItem(headerItem, QPointF(0, button->height() / 2)).y() == centerY);
+                if (button->property("text").toString() != QStringLiteral("Markdown")) {
+                    CHECK(button->width() == 32);
+                }
+            }
+            if (showTabs) {
+                QQuickItem* tab = nullptr;
+                for (auto* item : tabs->childItems().first()->childItems()) {
+                    if (item->objectName() == QStringLiteral("editorTabDelegate")) tab = item;
+                }
+                REQUIRE(tab);
+                CHECK(tab->mapToItem(headerItem, QPointF(0, tab->height() / 2)).y() == centerY);
+                CHECK(tabs->mapToItem(headerItem, QPointF(tabs->width(), 0)).x()
+                      <= settings->mapToItem(headerItem, QPointF()).x());
+            }
+        }
+    }
 }

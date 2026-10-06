@@ -82,11 +82,8 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!mainQml.isEmpty());
     REQUIRE(mainQml.contains(QStringLiteral("topLeftReservedWidth: ThemeManager.spacingMedium")));
-    REQUIRE(mainQml.contains(QStringLiteral("readonly property int editorHeaderActionsFirstRowWidth")));
-    REQUIRE(mainQml.contains(QStringLiteral("readonly property bool editorHeaderActionsUnderFormatBar")));
-    REQUIRE(mainQml.contains(QStringLiteral("topRightReservedWidth: editorContent.editorHeaderActionsUnderFormatBar")));
-    REQUIRE(mainQml.contains(QStringLiteral("anchors.topMargin: editorContent.editorHeaderActionsUnderFormatBar")));
-    REQUIRE(mainQml.contains(QStringLiteral("blockEditor.topOverlayReservedHeight")));
+    REQUIRE(mainQml.contains(QStringLiteral("topRightReservedWidth: ThemeManager.spacingMedium")));
+    REQUIRE_FALSE(mainQml.contains(QStringLiteral("editorHeaderActionsUnderFormatBar")));
     REQUIRE(mainQml.contains(QStringLiteral("id: viewHistoryBackButton")));
     REQUIRE(mainQml.contains(QStringLiteral("id: viewHistoryForwardButton")));
     REQUIRE(mainQml.contains(QStringLiteral("id: editorModeToggleButton")));

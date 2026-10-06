@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <QFile>
+#include <QRegularExpression>
 #include <QJSEngine>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -611,9 +612,9 @@ TEST_CASE("QML: desktop editor tab close button stays above tab drag handler", "
     REQUIRE(!main.isEmpty());
 
     REQUIRE(main.contains(QStringLiteral("objectName: \"editorTabCloseButton\"")));
-    REQUIRE(main.contains(QStringLiteral("id: tabRow\n                                        z: 20")));
+    REQUIRE(main.contains(QRegularExpression(QStringLiteral(R"(id: tabRow\s+z: 20)"))));
     REQUIRE(main.contains(QStringLiteral("id: tabMouse")));
-    REQUIRE(main.contains(QStringLiteral("z: 10\n                                        anchors.fill: parent")));
+    REQUIRE(main.contains(QRegularExpression(QStringLiteral(R"(z: 10\s+anchors.fill: parent)"))));
 }
 
 TEST_CASE("QML: General preferences can persist editor tab layout", "[qml][editor][tabs][settings]") {
