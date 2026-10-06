@@ -7,6 +7,7 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QPointer>
 #include <QTest>
 #include <memory>
 #include "ui/qml_types.hpp"
@@ -130,6 +131,138 @@ TEST_CASE("QML: tabs restore independent cursor locations", "[qml][editor][tabs]
     QTest::qWait(150);
     REQUIRE(window->activeFocusItem()->property("text").toString() == "Title b");
     REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == 3);
+}
+
+TEST_CASE("QML: visited tabs retain editors until closed", "[qml][editor][tabs][retained]") {
+    const auto markdown = GENERATE(false, true);
+    const auto samePage = GENERATE(false, true);
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    const auto source = QString(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            id: root
+            width: 480; height: 640; visible: true
+            property var tabs: [{tabId: "a"}, {tabId: "b"}]
+            property bool samePage: %2
+            property alias cache: cache
+            function switchTab(id) {
+                cache.activeTabId = id
+                const pageId = samePage ? "retained-a" : "retained-" + id
+                cache.currentPage = {id: pageId, title: "Title " + id}
+                cache.loadPage(pageId)
+            }
+            function closeFirstTab() { tabs = [{tabId: "b"}] }
+            function changeFirstPage() {
+                DataStore.savePageContentMarkdown("retained-a", "Updated paragraph")
+            }
+            EditorTabCache {
+                id: cache
+                anchors.fill: parent
+                tabs: root.tabs
+                editorComponent: Component {
+                    %1 {
+                        property var tabPage: null
+                        anchors.fill: parent
+                        pageTitle: tabPage ? tabPage.title : ""
+                    }
+                }
+            }
+            Component.onCompleted: {
+                DataStore.resetDatabase()
+                DataStore.applyPageUpdates([
+                    {pageId: "retained-a", title: "A", contentMarkdown: "First paragraph", updatedAt: "2026-01-01 00:00:00"},
+                    {pageId: "retained-b", title: "B", contentMarkdown: "Other paragraph", updatedAt: "2026-01-01 00:00:00"}
+                ])
+                switchTab("a")
+            }
+        }
+    )").arg(markdown ? "MarkdownEditor" : "BlockEditor", samePage ? "true" : "false");
+    component.setData(source.toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/RetainedTabHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    auto* cache = host->property("cache").value<QObject*>();
+    REQUIRE(window);
+    REQUIRE(cache);
+    window->requestActivate();
+    QTest::qWait(150);
+    QPointer<QObject> firstEditor = cache->property("activeEditor").value<QObject*>();
+    QPointer<QQuickItem> firstControl = window->activeFocusItem();
+    REQUIRE(firstEditor);
+    REQUIRE(firstControl);
+    REQUIRE(firstControl->property("text").toString() == "First paragraph");
+    firstControl->setProperty("cursorPosition", 4);
+    QTest::keyClick(window, Qt::Key_X);
+    const auto editedText = firstControl->property("text").toString();
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    QTest::qWait(150);
+    REQUIRE(cache->property("activeEditor").value<QObject*>() != firstEditor);
+    REQUIRE_FALSE(firstEditor->property("visible").toBool());
+    REQUIRE(firstEditor->property("lastSavedMarkdown").toString().contains("Firsxt paragraph"));
+    if (samePage) REQUIRE(window->activeFocusItem()->property("text").toString() == editedText);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "a")));
+    QTest::qWait(150);
+    REQUIRE(cache->property("activeEditor").value<QObject*>() == firstEditor);
+    REQUIRE(window->activeFocusItem() == firstControl);
+    REQUIRE(firstControl->property("text").toString() == editedText);
+    REQUIRE(firstControl->property("cursorPosition").toInt() == 5);
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QTest::qWait(100);
+    REQUIRE(firstControl->property("text").toString() == "First paragraph");
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    QTest::qWait(150);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "changeFirstPage"));
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "a")));
+    QTest::qWait(150);
+    REQUIRE(cache->property("activeEditor").value<QObject*>() == firstEditor);
+    REQUIRE(window->activeFocusItem()->property("text").toString() == "Updated paragraph");
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "closeFirstTab"));
+    QTest::qWait(100);
+    REQUIRE(firstEditor.isNull());
+    REQUIRE(QMetaObject::invokeMethod(cache, "clear"));
+    QTest::qWait(100);
+    REQUIRE(cache->property("activeEditor").value<QObject*>() == nullptr);
+}
+
+TEST_CASE("QML: secondary tab activation preserves the window model", "[qml][editor][tabs][retained]") {
+    const auto main = readAllText(":/qt/qml/zinc/qml/Main.qml");
+    const auto start = main.indexOf("function activatePoppedEditorTab(");
+    REQUIRE(start >= 0);
+    int end = main.indexOf('{', start) + 1;
+    int depth = 1;
+    while (end < main.size() && depth > 0) {
+        if (main[end] == '{') ++depth;
+        if (main[end] == '}') --depth;
+        ++end;
+    }
+    QJSEngine engine;
+    auto result = engine.evaluate(R"(
+        var original = [{windowId: 'window', activeTabId: 'a', tabs: [{tabId: 'a'}, {tabId: 'b'}]}];
+        var root = {
+            poppedEditorTabs: original, poppedEditorRevision: 0,
+            poppedEditorWindowById: function(id) { return id === 'window' ? this.poppedEditorTabs[0] : null; },
+            indexOfEditorTab: function(tabs, id) { return tabs.findIndex(function(t) { return t.tabId === id; }); },
+            updatePoppedEditorWindow: function(id, tabs, active) {
+                this.poppedEditorTabs = [{windowId: id, tabs: tabs, activeTabId: active}];
+                this.poppedEditorRevision++;
+            },
+            debugUiLog: function() {}, tabLogTitle: function(tab) { return tab.tabId; }
+        };
+    )");
+    REQUIRE_FALSE(result.isError());
+    result = engine.evaluate("root.activatePoppedEditorTab = " + main.mid(start, end - start));
+    REQUIRE_FALSE(result.isError());
+    REQUIRE(engine.evaluate("root.activatePoppedEditorTab('window', 'b')").toBool());
+    REQUIRE(engine.evaluate("root.poppedEditorTabs === original").toBool());
+    REQUIRE(engine.evaluate("root.poppedEditorTabs[0].activeTabId").toString() == "b");
+    REQUIRE(engine.evaluate("root.poppedEditorRevision").toInt() == 1);
+    REQUIRE_FALSE(engine.evaluate("root.activatePoppedEditorTab('window', 'missing')").toBool());
 }
 
 TEST_CASE("QML: editor tabs stay hidden until multiple tabs are open", "[qml][editor][tabs]") {

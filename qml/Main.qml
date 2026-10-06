@@ -46,6 +46,8 @@ ApplicationWindow {
     property var pendingCursorPersist: null
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
     property bool editorFullWidth: false
+    readonly property var blockEditor: desktopBlockEditorCache.activeEditor
+    readonly property var markdownEditor: desktopMarkdownEditorCache.activeEditor
     property var editorCursorStates: ({})
     property var editorTabs: []
     property var closedEditorTabs: []
@@ -907,6 +909,7 @@ ApplicationWindow {
         
         Page {
             id: mobileEditorPage
+            readonly property var mobileBlockEditor: mobileEditorCache.activeEditor
             background: Rectangle { color: ThemeManager.background }
 
             function focusEditorContent() {
@@ -915,8 +918,8 @@ ApplicationWindow {
 
             function loadPageInMobileEditor(pageId) {
                 if (!pageId || pageId === "") return false
-                if (mobileBlockEditor && mobileBlockEditor.loadPage) {
-                    mobileBlockEditor.loadPage(pageId)
+                if (mobileEditorCache) {
+                    mobileEditorCache.loadPage(pageId)
                     return true
                 }
                 return false
@@ -1136,148 +1139,158 @@ ApplicationWindow {
                     }
                 }
 
-                BlockEditor {
-                id: mobileBlockEditor
-                cursorTabId: root.activeEditorTabId
-                cursorStates: root.editorCursorStates
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                enabled: root.databaseActive
-                readOnly: root.currentPage ? !!root.currentPage.isReadOnly : false
-                pageTitle: root.currentPage ? root.displayPageTitle(root.currentPage.id, root.currentPage.title) : ""
-                pageIcon: root.currentPageIcon()
-                pageCreatedAt: root.currentPage ? (root.currentPage.createdAt || "") : ""
-                pageUpdatedAt: root.currentPage ? (root.currentPage.updatedAt || "") : ""
-                availablePages: pageTree.getAllPages()
-                realtimeSyncEnabled: root.bothAutoSyncEnabled
-                debugSyncUi: root.debugSyncUi
-                debugSearchUi: root.debugSearchUi
-                debugUi: root.debugUi
-                debugKanban: developerConsoleController.debugKanban
-                showRemoteCursor: root.bothAutoSyncEnabled
-                remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
-                remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
-                remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
-                remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                fullWidth: root.editorFullWidth
-                
-                Component.onCompleted: {
-                    if (root.currentPage) {
-                        loadPage(root.currentPage.id)
-                        scheduleLater(function() {
-                            if (root.pendingSearchBlockIndex >= 0 || (root.pendingSearchBlockId && root.pendingSearchBlockId !== "")) {
-                                mobileBlockEditor.focusSearchResult(root.pendingSearchBlockId, root.pendingSearchBlockIndex)
-                                root.pendingSearchBlockIndex = -1
-                                root.pendingSearchBlockId = ""
-                            }
-                            root.applyPendingStartupFocusIfAny(mobileBlockEditor, root.currentPage.id)
-                        })
-                    }
-                }
-                
-                onTitleEdited: function(newTitle) {
-                    if (root.currentPage) {
-                        root.currentPage.title = newTitle
-                        root.previewPageTitleInTrees(root.currentPage.id, newTitle)
-                        root.localTitlePreviewPageId = root.currentPage.id
-                        root.localTitlePreviewValue = newTitle
-                        if (root.debugSyncUi) {
-                            console.log("SYNCUI: titleEdited mobile pageId=", root.currentPage.id,
-                                        "titlePreview=", newTitle)
+                EditorTabCache {
+                    id: mobileEditorCache
+                    enabled: root.databaseActive
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    tabs: root.editorTabs
+                    activeTabId: root.activeEditorTabId
+                    currentPage: root.currentPage
+                    Component.onCompleted: {
+                        if (root.currentPage) {
+                            mobileEditorCache.loadPage(root.currentPage.id)
+                            scheduleLater(function() {
+                                if (root.pendingSearchBlockIndex >= 0 || (root.pendingSearchBlockId && root.pendingSearchBlockId !== "")) {
+                                    mobileBlockEditor.focusSearchResult(root.pendingSearchBlockId, root.pendingSearchBlockIndex)
+                                    root.pendingSearchBlockIndex = -1
+                                    root.pendingSearchBlockId = ""
+                                }
+                                root.applyPendingStartupFocusIfAny(mobileBlockEditor, root.currentPage.id)
+                            })
                         }
-                        presenceTimer.restart()
+                    }
+
+                    editorComponent: Component {
+                        BlockEditor {
+                            id: mobileBlockEditor
+                            property var tabPage: null
+                            cursorStates: root.editorCursorStates
+                            anchors.fill: parent
+                            enabled: root.databaseActive
+                            readOnly: tabPage ? !!tabPage.isReadOnly : false
+                            pageTitle: tabPage ? root.displayPageTitle(tabPage.id, tabPage.title) : ""
+                            pageIcon: (tabPage && tabPage.icon ? tabPage.icon : "📄")
+                            pageCreatedAt: tabPage ? (tabPage.createdAt || "") : ""
+                            pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
+                            availablePages: pageTree.getAllPages()
+                            realtimeSyncEnabled: root.bothAutoSyncEnabled
+                            debugSyncUi: root.debugSyncUi
+                            debugSearchUi: root.debugSearchUi
+                            debugUi: root.debugUi
+                            debugKanban: developerConsoleController.debugKanban
+                            showRemoteCursor: root.bothAutoSyncEnabled
+                            remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
+                            remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
+                            remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
+                            remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                            fullWidth: root.editorFullWidth
+
+                            onTitleEdited: function(newTitle) {
+                                if (tabPage) {
+                                    tabPage.title = newTitle
+                                    root.previewPageTitleInTrees(tabPage.id, newTitle)
+                                    root.localTitlePreviewPageId = tabPage.id
+                                    root.localTitlePreviewValue = newTitle
+                                    if (root.debugSyncUi) {
+                                        console.log("SYNCUI: titleEdited mobile pageId=", tabPage.id,
+                                                    "titlePreview=", newTitle)
+                                    }
+                                    presenceTimer.restart()
+                                }
+                            }
+
+                            onTitleEditingFinished: function(pageId, newTitle) {
+                                if (!pageId || pageId === "") return
+                                root.commitPageTitleInTrees(pageId, newTitle)
+                                root.localTitlePreviewPageId = ""
+                                root.localTitlePreviewValue = ""
+                                if (root.debugSyncUi) {
+                                    console.log("SYNCUI: titleEditingFinished mobile pageId=", pageId,
+                                                "committedTitle=", newTitle)
+                                }
+                                presenceTimer.restart()
+                            }
+
+                            onPageIconSelected: function(pageId, icon) {
+                                root.setCurrentPageIcon(pageId, icon)
+                            }
+
+                            onExternalLinkRequested: function(url) {
+                                if (!url || url === "") return
+                                Qt.openUrlExternally(url)
+                            }
+
+                            onShowPagePicker: function(blockIndex) {
+                                mobilePagePickerDialog.pages = pageTree.getAllPages()
+                                mobilePagePickerDialog.open()
+                                mobilePagePickerDialog._targetEditor = mobileBlockEditor
+                            }
+
+                            onNavigateToPage: function(targetPageId) {
+                                if (!targetPageId || targetPageId === "") return
+                                root.navigateToPage(targetPageId, {
+                                    recordHistory: true,
+                                    syncSelection: true,
+                                    openMobileEditor: false
+                                })
+                            }
+
+                            onCreateChildPageRequested: function(title, blockIndex) {
+                                if (!title || title === "") return
+                                var newId = pageTree.createPage(mobileBlockEditor.pageId, {
+                                    selectAfterCreate: false,
+                                    initialTitle: title
+                                })
+                                if (!newId || newId === "") return
+                                const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+                                const actualTitle = created && created.title ? created.title : title
+                                mobileBlockEditor.setLinkAtIndex(blockIndex, newId, actualTitle)
+                                if (GeneralPreferences.jumpToNewPageOnCreate) {
+                                    pageTree.selectPage(newId)
+                                }
+                            }
+
+                            onCreateChildPageInlineRequested: function(title, blockIndex, replaceStart, replaceEnd) {
+                                if (!title || title === "") return
+                                var newId = pageTree.createPage(mobileBlockEditor.pageId, {
+                                    selectAfterCreate: false,
+                                    initialTitle: title
+                                })
+                                if (!newId || newId === "") return
+                                const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+                                const actualTitle = created && created.title ? created.title : title
+                                if (mobileBlockEditor && mobileBlockEditor.insertPageLinkAt) {
+                                    mobileBlockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
+                                }
+                                if (GeneralPreferences.jumpToNewPageOnCreate) {
+                                    pageTree.selectPage(newId)
+                                }
+                            }
+
+                            onCursorMoved: function(blockIndex, cursorPos) {
+                                const pageId = mobileBlockEditor.pageId
+                                if (root.localCursorPageId === pageId &&
+                                    root.localCursorBlockIndex === blockIndex &&
+                                    root.localCursorPos === cursorPos) {
+                                    return
+                                }
+                                root.localCursorPageId = pageId
+                                root.localCursorBlockIndex = blockIndex
+                                root.localCursorPos = cursorPos
+                                if (blockIndex >= 0) {
+                                    root.scheduleCursorPersist(pageId, blockIndex, cursorPos)
+                                }
+                                presenceTimer.restart()
+                            }
+
+                            onContentSaved: function(pageId) {
+                                if (root.debugSyncUi) console.log("SYNCUI: mobileBlockEditor contentSaved -> scheduleOutgoingSnapshot pageId=", pageId)
+                                root.scheduleOutgoingSnapshot()
+                            }
+                        }
                     }
                 }
-
-                onTitleEditingFinished: function(pageId, newTitle) {
-                    if (!pageId || pageId === "") return
-                    root.commitPageTitleInTrees(pageId, newTitle)
-                    root.localTitlePreviewPageId = ""
-                    root.localTitlePreviewValue = ""
-                    if (root.debugSyncUi) {
-                        console.log("SYNCUI: titleEditingFinished mobile pageId=", pageId,
-                                    "committedTitle=", newTitle)
-                    }
-                    presenceTimer.restart()
-                }
-
-                onPageIconSelected: function(pageId, icon) {
-                    root.setCurrentPageIcon(pageId, icon)
-                }
-
-                onExternalLinkRequested: function(url) {
-                    if (!url || url === "") return
-                    Qt.openUrlExternally(url)
-                }
-
-                onShowPagePicker: function(blockIndex) {
-                    mobilePagePickerDialog.pages = pageTree.getAllPages()
-                    mobilePagePickerDialog.open()
-                    mobilePagePickerDialog._targetEditor = mobileBlockEditor
-                }
-
-                onNavigateToPage: function(targetPageId) {
-                    if (!targetPageId || targetPageId === "") return
-                    root.navigateToPage(targetPageId, {
-                        recordHistory: true,
-                        syncSelection: true,
-                        openMobileEditor: false
-                    })
-                }
-
-                onCreateChildPageRequested: function(title, blockIndex) {
-                    if (!title || title === "") return
-                    var newId = pageTree.createPage(mobileBlockEditor.pageId, {
-                        selectAfterCreate: false,
-                        initialTitle: title
-                    })
-                    if (!newId || newId === "") return
-                    const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
-                    const actualTitle = created && created.title ? created.title : title
-                    mobileBlockEditor.setLinkAtIndex(blockIndex, newId, actualTitle)
-                    if (GeneralPreferences.jumpToNewPageOnCreate) {
-                        pageTree.selectPage(newId)
-                    }
-                }
-
-                onCreateChildPageInlineRequested: function(title, blockIndex, replaceStart, replaceEnd) {
-                    if (!title || title === "") return
-                    var newId = pageTree.createPage(mobileBlockEditor.pageId, {
-                        selectAfterCreate: false,
-                        initialTitle: title
-                    })
-                    if (!newId || newId === "") return
-                    const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
-                    const actualTitle = created && created.title ? created.title : title
-                    if (mobileBlockEditor && mobileBlockEditor.insertPageLinkAt) {
-                        mobileBlockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
-                    }
-                    if (GeneralPreferences.jumpToNewPageOnCreate) {
-                        pageTree.selectPage(newId)
-                    }
-                }
-
-                onCursorMoved: function(blockIndex, cursorPos) {
-                    const pageId = mobileBlockEditor.pageId
-                    if (root.localCursorPageId === pageId &&
-                        root.localCursorBlockIndex === blockIndex &&
-                        root.localCursorPos === cursorPos) {
-                        return
-                    }
-                    root.localCursorPageId = pageId
-                    root.localCursorBlockIndex = blockIndex
-                    root.localCursorPos = cursorPos
-                    if (blockIndex >= 0) {
-                        root.scheduleCursorPersist(pageId, blockIndex, cursorPos)
-                    }
-                    presenceTimer.restart()
-                }
-
-                onContentSaved: function(pageId) {
-                    if (root.debugSyncUi) console.log("SYNCUI: mobileBlockEditor contentSaved -> scheduleOutgoingSnapshot pageId=", pageId)
-                    root.scheduleOutgoingSnapshot()
-                }
-            }
             }
 
             DeveloperConsolePane {
@@ -1796,211 +1809,231 @@ ApplicationWindow {
                         Layout.fillHeight: true
                         currentIndex: root.pageGraphVisible ? 2 : (root.editorMode === 1 ? 1 : 0)
 
-                        BlockEditor {
-                            id: blockEditor
-                            cursorTabId: root.activeEditorTabId
-                            cursorStates: root.editorCursorStates
+                        EditorTabCache {
+                            id: desktopBlockEditorCache
+                            enabled: root.databaseActive
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                        topLeftReservedWidth: ThemeManager.spacingMedium
-                        topRightReservedWidth: editorContent.editorHeaderActionsUnderFormatBar
-                            ? ThemeManager.spacingMedium
-                            : editorHeaderActions.width + ThemeManager.spacingSmall * 3
-                        enabled: root.databaseActive
-                        readOnly: currentPage ? !!currentPage.isReadOnly : false
-                        pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
-                        pageIcon: root.currentPageIcon()
-                        pageCreatedAt: currentPage ? (currentPage.createdAt || "") : ""
-                        pageUpdatedAt: currentPage ? (currentPage.updatedAt || "") : ""
-                        availablePages: pageTree.getAllPages()
-                        realtimeSyncEnabled: root.bothAutoSyncEnabled
-                        debugSyncUi: root.debugSyncUi
-                        debugSearchUi: root.debugSearchUi
-                        debugUi: root.debugUi
-                        debugKanban: developerConsoleController.debugKanban
-                        showRemoteCursor: root.bothAutoSyncEnabled
-                        remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
-                        remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
-                        remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
-                        remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                        fullWidth: root.editorFullWidth
+                            tabs: root.editorTabs
+                            activeTabId: root.activeEditorTabId
+                            currentPage: root.currentPage
+                            editorComponent: Component {
+                                BlockEditor {
+                                    id: blockEditor
+                                    property var tabPage: null
+                                    cursorStates: root.editorCursorStates
+                                    anchors.fill: parent
+                                    topLeftReservedWidth: ThemeManager.spacingMedium
+                                    topRightReservedWidth: editorContent.editorHeaderActionsUnderFormatBar
+                                        ? ThemeManager.spacingMedium
+                                        : editorHeaderActions.width + ThemeManager.spacingSmall * 3
+                                    enabled: root.databaseActive
+                                    readOnly: tabPage ? !!tabPage.isReadOnly : false
+                                    pageTitle: tabPage ? root.displayPageTitle(tabPage.id, tabPage.title) : ""
+                                    pageIcon: (tabPage && tabPage.icon ? tabPage.icon : "📄")
+                                    pageCreatedAt: tabPage ? (tabPage.createdAt || "") : ""
+                                    pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
+                                    availablePages: pageTree.getAllPages()
+                                    realtimeSyncEnabled: root.bothAutoSyncEnabled
+                                    debugSyncUi: root.debugSyncUi
+                                    debugSearchUi: root.debugSearchUi
+                                    debugUi: root.debugUi
+                                    debugKanban: developerConsoleController.debugKanban
+                                    showRemoteCursor: root.bothAutoSyncEnabled
+                                    remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
+                                    remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
+                                    remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
+                                    remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                                    fullWidth: root.editorFullWidth
 
-                        onTitleEdited: function(newTitle) {
-                            if (currentPage) {
-                                currentPage.title = newTitle
-                                root.previewPageTitleInTrees(currentPage.id, newTitle)
-                                root.localTitlePreviewPageId = currentPage.id
-                                root.localTitlePreviewValue = newTitle
-                                if (root.debugSyncUi) {
-                                    console.log("SYNCUI: titleEdited block pageId=", currentPage.id,
-                                                "titlePreview=", newTitle)
+                                    onTitleEdited: function(newTitle) {
+                                        if (tabPage) {
+                                            tabPage.title = newTitle
+                                            root.previewPageTitleInTrees(tabPage.id, newTitle)
+                                            root.localTitlePreviewPageId = tabPage.id
+                                            root.localTitlePreviewValue = newTitle
+                                            if (root.debugSyncUi) {
+                                                console.log("SYNCUI: titleEdited block pageId=", tabPage.id,
+                                                            "titlePreview=", newTitle)
+                                            }
+                                            presenceTimer.restart()
+                                        }
+                                    }
+
+                                    onTitleEditingFinished: function(pageId, newTitle) {
+                                        if (!pageId || pageId === "") return
+                                        root.commitPageTitleInTrees(pageId, newTitle)
+                                        root.localTitlePreviewPageId = ""
+                                        root.localTitlePreviewValue = ""
+                                        if (root.debugSyncUi) {
+                                            console.log("SYNCUI: titleEditingFinished block pageId=", pageId,
+                                                        "committedTitle=", newTitle)
+                                        }
+                                        presenceTimer.restart()
+                                    }
+
+                                    onPageIconSelected: function(pageId, icon) {
+                                        root.setCurrentPageIcon(pageId, icon)
+                                    }
+
+                                    onExternalLinkRequested: function(url) {
+                                        if (!url || url === "") return
+                                        Qt.openUrlExternally(url)
+                                    }
+
+                                    onShowPagePicker: function(blockIndex) {
+                                        pagePickerDialog.pages = pageTree.getAllPages()
+                                        pagePickerDialog.open()
+                                        pagePickerDialog._targetEditor = blockEditor
+                                    }
+
+                                    onNavigateToPage: function(targetPageId) {
+                                        if (!targetPageId || targetPageId === "") return
+                                        root.navigateToPage(targetPageId, {
+                                            recordHistory: true,
+                                            syncSelection: true,
+                                            openMobileEditor: false
+                                        })
+                                    }
+
+                                    onCreateChildPageRequested: function(title, blockIndex) {
+                                        if (!title || title === "") return
+                                        var newId = pageTree.createPage(blockEditor.pageId, {
+                                            selectAfterCreate: false,
+                                            initialTitle: title
+                                        })
+                                        if (!newId || newId === "") return
+                                        const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+                                        const actualTitle = created && created.title ? created.title : title
+                                        blockEditor.setLinkAtIndex(blockIndex, newId, actualTitle)
+                                        if (GeneralPreferences.jumpToNewPageOnCreate) {
+                                            pageTree.selectPage(newId)
+                                        }
+                                    }
+
+                                    onCreateChildPageInlineRequested: function(title, blockIndex, replaceStart, replaceEnd) {
+                                        if (!title || title === "") return
+                                        var newId = pageTree.createPage(blockEditor.pageId, {
+                                            selectAfterCreate: false,
+                                            initialTitle: title
+                                        })
+                                        if (!newId || newId === "") return
+                                        const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+                                        const actualTitle = created && created.title ? created.title : title
+                                        if (blockEditor && blockEditor.insertPageLinkAt) {
+                                            blockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
+                                        }
+                                        if (GeneralPreferences.jumpToNewPageOnCreate) {
+                                            pageTree.selectPage(newId)
+                                        }
+                                    }
+
+                                    onCursorMoved: function(blockIndex, cursorPos) {
+                                        const pageId = blockEditor.pageId
+                                        if (root.localCursorPageId === pageId &&
+                                            root.localCursorBlockIndex === blockIndex &&
+                                            root.localCursorPos === cursorPos) {
+                                            return
+                                        }
+                                        root.localCursorPageId = pageId
+                                        root.localCursorBlockIndex = blockIndex
+                                        root.localCursorPos = cursorPos
+                                        if (blockIndex >= 0) {
+                                            root.scheduleCursorPersist(pageId, blockIndex, cursorPos)
+                                        }
+                                        presenceTimer.restart()
+                                    }
+
+                                    onContentSaved: function(pageId) {
+                                        if (root.debugSyncUi) console.log("SYNCUI: blockEditor contentSaved -> scheduleOutgoingSnapshot pageId=", pageId)
+                                        root.scheduleOutgoingSnapshot()
+                                    }
                                 }
-                                presenceTimer.restart()
                             }
                         }
 
-                        onTitleEditingFinished: function(pageId, newTitle) {
-                            if (!pageId || pageId === "") return
-                            root.commitPageTitleInTrees(pageId, newTitle)
-                            root.localTitlePreviewPageId = ""
-                            root.localTitlePreviewValue = ""
-                            if (root.debugSyncUi) {
-                                console.log("SYNCUI: titleEditingFinished block pageId=", pageId,
-                                            "committedTitle=", newTitle)
-                            }
-                            presenceTimer.restart()
-                        }
-
-                        onPageIconSelected: function(pageId, icon) {
-                            root.setCurrentPageIcon(pageId, icon)
-                        }
-
-                        onExternalLinkRequested: function(url) {
-                            if (!url || url === "") return
-                            Qt.openUrlExternally(url)
-                        }
-
-                        onShowPagePicker: function(blockIndex) {
-                            pagePickerDialog.pages = pageTree.getAllPages()
-                            pagePickerDialog.open()
-                            pagePickerDialog._targetEditor = blockEditor
-                        }
-
-                        onNavigateToPage: function(targetPageId) {
-                            if (!targetPageId || targetPageId === "") return
-                            root.navigateToPage(targetPageId, {
-                                recordHistory: true,
-                                syncSelection: true,
-                                openMobileEditor: false
-                            })
-                        }
-
-                        onCreateChildPageRequested: function(title, blockIndex) {
-                            if (!title || title === "") return
-                            var newId = pageTree.createPage(blockEditor.pageId, {
-                                selectAfterCreate: false,
-                                initialTitle: title
-                            })
-                            if (!newId || newId === "") return
-                            const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
-                            const actualTitle = created && created.title ? created.title : title
-                            blockEditor.setLinkAtIndex(blockIndex, newId, actualTitle)
-                            if (GeneralPreferences.jumpToNewPageOnCreate) {
-                                pageTree.selectPage(newId)
-                            }
-                        }
-
-                        onCreateChildPageInlineRequested: function(title, blockIndex, replaceStart, replaceEnd) {
-                            if (!title || title === "") return
-                            var newId = pageTree.createPage(blockEditor.pageId, {
-                                selectAfterCreate: false,
-                                initialTitle: title
-                            })
-                            if (!newId || newId === "") return
-                            const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
-                            const actualTitle = created && created.title ? created.title : title
-                            if (blockEditor && blockEditor.insertPageLinkAt) {
-                                blockEditor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
-                            }
-                            if (GeneralPreferences.jumpToNewPageOnCreate) {
-                                pageTree.selectPage(newId)
-                            }
-                        }
-
-                        onCursorMoved: function(blockIndex, cursorPos) {
-                            const pageId = blockEditor.pageId
-                            if (root.localCursorPageId === pageId &&
-                                root.localCursorBlockIndex === blockIndex &&
-                                root.localCursorPos === cursorPos) {
-                                return
-                            }
-                            root.localCursorPageId = pageId
-                            root.localCursorBlockIndex = blockIndex
-                            root.localCursorPos = cursorPos
-                            if (blockIndex >= 0) {
-                                root.scheduleCursorPersist(pageId, blockIndex, cursorPos)
-                            }
-                            presenceTimer.restart()
-                        }
-
-                        onContentSaved: function(pageId) {
-                            if (root.debugSyncUi) console.log("SYNCUI: blockEditor contentSaved -> scheduleOutgoingSnapshot pageId=", pageId)
-                            root.scheduleOutgoingSnapshot()
-                        }
-                    }
-
-                    MarkdownEditor {
-                        id: markdownEditor
-                        cursorTabId: root.activeEditorTabId
-                        cursorStates: root.editorCursorStates
+                    EditorTabCache {
+                        id: desktopMarkdownEditorCache
+                        enabled: root.databaseActive
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        enabled: root.databaseActive
-                        readOnly: currentPage ? !!currentPage.isReadOnly : false
-                        pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : ""
-                        pageIcon: root.currentPageIcon()
-                        pageCreatedAt: currentPage ? (currentPage.createdAt || "") : ""
-                        pageUpdatedAt: currentPage ? (currentPage.updatedAt || "") : ""
-                        availablePages: pageTree.getAllPages()
-                        debugSearchUi: root.debugSearchUi
-                        debugSyncUi: root.debugSyncUi
-                        showRemoteCursor: root.bothAutoSyncEnabled
-                        remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                        fullWidth: root.editorFullWidth
+                        tabs: root.editorTabs
+                        activeTabId: root.activeEditorTabId
+                        currentPage: root.currentPage
+                        editorComponent: Component {
+                            MarkdownEditor {
+                                id: markdownEditor
+                                property var tabPage: null
+                                cursorStates: root.editorCursorStates
+                                anchors.fill: parent
+                                enabled: root.databaseActive
+                                readOnly: tabPage ? !!tabPage.isReadOnly : false
+                                pageTitle: tabPage ? root.displayPageTitle(tabPage.id, tabPage.title) : ""
+                                pageIcon: (tabPage && tabPage.icon ? tabPage.icon : "📄")
+                                pageCreatedAt: tabPage ? (tabPage.createdAt || "") : ""
+                                pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
+                                availablePages: pageTree.getAllPages()
+                                debugSearchUi: root.debugSearchUi
+                                debugSyncUi: root.debugSyncUi
+                                showRemoteCursor: root.bothAutoSyncEnabled
+                                remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                                fullWidth: root.editorFullWidth
 
-                        onTitleEdited: function(newTitle) {
-                            if (currentPage) {
-                                currentPage.title = newTitle
-                                root.previewPageTitleInTrees(currentPage.id, newTitle)
-                                root.localTitlePreviewPageId = currentPage.id
-                                root.localTitlePreviewValue = newTitle
-                                if (root.debugSyncUi) {
-                                    console.log("SYNCUI: titleEdited markdown pageId=", currentPage.id,
-                                                "titlePreview=", newTitle)
+                                onTitleEdited: function(newTitle) {
+                                    if (tabPage) {
+                                        tabPage.title = newTitle
+                                        root.previewPageTitleInTrees(tabPage.id, newTitle)
+                                        root.localTitlePreviewPageId = tabPage.id
+                                        root.localTitlePreviewValue = newTitle
+                                        if (root.debugSyncUi) {
+                                            console.log("SYNCUI: titleEdited markdown pageId=", tabPage.id,
+                                                        "titlePreview=", newTitle)
+                                        }
+                                        presenceTimer.restart()
+                                    }
                                 }
-                                presenceTimer.restart()
-                            }
-                        }
 
-                        onTitleEditingFinished: function(pageId, newTitle) {
-                            if (!pageId || pageId === "") return
-                            root.commitPageTitleInTrees(pageId, newTitle)
-                            root.localTitlePreviewPageId = ""
-                            root.localTitlePreviewValue = ""
-                            if (root.debugSyncUi) {
-                                console.log("SYNCUI: titleEditingFinished markdown pageId=", pageId,
-                                            "committedTitle=", newTitle)
-                            }
-                            presenceTimer.restart()
-                        }
+                                onTitleEditingFinished: function(pageId, newTitle) {
+                                    if (!pageId || pageId === "") return
+                                    root.commitPageTitleInTrees(pageId, newTitle)
+                                    root.localTitlePreviewPageId = ""
+                                    root.localTitlePreviewValue = ""
+                                    if (root.debugSyncUi) {
+                                        console.log("SYNCUI: titleEditingFinished markdown pageId=", pageId,
+                                                    "committedTitle=", newTitle)
+                                    }
+                                    presenceTimer.restart()
+                                }
 
-                        onPageIconSelected: function(pageId, icon) {
-                            root.setCurrentPageIcon(pageId, icon)
-                        }
+                                onPageIconSelected: function(pageId, icon) {
+                                    root.setCurrentPageIcon(pageId, icon)
+                                }
 
-                        onNavigateToPage: function(targetPageId) {
-                            if (!targetPageId || targetPageId === "") return
-                            root.navigateToPage(targetPageId, {
-                                recordHistory: true,
-                                syncSelection: true,
-                                openMobileEditor: false
-                            })
-                        }
+                                onNavigateToPage: function(targetPageId) {
+                                    if (!targetPageId || targetPageId === "") return
+                                    root.navigateToPage(targetPageId, {
+                                        recordHistory: true,
+                                        syncSelection: true,
+                                        openMobileEditor: false
+                                    })
+                                }
 
-                        onCursorMoved: function(blockIndex, cursorPos) {
-                            const pageId = markdownEditor.pageId
-                            if (root.localCursorPageId === pageId &&
-                                root.localCursorBlockIndex === blockIndex &&
-                                root.localCursorPos === cursorPos) {
-                                return
+                                onCursorMoved: function(blockIndex, cursorPos) {
+                                    const pageId = markdownEditor.pageId
+                                    if (root.localCursorPageId === pageId &&
+                                        root.localCursorBlockIndex === blockIndex &&
+                                        root.localCursorPos === cursorPos) {
+                                        return
+                                    }
+                                    root.localCursorPageId = pageId
+                                    root.localCursorBlockIndex = blockIndex
+                                    root.localCursorPos = cursorPos
+                                    if (blockIndex >= 0) {
+                                        root.scheduleCursorPersist(pageId, blockIndex, cursorPos)
+                                    }
+                                    presenceTimer.restart()
+                                }
                             }
-                            root.localCursorPageId = pageId
-                            root.localCursorBlockIndex = blockIndex
-                            root.localCursorPos = cursorPos
-                            if (blockIndex >= 0) {
-                                root.scheduleCursorPersist(pageId, blockIndex, cursorPos)
-                            }
-                            presenceTimer.restart()
                         }
                     }
 
@@ -2028,7 +2061,7 @@ ApplicationWindow {
                     anchors.right: parent.right
                     anchors.margins: ThemeManager.spacingSmall
                     anchors.topMargin: editorContent.editorHeaderActionsUnderFormatBar
-                        ? Math.max(ThemeManager.spacingSmall, blockEditor.topOverlayReservedHeight)
+                        ? Math.max(ThemeManager.spacingSmall, (blockEditor ? blockEditor.topOverlayReservedHeight : 0))
                         : ThemeManager.spacingSmall
                     spacing: ThemeManager.spacingSmall
 
@@ -2253,6 +2286,8 @@ ApplicationWindow {
 
         delegate: Window {
             id: poppedEditorWindow
+            readonly property var poppedBlockEditor: poppedBlockEditorCache.activeEditor
+            readonly property var poppedMarkdownEditor: poppedMarkdownEditorCache.activeEditor
             property var windowModel: root.normalizedPoppedEditorWindow(modelData)
             property var activeTab: {
                 root.poppedEditorRevision
@@ -2328,8 +2363,8 @@ ApplicationWindow {
             onActiveTabChanged: {
                 if (!activeTab) return
                 root.debugUiLog("secondary active tab", root.tabLogTitle(activeTab))
-                if (poppedBlockEditor && poppedBlockEditor.loadPage) poppedBlockEditor.loadPage(activeTab.pageId)
-                if (poppedMarkdownEditor && poppedMarkdownEditor.loadPage) poppedMarkdownEditor.loadPage(activeTab.pageId)
+                if (root.editorMode === 0 && poppedBlockEditorCache) poppedBlockEditorCache.loadPage(activeTab.pageId)
+                if (root.editorMode === 1 && poppedMarkdownEditorCache) poppedMarkdownEditorCache.loadPage(activeTab.pageId)
             }
 
             function switchPoppedEditorMode() {
@@ -2337,12 +2372,12 @@ ApplicationWindow {
                 if (root.editorMode === 0) {
                     if (poppedBlockEditor && poppedBlockEditor.flushIfDirty) poppedBlockEditor.flushIfDirty()
                     root.persistEditorMode(1)
-                    if (pageId && poppedMarkdownEditor && poppedMarkdownEditor.loadPage) poppedMarkdownEditor.loadPage(pageId)
+                    if (pageId && poppedMarkdownEditorCache) poppedMarkdownEditorCache.loadPage(pageId)
                     return
                 }
-                if (poppedMarkdownEditor && poppedMarkdownEditor.saveBlocks) poppedMarkdownEditor.saveBlocks()
+                if (poppedMarkdownEditor && poppedMarkdownEditor.flushIfDirty) poppedMarkdownEditor.flushIfDirty()
                 root.persistEditorMode(0)
-                if (pageId && poppedBlockEditor && poppedBlockEditor.loadPage) poppedBlockEditor.loadPage(pageId)
+                if (pageId && poppedBlockEditorCache) poppedBlockEditorCache.loadPage(pageId)
             }
 
             DropArea {
@@ -2618,83 +2653,99 @@ ApplicationWindow {
                         Layout.fillHeight: true
                         currentIndex: root.editorMode === 1 ? 1 : 0
 
-                        BlockEditor {
-                            id: poppedBlockEditor
-                            cursorTabId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.tabId : ""
-                            cursorStates: root.editorCursorStates
+                        EditorTabCache {
+                            id: poppedBlockEditorCache
+                            enabled: root.databaseActive
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            enabled: root.databaseActive
-                            readOnly: poppedEditorWindow.activeTab && DataStore.getPage
-                                ? !!DataStore.getPage(poppedEditorWindow.activeTab.pageId).isReadOnly : false
-                            pageTitle: poppedEditorWindow.activeTab ? root.displayPageTitle(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.activeTab.title) : ""
-                            pageIcon: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.icon || "📄") : "📄"
-                            pageCreatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.createdAt || "") : ""
-                            pageUpdatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.updatedAt || "") : ""
-                            availablePages: pageTree.getAllPages()
-                            realtimeSyncEnabled: root.bothAutoSyncEnabled
-                            debugSyncUi: root.debugSyncUi
-                            debugSearchUi: root.debugSearchUi
-                            debugUi: root.debugUi
-                            debugKanban: developerConsoleController.debugKanban
-                            showRemoteCursor: root.bothAutoSyncEnabled
-                            remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
-                            remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
-                            remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
-                            remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                            fullWidth: root.editorFullWidth
+                            tabs: poppedEditorWindow.windowModel ? poppedEditorWindow.windowModel.tabs : []
+                            activeTabId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.tabId : ""
+                            currentPage: poppedEditorWindow.activeTab ? root.currentPageFromPage(root.pageById(poppedEditorWindow.activeTab.pageId), poppedEditorWindow.activeTab.pageId) : null
+                            editorComponent: Component {
+                                BlockEditor {
+                                    id: poppedBlockEditor
+                                    property var tabPage: null
+                                    cursorStates: root.editorCursorStates
+                                    anchors.fill: parent
+                                    enabled: root.databaseActive
+                                    readOnly: tabPage && DataStore.getPage
+                                        ? !!DataStore.getPage(tabPage.id).isReadOnly : false
+                                    pageTitle: tabPage ? root.displayPageTitle(tabPage.id, tabPage.title) : ""
+                                    pageIcon: tabPage ? (tabPage.icon || "📄") : "📄"
+                                    pageCreatedAt: tabPage ? (tabPage.createdAt || "") : ""
+                                    pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
+                                    availablePages: pageTree.getAllPages()
+                                    realtimeSyncEnabled: root.bothAutoSyncEnabled
+                                    debugSyncUi: root.debugSyncUi
+                                    debugSearchUi: root.debugSearchUi
+                                    debugUi: root.debugUi
+                                    debugKanban: developerConsoleController.debugKanban
+                                    showRemoteCursor: root.bothAutoSyncEnabled
+                                    remoteCursorPageId: appSyncController ? appSyncController.remoteCursorPageId : ""
+                                    remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
+                                    remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
+                                    remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                                    fullWidth: root.editorFullWidth
 
-                            Component.onCompleted: if (poppedEditorWindow.activeTab) loadPage(poppedEditorWindow.activeTab.pageId)
+                                    onTitleEdited: function(newTitle) {
+                                        if (tabPage) root.previewPageTitleInTrees(tabPage.id, newTitle)
+                                    }
 
-                            onTitleEdited: function(newTitle) {
-                                if (poppedEditorWindow.activeTab) root.previewPageTitleInTrees(poppedEditorWindow.activeTab.pageId, newTitle)
-                            }
+                                    onTitleEditingFinished: function(pageId, newTitle) {
+                                        root.commitPageTitleInTrees(pageId, newTitle)
+                                    }
 
-                            onTitleEditingFinished: function(pageId, newTitle) {
-                                root.commitPageTitleInTrees(pageId, newTitle)
-                            }
+                                    onPageIconSelected: function(pageId, icon) {
+                                        root.setCurrentPageIcon(pageId, icon)
+                                    }
 
-                            onPageIconSelected: function(pageId, icon) {
-                                root.setCurrentPageIcon(pageId, icon)
-                            }
-
-                            onContentSaved: function(pageId) {
-                                root.scheduleOutgoingSnapshot()
+                                    onContentSaved: function(pageId) {
+                                        root.scheduleOutgoingSnapshot()
+                                    }
+                                }
                             }
                         }
 
-                        MarkdownEditor {
-                            id: poppedMarkdownEditor
-                            cursorTabId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.tabId : ""
-                            cursorStates: root.editorCursorStates
+                        EditorTabCache {
+                            id: poppedMarkdownEditorCache
+                            enabled: root.databaseActive
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            enabled: root.databaseActive
-                            readOnly: poppedEditorWindow.activeTab && DataStore.getPage
-                                ? !!DataStore.getPage(poppedEditorWindow.activeTab.pageId).isReadOnly : false
-                            pageTitle: poppedEditorWindow.activeTab ? root.displayPageTitle(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.activeTab.title) : ""
-                            pageIcon: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.icon || "📄") : "📄"
-                            pageCreatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.createdAt || "") : ""
-                            pageUpdatedAt: poppedEditorWindow.activeTab ? (poppedEditorWindow.activeTab.updatedAt || "") : ""
-                            availablePages: pageTree.getAllPages()
-                            debugSearchUi: root.debugSearchUi
-                            debugSyncUi: root.debugSyncUi
-                            showRemoteCursor: root.bothAutoSyncEnabled
-                            remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                            fullWidth: root.editorFullWidth
+                            tabs: poppedEditorWindow.windowModel ? poppedEditorWindow.windowModel.tabs : []
+                            activeTabId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.tabId : ""
+                            currentPage: poppedEditorWindow.activeTab ? root.currentPageFromPage(root.pageById(poppedEditorWindow.activeTab.pageId), poppedEditorWindow.activeTab.pageId) : null
+                            editorComponent: Component {
+                                MarkdownEditor {
+                                    id: poppedMarkdownEditor
+                                    property var tabPage: null
+                                    cursorStates: root.editorCursorStates
+                                    anchors.fill: parent
+                                    enabled: root.databaseActive
+                                    readOnly: tabPage && DataStore.getPage
+                                        ? !!DataStore.getPage(tabPage.id).isReadOnly : false
+                                    pageTitle: tabPage ? root.displayPageTitle(tabPage.id, tabPage.title) : ""
+                                    pageIcon: tabPage ? (tabPage.icon || "📄") : "📄"
+                                    pageCreatedAt: tabPage ? (tabPage.createdAt || "") : ""
+                                    pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
+                                    availablePages: pageTree.getAllPages()
+                                    debugSearchUi: root.debugSearchUi
+                                    debugSyncUi: root.debugSyncUi
+                                    showRemoteCursor: root.bothAutoSyncEnabled
+                                    remoteCursors: appSyncController ? appSyncController.remoteCursors : []
+                                    fullWidth: root.editorFullWidth
 
-                            Component.onCompleted: if (poppedEditorWindow.activeTab) loadPage(poppedEditorWindow.activeTab.pageId)
+                                    onTitleEdited: function(newTitle) {
+                                        if (tabPage) root.previewPageTitleInTrees(tabPage.id, newTitle)
+                                    }
 
-                            onTitleEdited: function(newTitle) {
-                                if (poppedEditorWindow.activeTab) root.previewPageTitleInTrees(poppedEditorWindow.activeTab.pageId, newTitle)
-                            }
+                                    onTitleEditingFinished: function(pageId, newTitle) {
+                                        root.commitPageTitleInTrees(pageId, newTitle)
+                                    }
 
-                            onTitleEditingFinished: function(pageId, newTitle) {
-                                root.commitPageTitleInTrees(pageId, newTitle)
-                            }
-
-                            onPageIconSelected: function(pageId, icon) {
-                                root.setCurrentPageIcon(pageId, icon)
+                                    onPageIconSelected: function(pageId, icon) {
+                                        root.setCurrentPageIcon(pageId, icon)
+                                    }
+                                }
                             }
                         }
                     }
@@ -4017,17 +4068,17 @@ ApplicationWindow {
         if (root.editorMode === 0) {
             if (blockEditor && blockEditor.flushIfDirty) blockEditor.flushIfDirty()
             persistEditorMode(1)
-            if (pageId && markdownEditor && markdownEditor.loadPage) {
-                markdownEditor.loadPage(pageId)
+            if (pageId && desktopMarkdownEditorCache) {
+                desktopMarkdownEditorCache.loadPage(pageId)
                 scheduleLater(() => markdownEditor.focusContent && markdownEditor.focusContent())
             }
             return
         }
 
-        if (markdownEditor && markdownEditor.saveBlocks) markdownEditor.saveBlocks()
+        if (markdownEditor && markdownEditor.flushIfDirty) markdownEditor.flushIfDirty()
         persistEditorMode(0)
-        if (pageId && blockEditor && blockEditor.loadPage) {
-            blockEditor.loadPage(pageId)
+        if (pageId && desktopBlockEditorCache) {
+            desktopBlockEditorCache.loadPage(pageId)
             scheduleLater(() => root.applyPendingStartupFocusIfAny(blockEditor, pageId))
         }
     }
@@ -4054,8 +4105,8 @@ ApplicationWindow {
             console.log("SEARCHUI: loadCurrentPageInActiveEditor pageId=", pageId, "editorMode=", root.editorMode)
         }
         if (root.editorMode === 1) {
-            if (markdownEditor && markdownEditor.loadPage) {
-                markdownEditor.loadPage(pageId)
+            if (desktopMarkdownEditorCache) {
+                desktopMarkdownEditorCache.loadPage(pageId)
                 if (root.debugSearchUi) {
                     console.log("SEARCHUI: markdownEditor.loadPage done pageId=", pageId)
                 }
@@ -4063,8 +4114,8 @@ ApplicationWindow {
             }
             return
         }
-        if (blockEditor && blockEditor.loadPage) {
-            blockEditor.loadPage(pageId)
+        if (desktopBlockEditorCache) {
+            desktopBlockEditorCache.loadPage(pageId)
             if (root.debugSearchUi) {
                 console.log("SEARCHUI: blockEditor.loadPage done pageId=", pageId)
             }
@@ -4482,7 +4533,8 @@ ApplicationWindow {
     function activatePoppedEditorTab(windowId, tabId) {
         const win = root.poppedEditorWindowById(windowId)
             if (!win || root.indexOfEditorTab(win.tabs || [], tabId) < 0) return false
-            root.updatePoppedEditorWindow(windowId, win.tabs || [], tabId)
+            win.activeTabId = tabId
+            root.poppedEditorRevision += 1
             root.activeSecondaryEditorWindowId = windowId
         root.debugUiLog("activate secondary tab", root.tabLogTitle(win.tabs[root.indexOfEditorTab(win.tabs || [], tabId)]))
             return true

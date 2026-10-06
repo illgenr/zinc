@@ -52,6 +52,9 @@ Item {
     property int draggingBlockIndex: -1
     property int dragTargetIndex: -1
 
+    property bool dirty: false
+    property bool loadingContent: false
+    property string lastSavedMarkdown: ""
     property double lastLocalEditMs: 0
     property var pendingDateInsertSpan: null
     property string titleEditingPageId: ""
@@ -165,7 +168,7 @@ Item {
             console.log("SEARCHUI: MarkdownEditor.loadPage id=", id, "current=", pageId)
         }
         if (pageId && pageId !== "" && pageId !== id) {
-            saveBlocks()
+            flushIfDirty()
         }
         loadedCursorKey = ""
         pageId = id
@@ -178,7 +181,10 @@ Item {
     function clearPage() {
         loadedCursorKey = ""
         pageId = ""
+        loadingContent = true
         editor.text = ""
+        loadingContent = false
+        dirty = false
         blockSpans = []
         bodyWordCount = 0
         bodyCharacterCount = 0
@@ -203,14 +209,28 @@ Item {
     }
 
     function loadFromStorage() {
+        loadingContent = true
         try {
             const markdown = DataStore ? DataStore.getPageContentMarkdown(pageId) : ""
+            lastSavedMarkdown = markdown || ""
             editor.text = stripHeaderIfPresent(markdown || "")
             parseTimer.restart()
             scheduleEditorStatsUpdate()
         } catch (e) {
             console.log("MarkdownEditor: Error loading blocks:", e)
             editor.text = ""
+        }
+        loadingContent = false
+    }
+
+    Connections {
+        target: DataStore
+        function onPageContentChanged(id) {
+            if (id !== root.pageId || !root.visible || root.dirty) return
+            if (DataStore.getPageContentMarkdown(id) === root.lastSavedMarkdown) return
+            const pos = editor.cursorPosition
+            root.loadFromStorage()
+            editor.cursorPosition = Math.min(pos, editor.text.length)
         }
     }
 
@@ -221,12 +241,19 @@ Item {
         editor.bottomPadding = ThemeManager.spacingMedium
     }
 
+    function flushIfDirty() {
+        if (dirty) saveBlocks()
+    }
+
     function saveBlocks() {
+        saveTimer.stop()
         if (readOnly || !pageId || pageId === "") return
         try {
             if (EditorPreferences.showCharacterCount) bodyCharacterCount = (editor.text || "").length
             if (EditorPreferences.showWordCount) bodyWordCount = countWords(editor.text || "")
-            if (DataStore) DataStore.savePageContentMarkdown(pageId, editor.text || "")
+            lastSavedMarkdown = editor.text || ""
+            if (DataStore) DataStore.savePageContentMarkdown(pageId, lastSavedMarkdown)
+            dirty = false
         } catch (e) {
             console.log("MarkdownEditor: Error saving blocks:", e)
         }
@@ -301,7 +328,8 @@ Item {
     }
 
     function scheduleAutosave() {
-        if (readOnly) return
+        if (readOnly || loadingContent) return
+        dirty = true
         lastLocalEditMs = Date.now()
         saveTimer.restart()
         parseTimer.restart()

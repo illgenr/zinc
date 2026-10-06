@@ -64,7 +64,7 @@ TEST_CASE("QML: Main displays remote title preview in active page title", "[qml]
 
     REQUIRE(main.contains(QStringLiteral("function remoteTitlePreviewForPage(pageId)")));
     REQUIRE(main.contains(QStringLiteral("function displayPageTitle(pageId, fallbackTitle)")));
-    REQUIRE(main.contains(QStringLiteral("pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : \"\"")));
+    REQUIRE(main.contains(QStringLiteral("pageTitle: tabPage ? root.displayPageTitle(tabPage.id, tabPage.title) : \"\"")));
 }
 
 TEST_CASE("QML: Main does not persist title cursor as block cursor", "[qml][sync][title]") {

@@ -34,18 +34,18 @@ FocusScope {
     property int textEditContextBlockIndex: -1
 
     // Keep undo/redo centralized (avoid per-TextEdit undo stacks).
-    Shortcut { sequences: ["Ctrl+Z", "Meta+Z"]; onActivated: root.performUndo() }
-    Shortcut { sequences: ["Ctrl+Shift+Z", "Meta+Shift+Z", "Ctrl+Y", "Meta+Y"]; onActivated: root.performRedo() }
+    Shortcut { enabled: root.visible && root.enabled; sequences: ["Ctrl+Z", "Meta+Z"]; onActivated: root.performUndo() }
+    Shortcut { enabled: root.visible && root.enabled; sequences: ["Ctrl+Shift+Z", "Meta+Shift+Z", "Ctrl+Y", "Meta+Y"]; onActivated: root.performRedo() }
 
     // Inline formatting shortcuts (hybrid editor).
-    Shortcut { sequence: ShortcutPreferences.boldShortcut; onActivated: formatBar.bold() }
-    Shortcut { sequence: ShortcutPreferences.italicShortcut; onActivated: formatBar.italic() }
-    Shortcut { sequence: ShortcutPreferences.underlineShortcut; onActivated: formatBar.underline() }
-    Shortcut { sequence: ShortcutPreferences.linkShortcut; onActivated: formatBar.link() }
-    Shortcut { sequence: ShortcutPreferences.toggleFormatBarShortcut; onActivated: formatBar.collapsed = !formatBar.collapsed }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.boldShortcut; onActivated: formatBar.bold() }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.italicShortcut; onActivated: formatBar.italic() }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.underlineShortcut; onActivated: formatBar.underline() }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.linkShortcut; onActivated: formatBar.link() }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.toggleFormatBarShortcut; onActivated: formatBar.collapsed = !formatBar.collapsed }
 
-    Shortcut { context: Qt.WidgetWithChildrenShortcut; sequences: ["Ctrl+Home", "Meta+Home"]; onActivated: root.focusDocumentStart() }
-    Shortcut { context: Qt.WidgetWithChildrenShortcut; sequences: ["Ctrl+End", "Meta+End"]; onActivated: root.focusDocumentEnd() }
+    Shortcut { enabled: root.visible && root.enabled; context: Qt.WidgetWithChildrenShortcut; sequences: ["Ctrl+Home", "Meta+Home"]; onActivated: root.focusDocumentStart() }
+    Shortcut { enabled: root.visible && root.enabled; context: Qt.WidgetWithChildrenShortcut; sequences: ["Ctrl+End", "Meta+End"]; onActivated: root.focusDocumentEnd() }
 
     // Cursor restore for undo/redo (best-effort, grouped typing).
     property bool typingMacroActive: false
@@ -1286,7 +1286,7 @@ FocusScope {
         clearCrossBlockSelection()
         // Save current page first if we have one
         if (pageId && pageId !== "" && pageId !== id) {
-            saveBlocks()
+            flushIfDirty()
         }
         
         pageId = id
@@ -1356,6 +1356,7 @@ FocusScope {
     function loadMarkdownFromStorage(id) {
         try {
             const markdown = DataStore ? DataStore.getPageContentMarkdown(id) : ""
+            lastSavedMarkdown = markdown || ""
             if (markdown && markdown !== "") {
                 return loadFromMarkdown(markdown)
             }
@@ -1406,6 +1407,7 @@ FocusScope {
         if (debugSyncUi) {
             console.log("SYNCUI: BlockEditor flushIfDirty pageId=", pageId, "realtime=", realtimeSyncEnabled, "ts=", Date.now())
         }
+        saveTimer.stop()
         saveBlocks()
         dirty = false
     }
@@ -1429,6 +1431,7 @@ FocusScope {
             const markdown = DataStore ? DataStore.getPageContentMarkdown(pageId) : ""
             if (!markdown) return
             const afterRead = debugSyncUi ? Date.now() : 0
+            lastSavedMarkdown = markdown
             const preserveFocus = !(options && options.preserveFocus === false)
             const mobileImeVisible = (Qt.platform.os !== "android") || Qt.inputMethod.visible
             const restoreFocus = preserveFocus && currentBlockIndex >= 0 && mobileImeVisible
@@ -1548,6 +1551,11 @@ FocusScope {
                     }
                     return
                 }
+            }
+
+            if (!root.visible) {
+                pendingRemoteRefresh = true
+                return
             }
 
             const graceMs = root.realtimeSyncEnabled ? 350 : 1500
@@ -2923,14 +2931,14 @@ FocusScope {
     }
 
     Shortcut {
-        enabled: root.hasCrossBlockSelection
+        enabled: root.visible && root.enabled && root.hasCrossBlockSelection
         sequences: [StandardKey.Copy]
         context: Qt.ApplicationShortcut
         onActivated: root.copyCrossBlockSelectionToClipboard()
     }
 
     Shortcut {
-        enabled: root.hasCrossBlockSelection
+        enabled: root.visible && root.enabled && root.hasCrossBlockSelection
         sequences: [StandardKey.Cut]
         context: Qt.ApplicationShortcut
         onActivated: root.cutCrossBlockSelectionToClipboard()

@@ -46,6 +46,7 @@ Entry point:
 Core UI components:
 
 - `qml/components/BlockEditor.qml`: the note editor (block list, autosave, cursor movement signals, remote refresh behavior).
+- `qml/components/EditorTabCache.qml`: lazily owns an editor per visited tab and editor mode within a window. Returning to unchanged content preserves controls, undo history, and viewport; leaving or closing a tab flushes dirty content. Storage changes invalidate cached content, and database closure releases the cache.
 - `qml/components/Block.qml`: wrapper for a single block; hosts the remote-cursor indicator and connects to per-block `TextEdit`.
 - `qml/components/blocks/*.qml`: block implementations (`ParagraphBlock.qml`, `TodoBlock.qml`, etc).
 - `qml/components/PageTree.qml`: page list/navigation and page-title updates.
