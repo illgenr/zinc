@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QString>
+#include <QJSEngine>
 
 namespace {
 
@@ -19,6 +20,39 @@ bool containsRegex(const QString& text, const QRegularExpression& re) {
 }
 
 } // namespace
+
+TEST_CASE("QML: Page tree autohide follows sidebar focus", "[qml][sidebar][autohide]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto prefs = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/GeneralPreferences.qml"));
+    const auto settings = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
+    REQUIRE(prefs.count(QStringLiteral("property bool autoHidePageTree: false")) == 2);
+    REQUIRE(prefs.contains(QStringLiteral("root.autoHidePageTree = item.autoHidePageTree")));
+    REQUIRE(prefs.count(QStringLiteral("function onAutoHidePageTreeChanged()")) == 2);
+    REQUIRE(settings.contains(QStringLiteral("checked: GeneralPreferences.autoHidePageTree")));
+    REQUIRE(settings.contains(QStringLiteral("onToggled: GeneralPreferences.autoHidePageTree = checked")));
+    REQUIRE(main.contains(QStringLiteral("onActiveFocusItemChanged: root.scheduleLater(root.autoHideUnfocusedPageTree)")));
+    REQUIRE(main.contains(QStringLiteral("function onAutoHidePageTreeChanged() { root.scheduleLater(root.autoHideUnfocusedPageTree) }")));
+
+    const auto function = QRegularExpression(QStringLiteral(
+        R"(function autoHideUnfocusedPageTree\(\) \{[\s\S]*?\n    \})")).match(main);
+    REQUIRE(function.hasMatch());
+    QJSEngine engine;
+    engine.evaluate(QStringLiteral(
+        "var GeneralPreferences = { autoHidePageTree: false };"
+        "var sidebar = {}; var child = { parent: sidebar };"
+        "var root = { isMobile: false, sidebarCollapsed: false, activeFocusItem: child };"));
+    REQUIRE(!engine.evaluate(function.captured()).isError());
+    const auto run = [&](const QString& setup) {
+        engine.evaluate(setup);
+        REQUIRE(!engine.evaluate(QStringLiteral("autoHideUnfocusedPageTree()")).isError());
+        return engine.evaluate(QStringLiteral("root.sidebarCollapsed")).toBool();
+    };
+    REQUIRE_FALSE(run(QStringLiteral("root.activeFocusItem = {};")));
+    REQUIRE_FALSE(run(QStringLiteral("GeneralPreferences.autoHidePageTree = true; root.activeFocusItem = child;")));
+    REQUIRE(run(QStringLiteral("root.activeFocusItem = {};")));
+    REQUIRE_FALSE(run(QStringLiteral("root.sidebarCollapsed = false; root.isMobile = true;")));
+    REQUIRE(run(QStringLiteral("root.isMobile = false; root.activeFocusItem = null;")));
+}
 
 TEST_CASE("QML: Desktop sidebar toggle button collapses left panel", "[qml][sidebar]") {
     const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));

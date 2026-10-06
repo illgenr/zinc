@@ -29,6 +29,20 @@ ApplicationWindow {
     property var shareContacts: []
     property var pendingShareTarget: null
     property bool sidebarCollapsed: false
+
+    function autoHideUnfocusedPageTree() {
+        if (root.isMobile || !GeneralPreferences.autoHidePageTree) return
+        let item = root.activeFocusItem
+        while (item && item !== sidebar) item = item.parent
+        if (!item) root.sidebarCollapsed = true
+    }
+
+    onActiveFocusItemChanged: root.scheduleLater(root.autoHideUnfocusedPageTree)
+
+    Connections {
+        target: GeneralPreferences
+        function onAutoHidePageTreeChanged() { root.scheduleLater(root.autoHideUnfocusedPageTree) }
+    }
     property bool sidebarActionsCollapsed: false
     property bool pageGraphVisible: false
     property bool debugSidebarResizeLogging: false

@@ -18,6 +18,7 @@ Item {
     property bool saveEditorTabLayoutOnClose: false
     // Future settings toggle: page-tree keyboard typeahead title matching mode.
     property bool pageTreeTypeaheadCaseSensitive: false
+    property bool autoHidePageTree: false
     property bool pageTreeTypeaheadSearchCollapsed: true
     // Delay before the page-tree keyboard typeahead query resets.
     property int pageTreeTypeaheadTimeoutMs: 700
@@ -52,6 +53,7 @@ Item {
             property bool rememberWindowPositionOnStartup: true
             property bool saveEditorTabLayoutOnClose: false
             property bool pageTreeTypeaheadCaseSensitive: false
+            property bool autoHidePageTree: false
             property bool pageTreeTypeaheadSearchCollapsed: true
             property int pageTreeTypeaheadTimeoutMs: 700
             property string pageTreeTitleDisplayMode: "wrap"
@@ -71,6 +73,7 @@ Item {
                 root.rememberWindowPositionOnStartup = item.rememberWindowPositionOnStartup
                 root.saveEditorTabLayoutOnClose = item.saveEditorTabLayoutOnClose
                 root.pageTreeTypeaheadCaseSensitive = item.pageTreeTypeaheadCaseSensitive
+                root.autoHidePageTree = item.autoHidePageTree
                 root.pageTreeTypeaheadSearchCollapsed = item.pageTreeTypeaheadSearchCollapsed
                 root.pageTreeTypeaheadTimeoutMs = Math.max(100, item.pageTreeTypeaheadTimeoutMs || 700)
                 root.pageTreeTitleDisplayMode = item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
@@ -109,6 +112,12 @@ Item {
         function onSaveEditorTabLayoutOnCloseChanged() {
             if (root.saveEditorTabLayoutOnClose !== settingsLoader.item.saveEditorTabLayoutOnClose) {
                 root.saveEditorTabLayoutOnClose = settingsLoader.item.saveEditorTabLayoutOnClose
+            }
+        }
+
+        function onAutoHidePageTreeChanged() {
+            if (root.autoHidePageTree !== settingsLoader.item.autoHidePageTree) {
+                root.autoHidePageTree = settingsLoader.item.autoHidePageTree
             }
         }
 
@@ -211,6 +220,12 @@ Item {
             if (settingsLoader.item
                     && settingsLoader.item.saveEditorTabLayoutOnClose !== root.saveEditorTabLayoutOnClose) {
                 settingsLoader.item.saveEditorTabLayoutOnClose = root.saveEditorTabLayoutOnClose
+            }
+        }
+
+        function onAutoHidePageTreeChanged() {
+            if (settingsLoader.item && settingsLoader.item.autoHidePageTree !== root.autoHidePageTree) {
+                settingsLoader.item.autoHidePageTree = root.autoHidePageTree
             }
         }
 

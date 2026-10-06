@@ -166,6 +166,16 @@ SettingsPage {
         title: "Navigation"
 
         SettingsRow {
+            label: "Autohide page tree when unfocused"
+
+            SettingsSwitch {
+                objectName: "autoHidePageTreeSwitch"
+                checked: GeneralPreferences.autoHidePageTree
+                onToggled: GeneralPreferences.autoHidePageTree = checked
+            }
+        }
+
+        SettingsRow {
             label: "Jump to new page on creation"
 
             SettingsSwitch {

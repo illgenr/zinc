@@ -2,6 +2,14 @@
 
 #include <QFile>
 #include <QString>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
+#include <memory>
+
+#include "ui/qml_types.hpp"
 
 namespace {
 
@@ -14,6 +22,49 @@ QString readAllText(const QString& path) {
 }
 
 } // namespace
+
+TEST_CASE("QML: Settings viewport follows keyboard focus", "[qml][settings][focus-scroll]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Layouts
+        import "../qml/dialogs/settings" as Settings
+        ApplicationWindow {
+            width: 400; height: 240; visible: true
+            Settings.SettingsPage {
+                objectName: "page"
+                anchors.fill: parent
+                Button { objectName: "first"; text: "First" }
+                Item { Layout.preferredHeight: 500 }
+                Button { objectName: "last"; text: "Last" }
+            }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/SettingsFocusHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    auto* first = host->findChild<QQuickItem*>("first");
+    auto* last = host->findChild<QQuickItem*>("last");
+    REQUIRE(window);
+    REQUIRE(first);
+    REQUIRE(last);
+    window->requestActivate();
+    QTest::qWait(50);
+    first->forceActiveFocus(Qt::TabFocusReason);
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTest::qWait(50);
+    REQUIRE(last->hasActiveFocus());
+    REQUIRE(last->mapToScene(QPointF()).y() >= 0);
+    REQUIRE(last->mapToScene(QPointF(0, last->height())).y() <= window->height());
+    QTest::keyClick(window, Qt::Key_Backtab);
+    QTest::qWait(50);
+    REQUIRE(first->hasActiveFocus());
+    REQUIRE(first->mapToScene(QPointF()).y() >= 0);
+}
 
 TEST_CASE("QML: SettingsDialog exposes user settings page", "[qml][settings][user]") {
     const auto dialog = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/SettingsDialog.qml"));
