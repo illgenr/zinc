@@ -20,6 +20,33 @@ bool containsRegex(const QString& text, const QRegularExpression& re) {
 
 } // namespace
 
+TEST_CASE("QML: Mobile editor history arrows sit between settings and menu", "[qml][mobile][history]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto headerStart = main.indexOf(QStringLiteral("id: mobileEditorComponent"));
+    REQUIRE(headerStart >= 0);
+    const auto settingsPos = main.indexOf(QStringLiteral("objectName: \"mobileEditorSettingsButton\""), headerStart);
+    const auto backPos = main.indexOf(QStringLiteral("objectName: \"mobileEditorHistoryBackButton\""), headerStart);
+    const auto forwardPos = main.indexOf(QStringLiteral("objectName: \"mobileEditorHistoryForwardButton\""), headerStart);
+    const auto menuPos = main.indexOf(QStringLiteral("objectName: \"mobileEditorMenuButton\""), headerStart);
+    REQUIRE(settingsPos >= 0);
+    REQUIRE(backPos > settingsPos);
+    REQUIRE(forwardPos > backPos);
+    REQUIRE(menuPos > forwardPos);
+
+    const auto back = main.mid(backPos, forwardPos - backPos);
+    const auto forward = main.mid(forwardPos, menuPos - forwardPos);
+    REQUIRE(back.contains(QStringLiteral("text: \"←\"")));
+    REQUIRE(forward.contains(QStringLiteral("text: \"→\"")));
+    REQUIRE(back.contains(QStringLiteral("enabled: root.databaseActive && root.currentPage !== null && root.canNavigateBackInHistory()")));
+    REQUIRE(forward.contains(QStringLiteral("enabled: root.databaseActive && root.currentPage !== null && root.canNavigateForwardInHistory()")));
+    REQUIRE(back.contains(QStringLiteral("onClicked: root.navigateBackInHistory()")));
+    REQUIRE(forward.contains(QStringLiteral("onClicked: root.navigateForwardInHistory()")));
+    for (const auto& button : {back, forward}) {
+        REQUIRE(button.contains(QStringLiteral("color: parent.enabled ? ThemeManager.text : ThemeManager.textSecondary")));
+        REQUIRE(button.contains(QStringLiteral("ThemeManager.surfaceActive")));
+    }
+}
+
 TEST_CASE("QML: Mobile navigation controls return to the current editor", "[qml][mobile]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
@@ -45,7 +72,9 @@ TEST_CASE("QML: Mobile navigation controls return to the current editor", "[qml]
 
     const auto editorHeaderPos = main.indexOf(QStringLiteral("id: mobileEditorComponent"));
     REQUIRE(editorHeaderPos >= 0);
-    const auto editorHeader = main.mid(editorHeaderPos, 5000);
+    const auto editorMenuPos = main.indexOf(QStringLiteral("id: mobileEditorOptionsMenu"), editorHeaderPos);
+    REQUIRE(editorMenuPos > editorHeaderPos);
+    const auto editorHeader = main.mid(editorHeaderPos, editorMenuPos - editorHeaderPos);
     const auto settingsPos = editorHeader.indexOf(QStringLiteral("objectName: \"mobileEditorSettingsButton\""));
     const auto menuPos = editorHeader.indexOf(QStringLiteral("objectName: \"mobileEditorMenuButton\""));
     REQUIRE(settingsPos >= 0);

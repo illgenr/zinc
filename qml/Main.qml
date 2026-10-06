@@ -1019,6 +1019,48 @@ ApplicationWindow {
                     }
                     
                     ToolButton {
+                        objectName: "mobileEditorHistoryBackButton"
+                        text: "←"
+                        enabled: root.databaseActive && root.currentPage !== null && root.canNavigateBackInHistory()
+                        Accessible.name: "Back"
+                        contentItem: Text {
+                            text: parent.text
+                            color: parent.enabled ? ThemeManager.text : ThemeManager.textSecondary
+                            font.pixelSize: 20
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive : "transparent"
+                        }
+                        onClicked: root.navigateBackInHistory()
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Back"
+                    }
+
+                    ToolButton {
+                        objectName: "mobileEditorHistoryForwardButton"
+                        text: "→"
+                        enabled: root.databaseActive && root.currentPage !== null && root.canNavigateForwardInHistory()
+                        Accessible.name: "Forward"
+                        contentItem: Text {
+                            text: parent.text
+                            color: parent.enabled ? ThemeManager.text : ThemeManager.textSecondary
+                            font.pixelSize: 20
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive : "transparent"
+                        }
+                        onClicked: root.navigateForwardInHistory()
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Forward"
+                    }
+
+                    ToolButton {
                         id: mobileEditorMenuButton
                         objectName: "mobileEditorMenuButton"
                         contentItem: Text {
