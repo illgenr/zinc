@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "PagePaths.js" as PagePaths
 
 Popup {
     id: root
@@ -118,10 +119,11 @@ Popup {
             
             delegate: Rectangle {
                 width: resultsList.width
-                height: 64
+                height: Math.max(64, labels.implicitHeight + ThemeManager.spacingMedium * 2)
                 color: resultsList.currentIndex === index ? ThemeManager.surfaceHover : "transparent"
                 
                 ColumnLayout {
+                    id: labels
                     anchors.fill: parent
                     anchors.margins: ThemeManager.spacingMedium
                     spacing: ThemeManager.spacingTiny
@@ -135,6 +137,16 @@ Popup {
                         Layout.fillWidth: true
                     }
                     
+                    Text {
+                        objectName: "pagePath_" + model.pageId
+                        text: model.pagePath
+                        visible: text.length > 0
+                        color: ThemeManager.textSecondary
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+
                     Text {
                         text: model.snippet
                         color: ThemeManager.textSecondary
@@ -213,6 +225,7 @@ Popup {
         if (query.length === 0) return
 
         const results = DataStore ? DataStore.searchPages(query, 50) : []
+        const paths = PagePaths.duplicatePaths(DataStore.getAllPages(), DataStore.getAllNotebooks())
         if (root.debugSearchUi) {
             console.log("SEARCHUI: performSearch query=", query, "count=", results.length)
             if (results.length > 0) {
@@ -224,6 +237,7 @@ Popup {
             }
         }
         for (let i = 0; i < results.length; i++) {
+            results[i].pagePath = paths[results[i].pageId] || ""
             resultsModel.append(results[i])
         }
     }

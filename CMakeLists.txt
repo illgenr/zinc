@@ -448,6 +448,7 @@ set(ZINC_QML_FILES
     qml/components/BlockEditorEnterLogic.js
     qml/components/CursorMotionIndicatorLogic.js
     qml/components/ScrollMath.js
+    qml/components/PagePaths.js
 	    qml/components/Block.qml
 	    qml/components/SyncButtons.qml
 	    qml/components/DeveloperConsolePane.qml

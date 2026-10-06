@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "PagePaths.js" as PagePaths
 
 Popup {
     id: root
@@ -19,10 +20,12 @@ Popup {
     signal createPageRequested(string title)
 
     property var matches: []
+    property var duplicatePaths: ({})
     property int currentIndex: 0
 
     function updateMatches() {
         const pages = availablePages || []
+        duplicatePaths = PagePaths.duplicatePaths(pages, DataStore.getAllNotebooks())
         const q = (queryText || "").trim().toLowerCase()
         if (q === "") {
             matches = pages.slice(0, 20)
@@ -118,18 +121,33 @@ Popup {
 
             delegate: Rectangle {
                 width: list.width
-                height: 34
+                height: Math.max(34, labels.implicitHeight + ThemeManager.spacingSmall * 2)
                 radius: ThemeManager.radiusSmall
                 color: ListView.isCurrentItem ? ThemeManager.surfaceHover : "transparent"
 
-                Text {
+                Column {
+                    id: labels
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: ThemeManager.spacingSmall
-                    text: modelData.title || "Untitled"
-                    color: ThemeManager.text
-                    elide: Text.ElideRight
                     width: parent.width - ThemeManager.spacingSmall * 2
+                    spacing: ThemeManager.spacingTiny
+
+                    Text {
+                        width: parent.width
+                        text: modelData.title || "Untitled"
+                        color: ThemeManager.text
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        objectName: "pagePath_" + modelData.pageId
+                        width: parent.width
+                        text: root.duplicatePaths[modelData.pageId] || ""
+                        visible: text.length > 0
+                        color: ThemeManager.textSecondary
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                        wrapMode: Text.Wrap
+                    }
                 }
 
                 MouseArea {

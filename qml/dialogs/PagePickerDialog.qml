@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "../components/PagePaths.js" as PagePaths
 
 Dialog {
     id: root
@@ -103,8 +104,10 @@ Dialog {
     }
     
     property var filteredPages: pages
+    property var duplicatePaths: ({})
     
     function filterPages() {
+        duplicatePaths = PagePaths.duplicatePaths(pages, DataStore.getAllNotebooks())
         let filter = searchInput.text.toLowerCase()
         if (filter.length === 0) {
             filteredPages = pages
@@ -125,7 +128,7 @@ Dialog {
         
         delegate: Rectangle {
             width: pagesList.width
-            height: 48
+            height: Math.max(48, labels.implicitHeight + ThemeManager.spacingSmall * 2)
             color: pageMouse.containsMouse ? ThemeManager.surfaceHover : "transparent"
             
             RowLayout {
@@ -139,12 +142,26 @@ Dialog {
                     font.pixelSize: 16
                 }
                 
-                Text {
+                Column {
+                    id: labels
                     Layout.fillWidth: true
-                    text: modelData.title
-                    color: ThemeManager.text
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    elide: Text.ElideRight
+                    spacing: ThemeManager.spacingTiny
+                    Text {
+                        width: parent.width
+                        text: modelData.title
+                        color: ThemeManager.text
+                        font.pixelSize: ThemeManager.fontSizeNormal
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        objectName: "pagePath_" + modelData.pageId
+                        width: parent.width
+                        text: root.duplicatePaths[modelData.pageId] || ""
+                        visible: text.length > 0
+                        color: ThemeManager.textSecondary
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                        wrapMode: Text.Wrap
+                    }
                 }
             }
             
