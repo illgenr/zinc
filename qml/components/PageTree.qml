@@ -1664,13 +1664,9 @@ Item {
     }
 
     function selectIndex(idx) {
-        if (idx < 0 || idx >= pageModel.count) return false
-        if (!rowVisible(idx)) return false
-        highlightIndex(idx)
+        if (!highlightIndex(idx)) return false
         const row = pageModel.get(idx)
-        if (!row) return false
-        if (row.kind !== "page") return true
-        root.handleRowTap(row.kind || "page", row.pageId || "", row.notebookId || "", row.title || "")
+        if (row.kind === "page") root.selectedPageId = row.pageId
         return true
     }
 

@@ -56,7 +56,10 @@ Popup {
         root.y = clamp(desiredY, margin, Math.max(margin, maxY))
     }
 
-    onOpened: updatePosition()
+    onOpened: {
+        updatePosition()
+        okButton.forceActiveFocus(Qt.TabFocusReason)
+    }
     onWidthChanged: updatePosition()
     onHeightChanged: updatePosition()
 
@@ -256,7 +259,11 @@ Popup {
             }
 
             Button {
+                id: okButton
                 text: "OK"
+                highlighted: activeFocus
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
                 onClicked: {
                     const d = root.selectedDate
                     const out = new Date(

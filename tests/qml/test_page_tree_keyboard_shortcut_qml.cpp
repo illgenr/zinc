@@ -11,6 +11,7 @@
 #include <QPoint>
 #include <QStringList>
 #include <QTest>
+#include <QSignalSpy>
 #include <QUrl>
 #include <QVariant>
 #include <chrono>
@@ -407,24 +408,29 @@ TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml]
     REQUIRE(pageTree);
     REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
 
-    QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
+    auto* list = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(list);
+    REQUIRE(QMetaObject::invokeMethod(pageTree, "expandAll"));
+    REQUIRE(QMetaObject::invokeMethod(pageTree, "focusTree"));
+    REQUIRE(list->property("activeFocus").toBool());
+    QSignalSpy pageSelected(pageTree, SIGNAL(pageSelected(QString,QString)));
+    REQUIRE(pageSelected.isValid());
 
-    QTest::keyClick(window, Qt::Key_End);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultWorkProjectId); }));
-
-    QTest::keyClick(window, Qt::Key_Home);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
-
-    QTest::keyClick(window, Qt::Key_PageDown);
-    REQUIRE(waitUntil([&]() {
-        const auto id = pageTree->property("selectedPageId").toString();
-        return id == QString::fromLatin1(kDefaultPersonalId)
-            || id == QString::fromLatin1(kDefaultProjectsId)
-            || id == QString::fromLatin1(kDefaultWorkProjectId);
-    }));
-
-    QTest::keyClick(window, Qt::Key_PageUp);
-    REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
+    const int first = requirePageIndex(pageTree, QString::fromLatin1(kDefaultGettingStartedId));
+    const int last = requirePageIndex(pageTree, QString::fromLatin1(kDefaultWorkProjectId));
+    for (auto key : {Qt::Key_End, Qt::Key_Home, Qt::Key_PageDown, Qt::Key_PageUp}) {
+        QTest::keyClick(window, key);
+        QTest::qWait(30);
+        REQUIRE(pageSelected.isEmpty());
+        REQUIRE(list->property("activeFocus").toBool());
+        const int index = list->property("currentIndex").toInt();
+        if (key == Qt::Key_End) REQUIRE(index == last);
+        else if (key == Qt::Key_PageDown) REQUIRE(index > first);
+        else REQUIRE(index == first);
+    }
+    QTest::keyClick(window, Qt::Key_Return);
+    REQUIRE(pageSelected.count() == 1);
+    REQUIRE(pageSelected.first().first().toString() == QString::fromLatin1(kDefaultGettingStartedId));
 }
 
 TEST_CASE("QML: PageTree Up/Down traverses notebook rows without toggling collapse", "[qml][pagetree][shortcuts]") {

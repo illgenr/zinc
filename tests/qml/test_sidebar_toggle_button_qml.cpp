@@ -7,6 +7,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QTest>
 #include <memory>
 #include "ui/qml_types.hpp"
@@ -163,4 +164,55 @@ TEST_CASE("QML: pull tab restores the page tree and transfers focus", "[qml][sid
     host->setProperty("sidebarCollapsed", true);
     host->setProperty("isMobile", true);
     CHECK_FALSE(pull->isVisible());
+}
+
+
+TEST_CASE("QML: date picker opens with OK focused", "[qml][date-picker]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 480; height: 800; visible: true
+            DatePickerPopup { id: picker; objectName: "picker" }
+            SlashMenu {
+                id: menu
+                objectName: "menu"
+                onCommandSelected: function(command) { picker.open() }
+            }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/DatePickerFocusTest.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    auto* picker = host->findChild<QObject*>("picker");
+    REQUIRE(picker);
+    auto* menu = host->findChild<QObject*>("menu");
+    auto* commands = host->findChild<QQuickItem*>("slashMenuCommandList");
+    REQUIRE(menu);
+    REQUIRE(commands);
+    for (bool includeTime : {false, true}) {
+        for (auto confirmKey : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+            CAPTURE(includeTime, confirmKey);
+            picker->setProperty("includeTime", includeTime);
+            REQUIRE(QMetaObject::invokeMethod(menu, "show",
+                Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, includeTime ? "datetime" : "date")));
+            QTest::qWait(200);
+            commands->forceActiveFocus();
+            QTest::keyClick(window, Qt::Key_Return);
+            QTest::qWait(200);
+            auto* focused = window->activeFocusItem();
+            REQUIRE(focused);
+            REQUIRE(focused->property("text").toString() == "OK");
+            REQUIRE(focused->property("highlighted").toBool());
+            QTest::keyClick(window, confirmKey);
+            QTest::qWait(200);
+            REQUIRE_FALSE(picker->property("visible").toBool());
+        }
+    }
 }
