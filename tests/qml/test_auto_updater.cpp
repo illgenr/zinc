@@ -5,6 +5,10 @@
 #include <QFile>
 #include <QString>
 #include <QUrl>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <memory>
+#include "ui/qml_types.hpp"
 
 using zinc::ui::compareVersions;
 using zinc::ui::shouldOfferUpdate;
@@ -106,4 +110,26 @@ TEST_CASE("Android updater package uses the current Play in-app update API", "[u
     REQUIRE(bridge.contains(QStringLiteral("UpdateAvailability.UPDATE_AVAILABLE")));
     REQUIRE(bridge.contains(QStringLiteral("AppUpdateType.IMMEDIATE")));
     REQUIRE(bridge.contains(QStringLiteral("startUpdateFlowForResult")));
+}
+
+TEST_CASE("QML: About Zinc displays bundled selectable licenses", "[qml][about]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/zinc/qml/dialogs/AboutDialog.qml")));
+    std::unique_ptr<QObject> dialog(component.create());
+    INFO(component.errorString().toStdString());
+    REQUIRE(dialog);
+    auto* selector = dialog->findChild<QObject*>(QStringLiteral("aboutLicenseSelector"));
+    auto* text = dialog->findChild<QObject*>(QStringLiteral("aboutLicenseText"));
+    REQUIRE(selector);
+    REQUIRE(text);
+    REQUIRE(selector->property("count").toInt() == 2);
+    REQUIRE(text->property("text").toString().contains(QStringLiteral("Raleigh Illgen")));
+    REQUIRE(text->property("readOnly").toBool());
+    REQUIRE(text->property("selectByMouse").toBool());
+    selector->setProperty("currentIndex", 1);
+    REQUIRE(text->property("text").toString().contains(QStringLiteral("GNU GENERAL PUBLIC LICENSE")));
+    REQUIRE(text->property("text").toString().contains(QStringLiteral("END OF TERMS AND CONDITIONS")));
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(main.contains(QStringLiteral("onTriggered: aboutDialog.open()")));
 }

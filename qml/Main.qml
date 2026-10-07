@@ -599,6 +599,10 @@ ApplicationWindow {
         }
     }
 
+    AboutDialog {
+        id: aboutDialog
+    }
+
     ShortcutsDialog {
         id: shortcutsDialog
     }
@@ -1535,6 +1539,16 @@ ApplicationWindow {
                                 color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
                             }
                             onTriggered: shortcutsDialog.open()
+                        }
+                        MenuItem {
+                            objectName: "zincAboutMenuItem"
+                            text: "About Zinc"
+                            contentItem: Text {
+                                text: parent.text
+                                font: parent.font
+                                color: ThemeManager.text
+                            }
+                            onTriggered: aboutDialog.open()
                         }
                     }
                 }

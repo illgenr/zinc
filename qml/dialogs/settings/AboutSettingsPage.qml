@@ -2,8 +2,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import ".."
 
 SettingsPage {
+    property AboutDialog aboutDialog: AboutDialog { parent: Overlay.overlay }
+
     function focusFirstControl() {
         updateButton.forceActiveFocus()
         return true
@@ -31,6 +34,11 @@ SettingsPage {
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap
+        }
+
+        SettingsButton {
+            text: "About Zinc and licenses"
+            onClicked: aboutDialog.open()
         }
 
         SettingsButton {

@@ -325,6 +325,12 @@ qt_add_resources(zinc_ui zinc_default_pages
         ${ZINC_DEFAULT_PAGE_FILES}
 )
 
+qt_add_resources(zinc_ui zinc_licenses
+    PREFIX "/zinc/licenses"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES license.txt LICENSES/GPL-3.0.txt
+)
+
 # Desktop spelling uses bundled Nuspell and the platform ICU libraries.
 if(NOT ANDROID AND NOT IOS)
     add_subdirectory(third_party/nuspell)
@@ -494,6 +500,7 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/DeveloperSettingsPage.qml
     qml/dialogs/settings/AboutSettingsPage.qml
     qml/dialogs/PagePickerDialog.qml
+    qml/dialogs/AboutDialog.qml
     qml/dialogs/ShortcutsDialog.qml
     qml/dialogs/SyncConflictDialog.qml
     qml/theme/Theme.qml
