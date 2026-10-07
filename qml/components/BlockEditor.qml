@@ -274,7 +274,9 @@ FocusScope {
     property double lastSavedAtMs: 0
     property int bodyWordCount: 0
     property int bodyCharacterCount: 0
-    readonly property bool editorStatsVisible: EditorPreferences.showWordCount
+    readonly property int bodyBlockCount: blockModel.count
+    readonly property bool editorStatsVisible: EditorPreferences.showBlockCount
+        || EditorPreferences.showWordCount
         || EditorPreferences.showCharacterCount
         || EditorPreferences.showCreatedDateTime
         || EditorPreferences.showUpdatedDateTime
@@ -2287,7 +2289,7 @@ FocusScope {
             anchors.top: parent.top
             z: 100
             height: formatBar.visible
-                ? formatBarContainer.height + ((AndroidUtils.isAndroid() || Qt.platform.os === "ios") ? Math.round(ThemeManager.spacingSmall / 2) : ThemeManager.spacingSmall)
+                ? formatBarContainer.y + formatBarContainer.height + ThemeManager.spacingTiny
                 : 0
 
 	        Item {
@@ -2316,7 +2318,7 @@ FocusScope {
                     return Math.round(desktopCenterX - width / 2)
                 }
 	            anchors.top: parent.top
-	            anchors.topMargin: (AndroidUtils.isAndroid() || Qt.platform.os === "ios") ? ThemeManager.spacingSmall : ThemeManager.spacingMedium
+	            anchors.topMargin: ThemeManager.spacingTiny
 	            height: formatBar.implicitHeight
 
             InlineFormatBar {
@@ -2633,6 +2635,14 @@ FocusScope {
                 visible: root.editorStatsVisible && EditorPreferences.editorStatsBarLocation !== "bottom"
 
                 Text {
+                    objectName: "titleBlockCount"
+                    visible: EditorPreferences.showBlockCount
+                    text: root.bodyBlockCount + " blocks"
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+
+                Text {
                     visible: EditorPreferences.showWordCount
                     text: bodyWordCount + " words"
                     color: ThemeManager.textMuted
@@ -2908,6 +2918,14 @@ FocusScope {
             anchors.leftMargin: ThemeManager.spacingMedium
             anchors.rightMargin: ThemeManager.spacingMedium
             spacing: ThemeManager.spacingMedium
+
+            Text {
+                objectName: "bottomBlockCount"
+                visible: EditorPreferences.showBlockCount
+                text: root.bodyBlockCount + " blocks"
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
 
             Text {
                 visible: EditorPreferences.showWordCount

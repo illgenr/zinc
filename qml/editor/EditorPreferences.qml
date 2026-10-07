@@ -12,6 +12,7 @@ Item {
     property bool todoGreyCheckedItems: true
     property bool todoStrikethroughCheckedItems: true
     property bool showWordCount: false
+    property bool showBlockCount: false
     property bool showCharacterCount: false
     property bool showCreatedDateTime: false
     property bool showUpdatedDateTime: false
@@ -26,6 +27,7 @@ Item {
             property bool todoGreyCheckedItems: true
             property bool todoStrikethroughCheckedItems: true
             property bool showWordCount: false
+            property bool showBlockCount: false
             property bool showCharacterCount: false
             property bool showCreatedDateTime: false
             property bool showUpdatedDateTime: false
@@ -38,6 +40,7 @@ Item {
                 root.todoGreyCheckedItems = item.todoGreyCheckedItems
                 root.todoStrikethroughCheckedItems = item.todoStrikethroughCheckedItems
                 root.showWordCount = item.showWordCount
+                root.showBlockCount = item.showBlockCount
                 root.showCharacterCount = item.showCharacterCount
                 root.showCreatedDateTime = item.showCreatedDateTime
                 root.showUpdatedDateTime = item.showUpdatedDateTime
@@ -71,6 +74,12 @@ Item {
         function onShowWordCountChanged() {
             if (root.showWordCount !== settingsLoader.item.showWordCount) {
                 root.showWordCount = settingsLoader.item.showWordCount
+            }
+        }
+
+        function onShowBlockCountChanged() {
+            if (root.showBlockCount !== settingsLoader.item.showBlockCount) {
+                root.showBlockCount = settingsLoader.item.showBlockCount
             }
         }
 
@@ -125,6 +134,12 @@ Item {
         function onShowWordCountChanged() {
             if (settingsLoader.item && settingsLoader.item.showWordCount !== root.showWordCount) {
                 settingsLoader.item.showWordCount = root.showWordCount
+            }
+        }
+
+        function onShowBlockCountChanged() {
+            if (settingsLoader.item && settingsLoader.item.showBlockCount !== root.showBlockCount) {
+                settingsLoader.item.showBlockCount = root.showBlockCount
             }
         }
 

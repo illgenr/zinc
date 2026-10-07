@@ -5,6 +5,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QTest>
 #include <memory>
 #include "ui/qml_types.hpp"
@@ -62,11 +63,14 @@ TEST_CASE("QML: SettingsDialog exposes editor statistics settings", "[qml][setti
     REQUIRE(editorContents.contains(QStringLiteral("Status bar location")));
     REQUIRE(editorContents.contains(QStringLiteral("Under page title")));
     REQUIRE(editorContents.contains(QStringLiteral("Bottom")));
+    REQUIRE(editorContents.contains(QStringLiteral("Display block count")));
+    REQUIRE(editorContents.contains(QStringLiteral("checked: EditorPreferences.showBlockCount")));
     REQUIRE(editorContents.contains(QStringLiteral("Display word count")));
     REQUIRE(editorContents.contains(QStringLiteral("Display character count")));
     REQUIRE(editorContents.contains(QStringLiteral("Display created date/time")));
     REQUIRE(editorContents.contains(QStringLiteral("Display last updated date/time")));
 
+    REQUIRE(preferencesContents.contains(QStringLiteral("property bool showBlockCount: false")));
     REQUIRE(preferencesContents.contains(QStringLiteral("property bool showWordCount: false")));
     REQUIRE(preferencesContents.contains(QStringLiteral("property bool showCharacterCount: false")));
     REQUIRE(preferencesContents.contains(QStringLiteral("property bool showCreatedDateTime: false")));
@@ -219,4 +223,143 @@ TEST_CASE("QML: explicit content focus leaves a saved title cursor", "[qml][bugf
     REQUIRE(QMetaObject::invokeMethod(host.get(), "queueBodyThenTitle"));
     QTest::qWait(100);
     REQUIRE(window->activeFocusItem() == title);
+}
+
+TEST_CASE("QML: right aligned breadcrumbs wrap from notebook to current page", "[qml][breadcrumbs][header-fixes]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        Window { width: 800; height: 600; visible: true
+        BreadcrumbTrail {
+            objectName: "trail"
+            width: 140; alignment: "right"; pageId: "child"
+            availablePages: [
+                { pageId: "parent", title: "Parent page", notebookId: "book" },
+                { pageId: "child", title: "Current page", parentId: "parent", notebookId: "book" }
+            ]
+            availableNotebooks: [{ id: "book", name: "My notebook" }]
+        }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/BreadcrumbWrap.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* trail = host->findChild<QQuickItem*>("trail");
+    REQUIRE(trail);
+    QTest::qWait(30);
+    const auto label = [&](const QString& text) {
+        const auto find = [&](auto&& self, QQuickItem* parent) -> QQuickItem* {
+            for (auto* item : parent->childItems()) {
+                if (item->property("text").toString() == text) return item;
+                if (auto* found = self(self, item)) return found;
+            }
+            return nullptr;
+        };
+        return find(find, trail);
+    };
+    auto* notebook = label("My notebook");
+    auto* current = label("Current page");
+    REQUIRE(notebook);
+    REQUIRE(current);
+    CHECK(notebook->mapToItem(trail, QPointF()).y() < current->mapToItem(trail, QPointF()).y());
+    CHECK(current->mapToItem(trail, QPointF(current->width(), 0)).x() == trail->width());
+    trail->setWidth(600);
+    QTest::qWait(30);
+    notebook = label("My notebook");
+    current = label("Current page");
+    REQUIRE(notebook);
+    REQUIRE(current);
+    CHECK(notebook->mapToItem(trail, QPointF()).y() == current->mapToItem(trail, QPointF()).y());
+    CHECK(notebook->mapToItem(trail, QPointF()).x() < current->mapToItem(trail, QPointF()).x());
+}
+
+TEST_CASE("QML: block count follows editor content and statistics location", "[qml][settings][block-count][header-fixes]") {
+    zinc::ui::registerQmlTypes();
+    for (const auto& type : {QStringLiteral("BlockEditor"), QStringLiteral("MarkdownEditor")}) {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        const auto populate = type == "BlockEditor"
+            ? QStringLiteral("editor.loadFromMarkdown(text)")
+            : QStringLiteral("editorText.text = text; editor.parseMarkdownForCursorSync()");
+        component.setData((QStringLiteral(R"(
+            import QtQuick
+            import QtQuick.Controls
+            import zinc
+            ApplicationWindow {
+                width: 800; height: 600; visible: true
+                property var editorText: null
+                function showCount(value) { EditorPreferences.showBlockCount = value }
+                function location(value) { EditorPreferences.editorStatsBarLocation = value }
+                function populate(text) { )") + populate + " } " + type +
+            " { id: editor; objectName: 'editor'; anchors.fill: parent } }").toUtf8(),
+            QUrl("qrc:/qt/qml/zinc/tests/BlockCount.qml"));
+        INFO(type.toStdString() << component.errorString().toStdString());
+        std::unique_ptr<QObject> host(component.create());
+        REQUIRE(host);
+        auto* editor = host->findChild<QObject*>("editor");
+        REQUIRE(editor);
+        if (type == "MarkdownEditor") {
+            auto* text = host->findChild<QObject*>("markdownEditorTextArea");
+            REQUIRE(text);
+            host->setProperty("editorText", QVariant::fromValue(text));
+        }
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "populate", Q_ARG(QVariant, "One\n\nTwo")));
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "showCount", Q_ARG(QVariant, true)));
+        QTest::qWait(30);
+        CHECK(editor->property("bodyBlockCount").toInt() == 2);
+        auto* titleCount = host->findChild<QQuickItem*>("titleBlockCount");
+        auto* bottomCount = host->findChild<QQuickItem*>("bottomBlockCount");
+        REQUIRE(titleCount);
+        REQUIRE(bottomCount);
+        CHECK(titleCount->isVisible());
+        CHECK_FALSE(bottomCount->isVisible());
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "location", Q_ARG(QVariant, "bottom")));
+        QTest::qWait(30);
+        CHECK_FALSE(titleCount->isVisible());
+        CHECK(bottomCount->isVisible());
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "populate", Q_ARG(QVariant, "One")));
+        QTest::qWait(30);
+        CHECK(bottomCount->property("text").toString() == "1 blocks");
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "showCount", Q_ARG(QVariant, false)));
+        CHECK_FALSE(editor->property("editorStatsVisible").toBool());
+    }
+}
+
+TEST_CASE("QML: page tree shortcut toggles visibility and restores focus", "[qml][shortcuts][header-fixes]") {
+    zinc::ui::registerQmlTypes();
+    const auto main = readAllText(":/qt/qml/zinc/qml/Main.qml");
+    const auto start = main.lastIndexOf("Shortcut {", main.indexOf("sequences: [ShortcutPreferences.focusPageTreeShortcut"));
+    REQUIRE(start >= 0);
+    const auto end = main.indexOf("\n    }", start);
+    const auto shortcut = main.mid(start, end - start + 6);
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData((QStringLiteral(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            id: root; width: 800; height: 600; visible: true
+            property bool isMobile: false
+            property bool sidebarCollapsed: true
+            property int treeFocusCount: 0
+            property int editorFocusCount: 0
+            function focusActiveEditor() { editorFocusCount++ }
+            QtObject { id: pageTree; function focusTree() { root.treeFocusCount++ } }
+    )") + shortcut + "}").toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/TreeToggle.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    window->requestActivate();
+    QTest::qWait(50);
+    QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);
+    CHECK_FALSE(host->property("sidebarCollapsed").toBool());
+    CHECK(host->property("treeFocusCount").toInt() == 1);
+    QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);
+    CHECK(host->property("sidebarCollapsed").toBool());
+    CHECK(host->property("editorFocusCount").toInt() == 1);
 }

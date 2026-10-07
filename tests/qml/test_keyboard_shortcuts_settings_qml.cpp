@@ -121,3 +121,94 @@ TEST_CASE("QML: Zinc menu shortcut is configurable and listed", "[qml][settings]
     REQUIRE(settings.contains(QStringLiteral("case \"openZincMenuShortcut\": return ShortcutPreferences.openZincMenuShortcut")));
     REQUIRE(settings.contains(QStringLiteral("case \"openZincMenuShortcut\": ShortcutPreferences.openZincMenuShortcut = sequence; break")));
 }
+
+TEST_CASE("QML: shortcut search filters names and keys and receives opening focus", "[qml][shortcuts][shortcut-search]") {
+    zinc::ui::registerQmlTypes();
+    for (const bool helpDialog : {true, false}) {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        const auto body = helpDialog
+            ? QStringLiteral("ShortcutsDialog { id: target; objectName: 'target' } Component.onCompleted: target.open()")
+            : QStringLiteral("Pages.KeyboardShortcutsSettingsPage { id: target; objectName: 'target'; anchors.fill: parent } Component.onCompleted: target.focusFirstControl()");
+        component.setData((QStringLiteral(R"(
+            import QtQuick
+            import QtQuick.Controls
+            import zinc
+            import "qrc:/qt/qml/zinc/qml/dialogs/settings" as Pages
+            ApplicationWindow { width: 500; height: 650; visible: true;
+        )") + body + "}").toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/ShortcutSearch.qml"));
+        INFO(component.errorString().toStdString());
+        std::unique_ptr<QObject> host(component.create());
+        REQUIRE(host);
+        auto* window = qobject_cast<QQuickWindow*>(host.get());
+        window->requestActivate();
+        QTest::qWait(100);
+        auto* target = host->findChild<QObject*>("target");
+        auto* search = host->findChild<QQuickItem*>("shortcutSearch");
+        REQUIRE(target);
+        REQUIRE(search);
+        CHECK(search->hasActiveFocus());
+        const char* rows = helpDialog ? "filteredShortcuts" : "filteredShortcutRows";
+        const auto count = [&] { return target->property(rows).toList().size(); };
+        const auto total = count();
+        REQUIRE(total > 20);
+        search->setProperty("text", "LAYOUT");
+        QTest::qWait(20);
+        CHECK(count() == 2);
+        search->setProperty("text", "Ctrl+-");
+        QTest::qWait(20);
+        CHECK(count() == 1);
+        search->setProperty("text", "no matching command");
+        QTest::qWait(20);
+        CHECK(count() == 0);
+        search->setProperty("text", "");
+        CHECK(count() == total);
+        if (helpDialog) {
+            QMetaObject::invokeMethod(target, "close");
+            QTest::qWait(100);
+            QMetaObject::invokeMethod(target, "open");
+            QTest::qWait(100);
+            CHECK(search->hasActiveFocus());
+        }
+    }
+}
+
+TEST_CASE("QML: layout size shortcuts step through all levels and stop at limits", "[qml][shortcuts][layout-shortcuts]") {
+    zinc::ui::registerQmlTypes();
+    const auto main = readAllText(":/qt/qml/zinc/qml/Main.qml");
+    QString shortcuts;
+    for (const auto& id : {"increaseLayoutSizeShortcut", "decreaseLayoutSizeShortcut"}) {
+        const auto start = main.lastIndexOf("Shortcut {", main.indexOf(QString("id: ") + id));
+        REQUIRE(start >= 0);
+        const auto end = main.indexOf("}", start);
+        shortcuts += main.mid(start, end - start + 1);
+    }
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData((QStringLiteral(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            id: root; width: 500; height: 600; visible: true
+            property int level: ThemeManager.fontSizeScale
+            Component.onCompleted: ThemeManager.setFontScale(ThemeManager.FontScale.Medium)
+    )") + shortcuts + "}").toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/LayoutShortcuts.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    window->requestActivate();
+    QTest::qWait(50);
+    for (const int expected : {2, 4, 4}) {
+        QTest::keyClick(window, Qt::Key_Plus, Qt::ControlModifier);
+        CHECK(host->property("level").toInt() == expected);
+    }
+    for (const int expected : {2, 1, 0, 3, 3}) {
+        QTest::keyClick(window, Qt::Key_Minus, Qt::ControlModifier);
+        CHECK(host->property("level").toInt() == expected);
+    }
+    // On keyboards where '+' requires Shift, accept the physical key combination too.
+    QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier | Qt::ShiftModifier);
+    CHECK(host->property("level").toInt() == 0);
+}

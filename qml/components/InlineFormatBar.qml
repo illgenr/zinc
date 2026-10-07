@@ -13,13 +13,15 @@ Item {
     }
     property var getState: null // () => { text, selectionStart, selectionEnd, cursorPosition }
     property var applyState: null // (result) => void; result from InlineFormatting.wrapSelection
-    property bool collapsed: false
+    property bool collapsed: ThemeManager.formattingBarCollapsed
+    onCollapsedChanged: ThemeManager.formattingBarCollapsed = collapsed
     readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
     visible: root._isMobile || !root.collapsed
 
-    readonly property int _mobileRowHeight: 44
-    readonly property int _mobilePadding: 4
-    readonly property int _desktopPadding: 4
+    readonly property int _mobileRowHeight: Math.round(44 * ThemeManager.fontMultiplier)
+    readonly property int _mobilePadding: ThemeManager.spacingTiny
+    readonly property int _verticalPadding: Math.max(1, Math.round(ThemeManager.spacingTiny / 2))
+    readonly property int _desktopPadding: ThemeManager.spacingTiny
 
     // ToolBar's implicitHeight won't propagate through a custom Flickable contentItem unless we set it.
     implicitHeight: toolbar.implicitHeight
@@ -129,8 +131,8 @@ Item {
                        (contentLoader.item ? Math.ceil(contentLoader.item.implicitWidth) : 400)
                        + root._desktopPadding * 2)
         implicitHeight: root._isMobile
-            ? ((contentLoader.item ? contentLoader.item.implicitHeight : root._mobileRowHeight) + root._mobilePadding * 2)
-            : (contentLoader.item ? contentLoader.item.implicitHeight + root._desktopPadding * 2 : 32)
+            ? ((contentLoader.item ? contentLoader.item.implicitHeight : root._mobileRowHeight) + root._verticalPadding * 2)
+            : (contentLoader.item ? contentLoader.item.implicitHeight + root._verticalPadding * 2 : 32)
         focusPolicy: Qt.NoFocus
 
         background: Rectangle {
@@ -144,6 +146,8 @@ Item {
             id: contentLoader
             anchors.fill: parent
             anchors.margins: root._isMobile ? root._mobilePadding : root._desktopPadding
+            anchors.topMargin: root._verticalPadding
+            anchors.bottomMargin: root._verticalPadding
             sourceComponent: root._isMobile ? mobileContent : desktopContent
         }
     }
@@ -188,15 +192,17 @@ Item {
                 spacing: ThemeManager.spacingSmall
                 flow: Flow.LeftToRight
 
-                property int controlHeight: 28
+                property int controlHeight: Math.round(28 * ThemeManager.fontMultiplier)
 
                 ToolButton {
                     text: "B"
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     contentItem: Text {
                         text: parent.text
                         color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeNormal
                         font.bold: true
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
@@ -212,10 +218,12 @@ Item {
                 ToolButton {
                     text: "I"
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     contentItem: Text {
                         text: parent.text
                         color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeNormal
                         font.italic: true
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
@@ -231,10 +239,12 @@ Item {
                 ToolButton {
                     text: "U"
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     contentItem: Text {
                         text: parent.text
                         color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeNormal
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -249,10 +259,12 @@ Item {
                 ToolButton {
                     text: "S"
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     contentItem: Text {
                         text: parent.text
                         color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeNormal
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -267,10 +279,12 @@ Item {
                 ToolButton {
                     text: "Link"
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     contentItem: Text {
                         text: parent.text
                         color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeNormal
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -286,10 +300,12 @@ Item {
                 ToolButton {
                     text: "Color"
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     contentItem: Text {
                         text: parent.text
                         color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeNormal
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -304,8 +320,9 @@ Item {
 
                 ComboBox {
                     id: fontCombo
-                    width: 220
+                    width: Math.round(220 * ThemeManager.fontMultiplier)
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.StrongFocus
                     model: FontUtils.systemFontFamilies()
                     onActivated: function(index) {
@@ -316,8 +333,9 @@ Item {
 
                 ComboBox {
                     id: sizeCombo
-                    width: 90
+                    width: Math.round(90 * ThemeManager.fontMultiplier)
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.StrongFocus
                     model: [10, 12, 14, 16, 18, 20, 24, 32]
                     onActivated: function(index) {
@@ -329,10 +347,12 @@ Item {
                 ToolButton {
                     text: "▴"
                     height: fullFlow.controlHeight
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     contentItem: Text {
                         text: parent.text
                         color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeNormal
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -364,12 +384,14 @@ Item {
                 Label {
                     text: "Formatting"
                     color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     verticalAlignment: Text.AlignVCenter
                     height: parent.height
                 }
 
                 ToolButton {
                     text: "v"
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     height: root._mobileRowHeight
                     onClicked: root.collapsed = false
@@ -383,13 +405,14 @@ Item {
                 spacing: root._mobilePadding
                 flow: Flow.LeftToRight
 
-                ToolButton { text: "B"; font.bold: true; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.bold() }
-                ToolButton { text: "I"; font.italic: true; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.italic() }
-                ToolButton { text: "U"; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.underline() }
-                ToolButton { text: "S"; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.strike() }
+                ToolButton { text: "B"; font.bold: true; font.pixelSize: ThemeManager.fontSizeNormal; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.bold() }
+                ToolButton { text: "I"; font.italic: true; font.pixelSize: ThemeManager.fontSizeNormal; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.italic() }
+                ToolButton { text: "U"; font.pixelSize: ThemeManager.fontSizeNormal; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.underline() }
+                ToolButton { text: "S"; font.pixelSize: ThemeManager.fontSizeNormal; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.strike() }
 
                 ToolButton {
                     text: "Color"
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     height: root._mobileRowHeight
                     onClicked: colorMenu.open()
@@ -397,6 +420,7 @@ Item {
 
                 ToolButton {
                     text: "^"
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     height: root._mobileRowHeight
                     onClicked: root.collapsed = true
@@ -404,7 +428,8 @@ Item {
 
                 ComboBox {
                     id: fontCombo
-                    width: 200
+                    width: Math.min(parent.width, Math.round(200 * ThemeManager.fontMultiplier))
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     implicitHeight: root._mobileRowHeight
                     popup.z: 20000
@@ -420,7 +445,8 @@ Item {
 
                 ComboBox {
                     id: sizeCombo
-                    width: 120
+                    width: Math.min(parent.width, Math.round(120 * ThemeManager.fontMultiplier))
+                    font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     implicitHeight: root._mobileRowHeight
                     popup.z: 20000

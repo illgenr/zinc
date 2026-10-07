@@ -1,6 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QFile>
+#include <QCoreApplication>
+#include <QScopeGuard>
+#include <QSettings>
 #include <QRegularExpression>
 #include <QString>
 #include <QQmlComponent>
@@ -46,7 +49,7 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(qml.contains(QStringLiteral("readonly property int desktopMinWidth: 400")));
     REQUIRE(qml.contains(QStringLiteral("readonly property int expandedNaturalWidth")));
     REQUIRE(qml.contains(QStringLiteral("implicitWidth: expandedNaturalWidth")));
-    REQUIRE(qml.contains(QStringLiteral("readonly property int _desktopPadding: 4")));
+    REQUIRE(qml.contains(QStringLiteral("readonly property int _desktopPadding: ThemeManager.spacingTiny")));
     REQUIRE(qml.contains(QStringLiteral("anchors.margins: root._isMobile ? root._mobilePadding : root._desktopPadding")));
     REQUIRE(qml.contains(QStringLiteral("function controlNaturalWidth(child)")));
     REQUIRE(qml.contains(QStringLiteral("return Math.max(implicit, explicit)")));
@@ -142,6 +145,9 @@ TEST_CASE("QML: hiding desktop formatting reclaims editor space", "[qml][formatt
     CHECK(std::abs(centerY(breadcrumbs) - centerY(title)) <= 1);
     CHECK(icon->mapToItem(editor, QPointF()).x() < breadcrumbs->mapToItem(editor, QPointF()).x());
     CHECK(breadcrumbs->property("alignment").toString() == QStringLiteral("right"));
+    // Keep the formatting strip compact above and below its controls.
+    CHECK(bar->property("_verticalPadding").toInt() == 2);
+    CHECK(bar->parentItem()->y() == 4);
     const auto shownHeight = content->height();
     REQUIRE(editor->property("topOverlayReservedHeight").toInt() > 0);
     REQUIRE(editor->setProperty("formattingBarCollapsed", true));
@@ -164,7 +170,10 @@ TEST_CASE("QML: hiding desktop formatting reclaims editor space", "[qml][formatt
     CHECK(breadcrumbs->property("alignment").toString() == QStringLiteral("right"));
     CHECK(title->width() > 0);
     bool wrappedLabel = false;
-    for (auto* label : breadcrumbs->childItems()) {
+    auto labels = breadcrumbs->childItems();
+    while (!labels.isEmpty()) {
+        auto* label = labels.takeFirst();
+        labels.append(label->childItems());
         if (!label->property("text").isValid()) continue;
         CHECK(label->property("elide").toInt() == Qt::ElideNone);
         CHECK_FALSE(label->property("truncated").toBool());
@@ -189,4 +198,96 @@ TEST_CASE("QML: hiding desktop formatting reclaims editor space", "[qml][formatt
     QTest::qWait(30);
     CHECK(std::abs(centerY(breadcrumbs) - centerY(title)) <= 1);
     CHECK(breadcrumbs->height() > 20);
+}
+
+TEST_CASE("QML: layout size scales spacing and formatting controls", "[qml][formatting][layout-size]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        Item {
+            width: 360; height: 600
+            property int padding: ThemeManager.spacingLarge
+            function resizeLayout(level) { ThemeManager.setFontScale(level) }
+            InlineFormatBar { objectName: "bar"; width: parent.width }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/LayoutSizeTest.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* bar = host->findChild<QQuickItem*>(QStringLiteral("bar"));
+    REQUIRE(bar);
+    int previousPadding = 0;
+    QQuickItem* boldButton = nullptr;
+    for (auto* child : bar->findChildren<QQuickItem*>()) {
+        if (child->property("text").toString() == "B" && child->property("focusPolicy").isValid()) {
+            boldButton = child;
+            break;
+        }
+    }
+    REQUIRE(boldButton);
+    qreal previousHeight = 0;
+    // Preserve the original persisted Small/Medium/Large numeric values.
+    for (const int level : {3, 0, 1, 2, 4}) {
+        REQUIRE(QMetaObject::invokeMethod(host.get(), "resizeLayout", Q_ARG(QVariant, level)));
+        QTest::qWait(20);
+        const int padding = host->property("padding").toInt();
+        CHECK(padding > previousPadding);
+        CHECK(boldButton->height() > previousHeight);
+        previousPadding = padding;
+        previousHeight = boldButton->height();
+    }
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "resizeLayout", Q_ARG(QVariant, 1)));
+}
+
+TEST_CASE("QML: formatting collapse survives component recreation", "[qml][formatting][format-bar-state]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData("import zinc; InlineFormatBar {}", QUrl("qrc:/qt/qml/zinc/FormatStateTest.qml"));
+    std::unique_ptr<QObject> first(component.create());
+    REQUIRE(first);
+    REQUIRE(first->setProperty("collapsed", true));
+    first.reset();
+    std::unique_ptr<QObject> second(component.create());
+    REQUIRE(second);
+    CHECK(second->property("collapsed").toBool());
+    second->setProperty("collapsed", false);
+}
+
+TEST_CASE("QML: formatting visibility persists across engines", "[qml][formatting][format-bar-state]") {
+    zinc::ui::registerQmlTypes();
+    const auto originalName = QCoreApplication::applicationName();
+    QCoreApplication::setApplicationName("zinc_format_bar_settings_test");
+    const auto restoreName = qScopeGuard([&] { QCoreApplication::setApplicationName(originalName); });
+    QSettings settings;
+    const auto key = QStringLiteral("Appearance/formattingBarCollapsed");
+    const auto original = settings.value(key);
+    const auto restoreSetting = qScopeGuard([&] {
+        if (original.isValid()) settings.setValue(key, original);
+        else settings.remove(key);
+        settings.sync();
+    });
+    settings.remove(key);
+    settings.sync();
+    for (const bool collapsed : {true, false}) {
+        {
+            QQmlEngine engine;
+            QQmlComponent component(&engine);
+            component.setData("import zinc; InlineFormatBar {}", QUrl("qrc:/qt/qml/zinc/PersistFormatTest.qml"));
+            std::unique_ptr<QObject> bar(component.create());
+            REQUIRE(bar);
+            REQUIRE(bar->setProperty("collapsed", collapsed));
+        }
+        settings.sync();
+        CHECK(settings.value(key).toBool() == collapsed);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import zinc; InlineFormatBar {}", QUrl("qrc:/qt/qml/zinc/RestoreFormatTest.qml"));
+        std::unique_ptr<QObject> restored(component.create());
+        REQUIRE(restored);
+        CHECK(restored->property("collapsed").toBool() == collapsed);
+    }
 }

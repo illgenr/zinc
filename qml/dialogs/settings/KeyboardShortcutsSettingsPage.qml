@@ -9,8 +9,10 @@ SettingsPage {
     readonly property var shortcutRows: [
         { key: "newPageShortcut", label: "New page" },
         { key: "findShortcut", label: "Find" },
+        { key: "increaseLayoutSizeShortcut", label: "Increase layout size" },
+        { key: "decreaseLayoutSizeShortcut", label: "Decrease layout size" },
         { key: "toggleSidebarShortcut", label: "Toggle sidebar" },
-        { key: "focusPageTreeShortcut", label: "Focus page tree" },
+        { key: "focusPageTreeShortcut", label: "Show/hide page tree" },
         { key: "openZincMenuShortcut", label: "Open Zinc menu" },
         { key: "openSettingsShortcut", label: "Open settings" },
         { key: "showShortcutHelpShortcut", label: "Show keyboard shortcuts" },
@@ -29,17 +31,25 @@ SettingsPage {
         { key: "toggleFormatBarShortcut", label: "Toggle formatting bar (hybrid editor)" }
     ]
 
+    readonly property var filteredShortcutRows: {
+        const query = shortcutSearch.text.trim().toLowerCase()
+        return shortcutRows.filter(row => row.label.toLowerCase().includes(query)
+                                   || sequenceForKey(row.key).toLowerCase().includes(query))
+    }
+
     property string editingShortcutKey: ""
 
     function focusFirstControl() {
-        if (!firstChangeButton || !firstChangeButton.visible || !firstChangeButton.enabled) return false
-        firstChangeButton.forceActiveFocus()
+        if (!shortcutSearch.visible || !shortcutSearch.enabled) return false
+        shortcutSearch.forceActiveFocus()
         return true
     }
 
     function sequenceForKey(prefKey) {
         switch (prefKey) {
         case "newPageShortcut": return ShortcutPreferences.newPageShortcut
+        case "increaseLayoutSizeShortcut": return ShortcutPreferences.increaseLayoutSizeShortcut
+        case "decreaseLayoutSizeShortcut": return ShortcutPreferences.decreaseLayoutSizeShortcut
         case "findShortcut": return ShortcutPreferences.findShortcut
         case "toggleSidebarShortcut": return ShortcutPreferences.toggleSidebarShortcut
         case "focusPageTreeShortcut": return ShortcutPreferences.focusPageTreeShortcut
@@ -66,6 +76,8 @@ SettingsPage {
     function setSequenceForKey(prefKey, sequence) {
         switch (prefKey) {
         case "newPageShortcut": ShortcutPreferences.newPageShortcut = sequence; break
+        case "increaseLayoutSizeShortcut": ShortcutPreferences.increaseLayoutSizeShortcut = sequence; break
+        case "decreaseLayoutSizeShortcut": ShortcutPreferences.decreaseLayoutSizeShortcut = sequence; break
         case "findShortcut": ShortcutPreferences.findShortcut = sequence; break
         case "toggleSidebarShortcut": ShortcutPreferences.toggleSidebarShortcut = sequence; break
         case "focusPageTreeShortcut": ShortcutPreferences.focusPageTreeShortcut = sequence; break
@@ -148,6 +160,30 @@ SettingsPage {
             wrapMode: Text.Wrap
         }
 
+        TextField {
+            id: shortcutSearch
+            objectName: "shortcutSearch"
+            Layout.fillWidth: true
+            placeholderText: "Search shortcuts"
+            color: ThemeManager.text
+            placeholderTextColor: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeNormal
+            selectByMouse: true
+            background: Rectangle {
+                color: ThemeManager.background
+                border.color: shortcutSearch.activeFocus ? ThemeManager.accent : ThemeManager.border
+                radius: ThemeManager.radiusSmall
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: page.filteredShortcutRows.length === 0
+            text: "No shortcuts found"
+            color: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeNormal
+        }
+
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: tableColumn.implicitHeight + ThemeManager.spacingSmall * 2
@@ -163,7 +199,7 @@ SettingsPage {
                 spacing: ThemeManager.spacingSmall
 
                 Repeater {
-                    model: page.shortcutRows
+                    model: page.filteredShortcutRows
 
                     delegate: Item {
                         width: parent.width
@@ -222,15 +258,12 @@ SettingsPage {
                                             shortcutCaptureDialog.capturedSequence = page.sequenceForKey(modelData.key)
                                             shortcutCaptureDialog.open()
                                         }
-                                        Component.onCompleted: {
-                                            if (index === 0) firstChangeButton = changeButton
-                                        }
                                     }
                                 }
                             }
 
                             Rectangle {
-                                visible: index < page.shortcutRows.length - 1
+                                visible: index < page.filteredShortcutRows.length - 1
                                 width: parent.width
                                 height: 1
                                 color: ThemeManager.borderLight
@@ -241,8 +274,6 @@ SettingsPage {
             }
         }
     }
-
-    property var firstChangeButton: null
 
     property var shortcutCaptureDialogInstance: Dialog {
         id: shortcutCaptureDialog

@@ -141,11 +141,11 @@ TEST_CASE("QML: physical Ctrl+Shift+Slash opens keyboard shortcut help in narrow
     REQUIRE(dialog->property("visible").toBool());
 }
 
-TEST_CASE("QML: ShortcutsDialog focuses list for keyboard navigation", "[qml][shortcuts]") {
+TEST_CASE("QML: ShortcutsDialog focuses search for keyboard navigation", "[qml][shortcuts]") {
     const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml"));
     REQUIRE(!contents.isEmpty());
 
-    REQUIRE(contents.contains(QStringLiteral("onOpened: Qt.callLater(() => shortcutList.forceActiveFocus())")));
+    REQUIRE(contents.contains(QStringLiteral("onOpened: Qt.callLater(() => shortcutSearch.forceActiveFocus())")));
     REQUIRE(contents.contains(QStringLiteral("objectName: \"shortcutList\"")));
     REQUIRE(contents.contains(QStringLiteral("activeFocusOnTab: true")));
     REQUIRE(contents.contains(QStringLiteral("event.key === Qt.Key_PageDown")));

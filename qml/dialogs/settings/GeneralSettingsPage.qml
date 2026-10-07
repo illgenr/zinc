@@ -82,14 +82,15 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Font size"
+            label: "Layout Size"
             SettingsComboBox {
                 id: fontCombo
                 width: parent.width
-                model: ["Small", "Medium", "Large"]
-                currentIndex: ThemeManager.fontSizeScale
+                model: ["Extra Small", "Small", "Medium", "Large", "Extra Large"]
+                readonly property var scales: [ThemeManager.FontScale.ExtraSmall, ThemeManager.FontScale.Small, ThemeManager.FontScale.Medium, ThemeManager.FontScale.Large, ThemeManager.FontScale.ExtraLarge]
+                currentIndex: scales.indexOf(ThemeManager.fontSizeScale)
 
-                onCurrentIndexChanged: ThemeManager.setFontScale(currentIndex)
+                onActivated: ThemeManager.setFontScale(scales[currentIndex])
             }
         }
     }

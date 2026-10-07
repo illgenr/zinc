@@ -549,6 +549,24 @@ ApplicationWindow {
         }
     }
     
+    Shortcut {
+        id: increaseLayoutSizeShortcut
+        enabled: root.visible
+        context: Qt.WindowShortcut
+        sequences: ShortcutPreferences.increaseLayoutSizeShortcut === "Ctrl++"
+            ? ["Ctrl++", "Ctrl+Shift++", "Ctrl+Shift+=", "Ctrl+="]
+            : [ShortcutPreferences.increaseLayoutSizeShortcut]
+        onActivated: ThemeManager.adjustLayoutSize(1)
+    }
+
+    Shortcut {
+        id: decreaseLayoutSizeShortcut
+        enabled: root.visible
+        context: Qt.WindowShortcut
+        sequence: ShortcutPreferences.decreaseLayoutSizeShortcut
+        onActivated: ThemeManager.adjustLayoutSize(-1)
+    }
+
     // Keyboard shortcuts (desktop)
     Shortcut {
         sequence: ShortcutPreferences.newPageShortcut
@@ -575,8 +593,9 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         sequences: [ShortcutPreferences.focusPageTreeShortcut, "Meta+E"]
         onActivated: {
-            sidebarCollapsed = false
-            pageTree.focusTree()
+            sidebarCollapsed = !sidebarCollapsed
+            if (sidebarCollapsed) root.focusActiveEditor()
+            else pageTree.focusTree()
         }
     }
 
@@ -692,6 +711,8 @@ ApplicationWindow {
             background: Rectangle { color: ThemeManager.background }
             
             header: ToolBar {
+                topPadding: Math.max(1, Math.round(ThemeManager.spacingTiny / 2))
+                bottomPadding: topPadding
                 
                 background: Rectangle { 
                     color: ThemeManager.surface                     
@@ -960,6 +981,8 @@ ApplicationWindow {
             }
             
             header: ToolBar {
+                topPadding: Math.max(1, Math.round(ThemeManager.spacingTiny / 2))
+                bottomPadding: topPadding
                 background: Rectangle { 
                     color: ThemeManager.surface
                     Rectangle {
@@ -1127,7 +1150,7 @@ ApplicationWindow {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: root.editorTabsVisible ? mobileEditorTabFlow.implicitHeight + ThemeManager.spacingSmall : 0
+                    Layout.preferredHeight: root.editorTabsVisible ? mobileEditorTabFlow.implicitHeight + Math.max(1, Math.round(ThemeManager.spacingTiny / 2)) * 2 : 0
                     Layout.maximumHeight: Layout.preferredHeight
                     visible: root.editorTabsVisible
                     color: ThemeManager.surface
@@ -1138,6 +1161,8 @@ ApplicationWindow {
                         id: mobileTabStrip
                         anchors.fill: parent
                         anchors.margins: ThemeManager.spacingSmall
+                        anchors.topMargin: Math.max(1, Math.round(ThemeManager.spacingTiny / 2))
+                        anchors.bottomMargin: anchors.topMargin
                         tabRow: mobileEditorTabFlow
                         activeTabId: root.activeEditorTabId
 
@@ -1396,7 +1421,8 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: desktopHeaderRow.implicitHeight + ThemeManager.spacingSmall * 2
+        readonly property int verticalPadding: Math.max(1, Math.round(ThemeManager.spacingTiny / 2))
+        height: desktopHeaderRow.implicitHeight + verticalPadding * 2
         visible: !isMobile
         color: ThemeManager.surface
 
@@ -1404,6 +1430,8 @@ ApplicationWindow {
             id: desktopHeaderRow
             anchors.fill: parent
             anchors.margins: ThemeManager.spacingSmall
+            anchors.topMargin: desktopHeader.verticalPadding
+            anchors.bottomMargin: desktopHeader.verticalPadding
             spacing: ThemeManager.spacingSmall
 
             ToolButton {
@@ -1516,7 +1544,7 @@ ApplicationWindow {
                 id: editorTabDropArea
                 objectName: "editorTabBar"
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.shouldShowEditorTabDropTarget ? editorTabFlow.implicitHeight + ThemeManager.spacingSmall : 0
+                Layout.preferredHeight: root.shouldShowEditorTabDropTarget ? editorTabFlow.implicitHeight + desktopHeader.verticalPadding * 2 : 0
                 Layout.maximumHeight: Layout.preferredHeight
                 clip: true
                 visible: root.shouldShowEditorTabDropTarget
@@ -1591,6 +1619,8 @@ ApplicationWindow {
                     id: desktopTabStrip
                     anchors.fill: parent
                     anchors.margins: ThemeManager.spacingSmall
+                    anchors.topMargin: desktopHeader.verticalPadding
+                    anchors.bottomMargin: anchors.topMargin
                     tabRow: editorTabFlow
                     activeTabId: root.activeEditorTabId
 
@@ -2661,14 +2691,18 @@ ApplicationWindow {
                     Rectangle {
                         id: poppedTabHeader
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 44
+                        readonly property int verticalPadding: Math.max(1, Math.round(ThemeManager.spacingTiny / 2))
+                        Layout.preferredHeight: poppedHeaderRow.implicitHeight + verticalPadding * 2
                         color: ThemeManager.surface
                         border.width: 1
                         border.color: ThemeManager.border
 
                         RowLayout {
+                            id: poppedHeaderRow
                             anchors.fill: parent
                             anchors.margins: ThemeManager.spacingSmall
+                            anchors.topMargin: poppedTabHeader.verticalPadding
+                            anchors.bottomMargin: poppedTabHeader.verticalPadding
                             spacing: ThemeManager.spacingSmall
 
                             ScrollableTabStrip {

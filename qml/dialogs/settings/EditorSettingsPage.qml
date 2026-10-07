@@ -120,6 +120,15 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: "Display block count"
+
+            SettingsSwitch {
+                checked: EditorPreferences.showBlockCount
+                onToggled: EditorPreferences.showBlockCount = checked
+            }
+        }
+
+        SettingsRow {
             label: "Display word count"
 
             SettingsSwitch {

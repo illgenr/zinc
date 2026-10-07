@@ -15,13 +15,15 @@ Dialog {
     width: isMobile ? parent.width * 0.95 : Math.min(560, parent.width * 0.9)
     height: isMobile ? parent.height * 0.9 : Math.min(520, parent.height * 0.85)
 
-    onOpened: Qt.callLater(() => shortcutList.forceActiveFocus())
+    onOpened: Qt.callLater(() => shortcutSearch.forceActiveFocus())
 
     readonly property var shortcuts: [
         { key: ShortcutPreferences.newPageShortcut, desc: "New page" },
         { key: ShortcutPreferences.findShortcut, desc: "Find" },
+        { key: ShortcutPreferences.increaseLayoutSizeShortcut, desc: "Increase layout size" },
+        { key: ShortcutPreferences.decreaseLayoutSizeShortcut, desc: "Decrease layout size" },
         { key: ShortcutPreferences.toggleSidebarShortcut, desc: "Toggle sidebar" },
-        { key: ShortcutPreferences.focusPageTreeShortcut, desc: "Focus page tree" },
+        { key: ShortcutPreferences.focusPageTreeShortcut, desc: "Show/hide page tree" },
         { key: ShortcutPreferences.openZincMenuShortcut, desc: "Open Zinc menu" },
         { key: ShortcutPreferences.openSettingsShortcut, desc: "Open settings" },
         { key: ShortcutPreferences.navigateBackShortcut, desc: "Navigate back" },
@@ -40,6 +42,12 @@ Dialog {
         { key: "Alt+↑ / Alt+↓", desc: "Move block up/down" }
     ]
 
+    readonly property var filteredShortcuts: {
+        const query = shortcutSearch.text.trim().toLowerCase()
+        return shortcuts.filter(row => row.desc.toLowerCase().includes(query)
+                                || row.key.toLowerCase().includes(query))
+    }
+
     background: Rectangle {
         color: ThemeManager.surface
         border.width: isMobile ? 0 : 1
@@ -47,89 +55,119 @@ Dialog {
         radius: ThemeManager.radiusLarge
     }
 
-    contentItem: ScrollView {
-        id: shortcutList
-        objectName: "shortcutList"
+    contentItem: ColumnLayout {
+        spacing: ThemeManager.spacingSmall
 
-        clip: true
-        focus: true
-        activeFocusOnTab: true
-
-        function scrollBy(delta) {
-            ScrollBar.vertical.position = Math.max(0, Math.min(1 - ScrollBar.vertical.size, ScrollBar.vertical.position + delta))
+        TextField {
+            id: shortcutSearch
+            objectName: "shortcutSearch"
+            Layout.fillWidth: true
+            placeholderText: "Search shortcuts"
+            color: ThemeManager.text
+            placeholderTextColor: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeNormal
+            selectByMouse: true
+            background: Rectangle {
+                color: ThemeManager.background
+                border.color: shortcutSearch.activeFocus ? ThemeManager.accent : ThemeManager.border
+                radius: ThemeManager.radiusSmall
+            }
+            Keys.onDownPressed: shortcutList.forceActiveFocus()
         }
 
-        Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)) {
-                const closeButton = root.standardButton(Dialog.Close)
-                if (closeButton) {
-                    event.accepted = true
-                    closeButton.forceActiveFocus()
+        Text {
+            visible: root.filteredShortcuts.length === 0
+            text: "No shortcuts found"
+            color: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeNormal
+        }
+
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            id: shortcutList
+            objectName: "shortcutList"
+
+            clip: true
+            focus: true
+            activeFocusOnTab: true
+
+            function scrollBy(delta) {
+                ScrollBar.vertical.position = Math.max(0, Math.min(1 - ScrollBar.vertical.size, ScrollBar.vertical.position + delta))
+            }
+
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)) {
+                    const closeButton = root.standardButton(Dialog.Close)
+                    if (closeButton) {
+                        event.accepted = true
+                        closeButton.forceActiveFocus()
+                    }
+                    return
                 }
-                return
+                if (event.key === Qt.Key_Down) {
+                    event.accepted = true
+                    scrollBy(0.06)
+                } else if (event.key === Qt.Key_Up) {
+                    event.accepted = true
+                    scrollBy(-0.06)
+                } else if (event.key === Qt.Key_PageDown) {
+                    event.accepted = true
+                    scrollBy(ScrollBar.vertical.size)
+                } else if (event.key === Qt.Key_PageUp) {
+                    event.accepted = true
+                    scrollBy(-ScrollBar.vertical.size)
+                }
             }
-            if (event.key === Qt.Key_Down) {
-                event.accepted = true
-                scrollBy(0.06)
-            } else if (event.key === Qt.Key_Up) {
-                event.accepted = true
-                scrollBy(-0.06)
-            } else if (event.key === Qt.Key_PageDown) {
-                event.accepted = true
-                scrollBy(ScrollBar.vertical.size)
-            } else if (event.key === Qt.Key_PageUp) {
-                event.accepted = true
-                scrollBy(-ScrollBar.vertical.size)
-            }
-        }
 
-        Item {
-            width: root.width
-            implicitHeight: column.implicitHeight + ThemeManager.spacingMedium * 2
+            Item {
+                width: shortcutList.availableWidth
+                implicitHeight: column.implicitHeight + ThemeManager.spacingMedium * 2
 
-            Column {
-                id: column
+                Column {
+                    id: column
 
-                anchors.fill: parent
-                anchors.margins: ThemeManager.spacingMedium
-                spacing: ThemeManager.spacingSmall
+                    anchors.fill: parent
+                    anchors.margins: ThemeManager.spacingMedium
+                    spacing: ThemeManager.spacingSmall
 
-                Repeater {
-                    model: root.shortcuts
+                    Repeater {
+                        model: root.filteredShortcuts
 
-                    delegate: Rectangle {
-                        width: column.width
-                        height: row.implicitHeight + ThemeManager.spacingSmall * 2
-                        radius: ThemeManager.radiusSmall
-                        color: ThemeManager.background
+                        delegate: Rectangle {
+                            width: column.width
+                            height: row.implicitHeight + ThemeManager.spacingSmall * 2
+                            radius: ThemeManager.radiusSmall
+                            color: ThemeManager.background
 
-                        RowLayout {
-                            id: row
-                            anchors.fill: parent
-                            anchors.margins: ThemeManager.spacingSmall
-                            spacing: ThemeManager.spacingMedium
+                            RowLayout {
+                                id: row
+                                anchors.fill: parent
+                                anchors.margins: ThemeManager.spacingSmall
+                                spacing: ThemeManager.spacingMedium
 
-                            Rectangle {
-                                Layout.preferredWidth: 140
-                                Layout.preferredHeight: 28
-                                radius: ThemeManager.radiusSmall
-                                color: ThemeManager.surfaceHover
+                                Rectangle {
+                                    Layout.preferredWidth: 140
+                                    Layout.preferredHeight: 28
+                                    radius: ThemeManager.radiusSmall
+                                    color: ThemeManager.surfaceHover
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.key
+                                        color: ThemeManager.text
+                                        font.family: ThemeManager.monoFontFamily
+                                        font.pixelSize: ThemeManager.fontSizeSmall
+                                    }
+                                }
 
                                 Text {
-                                    anchors.centerIn: parent
-                                    text: modelData.key
+                                    Layout.fillWidth: true
+                                    text: modelData.desc
                                     color: ThemeManager.text
-                                    font.family: ThemeManager.monoFontFamily
-                                    font.pixelSize: ThemeManager.fontSizeSmall
+                                    font.pixelSize: ThemeManager.fontSizeNormal
+                                    wrapMode: Text.Wrap
                                 }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: modelData.desc
-                                color: ThemeManager.text
-                                font.pixelSize: ThemeManager.fontSizeNormal
-                                wrapMode: Text.Wrap
                             }
                         }
                     }

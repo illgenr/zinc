@@ -17,12 +17,14 @@ Item {
             category: "Appearance"
             property int themeMode: ThemeManager.Mode.Dark
             property int fontScale: ThemeManager.FontScale.Medium
+            property bool formattingBarCollapsed: false
         }
 
         onLoaded: {
             if (item) {
                 root.currentMode = item.themeMode
                 root.fontSizeScale = item.fontScale
+                root.formattingBarCollapsed = item.formattingBarCollapsed
             }
         }
     }
@@ -35,6 +37,10 @@ Item {
             if (root.currentMode !== settingsLoader.item.themeMode) {
                 root.currentMode = settingsLoader.item.themeMode
             }
+        }
+
+        function onFormattingBarCollapsedChanged() {
+            root.formattingBarCollapsed = settingsLoader.item.formattingBarCollapsed
         }
 
         function onFontScaleChanged() {
@@ -52,6 +58,10 @@ Item {
             if (settingsLoader.item && settingsLoader.item.themeMode !== root.currentMode) {
                 settingsLoader.item.themeMode = root.currentMode
             }
+        }
+
+        function onFormattingBarCollapsedChanged() {
+            if (settingsLoader.item) settingsLoader.item.formattingBarCollapsed = root.formattingBarCollapsed
         }
 
         function onFontSizeScaleChanged() {
@@ -72,9 +82,13 @@ Item {
     enum FontScale {
         Small,
         Medium,
-        Large
+        Large,
+        ExtraSmall,
+        ExtraLarge
     }
     
+    property bool formattingBarCollapsed: false
+
     property int currentMode: ThemeManager.Mode.Dark
     property int fontSizeScale: ThemeManager.FontScale.Medium
     
@@ -93,9 +107,19 @@ Item {
         fontSizeScale = scale
     }
     
+    function adjustLayoutSize(delta) {
+        const levels = [ThemeManager.FontScale.ExtraSmall, ThemeManager.FontScale.Small,
+                        ThemeManager.FontScale.Medium, ThemeManager.FontScale.Large,
+                        ThemeManager.FontScale.ExtraLarge]
+        const index = levels.indexOf(fontSizeScale)
+        setFontScale(levels[Math.max(0, Math.min(levels.length - 1, index + delta))])
+    }
+
     // Font scale multiplier
     readonly property real fontMultiplier: {
         switch (fontSizeScale) {
+            case ThemeManager.FontScale.ExtraSmall: return 0.75
+            case ThemeManager.FontScale.ExtraLarge: return 1.3
             case ThemeManager.FontScale.Small: return 0.9
             case ThemeManager.FontScale.Large: return 1.15
             default: return 1.0
@@ -140,12 +164,12 @@ Item {
     readonly property int fontSizeH3: Math.round(20 * fontMultiplier)
     
     // Spacing
-    readonly property int spacingTiny: 4
-    readonly property int spacingSmall: 8
-    readonly property int spacingMedium: 12
-    readonly property int spacingLarge: 16
-    readonly property int spacingXLarge: 24
-    readonly property int spacingXXLarge: 32
+    readonly property int spacingTiny: Math.round(4 * fontMultiplier)
+    readonly property int spacingSmall: Math.round(8 * fontMultiplier)
+    readonly property int spacingMedium: Math.round(12 * fontMultiplier)
+    readonly property int spacingLarge: Math.round(16 * fontMultiplier)
+    readonly property int spacingXLarge: Math.round(24 * fontMultiplier)
+    readonly property int spacingXXLarge: Math.round(32 * fontMultiplier)
     
     // Border radius
     readonly property int radiusSmall: 4

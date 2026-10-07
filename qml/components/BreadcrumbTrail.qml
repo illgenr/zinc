@@ -1,7 +1,7 @@
 import QtQuick
 import zinc
 
-Flow {
+Column {
     id: root
 
     property string pageId: ""
@@ -21,7 +21,33 @@ Flow {
 
     visible: breadcrumbPages.length > 0
     spacing: ThemeManager.spacingSmall
-    layoutDirection: root.normalizedAlignment() === "right" ? Qt.RightToLeft : Qt.LeftToRight
+    readonly property var displayRows: buildDisplayRows(displayTokens, width)
+
+    FontMetrics {
+        id: crumbMetrics
+        font.pixelSize: ThemeManager.fontSizeSmall
+        font.weight: Font.Medium
+    }
+
+    function buildDisplayRows(tokens, availableWidth) {
+        const rows = []
+        let row = []
+        let rowWidth = 0
+        for (const token of tokens) {
+            const tokenWidth = Math.min(Math.ceil(crumbMetrics.advanceWidth(token.text)) + 1,
+                                        availableWidth > 0 ? availableWidth : Infinity)
+            const nextWidth = rowWidth + (row.length > 0 ? spacing : 0) + tokenWidth
+            if (row.length > 0 && availableWidth > 0 && nextWidth > availableWidth) {
+                rows.push(row)
+                row = []
+                rowWidth = 0
+            }
+            rowWidth += (row.length > 0 ? spacing : 0) + tokenWidth
+            row.push(Object.assign({}, token, { width: tokenWidth }))
+        }
+        if (row.length > 0) rows.push(row)
+        return rows
+    }
 
     function normalizedAlignment() {
         return alignment === "right" ? "right" : "left"
@@ -95,27 +121,37 @@ Flow {
                 current: !!source[i].current
             })
         }
-        return normalizedAlignment() === "right" ? tokens.slice().reverse() : tokens
+        return tokens
     }
 
     Repeater {
-        model: root.displayTokens
+        model: root.displayRows
 
-        delegate: Text {
-            width: root.width > 0 ? Math.min(implicitWidth, root.width) : implicitWidth
-            text: modelData.text || ""
-            color: crumbMouse.enabled ? ThemeManager.accent : ThemeManager.textMuted
-            font.pixelSize: ThemeManager.fontSizeSmall
-            font.weight: modelData.current ? Font.Medium : Font.Normal
-            wrapMode: Text.Wrap
+        delegate: Flow {
+            width: root.width
+            spacing: root.spacing
+            layoutDirection: root.normalizedAlignment() === "right" ? Qt.RightToLeft : Qt.LeftToRight
 
-            MouseArea {
-                id: crumbMouse
-                anchors.fill: parent
-                enabled: modelData.kind === "page" && !!modelData.pageId && !modelData.current
-                hoverEnabled: enabled
-                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: root.pageSelected(modelData.pageId || "")
+            Repeater {
+                model: root.normalizedAlignment() === "right" ? modelData.slice().reverse() : modelData
+
+                delegate: Text {
+                    width: modelData.width
+                    text: modelData.text || ""
+                    color: crumbMouse.enabled ? ThemeManager.accent : ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                    font.weight: modelData.current ? Font.Medium : Font.Normal
+                    wrapMode: Text.Wrap
+
+                    MouseArea {
+                        id: crumbMouse
+                        anchors.fill: parent
+                        enabled: modelData.kind === "page" && !!modelData.pageId && !modelData.current
+                        hoverEnabled: enabled
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: root.pageSelected(modelData.pageId || "")
+                    }
+                }
             }
         }
     }

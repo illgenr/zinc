@@ -23,6 +23,8 @@ Item {
     property string reopenClosedEditorTabShortcut: "Ctrl+Shift+T"
     property string previousEditorTabShortcut: "Ctrl+PgUp"
     property string nextEditorTabShortcut: "Ctrl+PgDown"
+    property string increaseLayoutSizeShortcut: "Ctrl++"
+    property string decreaseLayoutSizeShortcut: "Ctrl+-"
 
     property string boldShortcut: "Ctrl+B"
     property string italicShortcut: "Ctrl+I"
@@ -51,6 +53,8 @@ Item {
             property string reopenClosedEditorTabShortcut: "Ctrl+Shift+T"
             property string previousEditorTabShortcut: "Ctrl+PgUp"
             property string nextEditorTabShortcut: "Ctrl+PgDown"
+            property string increaseLayoutSizeShortcut: "Ctrl++"
+            property string decreaseLayoutSizeShortcut: "Ctrl+-"
 
             property string boldShortcut: "Ctrl+B"
             property string italicShortcut: "Ctrl+I"
@@ -76,6 +80,8 @@ Item {
             root.reopenClosedEditorTabShortcut = item.reopenClosedEditorTabShortcut
             root.previousEditorTabShortcut = item.previousEditorTabShortcut
             root.nextEditorTabShortcut = item.nextEditorTabShortcut
+            root.increaseLayoutSizeShortcut = item.increaseLayoutSizeShortcut
+            root.decreaseLayoutSizeShortcut = item.decreaseLayoutSizeShortcut
             root.boldShortcut = item.boldShortcut
             root.italicShortcut = item.italicShortcut
             root.underlineShortcut = item.underlineShortcut
@@ -101,6 +107,8 @@ Item {
         if (root.reopenClosedEditorTabShortcut !== settingsLoader.item.reopenClosedEditorTabShortcut) root.reopenClosedEditorTabShortcut = settingsLoader.item.reopenClosedEditorTabShortcut
         if (root.previousEditorTabShortcut !== settingsLoader.item.previousEditorTabShortcut) root.previousEditorTabShortcut = settingsLoader.item.previousEditorTabShortcut
         if (root.nextEditorTabShortcut !== settingsLoader.item.nextEditorTabShortcut) root.nextEditorTabShortcut = settingsLoader.item.nextEditorTabShortcut
+        if (root.increaseLayoutSizeShortcut !== settingsLoader.item.increaseLayoutSizeShortcut) root.increaseLayoutSizeShortcut = settingsLoader.item.increaseLayoutSizeShortcut
+        if (root.decreaseLayoutSizeShortcut !== settingsLoader.item.decreaseLayoutSizeShortcut) root.decreaseLayoutSizeShortcut = settingsLoader.item.decreaseLayoutSizeShortcut
         if (root.boldShortcut !== settingsLoader.item.boldShortcut) root.boldShortcut = settingsLoader.item.boldShortcut
         if (root.italicShortcut !== settingsLoader.item.italicShortcut) root.italicShortcut = settingsLoader.item.italicShortcut
         if (root.underlineShortcut !== settingsLoader.item.underlineShortcut) root.underlineShortcut = settingsLoader.item.underlineShortcut
@@ -125,6 +133,8 @@ Item {
         if (settingsLoader.item.reopenClosedEditorTabShortcut !== root.reopenClosedEditorTabShortcut) settingsLoader.item.reopenClosedEditorTabShortcut = root.reopenClosedEditorTabShortcut
         if (settingsLoader.item.previousEditorTabShortcut !== root.previousEditorTabShortcut) settingsLoader.item.previousEditorTabShortcut = root.previousEditorTabShortcut
         if (settingsLoader.item.nextEditorTabShortcut !== root.nextEditorTabShortcut) settingsLoader.item.nextEditorTabShortcut = root.nextEditorTabShortcut
+        if (settingsLoader.item.increaseLayoutSizeShortcut !== root.increaseLayoutSizeShortcut) settingsLoader.item.increaseLayoutSizeShortcut = root.increaseLayoutSizeShortcut
+        if (settingsLoader.item.decreaseLayoutSizeShortcut !== root.decreaseLayoutSizeShortcut) settingsLoader.item.decreaseLayoutSizeShortcut = root.decreaseLayoutSizeShortcut
         if (settingsLoader.item.boldShortcut !== root.boldShortcut) settingsLoader.item.boldShortcut = root.boldShortcut
         if (settingsLoader.item.italicShortcut !== root.italicShortcut) settingsLoader.item.italicShortcut = root.italicShortcut
         if (settingsLoader.item.underlineShortcut !== root.underlineShortcut) settingsLoader.item.underlineShortcut = root.underlineShortcut
@@ -150,6 +160,8 @@ Item {
         function onReopenClosedEditorTabShortcutChanged() { root.syncRootFromSettings() }
         function onPreviousEditorTabShortcutChanged() { root.syncRootFromSettings() }
         function onNextEditorTabShortcutChanged() { root.syncRootFromSettings() }
+        function onIncreaseLayoutSizeShortcutChanged() { root.syncRootFromSettings() }
+        function onDecreaseLayoutSizeShortcutChanged() { root.syncRootFromSettings() }
         function onBoldShortcutChanged() { root.syncRootFromSettings() }
         function onItalicShortcutChanged() { root.syncRootFromSettings() }
         function onUnderlineShortcutChanged() { root.syncRootFromSettings() }
@@ -175,6 +187,8 @@ Item {
         function onReopenClosedEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onPreviousEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onNextEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
+        function onIncreaseLayoutSizeShortcutChanged() { root.syncSettingsFromRoot() }
+        function onDecreaseLayoutSizeShortcutChanged() { root.syncSettingsFromRoot() }
         function onBoldShortcutChanged() { root.syncSettingsFromRoot() }
         function onItalicShortcutChanged() { root.syncSettingsFromRoot() }
         function onUnderlineShortcutChanged() { root.syncSettingsFromRoot() }

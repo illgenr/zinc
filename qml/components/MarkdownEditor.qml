@@ -61,7 +61,9 @@ Item {
     property string titleEditingOriginalTitle: ""
     property int bodyWordCount: 0
     property int bodyCharacterCount: 0
-    readonly property bool editorStatsVisible: EditorPreferences.showWordCount
+    readonly property int bodyBlockCount: blockSpans.length
+    readonly property bool editorStatsVisible: EditorPreferences.showBlockCount
+        || EditorPreferences.showWordCount
         || EditorPreferences.showCharacterCount
         || EditorPreferences.showCreatedDateTime
         || EditorPreferences.showUpdatedDateTime
@@ -632,6 +634,14 @@ Item {
                 visible: root.editorStatsVisible && EditorPreferences.editorStatsBarLocation !== "bottom"
 
                 Text {
+                    objectName: "titleBlockCount"
+                    visible: EditorPreferences.showBlockCount
+                    text: root.bodyBlockCount + " blocks"
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+
+                Text {
                     visible: EditorPreferences.showWordCount
                     text: bodyWordCount + " words"
                     color: ThemeManager.textMuted
@@ -1070,6 +1080,14 @@ Item {
             anchors.leftMargin: ThemeManager.spacingMedium
             anchors.rightMargin: ThemeManager.spacingMedium
             spacing: ThemeManager.spacingMedium
+
+            Text {
+                objectName: "bottomBlockCount"
+                visible: EditorPreferences.showBlockCount
+                text: root.bodyBlockCount + " blocks"
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
 
             Text {
                 visible: EditorPreferences.showWordCount

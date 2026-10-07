@@ -529,7 +529,7 @@ TEST_CASE("QML: editor tab drop targets stay available for secondary windows", "
     REQUIRE(!main.isEmpty());
 
     REQUIRE(main.contains(QStringLiteral("objectName: \"editorTabBar\"")));
-    REQUIRE(main.contains(QStringLiteral("Layout.preferredHeight: root.shouldShowEditorTabDropTarget ? editorTabFlow.implicitHeight + ThemeManager.spacingSmall : 0")));
+    REQUIRE(main.contains(QStringLiteral("Layout.preferredHeight: root.shouldShowEditorTabDropTarget ? editorTabFlow.implicitHeight + desktopHeader.verticalPadding * 2 : 0")));
     REQUIRE(main.contains(QStringLiteral("visible: root.shouldShowEditorTabDropTarget")));
     REQUIRE(main.contains(QStringLiteral("readonly property bool shouldShowEditorTabDropTarget: root.editorTabsVisible || root.poppedEditorTabs.length > 0")));
     REQUIRE(main.contains(QStringLiteral("function popInEditorTabAtIndex(tabId, insertIndex)")));
