@@ -210,6 +210,19 @@ Item {
         height: parent.height
         x: indentSpacer.width + ThemeManager.spacingSmall + EditorPreferences.gutterPositionPx - width
 
+        MouseArea {
+            anchors.fill: parent
+            z: 2
+            objectName: "tableMarginContextArea"
+            enabled: root.blockType === "table" && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+            acceptedButtons: Qt.RightButton
+            onClicked: function(mouse) {
+                if (!blockLoader.item) return
+                const point = mapToItem(blockLoader.item, mouse.x, mouse.y)
+                blockLoader.item.openDesignatorsMenu(point.x, point.y)
+            }
+        }
+
         // Selection gutter (drag to select a range of blocks)
         Item {
             width: 14

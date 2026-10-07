@@ -8,6 +8,7 @@ Item {
     readonly property bool settingsEnabled: Qt.application.name !== "zinc_qml_tests"
     property var settings: settingsLoader.item
 
+    property string tableHeaderModesJson: "{}"
     property int gutterPositionPx: 0
     property bool todoGreyCheckedItems: true
     property bool todoStrikethroughCheckedItems: true
@@ -18,11 +19,24 @@ Item {
     property bool showUpdatedDateTime: false
     property string editorStatsBarLocation: "title"
 
+    function tableHeaderMode(pageId) {
+        const modes = JSON.parse(tableHeaderModesJson)
+        return modes[pageId] || "focus"
+    }
+
+    function setTableHeaderMode(pageId, mode) {
+        if (!pageId || ["never", "focus", "always"].indexOf(mode) < 0) return
+        const modes = JSON.parse(tableHeaderModesJson)
+        modes[pageId] = mode
+        tableHeaderModesJson = JSON.stringify(modes)
+    }
+
     Loader {
         id: settingsLoader
         active: settingsEnabled
         sourceComponent: Settings {
             category: "Editor"
+            property string tableHeaderModesJson: "{}"
             property int gutterPositionPx: 0
             property bool todoGreyCheckedItems: true
             property bool todoStrikethroughCheckedItems: true
@@ -36,6 +50,7 @@ Item {
 
         onLoaded: {
             if (item) {
+                root.tableHeaderModesJson = item.tableHeaderModesJson
                 root.gutterPositionPx = item.gutterPositionPx
                 root.todoGreyCheckedItems = item.todoGreyCheckedItems
                 root.todoStrikethroughCheckedItems = item.todoStrikethroughCheckedItems
@@ -52,6 +67,10 @@ Item {
     Connections {
         target: settingsLoader.item
         enabled: settingsLoader.item
+
+        function onTableHeaderModesJsonChanged() {
+            root.tableHeaderModesJson = settingsLoader.item.tableHeaderModesJson
+        }
 
         function onGutterPositionPxChanged() {
             if (root.gutterPositionPx !== settingsLoader.item.gutterPositionPx) {
@@ -112,6 +131,10 @@ Item {
     Connections {
         target: root
         enabled: settingsLoader.item
+
+        function onTableHeaderModesJsonChanged() {
+            if (settingsLoader.item) settingsLoader.item.tableHeaderModesJson = root.tableHeaderModesJson
+        }
 
         function onGutterPositionPxChanged() {
             if (settingsLoader.item && settingsLoader.item.gutterPositionPx !== root.gutterPositionPx) {

@@ -1662,6 +1662,7 @@ FocusScope {
     }
 
     readonly property real keyboardInset: keyboardHeightInWindow()
+    readonly property real tableNavigationHeight: Math.max(48, flickable.height - keyboardInset)
 
     Connections {
         target: Qt.inputMethod
@@ -1692,7 +1693,8 @@ FocusScope {
         const block = blockRepeater.itemAt(root.currentBlockIndex)
         if (!block || !block.textControl || !("cursorRectangle" in block.textControl)) return
 
-        const textControl = block.textControl
+        const textControl = block.blockControl && block.blockControl.cursorRevealControl
+                          ? block.blockControl.cursorRevealControl : block.textControl
         const cursor = textControl.cursorRectangle
         const cursorHalfH = cursor.height * 0.5
 

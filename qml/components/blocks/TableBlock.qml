@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "TableFormula.js" as Formula
 
-Item {
+FocusScope {
     id: root
 
     property string content: ""
@@ -15,7 +16,31 @@ Item {
     signal backspaceOnEmpty()
     signal blockFocused()
 
+    property var columnWidths: []
+    property var rowHeights: []
+    property string pageId: editor ? editor.pageId : ""
+    readonly property string headerMode: EditorPreferences.tableHeaderMode(pageId)
+    readonly property int headerSize: headerMode === "always" ||
+        (headerMode === "focus" && (activeFocus || designatorsMenu.visible)) ? 32 : 0
     property var tableRows: []
+
+    function displayText(row, column) { return Formula.display(tableRows, row, column) }
+    function columnWidth(column) {
+        return columnWidths[column] || Math.max(minimumCellWidth, (width - headerSize) / Math.max(1, columnCount))
+    }
+    function rowHeight(row) { return rowHeights[row] || 36 }
+    function resizeColumn(column, size) {
+        const next = columnWidths.slice()
+        next[column] = Math.max(60, size)
+        columnWidths = next
+        emitContent()
+    }
+    function resizeRow(row, size) {
+        const next = rowHeights.slice()
+        next[row] = Math.max(36, size)
+        rowHeights = next
+        emitContent()
+    }
     property bool updatingFromModel: false
     property string lastEmittedContent: ""
     readonly property int rowCount: tableRows.length
@@ -37,6 +62,99 @@ Item {
     property int editingColumn: -1
     property string editOriginalText: ""
     property var textControl: keyCatcher
+
+    readonly property bool formulaEditing: editingRow >= 0 && editingColumn >= 0 &&
+        cellText(editingRow, editingColumn).trim().startsWith("=")
+    property int referenceStart: -1
+    property int referenceLength: 0
+    property int referenceAnchorRow: 0
+    property int referenceAnchorColumn: 0
+    property int referenceRow: 0
+    property int referenceColumn: 0
+    property bool insertingReference: false
+    readonly property var cursorRevealControl: referenceStart >= 0 && cellItem(referenceRow, referenceColumn)
+        ? cellItem(referenceRow, referenceColumn).control : textControl
+
+    function openDesignatorsMenu(x, y) {
+        designatorsMenu.popup(x, y)
+    }
+
+    function resetReference() {
+        referenceStart = -1
+        referenceLength = 0
+    }
+
+    function expectsReference() {
+        if (!formulaEditing) return false
+        if (referenceStart >= 0) return true
+        const control = cellItem(editingRow, editingColumn).control
+        return /[=(,+\-*/^]\s*$/.test(control.text.slice(0, control.cursorPosition))
+    }
+
+    function pickReference(row, column, extend, append) {
+        if (!formulaEditing) return false
+        const control = cellItem(editingRow, editingColumn).control
+        const hadReference = referenceStart >= 0
+        append = append && hadReference
+        insertingReference = true
+        let source = control.text
+        if (!hadReference || append) {
+            let position = append && hadReference ? referenceStart + referenceLength : control.selectionStart
+            let length = append ? 0 : control.selectionEnd - control.selectionStart
+            // Empty function parentheses are a convenient mouse reference target.
+            if (!hadReference && position === source.length && /\(\s*\)$/.test(source)) {
+                position = source.lastIndexOf(")")
+            }
+            if (append) {
+                source = source.slice(0, position) + "," + source.slice(position)
+                ++position
+            }
+            referenceStart = position
+            referenceLength = length
+        }
+        if (!extend || !hadReference || append) {
+            referenceAnchorRow = row
+            referenceAnchorColumn = column
+        }
+        referenceRow = row
+        referenceColumn = column
+        const top = Math.min(referenceAnchorRow, row)
+        const bottom = Math.max(referenceAnchorRow, row)
+        const left = Math.min(referenceAnchorColumn, column)
+        const right = Math.max(referenceAnchorColumn, column)
+        const first = Formula.columnLabel(left) + (top + 1)
+        const last = Formula.columnLabel(right) + (bottom + 1)
+        const reference = first === last ? first : first + ":" + last
+        const next = source.slice(0, referenceStart) + reference + source.slice(referenceStart + referenceLength)
+        referenceLength = reference.length
+        setCellText(editingRow, editingColumn, next)
+        control.cursorPosition = referenceStart + referenceLength
+        control.forceActiveFocus()
+        insertingReference = false
+        ensureCellVisible(cellItem(row, column))
+        if (editor) editor.scheduleEnsureFocusedCursorVisible()
+        return true
+    }
+
+    function pageRow(row, direction) {
+        const viewHeight = editor ? editor.tableNavigationHeight : (parent ? parent.height : 360)
+        const distance = Math.max(48, viewHeight * 0.85)
+        const origin = cellItem(row, activeColumn)
+        let target = row
+        if (!origin) return row
+        do {
+            const next = clampRow(target + direction)
+            if (next === target) break
+            target = next
+        } while (Math.abs(cellItem(target, activeColumn).y - origin.y) < distance)
+        return target
+    }
+
+    function movePage(direction, extend) {
+        commitEdit()
+        selectCell(pageRow(activeRow, direction), activeColumn, extend)
+        return true
+    }
 
     function focusEntry(atEnd) {
         const row = atEnd ? rowCount - 1 : activeRow
@@ -81,8 +199,12 @@ Item {
         try {
             const object = JSON.parse(content || "")
             tableRows = normalizeRows(object && object.rows ? object.rows : null)
+            columnWidths = Array.isArray(object.columnWidths) ? object.columnWidths.map(v => Number.isFinite(v) && v >= 60 ? v : 0) : []
+            rowHeights = Array.isArray(object.rowHeights) ? object.rowHeights.map(v => Number.isFinite(v) && v >= 36 ? v : 0) : []
         } catch (error) {
             tableRows = emptyRows(3, 3)
+            columnWidths = []
+            rowHeights = []
         }
         clampSelection()
         updatingFromModel = false
@@ -90,7 +212,7 @@ Item {
 
     function emitContent() {
         if (updatingFromModel) return
-        const json = JSON.stringify({ rows: tableRows })
+        const json = JSON.stringify({ rows: tableRows, columnWidths: columnWidths, rowHeights: rowHeights })
         if (json === content || json === lastEmittedContent) return
         lastEmittedContent = json
         contentEdited(json)
@@ -145,9 +267,12 @@ Item {
 
     function cellAtPosition(x, y) {
         if (rowCount < 1 || columnCount < 1) return null
-        const columnWidth = tableGrid.width / columnCount
-        const column = clampColumn(Math.floor(Math.max(0, Math.min(x, tableGrid.width - 1)) /
-                                              Math.max(1, columnWidth)))
+        let column = columnCount - 1
+        let edge = 0
+        for (let c = 0; c < columnCount; ++c) {
+            edge += root.columnWidth(c)
+            if (x < edge) { column = c; break }
+        }
         const clampedY = Math.max(0, Math.min(y, tableGrid.implicitHeight - 1))
         for (let row = 0; row < rowCount; ++row) {
             const cell = cellItem(row, column)
@@ -169,8 +294,8 @@ Item {
 
     function ensureCellVisible(cell) {
         if (!cell || tableViewport.contentWidth <= tableViewport.width) return
-        const left = cell.x
-        const right = cell.x + cell.width
+        const left = cell.x + tableGrid.x
+        const right = left + cell.width
         if (left < tableViewport.contentX) {
             tableViewport.contentX = left
         } else if (right > tableViewport.contentX + tableViewport.width) {
@@ -190,6 +315,7 @@ Item {
             selectionAnchorRow = nextRow
             selectionAnchorColumn = nextColumn
         }
+        resetReference()
         editingRow = -1
         editingColumn = -1
         Qt.callLater(() => root.focusCell(nextRow, nextColumn))
@@ -249,6 +375,12 @@ Item {
     }
 
     function isCellSelected(row, column) {
+        if (referenceStart >= 0) {
+            return row >= Math.min(referenceAnchorRow, referenceRow) &&
+                   row <= Math.max(referenceAnchorRow, referenceRow) &&
+                   column >= Math.min(referenceAnchorColumn, referenceColumn) &&
+                   column <= Math.max(referenceAnchorColumn, referenceColumn)
+        }
         return row >= selectionTop && row <= selectionBottom &&
                column >= selectionLeft && column <= selectionRight
     }
@@ -265,6 +397,7 @@ Item {
 
     function removeLastRow() {
         if (rowCount <= 1) return false
+        rowHeights = rowHeights.slice(0, rowCount - 1)
         tableRows = tableRows.slice(0, rowCount - 1).map(row => row.slice())
         clampSelection()
         emitContent()
@@ -283,6 +416,7 @@ Item {
 
     function removeLastColumn() {
         if (columnCount <= 1) return false
+        columnWidths = columnWidths.slice(0, columnCount - 1)
         tableRows = tableRows.map(row => row.slice(0, columnCount - 1))
         clampSelection()
         emitContent()
@@ -313,6 +447,7 @@ Item {
 
     function commitEdit() {
         if (editingRow < 0 || editingColumn < 0) return false
+        resetReference()
         editingRow = -1
         editingColumn = -1
         editOriginalText = ""
@@ -324,6 +459,7 @@ Item {
         const row = editingRow
         const column = editingColumn
         setCellText(row, column, editOriginalText)
+        resetReference()
         editingRow = -1
         editingColumn = -1
         editOriginalText = ""
@@ -358,9 +494,9 @@ Item {
             id: tableViewport
             objectName: "tableViewport"
             width: parent.width
-            height: tableGrid.implicitHeight
-            contentWidth: tableGrid.width
-            contentHeight: tableGrid.implicitHeight
+            height: tableGrid.implicitHeight + root.headerSize
+            contentWidth: tableGrid.width + root.headerSize
+            contentHeight: tableGrid.implicitHeight + root.headerSize
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.HorizontalFlick
             clip: true
@@ -371,12 +507,44 @@ Item {
                         : ScrollBar.AlwaysOff
             }
 
+            MouseArea {
+                anchors.fill: parent
+                z: 20
+                enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                acceptedButtons: Qt.RightButton
+                onClicked: function(mouse) {
+                    const point = mapToItem(root, mouse.x, mouse.y)
+                    designatorsMenu.popup(point.x, point.y)
+                }
+            }
+
+            Row {
+                x: root.headerSize
+                visible: root.headerSize > 0
+                Repeater {
+                    model: root.columnCount
+                    Rectangle {
+                        width: root.columnWidth(index); height: root.headerSize
+                        color: ThemeManager.surface
+                        border.color: ThemeManager.border
+                        Text {
+                            anchors.centerIn: parent
+                            text: Formula.columnLabel(index)
+                            color: ThemeManager.textMuted
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                        }
+                    }
+                }
+            }
+
             GridLayout {
                 id: tableGrid
+                x: root.headerSize
+                y: root.headerSize
                 columns: Math.max(1, root.columnCount)
                 columnSpacing: 0
                 rowSpacing: 0
-                width: Math.max(tableViewport.width, root.columnCount * root.minimumCellWidth)
+                width: Array.from({length: root.columnCount}, (_, c) => root.columnWidth(c)).reduce((a, b) => a + b, 0)
 
                 Repeater {
                     id: cellsRepeater
@@ -393,10 +561,11 @@ Item {
                         readonly property bool editing: root.editingRow === cellRow &&
                                                             root.editingColumn === cellColumn
 
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: root.minimumCellWidth
-                        Layout.preferredWidth: root.minimumCellWidth
-                        implicitHeight: Math.max(cellEdit.contentHeight + ThemeManager.spacingSmall * 2, 36)
+                        Layout.minimumWidth: root.columnWidth(cellColumn)
+                        Layout.maximumWidth: root.columnWidth(cellColumn)
+                        Layout.preferredWidth: root.columnWidth(cellColumn)
+                        Layout.fillHeight: true
+                        implicitHeight: Math.max(cellEdit.contentHeight + ThemeManager.spacingSmall * 2, root.rowHeight(cellRow))
                         color: root.isCellSelected(cellRow, cellColumn)
                                ? ThemeManager.accentLight
                                : ThemeManager.background
@@ -407,7 +576,8 @@ Item {
                             id: cellEdit
                             anchors.fill: parent
                             anchors.margins: ThemeManager.spacingSmall
-                            text: root.cellText(cellFrame.cellRow, cellFrame.cellColumn)
+                            text: cellFrame.editing ? root.cellText(cellFrame.cellRow, cellFrame.cellColumn)
+                                                    : root.displayText(cellFrame.cellRow, cellFrame.cellColumn)
                             color: ThemeManager.text
                             selectionColor: ThemeManager.accent
                             selectedTextColor: ThemeManager.text
@@ -421,8 +591,14 @@ Item {
 
                             onTextChanged: {
                                 if (cellFrame.editing && text !== root.cellText(cellFrame.cellRow, cellFrame.cellColumn)) {
+                                    if (!root.insertingReference) root.resetReference()
                                     root.setCellText(cellFrame.cellRow, cellFrame.cellColumn, text)
                                 }
+                            }
+
+                            onCursorPositionChanged: {
+                                if (!root.insertingReference && cellFrame.editing && root.referenceStart >= 0 &&
+                                    cursorPosition !== root.referenceStart + root.referenceLength) root.resetReference()
                             }
 
                             onActiveFocusChanged: {
@@ -434,7 +610,19 @@ Item {
                                 const control = !!(event.modifiers & Qt.ControlModifier)
 
                                 if (cellFrame.editing) {
-                                    if (event.key === Qt.Key_Escape) {
+                                    const horizontal = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0
+                                    const vertical = event.key === Qt.Key_Up ? -1 : event.key === Qt.Key_Down ? 1 : 0
+                                    const page = event.key === Qt.Key_PageUp ? -1 : event.key === Qt.Key_PageDown ? 1 : 0
+                                    if (root.formulaEditing && (horizontal || vertical || page) &&
+                                        (shift || root.expectsReference())) {
+                                        const row = root.referenceStart >= 0 ? root.referenceRow : root.editingRow
+                                        const column = root.referenceStart >= 0 ? root.referenceColumn : root.editingColumn
+                                        event.accepted = root.pickReference(page ? root.pageRow(row, page) : root.clampRow(row + vertical),
+                                                                            root.clampColumn(column + horizontal), shift, false)
+                                    } else if (event.key === Qt.Key_F2) {
+                                        root.resetReference()
+                                        event.accepted = true
+                                    } else if (event.key === Qt.Key_Escape) {
                                         event.accepted = root.cancelEdit()
                                     } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
                                         event.accepted = true
@@ -469,6 +657,8 @@ Item {
                                     event.accepted = control
                                         ? root.selectCell(root.rowCount - 1, root.activeColumn, shift)
                                         : root.moveSelection(1, 0, shift)
+                                } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
+                                    event.accepted = root.movePage(event.key === Qt.Key_PageUp ? -1 : 1, shift)
                                 } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
                                     event.accepted = root.moveTab(event.key === Qt.Key_Backtab || shift)
                                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -510,26 +700,59 @@ Item {
                             onPressed: function(mouse) {
                                 dragged = false
                                 const extend = !!(mouse.modifiers & Qt.ShiftModifier)
-                                root.selectCell(cellFrame.cellRow, cellFrame.cellColumn, extend)
+                                if (root.formulaEditing) {
+                                    root.pickReference(cellFrame.cellRow, cellFrame.cellColumn, extend,
+                                                       !!(mouse.modifiers & (Qt.ControlModifier | Qt.MetaModifier)))
+                                } else root.selectCell(cellFrame.cellRow, cellFrame.cellColumn, extend)
                             }
 
                             onPositionChanged: function(mouse) {
                                 if (!pressed) return
                                 const point = mapToItem(tableGrid, mouse.x, mouse.y)
                                 const position = root.cellAtPosition(point.x, point.y)
-                                if (!position || (position.row === root.activeRow &&
-                                                  position.column === root.activeColumn)) return
+                                if (!position) return
                                 dragged = true
-                                root.selectCell(position.row, position.column, true)
+                                if (root.formulaEditing) root.pickReference(position.row, position.column, true, false)
+                                else root.selectCell(position.row, position.column, true)
                             }
 
                             onReleased: {
-                                if (!dragged && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
+                                if (!dragged && !root.formulaEditing && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
                                     root.beginEdit(cellFrame.cellRow, cellFrame.cellColumn)
                                 }
                             }
 
-                            onDoubleClicked: root.beginEdit(cellFrame.cellRow, cellFrame.cellColumn)
+                            onDoubleClicked: {
+                                if (!root.formulaEditing) root.beginEdit(cellFrame.cellRow, cellFrame.cellColumn)
+                            }
+                        }
+
+                        Rectangle {
+                            visible: cellFrame.cellColumn === 0 && root.headerSize > 0
+                            x: -root.headerSize; width: root.headerSize; height: parent.height
+                            color: ThemeManager.surface
+                            border.color: ThemeManager.border
+                            Text {
+                                anchors.centerIn: parent
+                                text: cellFrame.cellRow + 1
+                                color: ThemeManager.textMuted
+                                font.pixelSize: ThemeManager.fontSizeSmall
+                            }
+                        }
+                        ResizeArea {
+                            objectName: "tableColumnResize_" + cellFrame.cellRow + "_" + cellFrame.cellColumn
+                            x: parent.width - width / 2
+                            width: 10; height: parent.height
+                            horizontal: true
+                            onResize: function(delta) { root.resizeColumn(cellFrame.cellColumn, startSize + delta) }
+                            initialSize: root.columnWidth(cellFrame.cellColumn)
+                        }
+                        ResizeArea {
+                            objectName: "tableRowResize_" + cellFrame.cellRow + "_" + cellFrame.cellColumn
+                            y: parent.height - height / 2
+                            width: parent.width; height: 10
+                            onResize: function(delta) { root.resizeRow(cellFrame.cellRow, startSize + delta) }
+                            initialSize: cellFrame.height
                         }
                     }
                 }
@@ -560,6 +783,41 @@ Item {
                 enabled: root.columnCount > 1
                 onClicked: root.removeLastColumn()
             }
+        }
+    }
+
+    TableDesignatorsMenu {
+        id: designatorsMenu
+        objectName: "tableDesignatorsMenu"
+        pageId: root.pageId
+    }
+
+    component ResizeArea: MouseArea {
+        property bool horizontal: false
+        property real startPosition: 0
+        property real startSize: 0
+        property real initialSize: 0
+        signal resize(real delta)
+        z: 10
+        hoverEnabled: true
+        preventStealing: true
+        cursorShape: horizontal ? Qt.SplitHCursor : Qt.SplitVCursor
+        onPressed: function(mouse) {
+            const point = mapToItem(root, mouse.x, mouse.y)
+            startSize = initialSize
+            startPosition = horizontal ? point.x : point.y
+        }
+        onPositionChanged: function(mouse) {
+            if (!pressed) return
+            const point = mapToItem(root, mouse.x, mouse.y)
+            resize((horizontal ? point.x : point.y) - startPosition)
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: parent.horizontal ? 2 : parent.width
+            height: parent.horizontal ? parent.height : 2
+            color: ThemeManager.accent
+            visible: parent.containsMouse || parent.pressed
         }
     }
 

@@ -1138,6 +1138,10 @@ ApplicationWindow {
                             id: mobileEditorOptionsMenu
                             objectName: "mobileEditorOptionsMenu"
 
+                            TableDesignatorsMenu {
+                                pageId: root.currentPage ? root.currentPage.id : ""
+                            }
+
                             MenuItem {
                                 objectName: "mobileEditorFullWidthMenuItem"
                                 text: "Full-width view"
@@ -1956,6 +1960,10 @@ ApplicationWindow {
                     Menu {
                         id: desktopEditorOptionsMenu
                         objectName: "desktopEditorOptionsMenu"
+
+                        TableDesignatorsMenu {
+                            pageId: root.currentPage ? root.currentPage.id : ""
+                        }
 
                         MenuItem {
                             objectName: "desktopEditorFullWidthMenuItem"

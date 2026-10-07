@@ -448,6 +448,7 @@ set(ZINC_QML_FILES
     qml/components/SpellCheckMenu.qml
     qml/components/MarkdownEditor.qml
     qml/components/BlockEditor.qml
+    qml/components/TableDesignatorsMenu.qml
     qml/components/ScrollableTabStrip.qml
     qml/components/EditorTabCache.qml
     qml/components/BreadcrumbTrail.qml
@@ -467,6 +468,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/TodoBlock.qml
 	    qml/components/blocks/ImageBlock.qml
 	    qml/components/blocks/ColumnsBlock.qml
+	    qml/components/blocks/TableFormula.js
 	    qml/components/blocks/TableBlock.qml
 	    qml/components/blocks/KanbanBlock.qml
 	    qml/components/blocks/ChatBlock.qml

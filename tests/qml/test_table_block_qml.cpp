@@ -26,6 +26,14 @@ void registerTypesOnce() {
     registered = true;
 }
 
+QQuickItem* findVisualItem(QQuickItem* parent, const QString& name) {
+    if (parent->objectName() == name) return parent;
+    for (auto* child : parent->childItems()) {
+        if (auto* found = findVisualItem(child, name)) return found;
+    }
+    return nullptr;
+}
+
 QString formatErrors(const QList<QQmlError>& errors) {
     QStringList lines;
     for (const auto& error : errors) lines.append(error.toString());
@@ -41,6 +49,7 @@ std::unique_ptr<QObject> createTableBlock(QQmlEngine& engine) {
         "TableBlock {\n"
         "  objectName: \"tableBlock\"\n"
         "  width: 600\n"
+        "  function headers(page, mode) { EditorPreferences.setTableHeaderMode(page, mode) }\n"
         "  content: '{\"rows\":[[\"A\",\"B\",\"C\"],[\"1\",\"2\",\"3\"]]}'\n"
         "  onContentEdited: function(value) { content = value }\n"
         "}\n",
@@ -59,6 +68,9 @@ QVariant invoke(QObject* object, const char* method, const QVariantList& args = 
     if (args.size() == 3) {
         invoked = QMetaObject::invokeMethod(object, method, Q_RETURN_ARG(QVariant, result),
                                             Q_ARG(QVariant, args[0]), Q_ARG(QVariant, args[1]), Q_ARG(QVariant, args[2]));
+    } else if (args.size() == 2) {
+        invoked = QMetaObject::invokeMethod(object, method, Q_RETURN_ARG(QVariant, result),
+                                            Q_ARG(QVariant, args[0]), Q_ARG(QVariant, args[1]));
     } else if (args.size() == 1) {
         invoked = QMetaObject::invokeMethod(object, method, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, args[0]));
     } else {
@@ -110,6 +122,38 @@ TEST_CASE("QML: Table keyboard navigation reveals cells below the editor viewpor
         REQUIRE(top >= 0);
         REQUIRE(top + focused->height() <= viewport->height());
     };
+    auto* table = window->activeFocusItem()->parentItem();
+    // Locate the table through the focused cell, independent of loader ownership.
+    while (table && !table->property("activeRow").isValid()) table = table->parentItem();
+    REQUIRE(table);
+    QTest::keyClick(window, Qt::Key_PageDown);
+    QTest::qWait(30);
+    const auto pageRow = table->property("activeRow").toInt();
+    REQUIRE(pageRow > 1);
+    REQUIRE(pageRow < 23);
+    requireFocusedCellVisible();
+    QTest::keyClick(window, Qt::Key_PageDown, Qt::ShiftModifier);
+    QTest::qWait(30);
+    REQUIRE(table->property("selectionTop").toInt() == pageRow);
+    REQUIRE(table->property("selectionBottom").toInt() > pageRow);
+    requireFocusedCellVisible();
+    const auto lowerRow = table->property("activeRow").toInt();
+    QTest::keyClick(window, Qt::Key_PageUp);
+    QTest::qWait(30);
+    REQUIRE(table->property("activeRow").toInt() < lowerRow);
+    invoke(table, "selectCell", {0, 0, false});
+    QTest::qWait(30);
+    auto* margin = findVisualItem(window->contentItem(), "tableMarginContextArea");
+    REQUIRE(margin);
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+                      margin->mapToScene(QPointF(margin->width()/2, 20)).toPoint());
+    QTest::qWait(20);
+    auto* marginMenu = table->findChild<QObject*>("tableDesignatorsMenu");
+    REQUIRE(marginMenu);
+    REQUIRE(marginMenu->property("visible").toBool());
+    REQUIRE(QMetaObject::invokeMethod(marginMenu, "close"));
+    invoke(table, "selectCell", {0, 0, false});
+    QTest::qWait(30);
     for (int row = 1; row < 24; ++row) {
         QTest::keyClick(window, Qt::Key_Down);
         QTest::qWait(30);
@@ -187,6 +231,13 @@ TEST_CASE("QML: TableBlock routes real key events through spreadsheet navigation
     invoke(table, "focusEntry", {false});
     QTest::qWait(40);
 
+    QTest::keyClick(window, Qt::Key_N);
+    QTest::keyClick(window, Qt::Key_E);
+    QTest::keyClick(window, Qt::Key_W);
+    REQUIRE(invoke(table, "cellText", {0, 0}).toString() == "new");
+    QTest::keyClick(window, Qt::Key_Escape);
+    REQUIRE(invoke(table, "cellText", {0, 0}).toString() == "A");
+
     QTest::keyClick(window, Qt::Key_Right);
     REQUIRE(table->property("activeColumn").toInt() == 1);
 
@@ -201,6 +252,34 @@ TEST_CASE("QML: TableBlock routes real key events through spreadsheet navigation
     QTest::keyClick(window, Qt::Key_Enter);
     REQUIRE(table->property("activeRow").toInt() == 1);
     REQUIRE(table->property("activeColumn").toInt() == 1);
+
+    auto* columnHandle = findVisualItem(window->contentItem(), QStringLiteral("tableColumnResize_0_0"));
+    REQUIRE(columnHandle);
+    auto start = columnHandle->mapToScene(QPointF(2, columnHandle->height() / 2)).toPoint();
+    const auto originalWidth = invoke(table, "columnWidth", {0}).toReal();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, start + QPoint(45, 0));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(45, 0));
+    REQUIRE(invoke(table, "columnWidth", {0}).toReal() == originalWidth + 45);
+    QCoreApplication::processEvents();
+
+    auto* rowHandle = findVisualItem(window->contentItem(), QStringLiteral("tableRowResize_0_0"));
+    REQUIRE(rowHandle);
+    start = rowHandle->mapToScene(QPointF(rowHandle->width() / 2, 2)).toPoint();
+    const auto originalHeight = rowHandle->parentItem()->height();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, start + QPoint(0, 30));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, start + QPoint(0, 30));
+    REQUIRE(invoke(table, "rowHeight", {0}).toReal() == originalHeight + 30);
+
+    invoke(table, "setCellText", {0, 0, "=2+3"});
+    invoke(table, "selectCell", {0, 0, false});
+    QTest::qWait(20);
+    REQUIRE(window->activeFocusItem()->property("text").toString() == "5");
+    QTest::keyClick(window, Qt::Key_F2);
+    REQUIRE(window->activeFocusItem()->property("text").toString() == "=2+3");
+    QTest::keyClick(window, Qt::Key_Escape);
+    REQUIRE(invoke(table, "cellText", {0, 0}).toString() == "=2+3");
 }
 
 TEST_CASE("QML: TableBlock selects all cells and grows after the final Tab", "[qml][table][keyboard]") {
@@ -279,4 +358,157 @@ TEST_CASE("QML: BlockEditor table slash command creates a rectangular table", "[
                           .object().value(QStringLiteral("rows")).toArray();
     REQUIRE(rows.size() == 3);
     REQUIRE(rows[0].toArray().size() == 3);
+}
+
+TEST_CASE("QML: Table formulas evaluate references, arithmetic and SUM safely", "[qml][table][formula]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto table = createTableBlock(engine);
+    table->setProperty("content", R"JSON({"rows":[["2","3","=A1+B1*4"],["5","=SUM(A1:A2)","=SUM(A:A)"],["=SUM(1:1)","=1/0","=C3"]]})JSON");
+    REQUIRE(invoke(table.get(), "displayText", {0, 2}).toString() == "14");
+    REQUIRE(invoke(table.get(), "displayText", {1, 1}).toString() == "7");
+    REQUIRE(invoke(table.get(), "displayText", {1, 2}).toString() == "26");
+    REQUIRE(invoke(table.get(), "displayText", {2, 0}).toString() == "19");
+    REQUIRE(invoke(table.get(), "displayText", {2, 1}).toString() == "#DIV/0!");
+    REQUIRE(invoke(table.get(), "displayText", {2, 2}).toString() == "#CYCLE!");
+    invoke(table.get(), "setCellText", {0, 0, "4"});
+    REQUIRE(invoke(table.get(), "displayText", {1, 1}).toString() == "9");
+    REQUIRE(invoke(table.get(), "cellText", {0, 2}).toString() == "=A1+B1*4");
+    const QList<QPair<QString, QString>> expressions{
+        {"=SUM(A1:B2, 2)", "23"}, {"=2^3+(-4)/2", "6"},
+        {"=Z99", "#REF!"}, {"=SUM(A1:Z99)", "#REF!"},
+        {"=A1+", "#ERROR!"}, {"=SUM(A1,B1)", "7"},
+        {"=SUM()", "0"}, {"=unknown()", "#ERROR!"},
+        {"=sum(A1:A2)", "9"}, {"=SUM(A1:B1)*2", "14"}
+    };
+    for (const auto& [formula, expected] : expressions) {
+        invoke(table.get(), "setCellText", {2, 2, formula});
+        REQUIRE(invoke(table.get(), "displayText", {2, 2}).toString() == expected);
+    }
+
+}
+
+TEST_CASE("QML: Table dimensions survive content reload", "[qml][table][resize]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto table = createTableBlock(engine);
+    invoke(table.get(), "resizeColumn", {1, 210});
+    invoke(table.get(), "resizeRow", {0, 80});
+    const auto saved = table->property("content").toString();
+    auto restored = createTableBlock(engine);
+    restored->setProperty("content", saved);
+    REQUIRE(invoke(restored.get(), "columnWidth", {1}).toReal() == 210);
+    REQUIRE(invoke(restored.get(), "rowHeight", {0}).toReal() == 80);
+}
+
+TEST_CASE("QML: Table headers follow per-page modes", "[qml][table][settings]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto table = createTableBlock(engine);
+    auto other = createTableBlock(engine);
+    table->setProperty("pageId", "page-a");
+    other->setProperty("pageId", "page-b");
+    REQUIRE(table->property("headerSize").toInt() == 0);
+    invoke(table.get(), "headers", {"page-a", "always"});
+    REQUIRE(table->property("headerSize").toInt() == 32);
+    REQUIRE(other->property("headerSize").toInt() == 0);
+    invoke(table.get(), "headers", {"page-a", "never"});
+    REQUIRE(table->property("headerSize").toInt() == 0);
+    invoke(table.get(), "headers", {"page-a", "focus"});
+    REQUIRE(table->property("headerSize").toInt() == 0);
+    auto* menu = table->findChild<QObject*>("tableDesignatorsMenu");
+    REQUIRE(menu);
+    auto* always = menu->findChild<QObject*>("tableDesignatorsAlways");
+    auto* never = menu->findChild<QObject*>("tableDesignatorsNever");
+    auto* focus = menu->findChild<QObject*>("tableDesignatorsFocus");
+    REQUIRE(always);
+    REQUIRE(never);
+    REQUIRE(focus);
+    REQUIRE(focus->property("checked").toBool());
+    REQUIRE(QMetaObject::invokeMethod(always, "triggered"));
+    REQUIRE(table->property("headerSize").toInt() == 32);
+    REQUIRE(always->property("checked").toBool());
+    REQUIRE_FALSE(focus->property("checked").toBool());
+    REQUIRE(QMetaObject::invokeMethod(never, "triggered"));
+    REQUIRE(table->property("headerSize").toInt() == 0);
+    REQUIRE(never->property("checked").toBool());
+    REQUIRE_FALSE(always->property("checked").toBool());
+    REQUIRE(other->property("headerSize").toInt() == 0);
+}
+
+TEST_CASE("QML: Formula entry selects references without leaving the editing cell", "[qml][table][formula][keyboard][mouse]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        import "qrc:/qt/qml/zinc/qml/components/blocks"
+        ApplicationWindow {
+            width: 640; height: 480; visible: true
+            TableBlock {
+                objectName: "table"; width: parent.width
+                content: '{"rows":[["1","2","3"],["4","5","6"],["7","8",""]]}'
+                onContentEdited: function(value) { content = value }
+            }
+            TextField { objectName: "outside"; y: 350 }
+        }
+    )QML", QUrl("qrc:/qt/qml/zinc/tests/FormulaSelection.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    auto* table = host->findChild<QObject*>("table");
+    REQUIRE(table);
+    invoke(table, "beginEdit", {2, 2, "=SUM()"});
+    QTest::qWait(30);
+    REQUIRE(table->property("headerSize").toInt() == 32);
+    auto* formulaControl = window->activeFocusItem();
+    formulaControl->setProperty("cursorPosition", 5);
+    const auto click = [&](const QString& name, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        INFO(name.toStdString());
+        auto* cell = findVisualItem(window->contentItem(), name);
+        REQUIRE(cell);
+        QTest::mouseClick(window, Qt::LeftButton, modifiers,
+                          cell->mapToScene(QPointF(cell->width()/2, cell->height()/2)).toPoint());
+        QTest::qWait(20);
+        REQUIRE(window->activeFocusItem() == formulaControl);
+    };
+    click("tableCell_0_0");
+    REQUIRE(invoke(table, "cellText", {2, 2}).toString() == "=SUM(A1)");
+    click("tableCell_1_1", Qt::ShiftModifier);
+    REQUIRE(invoke(table, "cellText", {2, 2}).toString() == "=SUM(A1:B2)");
+    click("tableCell_0_2", Qt::ControlModifier);
+    REQUIRE(invoke(table, "cellText", {2, 2}).toString() == "=SUM(A1:B2,C1)");
+    QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+    REQUIRE(invoke(table, "cellText", {2, 2}).toString() == "=SUM(A1:B2,C1:C2)");
+    QTest::keyClick(window, Qt::Key_Return);
+    REQUIRE(invoke(table, "displayText", {2, 2}).toString() == "21");
+    invoke(table, "beginEdit", {2, 2, "=SUM()"});
+    QTest::qWait(20);
+    window->activeFocusItem()->setProperty("cursorPosition", 5);
+    QTest::keyClick(window, Qt::Key_Up);
+    QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
+    REQUIRE(invoke(table, "cellText", {2, 2}).toString() == "=SUM(B2:C2)");
+    QTest::keyClick(window, Qt::Key_Escape);
+    REQUIRE(invoke(table, "cellText", {2, 2}).toString() == "=SUM(A1:B2,C1:C2)");
+    invoke(table, "beginEdit", {2, 2, "=SUM( )"});
+    QTest::qWait(20);
+    formulaControl = window->activeFocusItem();
+    click("tableCell_0_0", Qt::ControlModifier);
+    REQUIRE(invoke(table, "cellText", {2, 2}).toString() == "=SUM( A1)");
+    auto* first = findVisualItem(window->contentItem(), "tableCell_0_0");
+    auto* last = findVisualItem(window->contentItem(), "tableCell_1_1");
+    const auto start = first->mapToScene(QPointF(first->width()/2, first->height()/2)).toPoint();
+    const auto end = last->mapToScene(QPointF(last->width()/2, last->height()/2)).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, end);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+    REQUIRE(invoke(table, "cellText", {2, 2}).toString() == "=SUM( A1:B2)");
+    QTest::keyClick(window, Qt::Key_Escape);
+    auto* outside = host->findChild<QQuickItem*>("outside");
+    REQUIRE(outside);
+    outside->forceActiveFocus();
+    REQUIRE(table->property("headerSize").toInt() == 0);
 }
