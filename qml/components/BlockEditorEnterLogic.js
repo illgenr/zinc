@@ -44,12 +44,12 @@ function enterAction(params) {
     }
 
     const bullet = blockType === "bulleted" ? bulletListMarker(content) : null
-    const ordered = orderedListItem(content)
+    const ordered = blockType === "code" ? null : orderedListItem(content)
     if (ordered && ordered.text.trim() === "") {
         return { kind: "convertNumberedToParagraph" }
     }
 
-    if (blockType === "kanban") {
+    if (blockType === "kanban" || blockType === "code") {
         return {
             kind: "insert",
             insertIndex: blockIndex + 1,

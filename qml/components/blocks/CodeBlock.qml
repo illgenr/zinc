@@ -17,6 +17,7 @@ Rectangle {
     signal contentEdited(string newContent)
     signal languageEdited(string newLanguage)
     signal blockFocused()
+    signal enterPressed()
     
     implicitHeight: Math.max(codeEdit.contentHeight + 60, 80)
     
@@ -24,6 +25,17 @@ Rectangle {
     border.width: 1
     border.color: ThemeManager.codeBorder
     radius: ThemeManager.radiusSmall
+
+    function focusCodeStart() {
+        codeEdit.forceActiveFocus()
+        codeEdit.cursorPosition = 0
+    }
+
+    function focusPreviousBlock() {
+        if (!root.editor) return
+        if (root.blockIndex > 0) root.editor.focusBlockAt(root.blockIndex - 1, -1)
+        else root.editor.focusTitleAtEnd()
+    }
 
     function openContextMenuAt(localX, localY) {
         if (root.editor && root.editor.openTextContextMenuForBlock) {
@@ -56,6 +68,27 @@ Rectangle {
                     color: "transparent"
                 }
 
+                Keys.onPressed: function(event) {
+                    if ((event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) && root.editor) {
+                        root.editor.handleEditorKeyEvent(event)
+                        return
+                    }
+                    if (event.key === Qt.Key_Backtab ||
+                        (event.key === Qt.Key_Up && event.modifiers === 0)) {
+                        root.focusPreviousBlock()
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_Down && event.modifiers === 0) {
+                        copyButton.forceActiveFocus()
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_Tab ||
+                               ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && event.modifiers === 0)) {
+                        root.focusCodeStart()
+                        event.accepted = true
+                    }
+                }
+
+                onActiveFocusChanged: if (activeFocus) root.blockFocused()
+
                 onTextChanged: {
                     if (text !== root.codeLanguage) {
                         root.languageEdited(text)
@@ -76,7 +109,9 @@ Rectangle {
             
             // Copy button
             ToolButton {
+                id: copyButton
                 objectName: "codeBlockCopyButton"
+                Accessible.name: "Copy code"
                 width: 24
                 height: 24
                 onClicked: {
@@ -84,19 +119,42 @@ Rectangle {
                     root.copyFeedbackVisible = true
                     copiedFeedbackTimer.restart()
                 }
+                onActiveFocusChanged: if (activeFocus) root.blockFocused()
+                Keys.onReturnPressed: function(event) {
+                    event.accepted = true
+                    click()
+                }
+                Keys.onEnterPressed: function(event) {
+                    event.accepted = true
+                    click()
+                }
+                Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_Up && event.modifiers === 0) {
+                        langField.forceActiveFocus()
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_Down && event.modifiers === 0) {
+                        root.focusCodeStart()
+                        event.accepted = true
+                    } else if ((event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) && root.editor) {
+                        root.editor.handleEditorKeyEvent(event)
+                    }
+                }
                 onReleased: down = false
                 onCanceled: down = false
                 
                 contentItem: Text {
                     text: "📋"
                     font.pixelSize: 12
+                    color: ThemeManager.text
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
                 
                 background: Rectangle {
                     radius: ThemeManager.radiusSmall
-                    color: parent.hovered ? ThemeManager.surfaceHover : "transparent"
+                    color: parent.hovered || parent.activeFocus ? ThemeManager.surfaceHover : "transparent"
+                    border.width: parent.activeFocus ? 1 : 0
+                    border.color: ThemeManager.accent
                 }
             }
         }
@@ -160,22 +218,46 @@ Rectangle {
                 codeEdit.cursorPosition = pos + s.length
             }
 
-            Keys.onReturnPressed: function(event) {
+            function insertNewline(event) {
                 event.accepted = true
-                insertAtCursor("\n")
+                if ((event.modifiers & Qt.ShiftModifier) && root.editor &&
+                    cursorPosition === text.length && selectionStart === selectionEnd) {
+                    root.enterPressed()
+                } else {
+                    insertAtCursor("\n")
+                }
             }
 
-            Keys.onEnterPressed: function(event) {
+            function unindentLine() {
+                const pos = cursorPosition
+                const start = text.substring(0, pos).lastIndexOf("\n") + 1
+                const indent = text.substring(start).match(/^(\t| {1,4})/)
+                if (!indent) return
+                remove(start, start + indent[0].length)
+                cursorPosition = Math.max(start, pos - indent[0].length)
+            }
+
+            Keys.onReturnPressed: function(event) { insertNewline(event) }
+            Keys.onEnterPressed: function(event) { insertNewline(event) }
+            Keys.onBacktabPressed: function(event) {
                 event.accepted = true
-                insertAtCursor("\n")
+                unindentLine()
             }
 
             Keys.onTabPressed: function(event) {
                 event.accepted = true
-                insertAtCursor("\t")
+                if (event.modifiers & Qt.ShiftModifier) unindentLine()
+                else insertAtCursor("\t")
             }
 
             Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Up && event.modifiers === 0 &&
+                    codeEdit.positionToRectangle(codeEdit.cursorPosition).y <= codeEdit.positionToRectangle(0).y) {
+                    copyButton.forceActiveFocus()
+                    event.accepted = true
+                    return
+                }
+
                 if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
                     if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
                         event.accepted = true

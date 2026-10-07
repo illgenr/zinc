@@ -46,6 +46,24 @@ Item {
 
     implicitHeight: blockLoader.height
 
+    Binding {
+        target: root.textControl
+        property: "selectionColor"
+        value: "transparent"
+        when: root.rangeSelected && root.editor.hasCrossBlockSelection &&
+              root.textControl !== null
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
+    Binding {
+        target: root.textControl
+        property: "selectedTextColor"
+        value: root.textControl ? root.textControl.color : ThemeManager.text
+        when: root.rangeSelected && root.editor.hasCrossBlockSelection &&
+              root.textControl !== null
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
     Rectangle {
         anchors.fill: parent
         color: root.rangeSelected ? ThemeManager.accentLight : (root.searchHighlighted ? ThemeManager.accentLight : "transparent")
@@ -494,6 +512,7 @@ Item {
             multiBlockSelectionActive: root.editor ? root.editor.hasCrossBlockSelection : false
             onContentEdited: (newContent) => root.contentEdited(newContent)
             onLanguageEdited: (newLanguage) => root.languageEdited(newLanguage)
+            onEnterPressed: root.blockEnterPressed()
             onBlockFocused: root.blockFocused()
         }
     }

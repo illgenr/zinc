@@ -275,6 +275,11 @@ Item {
 
     function focusContent(contentOnly) {
         const state = cursorStates[loadedCursorKey]
+        const target = state && state.title && !contentOnly ? titleInput : editor
+        if (target && target.selectionStart !== target.selectionEnd) {
+            target.forceActiveFocus()
+            return
+        }
         if (!contentOnly && state && state.title) {
             titleInput.forceActiveFocus()
             titleInput.cursorPosition = Math.min(state.pos, titleInput.text.length)

@@ -2,6 +2,8 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <QFile>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QRegularExpression>
 #include <QJSEngine>
 #include <QQmlComponent>
@@ -139,6 +141,8 @@ TEST_CASE("QML: tabs restore independent cursor locations", "[qml][editor][tabs]
 TEST_CASE("QML: visited tabs retain editors until closed", "[qml][editor][tabs][retained]") {
     const auto markdown = GENERATE(false, true);
     const auto samePage = GENERATE(false, true);
+    const auto width = GENERATE(480, 900);
+    const auto backward = GENERATE(false, true);
     zinc::ui::registerQmlTypes();
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -148,7 +152,7 @@ TEST_CASE("QML: visited tabs retain editors until closed", "[qml][editor][tabs][
         import zinc
         ApplicationWindow {
             id: root
-            width: 480; height: 640; visible: true
+            width: %3; height: 640; visible: true
             property var tabs: [{tabId: "a"}, {tabId: "b"}]
             property bool samePage: %2
             property alias cache: cache
@@ -183,7 +187,7 @@ TEST_CASE("QML: visited tabs retain editors until closed", "[qml][editor][tabs][
                 switchTab("a")
             }
         }
-    )").arg(markdown ? "MarkdownEditor" : "BlockEditor", samePage ? "true" : "false");
+    )").arg(markdown ? "MarkdownEditor" : "BlockEditor", samePage ? "true" : "false", QString::number(width));
     component.setData(source.toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/RetainedTabHost.qml"));
     INFO(component.errorString().toStdString());
     std::unique_ptr<QObject> host(component.create());
@@ -201,6 +205,13 @@ TEST_CASE("QML: visited tabs retain editors until closed", "[qml][editor][tabs][
     REQUIRE(firstControl->property("text").toString() == "First paragraph");
     firstControl->setProperty("cursorPosition", 4);
     QTest::keyClick(window, Qt::Key_X);
+    firstControl->setProperty("cursorPosition", backward ? 8 : 2);
+    for (int i = 0; i < 3; ++i)
+        QTest::keyClick(window, backward ? Qt::Key_Left : Qt::Key_Right, Qt::ShiftModifier);
+    const auto selectionStart = firstControl->property("selectionStart").toInt();
+    const auto selectionEnd = firstControl->property("selectionEnd").toInt();
+    const auto cursorPosition = firstControl->property("cursorPosition").toInt();
+    REQUIRE(selectionStart != selectionEnd);
     const auto editedText = firstControl->property("text").toString();
     REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
     QTest::qWait(150);
@@ -213,7 +224,9 @@ TEST_CASE("QML: visited tabs retain editors until closed", "[qml][editor][tabs][
     REQUIRE(cache->property("activeEditor").value<QObject*>() == firstEditor);
     REQUIRE(window->activeFocusItem() == firstControl);
     REQUIRE(firstControl->property("text").toString() == editedText);
-    REQUIRE(firstControl->property("cursorPosition").toInt() == 5);
+    REQUIRE(firstControl->property("cursorPosition").toInt() == cursorPosition);
+    REQUIRE(firstControl->property("selectionStart").toInt() == selectionStart);
+    REQUIRE(firstControl->property("selectionEnd").toInt() == selectionEnd);
     QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
     QTest::qWait(100);
     REQUIRE(firstControl->property("text").toString() == "First paragraph");
@@ -775,4 +788,93 @@ TEST_CASE("QML: keyboard tab cycling focuses the active editor", "[qml][editor][
         QTest::keyClick(window, Qt::Key_X);
         REQUIRE(text->property("text").toString().size() == before.size() + 1);
     }
+}
+
+TEST_CASE("QML: tabs retain multi-block selections", "[qml][editor][tabs][selection]") {
+    const auto backward = GENERATE(false, true);
+    const auto width = GENERATE(480, 900);
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(QString(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: %1; height: 640; visible: true
+            property alias cache: cache
+            function switchTab(id) {
+                cache.activeTabId = id
+                cache.currentPage = {id: "selection-" + id, title: id}
+                cache.loadPage("selection-" + id)
+            }
+            function selectionSnapshot() {
+                const selections = []
+                for (let i = 0; i < cache.activeEditor.blocksModel.count; ++i) {
+                    const tc = cache.activeEditor.blockItemAt(i).textControl
+                    selections.push([tc.selectionStart, tc.selectionEnd])
+                }
+                return JSON.stringify(selections)
+            }
+            EditorTabCache {
+                id: cache
+                anchors.fill: parent
+                tabs: [{tabId: "a"}, {tabId: "b"}]
+                editorComponent: Component {
+                    BlockEditor { property var tabPage; anchors.fill: parent }
+                }
+            }
+            Component.onCompleted: {
+                DataStore.resetDatabase()
+                DataStore.applyPageUpdates([
+                    {pageId: "selection-a", title: "A", contentMarkdown: "First paragraph\n\nSecond paragraph", updatedAt: "2026-01-01 00:00:00"},
+                    {pageId: "selection-b", title: "B", contentMarkdown: "Other paragraph", updatedAt: "2026-01-01 00:00:00"}
+                ])
+                switchTab("a")
+            }
+        }
+    )").arg(width).toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/TabSelectionHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    window->requestActivate();
+    QTest::qWait(150);
+    auto* cache = host->property("cache").value<QObject*>();
+    REQUIRE(cache);
+    auto* editor = cache->property("activeEditor").value<QObject*>();
+    REQUIRE(editor);
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, backward ? 1 : 0), Q_ARG(QVariant, 3)));
+    for (int i = 0; i < 2; ++i) {
+        QTest::keyClick(window, backward ? Qt::Key_Up : Qt::Key_Down, Qt::ShiftModifier);
+        QTest::qWait(150);
+    }
+    REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+    REQUIRE(QMetaObject::invokeMethod(editor, "applyCrossBlockSelection"));
+    QVariant selectedRanges;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "selectionSnapshot", Q_RETURN_ARG(QVariant, selectedRanges)));
+    const QStringList properties{"selectionAnchorBlockIndex", "selectionFocusBlockIndex", "selectionAnchorPos", "selectionFocusPos"};
+    QVariantList before;
+    for (const auto& name : properties) before.append(editor->property(name.toUtf8()));
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    const auto copied = QGuiApplication::clipboard()->text();
+    REQUIRE(copied.contains("\n"));
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "b")));
+    QTest::qWait(150);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "switchTab", Q_ARG(QVariant, "a")));
+    QTest::qWait(150);
+    for (int i = 0; i < properties.size(); ++i)
+        REQUIRE(editor->property(properties[i].toUtf8()) == before[i]);
+    QVariant restoredRanges;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "selectionSnapshot", Q_RETURN_ARG(QVariant, restoredRanges)));
+    REQUIRE(restoredRanges == selectedRanges);
+    REQUIRE(window->activeFocusItem()->property("selectionColor").value<QColor>().alpha() == 0);
+    REQUIRE(window->activeFocusItem()->property("selectedTextColor").value<QColor>() ==
+            window->activeFocusItem()->property("color").value<QColor>());
+    QGuiApplication::clipboard()->clear();
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    REQUIRE(QGuiApplication::clipboard()->text() == copied);
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    REQUIRE(window->activeFocusItem()->property("selectionColor").value<QColor>().alpha() > 0);
 }

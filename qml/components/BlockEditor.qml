@@ -1246,6 +1246,7 @@ FocusScope {
         const capturedNewBlock = newBlock
         scheduleLater(() => {
             blockModel.insert(capturedInsertIndex, capturedNewBlock)
+            scheduleAutosave()
 
             // Focus the new block after a brief delay
             focusTimer.targetIndex = capturedInsertIndex
@@ -3559,7 +3560,25 @@ FocusScope {
 
     function focusContent(contentOnly) {
         if (blockModel.count <= 0) return
+        if (hasCrossBlockSelection) {
+            const item = blockItemAt(selectionFocusBlockIndex)
+            if (item && item.textControl) {
+                const wasKeyboardSelecting = keyboardSelecting
+                keyboardSelecting = true
+                item.textControl.forceActiveFocus()
+                applyCrossBlockSelection()
+                keyboardSelecting = wasKeyboardSelecting
+                return
+            }
+        }
         const state = cursorStates[loadedCursorKey]
+        const item = state && state.index >= 0 ? blockItemAt(state.index) : null
+        const target = state && state.index < 0 && !contentOnly ? titleInput
+                     : item ? item.textControl : null
+        if (target && target.selectionStart !== target.selectionEnd) {
+            target.forceActiveFocus()
+            return
+        }
         if (!contentOnly && state && state.index < 0) {
             titleInput.forceActiveFocus()
             titleInput.cursorPosition = Math.min(state.pos, titleInput.text.length)
