@@ -153,7 +153,7 @@ TEST_CASE("QML: breadcrumbs begin with the owning notebook", "[qml][bugfix]") {
     REQUIRE(trail);
     QVariant labels;
     REQUIRE(QMetaObject::invokeMethod(trail.get(), "labels", Q_RETURN_ARG(QVariant, labels)));
-    REQUIRE(labels.toString() == "My notebook / Parent / Child");
+    REQUIRE(labels.toString() == "My notebook / Parent");
 }
 
 TEST_CASE("QML: explicit page navigation focuses its requested destination", "[qml][bugfix]") {
@@ -225,7 +225,7 @@ TEST_CASE("QML: explicit content focus leaves a saved title cursor", "[qml][bugf
     REQUIRE(window->activeFocusItem() == title);
 }
 
-TEST_CASE("QML: right aligned breadcrumbs wrap from notebook to current page", "[qml][breadcrumbs][header-fixes]") {
+TEST_CASE("QML: breadcrumbs wrap ancestors before omitting the earliest ones", "[qml][breadcrumbs][header-fixes]") {
     zinc::ui::registerQmlTypes();
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -241,6 +241,12 @@ TEST_CASE("QML: right aligned breadcrumbs wrap from notebook to current page", "
                 { pageId: "child", title: "Current page", parentId: "parent", notebookId: "book" }
             ]
             availableNotebooks: [{ id: "book", name: "My notebook" }]
+            function deepPath() {
+                const tokens = buildDisplayTokens([0, 1, 2, 3, 4].map(i => ({title: "Ancestor " + i, pageId: "p" + i})))
+                const rows = buildDisplayRows(tokens, 100)
+                return rows.map(row => row.filter(token => token.kind === "page").map(token => token.text).join("/")).join("|")
+            }
+
         }
         }
     )", QUrl("qrc:/qt/qml/zinc/tests/BreadcrumbWrap.qml"));
@@ -260,20 +266,35 @@ TEST_CASE("QML: right aligned breadcrumbs wrap from notebook to current page", "
         };
         return find(find, trail);
     };
+    QVariant deepPath;
+    REQUIRE(QMetaObject::invokeMethod(trail, "deepPath", Q_RETURN_ARG(QVariant, deepPath)));
+    CHECK(deepPath.toString() == "Ancestor 2|Ancestor 3|Ancestor 4");
+    trail->setProperty("titleHeight", 200);
+    REQUIRE(QMetaObject::invokeMethod(trail, "deepPath", Q_RETURN_ARG(QVariant, deepPath)));
+    CHECK(deepPath.toString() == "Ancestor 0|Ancestor 1|Ancestor 2|Ancestor 3|Ancestor 4");
+    trail->setProperty("titleHeight", 0);
     auto* notebook = label("My notebook");
-    auto* current = label("Current page");
+    auto* parent = label("Parent page");
     REQUIRE(notebook);
-    REQUIRE(current);
-    CHECK(notebook->mapToItem(trail, QPointF()).y() < current->mapToItem(trail, QPointF()).y());
-    CHECK(current->mapToItem(trail, QPointF(current->width(), 0)).x() == trail->width());
+    REQUIRE(parent);
+    CHECK_FALSE(label("Current page"));
+    CHECK(notebook->mapToItem(trail, QPointF()).y() < parent->mapToItem(trail, QPointF()).y());
+    CHECK(trail->height() > parent->height());
+    trail->setWidth(20);
+    QTest::qWait(30);
+    parent = label("Parent page");
+    REQUIRE(parent);
+    CHECK(parent->property("truncated").toBool());
+    CHECK(parent->width() <= trail->width());
     trail->setWidth(600);
     QTest::qWait(30);
     notebook = label("My notebook");
-    current = label("Current page");
+    parent = label("Parent page");
     REQUIRE(notebook);
-    REQUIRE(current);
-    CHECK(notebook->mapToItem(trail, QPointF()).y() == current->mapToItem(trail, QPointF()).y());
-    CHECK(notebook->mapToItem(trail, QPointF()).x() < current->mapToItem(trail, QPointF()).x());
+    REQUIRE(parent);
+    CHECK(notebook->mapToItem(trail, QPointF()).y() == parent->mapToItem(trail, QPointF()).y());
+    CHECK(notebook->mapToItem(trail, QPointF()).x() < parent->mapToItem(trail, QPointF()).x());
+
 }
 
 TEST_CASE("QML: block count follows editor content and statistics location", "[qml][settings][block-count][header-fixes]") {
@@ -362,4 +383,24 @@ TEST_CASE("QML: page tree shortcut toggles visibility and restores focus", "[qml
     QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);
     CHECK(host->property("sidebarCollapsed").toBool());
     CHECK(host->property("editorFocusCount").toInt() == 1);
+}
+
+TEST_CASE("QML: parent navigation uses the current hierarchy", "[qml][breadcrumbs]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(main.contains("sequence: ShortcutPreferences.navigateParentShortcut"));
+    const auto start = main.indexOf("function navigateToParentPage()");
+    REQUIRE(start >= 0);
+    const auto end = main.indexOf("function navigateBackInHistory()", start);
+    QQmlEngine engine;
+    REQUIRE_FALSE(engine.evaluate(R"(
+        var selected = "", focused = "";
+        var page = {parentId: "parent"};
+        var root = {currentPage: {id: "child"}, pageById: () => page,
+                    navigateToPage: (id, options) => { selected = id; focused = options ? options.focusTarget : ""; }};
+    )").isError());
+    REQUIRE_FALSE(engine.evaluate(main.mid(start, end - start)).isError());
+    REQUIRE(engine.evaluate("navigateToParentPage(); selected").toString() == "parent");
+    REQUIRE(engine.evaluate("focused").toString() == "content");
+    REQUIRE(engine.evaluate("selected = ''; page = {parentId: ''}; navigateToParentPage(); selected").toString().isEmpty());
+    REQUIRE(engine.evaluate("root.currentPage = null; navigateToParentPage(); selected").toString().isEmpty());
 }

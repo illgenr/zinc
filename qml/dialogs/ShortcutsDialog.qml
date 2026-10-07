@@ -28,6 +28,7 @@ Dialog {
         { key: ShortcutPreferences.openSettingsShortcut, desc: "Open settings" },
         { key: ShortcutPreferences.navigateBackShortcut, desc: "Navigate back" },
         { key: ShortcutPreferences.navigateForwardShortcut, desc: "Navigate forward" },
+        { key: ShortcutPreferences.navigateParentShortcut, desc: "Go to parent page" },
         { key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: "Open current page in new tab" },
         { key: ShortcutPreferences.closeEditorTabShortcut, desc: "Close tab" },
         { key: ShortcutPreferences.reopenClosedEditorTabShortcut, desc: "Reopen last closed tab" },

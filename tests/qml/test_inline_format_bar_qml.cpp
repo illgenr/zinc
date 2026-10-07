@@ -175,12 +175,12 @@ TEST_CASE("QML: hiding desktop formatting reclaims editor space", "[qml][formatt
         auto* label = labels.takeFirst();
         labels.append(label->childItems());
         if (!label->property("text").isValid()) continue;
-        CHECK(label->property("elide").toInt() == Qt::ElideNone);
-        CHECK_FALSE(label->property("truncated").toBool());
+        CHECK(label->property("elide").toInt() == Qt::ElideLeft);
+        CHECK(label->property("lineCount").toInt() <= 1);
         CHECK(label->width() <= breadcrumbs->width());
         wrappedLabel |= label->property("lineCount").toInt() > 1;
     }
-    CHECK(wrappedLabel);
+    CHECK_FALSE(wrappedLabel);
     qobject_cast<QQuickWindow*>(host.get())->setWidth(900);
     QTest::qWait(30);
     auto* window = qobject_cast<QQuickWindow*>(host.get());
@@ -197,7 +197,7 @@ TEST_CASE("QML: hiding desktop formatting reclaims editor space", "[qml][formatt
     window->setWidth(400);
     QTest::qWait(30);
     CHECK(std::abs(centerY(breadcrumbs) - centerY(title)) <= 1);
-    CHECK(breadcrumbs->height() > 20);
+    CHECK(breadcrumbs->height() > 0);
 }
 
 TEST_CASE("QML: layout size scales spacing and formatting controls", "[qml][formatting][layout-size]") {

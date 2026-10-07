@@ -627,6 +627,13 @@ ApplicationWindow {
     }
 
     Shortcut {
+        enabled: root.databaseActive && root.currentPage !== null
+        context: Qt.WindowShortcut
+        sequence: ShortcutPreferences.navigateParentShortcut
+        onActivated: root.navigateToParentPage()
+    }
+
+    Shortcut {
         enabled: !isMobile && root.canNavigateBackInHistory()
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.navigateBackShortcut
@@ -5455,6 +5462,12 @@ ApplicationWindow {
             if (blockEditor && blockEditor.clearPage) blockEditor.clearPage()
             if (markdownEditor && markdownEditor.clearPage) markdownEditor.clearPage()
         }
+    }
+
+    function navigateToParentPage() {
+        if (!root.currentPage) return
+        const page = root.pageById(root.currentPage.id)
+        if (page && page.parentId) root.navigateToPage(page.parentId, { focusTarget: "content" })
     }
 
     function navigateBackInHistory() {

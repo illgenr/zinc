@@ -493,10 +493,11 @@ Item {
             BreadcrumbTrail {
                 id: breadcrumbTrail
                 objectName: "markdownEditorBreadcrumbTrail"
+                titleHeight: titleInput.height
                 Layout.fillWidth: true
                 Layout.topMargin: ThemeManager.spacingXLarge
                 Layout.leftMargin: ThemeManager.spacingSmall
-                Layout.rightMargin: ThemeManager.spacingSmall
+                Layout.rightMargin: 0
                 pageId: root.pageId
                 pageTitle: root.pageTitle
                 availablePages: root.availablePages || []

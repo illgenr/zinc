@@ -2469,16 +2469,19 @@ FocusScope {
                 Layout.topMargin: compact ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingLarge
                 Layout.leftMargin: ThemeManager.spacingSmall
-                Layout.rightMargin: ThemeManager.spacingSmall
+                Layout.rightMargin: 0
 
                 BreadcrumbTrail {
                     id: breadcrumbTrail
                     objectName: "blockEditorBreadcrumbTrail"
+                    titleHeight: titleInput.height
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
                     Layout.row: 0
                     Layout.column: pageHeaderLayout.compact ? 1 : 0
-                    Layout.maximumWidth: pageHeaderLayout.compact ? pageHeaderLayout.width * 0.4 : Infinity
+                    Layout.maximumWidth: pageHeaderLayout.compact ? Math.max(0, pageHeaderLayout.width - titleHeader.Layout.minimumWidth - pageHeaderLayout.columnSpacing) : Infinity
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: pageHeaderLayout.compact ? Layout.maximumWidth : -1
                     pageId: root.pageId
                     pageTitle: root.pageTitle
                     availablePages: root.availablePages || []
@@ -2490,13 +2493,18 @@ FocusScope {
                     }
                 }
 
+                FontMetrics {
+                    id: titleMetrics
+                    font: titleInput.font
+                }
+
                 Item {
                     id: titleHeader
                     Layout.row: pageHeaderLayout.compact ? 0 : 1
                     Layout.column: 0
                     Layout.fillWidth: true
                     Layout.preferredHeight: pageHeaderLayout.compact ? Math.max(pageIconButton.height, titleInput.height) : titleInput.height
-                    Layout.minimumWidth: pageHeaderLayout.compact ? Math.min(180, pageHeaderLayout.width * 0.6) : 0
+                    Layout.minimumWidth: pageHeaderLayout.compact ? Math.min(pageHeaderLayout.width * 0.75, Math.max(180, titleMetrics.advanceWidth(titleInput.text) + pageIconButton.width + ThemeManager.spacingSmall)) : 0
                     Layout.columnSpan: breadcrumbTrail.visible ? 1 : pageHeaderLayout.columns
 
                     Item {

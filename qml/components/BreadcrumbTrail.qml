@@ -1,7 +1,7 @@
 import QtQuick
 import zinc
 
-Column {
+Item {
     id: root
 
     property string pageId: ""
@@ -20,7 +20,10 @@ Column {
     signal pageSelected(string pageId)
 
     visible: breadcrumbPages.length > 0
-    spacing: ThemeManager.spacingSmall
+    implicitHeight: displayRows.length * crumbMetrics.height + Math.max(0, displayRows.length - 1) * spacing
+    property real titleHeight: 0
+    readonly property int maximumRows: Math.max(3, Math.ceil((titleHeight + spacing) / (crumbMetrics.height + spacing)))
+    property real spacing: ThemeManager.spacingSmall
     readonly property var displayRows: buildDisplayRows(displayTokens, width)
 
     FontMetrics {
@@ -30,22 +33,33 @@ Column {
     }
 
     function buildDisplayRows(tokens, availableWidth) {
-        const rows = []
-        let row = []
-        let rowWidth = 0
-        for (const token of tokens) {
-            const tokenWidth = Math.min(Math.ceil(crumbMetrics.advanceWidth(token.text)) + 1,
-                                        availableWidth > 0 ? availableWidth : Infinity)
-            const nextWidth = rowWidth + (row.length > 0 ? spacing : 0) + tokenWidth
-            if (row.length > 0 && availableWidth > 0 && nextWidth > availableWidth) {
-                rows.push(row)
-                row = []
-                rowWidth = 0
+        if (tokens.length === 0 || availableWidth <= 0) return []
+        const measured = tokens.map(token => Object.assign({}, token, {
+            width: Math.ceil(crumbMetrics.advanceWidth(token.text)) + 1
+        }))
+        function packRows(source) {
+            const rows = []
+            let row = []
+            let rowWidth = 0
+            for (const token of source) {
+                const tokenWidth = Math.min(token.width, availableWidth)
+                if (row.length > 0 && rowWidth + spacing + tokenWidth > availableWidth) {
+                    rows.push(row)
+                    row = []
+                    rowWidth = 0
+                }
+                rowWidth += (row.length > 0 ? spacing : 0) + tokenWidth
+                row.push(Object.assign({}, token, { width: tokenWidth }))
             }
-            rowWidth += (row.length > 0 ? spacing : 0) + tokenWidth
-            row.push(Object.assign({}, token, { width: tokenWidth }))
+            if (row.length > 0) rows.push(row)
+            return rows
         }
-        if (row.length > 0) rows.push(row)
+        let first = 0
+        let rows = packRows(measured)
+        while (rows.length > maximumRows && first + 2 < measured.length) {
+            first += 2
+            rows = packRows(measured.slice(first))
+        }
         return rows
     }
 
@@ -79,11 +93,7 @@ Column {
         const pages = availablePages || []
         const current = findPage(pages, pageId) || ({ pageId: pageId, title: pageTitle, parentId: "" })
         const seen = ({})
-        const out = [{
-            pageId: pageId,
-            title: pageLabel(current, pageTitle),
-            current: true
-        }]
+        const out = []
 
         seen[pageId] = true
         let parentId = current.parentId || ""
@@ -128,6 +138,7 @@ Column {
         model: root.displayRows
 
         delegate: Flow {
+            y: index * (crumbMetrics.height + root.spacing)
             width: root.width
             spacing: root.spacing
             layoutDirection: root.normalizedAlignment() === "right" ? Qt.RightToLeft : Qt.LeftToRight
@@ -141,7 +152,9 @@ Column {
                     color: crumbMouse.enabled ? ThemeManager.accent : ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                     font.weight: modelData.current ? Font.Medium : Font.Normal
-                    wrapMode: Text.Wrap
+                    elide: Text.ElideLeft
+                    maximumLineCount: 1
+                    wrapMode: Text.NoWrap
 
                     MouseArea {
                         id: crumbMouse

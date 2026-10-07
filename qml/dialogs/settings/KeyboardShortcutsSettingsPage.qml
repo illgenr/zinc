@@ -19,6 +19,7 @@ SettingsPage {
         { key: "focusDocumentEndShortcut", label: "Focus document end" },
         { key: "navigateBackShortcut", label: "Navigate back" },
         { key: "navigateForwardShortcut", label: "Navigate forward" },
+        { key: "navigateParentShortcut", label: "Go to parent page" },
         { key: "openCurrentPageInNewTabShortcut", label: "Open current page in new tab" },
         { key: "closeEditorTabShortcut", label: "Close tab" },
         { key: "reopenClosedEditorTabShortcut", label: "Reopen last closed tab" },
@@ -59,6 +60,7 @@ SettingsPage {
         case "focusDocumentEndShortcut": return ShortcutPreferences.focusDocumentEndShortcut
         case "navigateBackShortcut": return ShortcutPreferences.navigateBackShortcut
         case "navigateForwardShortcut": return ShortcutPreferences.navigateForwardShortcut
+        case "navigateParentShortcut": return ShortcutPreferences.navigateParentShortcut
         case "openCurrentPageInNewTabShortcut": return ShortcutPreferences.openCurrentPageInNewTabShortcut
         case "closeEditorTabShortcut": return ShortcutPreferences.closeEditorTabShortcut
         case "reopenClosedEditorTabShortcut": return ShortcutPreferences.reopenClosedEditorTabShortcut
@@ -87,6 +89,7 @@ SettingsPage {
         case "focusDocumentEndShortcut": ShortcutPreferences.focusDocumentEndShortcut = sequence; break
         case "navigateBackShortcut": ShortcutPreferences.navigateBackShortcut = sequence; break
         case "navigateForwardShortcut": ShortcutPreferences.navigateForwardShortcut = sequence; break
+        case "navigateParentShortcut": ShortcutPreferences.navigateParentShortcut = sequence; break
         case "openCurrentPageInNewTabShortcut": ShortcutPreferences.openCurrentPageInNewTabShortcut = sequence; break
         case "closeEditorTabShortcut": ShortcutPreferences.closeEditorTabShortcut = sequence; break
         case "reopenClosedEditorTabShortcut": ShortcutPreferences.reopenClosedEditorTabShortcut = sequence; break

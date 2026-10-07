@@ -18,6 +18,7 @@ Item {
     property string focusDocumentEndShortcut: "Ctrl+End"
     property string navigateBackShortcut: "Ctrl+Alt+Left"
     property string navigateForwardShortcut: "Ctrl+Alt+Right"
+    property string navigateParentShortcut: "Ctrl+Alt+Up"
     property string openCurrentPageInNewTabShortcut: "Ctrl+T"
     property string closeEditorTabShortcut: "Ctrl+W"
     property string reopenClosedEditorTabShortcut: "Ctrl+Shift+T"
@@ -48,6 +49,7 @@ Item {
             property string focusDocumentEndShortcut: "Ctrl+End"
             property string navigateBackShortcut: "Ctrl+Alt+Left"
             property string navigateForwardShortcut: "Ctrl+Alt+Right"
+            property string navigateParentShortcut: "Ctrl+Alt+Up"
             property string openCurrentPageInNewTabShortcut: "Ctrl+T"
             property string closeEditorTabShortcut: "Ctrl+W"
             property string reopenClosedEditorTabShortcut: "Ctrl+Shift+T"
@@ -75,6 +77,7 @@ Item {
             root.focusDocumentEndShortcut = item.focusDocumentEndShortcut
             root.navigateBackShortcut = item.navigateBackShortcut
             root.navigateForwardShortcut = item.navigateForwardShortcut
+            root.navigateParentShortcut = item.navigateParentShortcut
             root.openCurrentPageInNewTabShortcut = item.openCurrentPageInNewTabShortcut
             root.closeEditorTabShortcut = item.closeEditorTabShortcut
             root.reopenClosedEditorTabShortcut = item.reopenClosedEditorTabShortcut
@@ -102,6 +105,7 @@ Item {
         if (root.focusDocumentEndShortcut !== settingsLoader.item.focusDocumentEndShortcut) root.focusDocumentEndShortcut = settingsLoader.item.focusDocumentEndShortcut
         if (root.navigateBackShortcut !== settingsLoader.item.navigateBackShortcut) root.navigateBackShortcut = settingsLoader.item.navigateBackShortcut
         if (root.navigateForwardShortcut !== settingsLoader.item.navigateForwardShortcut) root.navigateForwardShortcut = settingsLoader.item.navigateForwardShortcut
+        if (root.navigateParentShortcut !== settingsLoader.item.navigateParentShortcut) root.navigateParentShortcut = settingsLoader.item.navigateParentShortcut
         if (root.openCurrentPageInNewTabShortcut !== settingsLoader.item.openCurrentPageInNewTabShortcut) root.openCurrentPageInNewTabShortcut = settingsLoader.item.openCurrentPageInNewTabShortcut
         if (root.closeEditorTabShortcut !== settingsLoader.item.closeEditorTabShortcut) root.closeEditorTabShortcut = settingsLoader.item.closeEditorTabShortcut
         if (root.reopenClosedEditorTabShortcut !== settingsLoader.item.reopenClosedEditorTabShortcut) root.reopenClosedEditorTabShortcut = settingsLoader.item.reopenClosedEditorTabShortcut
@@ -128,6 +132,7 @@ Item {
         if (settingsLoader.item.focusDocumentEndShortcut !== root.focusDocumentEndShortcut) settingsLoader.item.focusDocumentEndShortcut = root.focusDocumentEndShortcut
         if (settingsLoader.item.navigateBackShortcut !== root.navigateBackShortcut) settingsLoader.item.navigateBackShortcut = root.navigateBackShortcut
         if (settingsLoader.item.navigateForwardShortcut !== root.navigateForwardShortcut) settingsLoader.item.navigateForwardShortcut = root.navigateForwardShortcut
+        if (settingsLoader.item.navigateParentShortcut !== root.navigateParentShortcut) settingsLoader.item.navigateParentShortcut = root.navigateParentShortcut
         if (settingsLoader.item.openCurrentPageInNewTabShortcut !== root.openCurrentPageInNewTabShortcut) settingsLoader.item.openCurrentPageInNewTabShortcut = root.openCurrentPageInNewTabShortcut
         if (settingsLoader.item.closeEditorTabShortcut !== root.closeEditorTabShortcut) settingsLoader.item.closeEditorTabShortcut = root.closeEditorTabShortcut
         if (settingsLoader.item.reopenClosedEditorTabShortcut !== root.reopenClosedEditorTabShortcut) settingsLoader.item.reopenClosedEditorTabShortcut = root.reopenClosedEditorTabShortcut
@@ -155,6 +160,7 @@ Item {
         function onFocusDocumentEndShortcutChanged() { root.syncRootFromSettings() }
         function onNavigateBackShortcutChanged() { root.syncRootFromSettings() }
         function onNavigateForwardShortcutChanged() { root.syncRootFromSettings() }
+        function onNavigateParentShortcutChanged() { root.syncRootFromSettings() }
         function onOpenCurrentPageInNewTabShortcutChanged() { root.syncRootFromSettings() }
         function onCloseEditorTabShortcutChanged() { root.syncRootFromSettings() }
         function onReopenClosedEditorTabShortcutChanged() { root.syncRootFromSettings() }
@@ -182,6 +188,7 @@ Item {
         function onFocusDocumentEndShortcutChanged() { root.syncSettingsFromRoot() }
         function onNavigateBackShortcutChanged() { root.syncSettingsFromRoot() }
         function onNavigateForwardShortcutChanged() { root.syncSettingsFromRoot() }
+        function onNavigateParentShortcutChanged() { root.syncSettingsFromRoot() }
         function onOpenCurrentPageInNewTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onCloseEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
         function onReopenClosedEditorTabShortcutChanged() { root.syncSettingsFromRoot() }
