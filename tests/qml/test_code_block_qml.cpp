@@ -144,6 +144,52 @@ TEST_CASE("QML: code block keyboard navigation reaches language and adjacent blo
     auto* code = window->activeFocusItem();
     REQUIRE(code);
     REQUIRE(code->property("text").toString() == "line1\nline2");
+    SECTION("Ctrl Shift Home and End select through code blocks") {
+        const auto key = GENERATE(Qt::Key_Home, Qt::Key_End);
+        code->setProperty("cursorPosition", 3);
+        QTest::keyClick(window, key, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::qWait(120);
+        auto* editor = host->property("editor").value<QObject*>();
+        REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+        REQUIRE(editor->property("selectionAnchorPos").toInt() == 3);
+        REQUIRE(code->property("selectedText").toString() == (key == Qt::Key_Home ? "lin" : "e1\nline2"));
+        REQUIRE(window->activeFocusItem()->property("selectedText").toString() == (key == Qt::Key_Home ? "Before" : "After"));
+    }
+    SECTION("Shift arrows extend selection out of code and preserve selected text") {
+        const auto key = GENERATE(Qt::Key_Up, Qt::Key_Down);
+        REQUIRE(QMetaObject::invokeMethod(code, "selectAll"));
+        QTest::keyClick(window, key, Qt::ShiftModifier);
+        QTest::qWait(120);
+        auto* editor = host->property("editor").value<QObject*>();
+        REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+        REQUIRE(window->activeFocusItem()->property("selectedText").toString() == (key == Qt::Key_Up ? "Before" : "After"));
+    }
+    SECTION("code block range selection has a visible theme highlight") {
+        auto* editor = host->property("editor").value<QObject*>();
+        QQmlExpression select(QQmlEngine::contextForObject(editor), editor, "startBlockRangeSelection(1); endBlockRangeSelection()");
+        select.evaluate();
+        REQUIRE_FALSE(select.hasError());
+        QQmlExpression control(QQmlEngine::contextForObject(editor), editor, "blockItemAt(1).blockControl");
+        auto* block = control.evaluate().value<QObject*>();
+        REQUIRE(block);
+        const auto normal = block->property("color");
+        REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+        REQUIRE(block->property("color") != normal);
+    }
+    SECTION("copy and paste a code block restores a formatted code block") {
+        auto* editor = host->property("editor").value<QObject*>();
+        QQmlExpression copy(QQmlEngine::contextForObject(editor), editor,
+            "startBlockRangeSelection(1); endBlockRangeSelection()");
+        copy.evaluate();
+        REQUIRE_FALSE(copy.hasError());
+        QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+        REQUIRE(QGuiApplication::clipboard()->text().contains("```cpp"));
+        QQmlExpression paste(QQmlEngine::contextForObject(editor), editor, "pasteFromClipboard(2)");
+        REQUIRE(paste.evaluate().toBool());
+        QQmlExpression snapshot(QQmlEngine::contextForObject(editor), editor,
+            "JSON.stringify([blocksModel.get(3).blockType, blocksModel.get(3).content, blocksModel.get(3).language])");
+        REQUIRE(snapshot.evaluate().toString() == "[\"code\",\"line1\\nline2\",\"cpp\"]");
+    }
     SECTION("language and neighboring blocks remain reachable") {
         QTest::keyClick(window, Qt::Key_Up);
         auto* copyButton = window->activeFocusItem();

@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QFile>
+#include <QJSEngine>
+#include <QRegularExpression>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWindow>
@@ -211,4 +213,79 @@ TEST_CASE("QML: layout size shortcuts step through all levels and stop at limits
     // On keyboards where '+' requires Shift, accept the physical key combination too.
     QTest::keyClick(window, Qt::Key_Equal, Qt::ControlModifier | Qt::ShiftModifier);
     CHECK(host->property("level").toInt() == 0);
+}
+
+TEST_CASE("QML: console focus shortcut is configurable and listed", "[qml][settings][shortcuts][console-focus]") {
+    const auto prefs = readAllText(":/qt/qml/zinc/qml/preferences/ShortcutPreferences.qml");
+    const auto page = readAllText(":/qt/qml/zinc/qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml");
+    const auto help = readAllText(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml");
+    REQUIRE(prefs.count("property string focusConsoleShortcut: \"Ctrl+`\"") == 2);
+    REQUIRE(page.contains("case \"focusConsoleShortcut\": return ShortcutPreferences.focusConsoleShortcut"));
+    REQUIRE(page.contains("case \"focusConsoleShortcut\": ShortcutPreferences.focusConsoleShortcut = sequence; break"));
+    REQUIRE(help.contains("ShortcutPreferences.focusConsoleShortcut"));
+}
+
+TEST_CASE("QML: console focus shortcut selects command input from the log tab", "[qml][developer-console][console-focus]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            DeveloperConsolePane { id: pane; objectName: "pane"; anchors.fill: parent }
+            Shortcut {
+                context: Qt.ApplicationShortcut
+                sequence: ShortcutPreferences.focusConsoleShortcut
+                onActivated: pane.focusCommandInput()
+            }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/ConsoleFocusHost.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    window->requestActivate();
+    QTest::qWait(80);
+    auto* input = host->findChild<QQuickItem*>("consoleCommandInput");
+    REQUIRE(input);
+    auto* tabs = host->findChild<QObject*>("consoleTabs");
+    REQUIRE(tabs);
+    tabs->setProperty("currentIndex", 1);
+    QTest::keyClick(window, Qt::Key_QuoteLeft, Qt::ControlModifier);
+    QTest::qWait(80);
+    REQUIRE(tabs->property("currentIndex").toInt() == 0);
+    REQUIRE(input->hasActiveFocus());
+}
+
+TEST_CASE("QML: console shortcut hides a visible docked pane", "[qml][console-focus]") {
+    const auto main = readAllText(":/qt/qml/zinc/qml/Main.qml");
+    const auto function = QRegularExpression(QStringLiteral(
+        R"(function focusConsoleCommandInput\(\) \{[\s\S]*?\n    \})")).match(main);
+    REQUIRE(function.hasMatch());
+    QJSEngine engine;
+    engine.evaluate(R"(
+        var focused = 0, raised = 0;
+        var root = {
+            developerConsoleVisible: false, developerConsolePoppedOut: false,
+            scheduleLater: function(callback) { callback(); },
+            consoleCommandFocusRequested: function() { focused++; }
+        };
+        var developerConsoleWindow = {
+            raise: function() { raised++; }, requestActivate: function() {}
+        };
+    )");
+    REQUIRE_FALSE(engine.evaluate(function.captured()).isError());
+    REQUIRE_FALSE(engine.evaluate("focusConsoleCommandInput()").isError());
+    REQUIRE(engine.evaluate("root.developerConsoleVisible && focused === 1").toBool());
+    REQUIRE_FALSE(engine.evaluate("focusConsoleCommandInput()").isError());
+    REQUIRE(engine.evaluate("!root.developerConsoleVisible && focused === 1").toBool());
+    REQUIRE_FALSE(engine.evaluate("focusConsoleCommandInput()").isError());
+    REQUIRE(engine.evaluate("root.developerConsoleVisible && focused === 2").toBool());
+    engine.evaluate("root.developerConsolePoppedOut = true");
+    REQUIRE_FALSE(engine.evaluate("focusConsoleCommandInput()").isError());
+    REQUIRE(engine.evaluate("root.developerConsoleVisible && focused === 3 && raised === 1").toBool());
 }

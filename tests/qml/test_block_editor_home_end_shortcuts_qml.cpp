@@ -4,6 +4,7 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QMetaObject>
 #include <QStringList>
 #include <QTest>
@@ -112,6 +113,23 @@ TEST_CASE("QML: BlockEditor Home/End stay in block while Ctrl+Home/Ctrl+End move
     REQUIRE(editor);
 
     REQUIRE(editor->property("currentBlockIndex").toInt() == 1);
+
+    for (auto key : {Qt::Key_End, Qt::Key_Home}) {
+        REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+        REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 1), Q_ARG(QVariant, 2)));
+        QTest::qWait(80);
+        QTest::keyClick(window, key, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::qWait(120);
+        REQUIRE(editor->property("selectionAnchorBlockIndex").toInt() == 1);
+        REQUIRE(editor->property("selectionAnchorPos").toInt() == 2);
+        REQUIRE(editor->property("selectionFocusBlockIndex").toInt() == (key == Qt::Key_End ? 2 : 0));
+        REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+        REQUIRE(window->activeFocusItem());
+        REQUIRE(window->activeFocusItem()->property("selectedText").toString() == (key == Qt::Key_End ? "Last" : "First"));
+    }
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 1), Q_ARG(QVariant, 2)));
+    QTest::qWait(80);
 
     QTest::keyClick(window, Qt::Key_End);
     QTest::qWait(80);
@@ -257,6 +275,16 @@ TEST_CASE("QML: BlockEditor arrow keys move between title and first block",
     REQUIRE(QMetaObject::invokeMethod(editor, "focusTitleAtEnd"));
     QTest::qWait(80);
     REQUIRE(titleInput->property("activeFocus").toBool());
+
+    for (auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+        QTest::keyClick(window, key);
+        QTest::qWait(120);
+        REQUIRE_FALSE(titleInput->property("activeFocus").toBool());
+        REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
+        REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == 0);
+        REQUIRE(QMetaObject::invokeMethod(editor, "focusTitleAtEnd"));
+        QTest::qWait(80);
+    }
 
     QTest::keyClick(window, Qt::Key_Down);
     QTest::qWait(120);

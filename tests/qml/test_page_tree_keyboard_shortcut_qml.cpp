@@ -1234,6 +1234,8 @@ TEST_CASE("QML: PageTree typeahead popup uses up and down for previous and next 
     REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
+    REQUIRE(pageTree->property("interactionPopupVisible").toBool());
+
     QTest::keyClick(window, Qt::Key_Down);
     REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultProjectsId)); }));
     QTest::qWait(800);
@@ -1247,6 +1249,14 @@ TEST_CASE("QML: PageTree typeahead popup uses up and down for previous and next 
     QTest::keyClick(window, Qt::Key_Return);
     REQUIRE(waitUntil([&]() { return pageTree->property("_typeaheadBuffer").toString().isEmpty(); }));
     REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultPersonalId); }));
+    REQUIRE_FALSE(pageTree->property("interactionPopupVisible").toBool());
+    for (auto key : {Qt::Key_Menu, Qt::Key_F10}) {
+        REQUIRE(QMetaObject::invokeMethod(pageList, "forceActiveFocus"));
+        QTest::keyClick(window, key, key == Qt::Key_F10 ? Qt::ShiftModifier : Qt::NoModifier);
+        REQUIRE(waitUntil([&]() { return pageTree->property("interactionPopupVisible").toBool(); }));
+        QTest::keyClick(window, Qt::Key_Escape);
+        REQUIRE(waitUntil([&]() { return !pageTree->property("interactionPopupVisible").toBool(); }));
+    }
 }
 
 TEST_CASE("QML: PageTree typeahead accepts spaces in page titles", "[qml][pagetree][shortcuts][typeahead]") {

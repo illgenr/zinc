@@ -31,7 +31,7 @@ ApplicationWindow {
     property bool sidebarCollapsed: false
 
     function autoHideUnfocusedPageTree() {
-        if (root.isMobile || !GeneralPreferences.autoHidePageTree) return
+        if (root.isMobile || !GeneralPreferences.autoHidePageTree || pageTree.interactionPopupVisible) return
         let item = root.activeFocusItem
         while (item && item !== sidebar) item = item.parent
         if (!item) root.sidebarCollapsed = true
@@ -696,6 +696,30 @@ ApplicationWindow {
         onActivated: developerConsoleVisible = !developerConsoleVisible
     }
     
+    signal consoleCommandFocusRequested()
+
+    function focusConsoleCommandInput() {
+        if (root.developerConsoleVisible && !root.developerConsolePoppedOut) {
+            root.developerConsoleVisible = false
+            return
+        }
+        root.developerConsoleVisible = true
+        root.scheduleLater(() => {
+            if (root.developerConsolePoppedOut) {
+                developerConsoleWindow.raise()
+                developerConsoleWindow.requestActivate()
+            }
+            root.consoleCommandFocusRequested()
+        })
+    }
+
+    Shortcut {
+        enabled: root.databaseActive
+        context: Qt.ApplicationShortcut
+        sequence: ShortcutPreferences.focusConsoleShortcut
+        onActivated: root.focusConsoleCommandInput()
+    }
+
     // Mobile layout using StackView
     StackView {
         id: mobileStack
@@ -1398,6 +1422,12 @@ ApplicationWindow {
 
             DeveloperConsolePane {
                 id: mobileDeveloperConsole
+                Connections {
+                    target: root
+                    function onConsoleCommandFocusRequested() {
+                        if (root.isMobile && !root.developerConsolePoppedOut) mobileDeveloperConsole.focusCommandInput()
+                    }
+                }
                 objectName: "mobileDeveloperConsole"
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -2507,6 +2537,12 @@ ApplicationWindow {
 
             DeveloperConsolePane {
                 id: desktopDeveloperConsole
+                Connections {
+                    target: root
+                    function onConsoleCommandFocusRequested() {
+                        if (!root.isMobile && !root.developerConsolePoppedOut) desktopDeveloperConsole.focusCommandInput()
+                    }
+                }
                 objectName: "desktopDeveloperConsole"
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -2537,6 +2573,13 @@ ApplicationWindow {
         }
 
         DeveloperConsolePane {
+            id: poppedOutDeveloperConsole
+            Connections {
+                target: root
+                function onConsoleCommandFocusRequested() {
+                    if (root.developerConsolePoppedOut) poppedOutDeveloperConsole.focusCommandInput()
+                }
+            }
             anchors.fill: parent
             controller: developerConsoleController
             resizable: false

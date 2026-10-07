@@ -11,6 +11,7 @@ Rectangle {
     property var editor: null
     property int blockIndex: -1
     property bool multiBlockSelectionActive: false
+    property bool blockSelected: false
     property bool copyFeedbackVisible: false
     readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
     
@@ -21,9 +22,9 @@ Rectangle {
     
     implicitHeight: Math.max(codeEdit.contentHeight + 60, 80)
     
-    color: ThemeManager.codeBackground
+    color: root.blockSelected ? ThemeManager.accentLight : ThemeManager.codeBackground
     border.width: 1
-    border.color: ThemeManager.codeBorder
+    border.color: root.blockSelected ? ThemeManager.accent : ThemeManager.codeBorder
     radius: ThemeManager.radiusSmall
 
     function focusCodeStart() {
@@ -272,7 +273,7 @@ Rectangle {
                     insertAtCursor("\t")
                     return
                 }
-                if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C && root.multiBlockSelectionActive && root.editor) {
+                if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C && root.blockSelected && root.editor) {
                     event.accepted = true
                     root.editor.copyCrossBlockSelectionToClipboard()
                 } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V && root.editor) {

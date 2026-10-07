@@ -26,6 +26,7 @@ Dialog {
         { key: ShortcutPreferences.focusPageTreeShortcut, desc: "Show/hide page tree" },
         { key: ShortcutPreferences.openZincMenuShortcut, desc: "Open Zinc menu" },
         { key: ShortcutPreferences.openSettingsShortcut, desc: "Open settings" },
+        { key: ShortcutPreferences.focusConsoleShortcut, desc: "Toggle console / focus command input" },
         { key: ShortcutPreferences.navigateBackShortcut, desc: "Navigate back" },
         { key: ShortcutPreferences.navigateForwardShortcut, desc: "Navigate forward" },
         { key: ShortcutPreferences.navigateParentShortcut, desc: "Go to parent page" },

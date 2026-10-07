@@ -14,6 +14,7 @@ Item {
     property string focusPageTreeShortcut: "Ctrl+E"
     property string openZincMenuShortcut: "Alt+F"
     property string openSettingsShortcut: "Ctrl+Alt+S"
+    property string focusConsoleShortcut: "Ctrl+`"
     property string showShortcutHelpShortcut: "Ctrl+/"
     property string focusDocumentEndShortcut: "Ctrl+End"
     property string navigateBackShortcut: "Ctrl+Alt+Left"
@@ -45,6 +46,7 @@ Item {
             property string focusPageTreeShortcut: "Ctrl+E"
             property string openZincMenuShortcut: "Alt+F"
             property string openSettingsShortcut: "Ctrl+Alt+S"
+            property string focusConsoleShortcut: "Ctrl+`"
             property string showShortcutHelpShortcut: "Ctrl+/"
             property string focusDocumentEndShortcut: "Ctrl+End"
             property string navigateBackShortcut: "Ctrl+Alt+Left"
@@ -73,6 +75,7 @@ Item {
             root.focusPageTreeShortcut = item.focusPageTreeShortcut
             root.openZincMenuShortcut = item.openZincMenuShortcut
             root.openSettingsShortcut = item.openSettingsShortcut
+            root.focusConsoleShortcut = item.focusConsoleShortcut
             root.showShortcutHelpShortcut = item.showShortcutHelpShortcut
             root.focusDocumentEndShortcut = item.focusDocumentEndShortcut
             root.navigateBackShortcut = item.navigateBackShortcut
@@ -101,6 +104,7 @@ Item {
         if (root.focusPageTreeShortcut !== settingsLoader.item.focusPageTreeShortcut) root.focusPageTreeShortcut = settingsLoader.item.focusPageTreeShortcut
         if (root.openZincMenuShortcut !== settingsLoader.item.openZincMenuShortcut) root.openZincMenuShortcut = settingsLoader.item.openZincMenuShortcut
         if (root.openSettingsShortcut !== settingsLoader.item.openSettingsShortcut) root.openSettingsShortcut = settingsLoader.item.openSettingsShortcut
+        if (root.focusConsoleShortcut !== settingsLoader.item.focusConsoleShortcut) root.focusConsoleShortcut = settingsLoader.item.focusConsoleShortcut
         if (root.showShortcutHelpShortcut !== settingsLoader.item.showShortcutHelpShortcut) root.showShortcutHelpShortcut = settingsLoader.item.showShortcutHelpShortcut
         if (root.focusDocumentEndShortcut !== settingsLoader.item.focusDocumentEndShortcut) root.focusDocumentEndShortcut = settingsLoader.item.focusDocumentEndShortcut
         if (root.navigateBackShortcut !== settingsLoader.item.navigateBackShortcut) root.navigateBackShortcut = settingsLoader.item.navigateBackShortcut
@@ -128,6 +132,7 @@ Item {
         if (settingsLoader.item.focusPageTreeShortcut !== root.focusPageTreeShortcut) settingsLoader.item.focusPageTreeShortcut = root.focusPageTreeShortcut
         if (settingsLoader.item.openZincMenuShortcut !== root.openZincMenuShortcut) settingsLoader.item.openZincMenuShortcut = root.openZincMenuShortcut
         if (settingsLoader.item.openSettingsShortcut !== root.openSettingsShortcut) settingsLoader.item.openSettingsShortcut = root.openSettingsShortcut
+        if (settingsLoader.item.focusConsoleShortcut !== root.focusConsoleShortcut) settingsLoader.item.focusConsoleShortcut = root.focusConsoleShortcut
         if (settingsLoader.item.showShortcutHelpShortcut !== root.showShortcutHelpShortcut) settingsLoader.item.showShortcutHelpShortcut = root.showShortcutHelpShortcut
         if (settingsLoader.item.focusDocumentEndShortcut !== root.focusDocumentEndShortcut) settingsLoader.item.focusDocumentEndShortcut = root.focusDocumentEndShortcut
         if (settingsLoader.item.navigateBackShortcut !== root.navigateBackShortcut) settingsLoader.item.navigateBackShortcut = root.navigateBackShortcut
@@ -156,6 +161,7 @@ Item {
         function onFocusPageTreeShortcutChanged() { root.syncRootFromSettings() }
         function onOpenZincMenuShortcutChanged() { root.syncRootFromSettings() }
         function onOpenSettingsShortcutChanged() { root.syncRootFromSettings() }
+        function onFocusConsoleShortcutChanged() { root.syncRootFromSettings() }
         function onShowShortcutHelpShortcutChanged() { root.syncRootFromSettings() }
         function onFocusDocumentEndShortcutChanged() { root.syncRootFromSettings() }
         function onNavigateBackShortcutChanged() { root.syncRootFromSettings() }
@@ -184,6 +190,7 @@ Item {
         function onFocusPageTreeShortcutChanged() { root.syncSettingsFromRoot() }
         function onOpenZincMenuShortcutChanged() { root.syncSettingsFromRoot() }
         function onOpenSettingsShortcutChanged() { root.syncSettingsFromRoot() }
+        function onFocusConsoleShortcutChanged() { root.syncSettingsFromRoot() }
         function onShowShortcutHelpShortcutChanged() { root.syncSettingsFromRoot() }
         function onFocusDocumentEndShortcutChanged() { root.syncSettingsFromRoot() }
         function onNavigateBackShortcutChanged() { root.syncSettingsFromRoot() }

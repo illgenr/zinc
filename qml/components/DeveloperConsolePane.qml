@@ -33,6 +33,11 @@ Rectangle {
     border.color: ThemeManager.border
     implicitHeight: 240
 
+    function focusCommandInput() {
+        tabBar.currentIndex = 0
+        consoleInput.forceActiveFocus()
+    }
+
     function scrollConsoleToBottom() {
         const bar = consoleScroll.ScrollBar.vertical
         if (bar) bar.position = Math.max(0, 1 - bar.size)
@@ -145,6 +150,7 @@ Rectangle {
 
             TabBar {
                 id: tabBar
+                objectName: "consoleTabs"
                 width: 140
                 height: 32
 
@@ -308,6 +314,7 @@ Rectangle {
 
                     TextField {
                         id: consoleInput
+                        objectName: "consoleCommandInput"
                         Layout.fillWidth: true
                         placeholderText: "Command"
                         color: ThemeManager.text

@@ -15,6 +15,7 @@ SettingsPage {
         { key: "focusPageTreeShortcut", label: "Show/hide page tree" },
         { key: "openZincMenuShortcut", label: "Open Zinc menu" },
         { key: "openSettingsShortcut", label: "Open settings" },
+        { key: "focusConsoleShortcut", label: "Toggle console / focus command input" },
         { key: "showShortcutHelpShortcut", label: "Show keyboard shortcuts" },
         { key: "focusDocumentEndShortcut", label: "Focus document end" },
         { key: "navigateBackShortcut", label: "Navigate back" },
@@ -56,6 +57,7 @@ SettingsPage {
         case "focusPageTreeShortcut": return ShortcutPreferences.focusPageTreeShortcut
         case "openZincMenuShortcut": return ShortcutPreferences.openZincMenuShortcut
         case "openSettingsShortcut": return ShortcutPreferences.openSettingsShortcut
+        case "focusConsoleShortcut": return ShortcutPreferences.focusConsoleShortcut
         case "showShortcutHelpShortcut": return ShortcutPreferences.showShortcutHelpShortcut
         case "focusDocumentEndShortcut": return ShortcutPreferences.focusDocumentEndShortcut
         case "navigateBackShortcut": return ShortcutPreferences.navigateBackShortcut
@@ -85,6 +87,7 @@ SettingsPage {
         case "focusPageTreeShortcut": ShortcutPreferences.focusPageTreeShortcut = sequence; break
         case "openZincMenuShortcut": ShortcutPreferences.openZincMenuShortcut = sequence; break
         case "openSettingsShortcut": ShortcutPreferences.openSettingsShortcut = sequence; break
+        case "focusConsoleShortcut": ShortcutPreferences.focusConsoleShortcut = sequence; break
         case "showShortcutHelpShortcut": ShortcutPreferences.showShortcutHelpShortcut = sequence; break
         case "focusDocumentEndShortcut": ShortcutPreferences.focusDocumentEndShortcut = sequence; break
         case "navigateBackShortcut": ShortcutPreferences.navigateBackShortcut = sequence; break
@@ -117,6 +120,7 @@ SettingsPage {
         case Qt.Key_Period: return "."
         case Qt.Key_Comma: return ","
         case Qt.Key_Semicolon: return ";"
+        case Qt.Key_QuoteLeft: return "`"
         case Qt.Key_Apostrophe: return "'"
         case Qt.Key_BracketLeft: return "["
         case Qt.Key_BracketRight: return "]"

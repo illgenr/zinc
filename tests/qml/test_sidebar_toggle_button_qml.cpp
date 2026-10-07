@@ -46,7 +46,7 @@ TEST_CASE("QML: Page tree autohide follows sidebar focus", "[qml][sidebar][autoh
     QJSEngine engine;
     engine.evaluate(QStringLiteral(
         "var GeneralPreferences = { autoHidePageTree: false };"
-        "var sidebar = {}; var child = { parent: sidebar };"
+        "var pageTree = { interactionPopupVisible: false }; var sidebar = {}; var child = { parent: sidebar };"
         "var root = { isMobile: false, sidebarCollapsed: false, activeFocusItem: child };"));
     REQUIRE(!engine.evaluate(function.captured()).isError());
     const auto run = [&](const QString& setup) {
@@ -56,7 +56,8 @@ TEST_CASE("QML: Page tree autohide follows sidebar focus", "[qml][sidebar][autoh
     };
     REQUIRE_FALSE(run(QStringLiteral("root.activeFocusItem = {};")));
     REQUIRE_FALSE(run(QStringLiteral("GeneralPreferences.autoHidePageTree = true; root.activeFocusItem = child;")));
-    REQUIRE(run(QStringLiteral("root.activeFocusItem = {};")));
+    REQUIRE_FALSE(run(QStringLiteral("pageTree.interactionPopupVisible = true; root.activeFocusItem = {};")));
+    REQUIRE(run(QStringLiteral("pageTree.interactionPopupVisible = false; root.activeFocusItem = {};")));
     REQUIRE_FALSE(run(QStringLiteral("root.sidebarCollapsed = false; root.isMobile = true;")));
     REQUIRE(run(QStringLiteral("root.isMobile = false; root.activeFocusItem = null;")));
 }

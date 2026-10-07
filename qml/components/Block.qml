@@ -505,6 +505,7 @@ Item {
     Component {
         id: codeComponent
         CodeBlock {
+            blockSelected: root.rangeSelected
             content: root.content
             codeLanguage: root.language
             editor: root.editor

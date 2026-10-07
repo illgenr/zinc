@@ -116,6 +116,9 @@ Item {
     property var _copiedTreeNode: null
     property var _movingTreeNode: null
     property string _pendingTemplateParentPageId: ""
+    readonly property bool interactionPopupVisible: typeaheadPopup.visible || sortMenu.visible
+        || (pageContextMenuLoader.item !== null && pageContextMenuLoader.item.visible)
+
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
     property bool _typeaheadPinnedByArrow: false

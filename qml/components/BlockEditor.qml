@@ -647,16 +647,16 @@ FocusScope {
                 continue
             }
             if (i === firstBlock && i === lastBlock) {
-                const a = Math.max(0, Math.min(firstPos, lastPos))
-                const b = Math.max(0, Math.max(firstPos, lastPos))
+                const a = Math.max(0, Math.min(textLen, firstPos, lastPos))
+                const b = Math.max(0, Math.min(textLen, Math.max(firstPos, lastPos)))
                 item.textControl.select(a, b)
                 continue
             }
             if (i === firstBlock) {
-                const a = Math.max(0, firstPos)
+                const a = Math.max(0, Math.min(textLen, firstPos))
                 item.textControl.select(a, textLen)
             } else if (i === lastBlock) {
-                const b = Math.max(0, lastPos)
+                const b = Math.max(0, Math.min(textLen, lastPos))
                 item.textControl.select(0, b)
             } else {
                 item.textControl.select(0, textLen)
@@ -953,14 +953,14 @@ FocusScope {
             preview: debugTextPreview(markdown),
             markdown: markdown
         })
-        if (!MarkdownBlocks.isZincBlocksPayload(markdown)) {
+        const parsed = MarkdownBlocks.parse(markdown)
+        if (!MarkdownBlocks.isZincBlocksPayload(markdown) && !parsed.some(block => block.blockType === "code")) {
             logCopyPaste("paste:skipNotZincPayload", {
                 length: markdown.length,
                 preview: debugTextPreview(markdown)
             })
             return false
         }
-        const parsed = MarkdownBlocks.parse(markdown)
         if (!parsed || parsed.length === 0) {
             logCopyPaste("paste:skipEmptyParsed", {
                 length: markdown.length
@@ -1977,12 +1977,14 @@ FocusScope {
         }
         if (ctrl && event.key === Qt.Key_End) {
             event.accepted = true
-            focusDocumentEnd()
+            if (mod & Qt.ShiftModifier) keyboardSelectDocumentBoundary(1)
+            else focusDocumentEnd()
             return true
         }
         if (ctrl && event.key === Qt.Key_Home) {
             event.accepted = true
-            focusDocumentStart()
+            if (mod & Qt.ShiftModifier) keyboardSelectDocumentBoundary(-1)
+            else focusDocumentStart()
             return true
         }
         if (event.key === Qt.Key_PageDown) {
@@ -2151,6 +2153,30 @@ FocusScope {
         scheduleEnsureFocusedCursorVisible()
     }
 
+    function keyboardSelectDocumentBoundary(direction) {
+        finalizeTypingMacro()
+        const state = activeCursorTargetState()
+        const tc = state.target
+        if (!tc || currentBlockIndex < 0 || blockRepeater.count <= 0) return
+        if (selectionAnchorBlockIndex < 0) {
+            selectionAnchorBlockIndex = currentBlockIndex
+            selectionAnchorPos = tc.selectionStart !== tc.selectionEnd
+                ? (tc.cursorPosition === tc.selectionStart ? tc.selectionEnd : tc.selectionStart)
+                : tc.cursorPosition
+        }
+        const index = direction < 0 ? 0 : blockRepeater.count - 1
+        const item = blockRepeater.itemAt(index)
+        const pos = direction < 0 ? 0 : (item && item.textControl ? (item.textControl.text || "").length : 0)
+        keyboardSelecting = true
+        keyboardSelectionGuardTimer.restart()
+        selectionFocusBlockIndex = index
+        selectionFocusPos = pos
+        currentBlockIndex = index
+        focusBlockAt(index, pos)
+        applyCrossBlockSelection()
+        scheduleEnsureFocusedCursorVisible()
+    }
+
     function keyboardExtendSelection(direction) {
         finalizeTypingMacro()
 
@@ -2208,9 +2234,9 @@ FocusScope {
         keyboardSelectionGuardTimer.restart()
         selectionFocusBlockIndex = nextIndex
         selectionFocusPos = nextPos
-        applyCrossBlockSelection()
         currentBlockIndex = nextIndex
-        focusBlockAtDeferred(nextIndex, nextPos >= 1e9 ? -1 : nextPos)
+        focusBlockAt(nextIndex, nextPos >= 1e9 ? -1 : nextPos)
+        applyCrossBlockSelection()
         scheduleEnsureFocusedCursorVisible()
     }
 
@@ -2621,7 +2647,7 @@ FocusScope {
                     Keys.onPressed: function(event) {
                         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                             event.accepted = true
-                            scheduleLater(() => root.focusContent())
+                            scheduleLater(() => root.focusBlockAtDeferred(0, 0))
                             return
                         }
                         if (isPlainArrowNavigationModifier(event.modifiers) && event.key === Qt.Key_Down) {
