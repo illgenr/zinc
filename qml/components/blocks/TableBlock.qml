@@ -36,7 +36,7 @@ Item {
     property int editingRow: -1
     property int editingColumn: -1
     property string editOriginalText: ""
-    property alias textControl: keyCatcher
+    property var textControl: keyCatcher
 
     function focusEntry(atEnd) {
         const row = atEnd ? rowCount - 1 : activeRow
@@ -161,6 +161,7 @@ Item {
     function focusCell(row, column) {
         const cell = cellItem(row, column)
         if (!cell) return false
+        textControl = cell.control
         cell.control.forceActiveFocus()
         ensureCellVisible(cell)
         return true
@@ -344,6 +345,9 @@ Item {
     onContentChanged: loadFromContent()
 
     implicitHeight: tableLayout.implicitHeight
+    onImplicitHeightChanged: {
+        if (editor) editor.scheduleEnsureFocusedCursorVisible()
+    }
 
     Column {
         id: tableLayout

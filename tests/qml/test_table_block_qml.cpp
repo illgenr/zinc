@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -8,6 +9,7 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
@@ -67,6 +69,65 @@ QVariant invoke(QObject* object, const char* method, const QVariantList& args = 
 }
 
 } // namespace
+
+TEST_CASE("QML: Table keyboard navigation reveals cells below the editor viewport", "[qml][table][keyboard][scroll]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 640; height: 360; visible: true
+            BlockEditor { id: editor; objectName: "editor"; anchors.fill: parent }
+            Component.onCompleted: {
+                editor.blocksModel.clear()
+                const rows = Array.from({length: 24}, () => ["cell", "cell", "cell"])
+                editor.blocksModel.append({ blockId: "table", blockType: "table",
+                    content: JSON.stringify({rows: rows}), depth: 0, checked: false,
+                    collapsed: false, language: "", headingLevel: 0 })
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/TableScrollHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    REQUIRE(window);
+    window->setWidth(GENERATE(260, 640));
+    auto* editor = root->findChild<QObject*>(QStringLiteral("editor"));
+    REQUIRE(editor);
+    invoke(editor, "focusDocumentStart");
+    QTest::qWait(100);
+    auto* viewport = root->findChild<QQuickItem*>(QStringLiteral("blockEditorFlickable"));
+    REQUIRE(viewport);
+
+    const auto requireFocusedCellVisible = [&] {
+        auto* focused = window->activeFocusItem();
+        REQUIRE(focused);
+        const auto top = focused->mapToItem(viewport, QPointF(0, 0)).y();
+        REQUIRE(top >= 0);
+        REQUIRE(top + focused->height() <= viewport->height());
+    };
+    for (int row = 1; row < 24; ++row) {
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::qWait(30);
+    }
+    requireFocusedCellVisible();
+    REQUIRE(window->activeFocusItem()->parentItem()->objectName() == QStringLiteral("tableCell_23_0"));
+    REQUIRE(viewport->property("contentY").toReal() > 0);
+
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::qWait(100);
+    requireFocusedCellVisible();
+    REQUIRE(window->activeFocusItem()->parentItem()->objectName() == QStringLiteral("tableCell_24_0"));
+
+    QTest::keyClick(window, Qt::Key_Home, Qt::ControlModifier);
+    QTest::qWait(100);
+    requireFocusedCellVisible();
+    REQUIRE(window->activeFocusItem()->parentItem()->objectName() == QStringLiteral("tableCell_0_0"));
+}
 
 TEST_CASE("QML: TableBlock follows spreadsheet cell navigation defaults", "[qml][table][keyboard]") {
     registerTypesOnce();
