@@ -3,6 +3,12 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QString>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QTest>
+#include <memory>
+#include "ui/qml_types.hpp"
 
 namespace {
 
@@ -33,7 +39,7 @@ TEST_CASE("QML: Title editing commits on focus loss", "[qml][editor][title]") {
     REQUIRE(blockEditor.contains(QStringLiteral("function remoteTitleCursorPos()")));
     REQUIRE(blockEditor.contains(QStringLiteral("visible: root.showRemoteCursor && remotePos >= 0 && !titleInput.activeFocus")));
     REQUIRE(blockEditor.contains(QStringLiteral("root.cursorMoved(-1, cursorPosition)")));
-    REQUIRE(blockEditor.contains(QStringLiteral("wrapMode: pageHeaderLayout.compact ? TextEdit.NoWrap : TextEdit.Wrap")));
+    REQUIRE(blockEditor.contains(QStringLiteral("wrapMode: TextEdit.Wrap")));
     REQUIRE(blockEditor.contains(QStringLiteral("property string pageIcon")));
     REQUIRE(blockEditor.contains(QStringLiteral("signal pageIconSelected(string pageId, string icon)")));
     REQUIRE(!blockEditor.contains(QStringLiteral("Change Icon")));
@@ -69,4 +75,42 @@ TEST_CASE("QML: Title editing commits on focus loss", "[qml][editor][title]") {
     REQUIRE(iconSelector.contains(QStringLiteral("function visibleIcons()")));
     REQUIRE(iconSelector.contains(QStringLiteral("name: \"Work\"")));
     REQUIRE(iconSelector.contains(QStringLiteral("name: \"Tech\"")));
+}
+
+TEST_CASE("QML: Long page titles wrap without overlapping breadcrumbs", "[qml][editor][title][history]") {
+    zinc::ui::registerQmlTypes();
+    for (const auto& type : {QStringLiteral("BlockEditor"), QStringLiteral("MarkdownEditor")}) {
+        for (const int width : {360, 900}) {
+            QQmlEngine engine;
+            QQmlComponent component(&engine);
+            component.setData((QStringLiteral(R"(
+                import QtQuick
+                import QtQuick.Controls
+                import zinc
+                ApplicationWindow {
+                    width: )") + QString::number(width) + "; height: 600; visible: true; " + type + R"(
+                    { anchors.fill: parent; pageId: "child"
+                      pageTitle: "A very long page title with enough words to wrap across multiple lines even in a desktop editor beside its breadcrumbs"
+                      availablePages: [{pageId: "parent", title: "Parent page", parentId: ""},
+                                       {pageId: "child", title: pageTitle, parentId: "parent"}]
+                    }
+                }
+            )").toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/WrappingTitle.qml"));
+            INFO(component.errorString().toStdString());
+            std::unique_ptr<QObject> host(component.create());
+            REQUIRE(host);
+            QTest::qWait(40);
+            auto* title = host->findChild<QQuickItem*>("titleInput");
+            REQUIRE(title);
+            CHECK(title->property("contentHeight").toReal() > 50);
+            CHECK(title->property("contentWidth").toReal() <= title->width() + 1);
+            CHECK(title->height() >= title->property("contentHeight").toReal());
+            const auto name = type == "BlockEditor" ? "blockEditorBreadcrumbTrail" : "markdownEditorBreadcrumbTrail";
+            auto* crumbs = host->findChild<QQuickItem*>(name);
+            REQUIRE(crumbs);
+            const auto titleRect = title->mapRectToScene(title->boundingRect());
+            const auto crumbsRect = crumbs->mapRectToScene(crumbs->boundingRect());
+            CHECK_FALSE(titleRect.intersects(crumbsRect));
+        }
+    }
 }

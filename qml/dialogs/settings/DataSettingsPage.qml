@@ -238,6 +238,22 @@ SettingsPage {
     }
 
     SettingsSection {
+        title: "Page history"
+        visible: !page.isMobile
+        SettingsRow {
+            label: "Default retention"
+            PageHistoryRetention { globalDefault: true; width: parent.width }
+        }
+        Text {
+            Layout.fillWidth: true
+            text: "History is local to this database and device. Off stops recording; choose days to keep revisions. Pages can override this default in their … menu."
+            color: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+    }
+
+    SettingsSection {
         title: "Database"
         
         Text {

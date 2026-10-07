@@ -1474,6 +1474,9 @@ QString merge_conflict_title(const QString& baseTitle,
 DataStore::DataStore(QObject* parent)
     : QObject(parent)
 {
+    m_pageHistoryTimer = new QTimer(this);
+    m_pageHistoryTimer->setInterval(30000);
+    connect(m_pageHistoryTimer, &QTimer::timeout, this, &DataStore::capturePageHistory);
     connect(this, &DataStore::pagesChanged, this, [this] {
         m_pageTitlesValid = false;
         emit pageTitlesChanged();
@@ -1481,6 +1484,7 @@ DataStore::DataStore(QObject* parent)
 }
 
 DataStore::~DataStore() {
+    capturePageHistory();
     if (m_db.isOpen()) {
         m_db.close();
     }
@@ -1527,6 +1531,7 @@ bool DataStore::initialize() {
         seedDefaultPages();
     }
     ensureDefaultNotebook();
+    m_pageHistoryTimer->start();
     qDebug() << "DataStore: Database initialized successfully";
     emit databasePathChanged();
     emit schemaVersionChanged();
@@ -3218,6 +3223,8 @@ void DataStore::renamePage(const QString& pageId, const QString& title) {
     if (pageId.isEmpty()) return;
     if (incoming_page_is_read_only(m_db, pageId)) return;
 
+    ensurePageHistoryBaseline(pageId);
+
     QString oldUpdatedAt;
     QString oldMarkdown;
     {
@@ -3289,6 +3296,8 @@ void DataStore::savePage(const QVariantMap& page) {
     const QString pageId = page.value(QStringLiteral("pageId")).toString();
     if (pageId.isEmpty()) return;
     if (incoming_page_is_read_only(m_db, pageId)) return;
+
+    ensurePageHistoryBaseline(pageId);
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -4416,6 +4425,8 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
         return;
     }
     if (incoming_page_is_read_only(m_db, pageId)) return;
+
+    ensurePageHistoryBaseline(pageId);
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -7621,6 +7632,45 @@ bool DataStore::runMigrations() {
         currentVersion = 23;
     }
 
+    // Migration 24: local page-history checkpoints, inverse deltas and retention overrides.
+    if (currentVersion < 24) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        const QStringList statements{
+            QStringLiteral(R"SQL(CREATE TABLE page_history_settings (
+                page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                days INTEGER NOT NULL CHECK(days >= 0)))SQL"),
+            QStringLiteral(R"SQL(CREATE TABLE page_history_state (
+                page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                title TEXT NOT NULL, content_markdown TEXT NOT NULL,
+                recorded_at INTEGER NOT NULL, expires_at INTEGER NOT NULL))SQL"),
+            QStringLiteral(R"SQL(CREATE TABLE page_history_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+                recorded_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                previous_recorded_at INTEGER NOT NULL, previous_title TEXT NOT NULL,
+                reverse_patch TEXT NOT NULL, group_id TEXT NOT NULL,
+                group_started_at INTEGER NOT NULL, first_line INTEGER NOT NULL, last_line INTEGER NOT NULL))SQL"),
+            QStringLiteral("CREATE INDEX idx_page_history_page ON page_history_entries(page_id, id)"),
+            QStringLiteral("CREATE INDEX idx_page_history_expiry ON page_history_entries(expires_at)"),
+            QStringLiteral(R"SQL(CREATE TRIGGER delete_page_history AFTER DELETE ON pages BEGIN
+                DELETE FROM page_history_entries WHERE page_id = OLD.id;
+                DELETE FROM page_history_state WHERE page_id = OLD.id;
+                DELETE FROM page_history_settings WHERE page_id = OLD.id;
+            END)SQL"),
+            QStringLiteral("PRAGMA user_version = 24")
+        };
+        for (const auto& statement : statements) {
+            if (!migration.exec(statement)) {
+                qWarning() << "DataStore: migration 24 failed:" << migration.lastError().text();
+                m_db.rollback();
+                return false;
+            }
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 24;
+    }
+
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;
     emit schemaVersionChanged();
     return true;
@@ -8987,6 +9037,8 @@ bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
 }
 
 void DataStore::closeDatabase() {
+    capturePageHistory();
+    m_pageHistoryTimer->stop();
     if (!m_ready && !m_db.isValid()) {
         emit schemaVersionChanged();
         return;

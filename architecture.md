@@ -316,6 +316,13 @@ QML preference singletons:
 - Appearance: `qml/theme/ThemeManager.qml`
 - Sync: `qml/sync/SyncPreferences.qml`
 
+Page revision history (desktop UI):
+
+- `src/ui/DataStoreHistory.cpp` owns local history retention, periodic capture, grouping, and reconstruction. The datastore runs capture every 30 seconds and flushes at database close and when opening history.
+- Schema v24 stores a current checkpoint in `page_history_state`, inverse text patches in `page_history_entries`, and per-page retention overrides in `page_history_settings`. These tables are local and excluded from sync/export. The global default is `QSettings` key `history/default_days` (0/off); a missing page override inherits it.
+- Changes within two minutes, or within three lines of the last edit, share a group bounded to ten minutes. Expiry removes old inverse patches without rebasing surviving revisions. A page deletion trigger removes its history even when SQLite foreign-key enforcement is off.
+- `qml/components/PageHistoryView.qml` previews grouped versions and text changes. `PageHistoryMenu.qml` exposes the desktop and detached-window menu toggle and retention settings; `PageHistoryRetention.qml` is also used by Settings → Data.
+
 Settings UI:
 
 - `qml/dialogs/SettingsDialog.qml`

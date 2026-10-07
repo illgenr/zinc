@@ -20,6 +20,16 @@ SettingsPage {
         title: "Layout"
 
         SettingsRow {
+            label: "Display line numbers"
+
+            SettingsSwitch {
+                objectName: "showLineNumbersSwitch"
+                checked: EditorPreferences.showLineNumbers
+                onToggled: EditorPreferences.showLineNumbers = checked
+            }
+        }
+
+        SettingsRow {
             label: "Gutter position (px)"
 
             TextField {

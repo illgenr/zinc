@@ -58,6 +58,12 @@ ApplicationWindow {
     readonly property bool debugUi: developerConsoleController.debugUi
     readonly property bool debugSyncUi: developerConsoleController.debugSyncUi
     property var pendingCursorPersist: null
+    PageHistoryView {
+        id: desktopPageHistory
+        objectName: "desktopPageHistory"
+        pageId: root.currentPage ? root.currentPage.id : ""
+    }
+
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
     property bool editorFullWidth: false
     readonly property var blockEditor: desktopBlockEditorCache.activeEditor
@@ -1965,6 +1971,16 @@ ApplicationWindow {
                             pageId: root.currentPage ? root.currentPage.id : ""
                         }
 
+                        PageHistoryMenu {
+                            pageId: root.currentPage ? root.currentPage.id : ""
+                            historyVisible: desktopPageHistory.visible
+                            onToggleRequested: {
+                                const editor = root.editorMode === 0 ? root.blockEditor : root.markdownEditor
+                                if (editor && editor.flushIfDirty) editor.flushIfDirty()
+                                desktopPageHistory.visible ? desktopPageHistory.close() : desktopPageHistory.open()
+                            }
+                        }
+
                         MenuItem {
                             objectName: "desktopEditorFullWidthMenuItem"
                             text: "Full-width view"
@@ -2644,6 +2660,11 @@ ApplicationWindow {
 
         delegate: Window {
             id: poppedEditorWindow
+            PageHistoryView {
+                id: poppedPageHistory
+                pageId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : ""
+            }
+
             readonly property var poppedBlockEditor: poppedBlockEditorCache.activeEditor
             readonly property var poppedMarkdownEditor: poppedMarkdownEditorCache.activeEditor
             property var windowModel: root.normalizedPoppedEditorWindow(modelData)
@@ -2958,6 +2979,16 @@ ApplicationWindow {
                                 Menu {
                                     id: poppedEditorOptionsMenu
                                     objectName: "poppedEditorOptionsMenu"
+
+                                    PageHistoryMenu {
+                                        pageId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : ""
+                                        historyVisible: poppedPageHistory.visible
+                                        onToggleRequested: {
+                                            const editor = root.editorMode === 0 ? poppedEditorWindow.poppedBlockEditor : poppedEditorWindow.poppedMarkdownEditor
+                                            if (editor && editor.flushIfDirty) editor.flushIfDirty()
+                                            poppedPageHistory.visible ? poppedPageHistory.close() : poppedPageHistory.open()
+                                        }
+                                    }
 
                                     MenuItem {
                                         objectName: "poppedEditorFullWidthMenuItem"

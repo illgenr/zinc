@@ -404,3 +404,89 @@ TEST_CASE("QML: parent navigation uses the current hierarchy", "[qml][breadcrumb
     REQUIRE(engine.evaluate("selected = ''; page = {parentId: ''}; navigateToParentPage(); selected").toString().isEmpty());
     REQUIRE(engine.evaluate("root.currentPage = null; navigateToParentPage(); selected").toString().isEmpty());
 }
+
+TEST_CASE("QML: editor line numbers follow logical lines and the settings toggle", "[qml][editor][line-numbers]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        import "../qml/dialogs/settings" as SettingsPages
+        ApplicationWindow {
+            width: 600; height: 600; visible: true
+            MarkdownEditor { anchors.fill: parent }
+            SettingsPages.EditorSettingsPage { visible: false }
+            function reset() { EditorPreferences.showLineNumbers = false }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/EditorLines.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "reset"));
+    auto* toggle = host->findChild<QObject*>("showLineNumbersSwitch");
+    REQUIRE(toggle);
+    auto* gutter = host->findChild<QQuickItem*>("markdownLineNumbers");
+    REQUIRE(gutter);
+    CHECK_FALSE(gutter->isVisible());
+    toggle->setProperty("checked", true);
+    REQUIRE(QMetaObject::invokeMethod(toggle, "toggled"));
+    QTest::qWait(30);
+    CHECK(gutter->isVisible());
+    auto* text = host->findChild<QObject*>("markdownEditorTextArea");
+    REQUIRE(text);
+    text->setProperty("text", "one very long logical line " + QString(400, 'x') + "\n\nlast");
+    QTest::qWait(30);
+    CHECK(gutter->property("lineStarts").toList().size() == 3);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "reset"));
+    CHECK_FALSE(gutter->isVisible());
+}
+
+TEST_CASE("QML: block line numbers match Markdown source after edits", "[qml][editor][line-numbers]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            BlockEditor { id: editor; objectName: "editor"; anchors.fill: parent }
+            function populate() {
+                EditorPreferences.showLineNumbers = true
+                editor.loadFromMarkdown("first\n\nsecond")
+            }
+            function edit() { editor.blocksModel.setProperty(0, "content", "first\ncontinued") }
+            function reset() { EditorPreferences.showLineNumbers = false }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/BlockLines.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "populate"));
+    QTest::qWait(30);
+    auto* editor = host->findChild<QObject*>("editor");
+    REQUIRE(editor);
+    CHECK(editor->property("blockLineNumbers").toList() == QVariantList{1, 3});
+    QVariant blockResult;
+    REQUIRE(QMetaObject::invokeMethod(editor, "blockItemAt", Q_RETURN_ARG(QVariant, blockResult), Q_ARG(QVariant, 1)));
+    auto* block = blockResult.value<QObject*>();
+    REQUIRE(block);
+    auto* number = block->findChild<QQuickItem*>("blockLineNumber");
+    REQUIRE(number);
+    CHECK(number->isVisible());
+    CHECK(number->property("text").toString() == "3");
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    for (int width : {360, 800}) {
+        window->setWidth(width);
+        QTest::qWait(30);
+        CHECK(number->mapToScene(QPointF()).x() >= 0);
+    }
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "edit"));
+    QTest::qWait(30);
+    CHECK(number->property("text").toString() == "4");
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "reset"));
+    CHECK_FALSE(number->isVisible());
+}

@@ -10,6 +10,7 @@ Item {
 
     property string tableHeaderModesJson: "{}"
     property int gutterPositionPx: 0
+    property bool showLineNumbers: false
     property bool todoGreyCheckedItems: true
     property bool todoStrikethroughCheckedItems: true
     property bool showWordCount: false
@@ -38,6 +39,7 @@ Item {
             category: "Editor"
             property string tableHeaderModesJson: "{}"
             property int gutterPositionPx: 0
+            property bool showLineNumbers: false
             property bool todoGreyCheckedItems: true
             property bool todoStrikethroughCheckedItems: true
             property bool showWordCount: false
@@ -52,6 +54,7 @@ Item {
             if (item) {
                 root.tableHeaderModesJson = item.tableHeaderModesJson
                 root.gutterPositionPx = item.gutterPositionPx
+                root.showLineNumbers = item.showLineNumbers
                 root.todoGreyCheckedItems = item.todoGreyCheckedItems
                 root.todoStrikethroughCheckedItems = item.todoStrikethroughCheckedItems
                 root.showWordCount = item.showWordCount
@@ -70,6 +73,10 @@ Item {
 
         function onTableHeaderModesJsonChanged() {
             root.tableHeaderModesJson = settingsLoader.item.tableHeaderModesJson
+        }
+
+        function onShowLineNumbersChanged() {
+            root.showLineNumbers = settingsLoader.item.showLineNumbers
         }
 
         function onGutterPositionPxChanged() {
@@ -134,6 +141,12 @@ Item {
 
         function onTableHeaderModesJsonChanged() {
             if (settingsLoader.item) settingsLoader.item.tableHeaderModesJson = root.tableHeaderModesJson
+        }
+
+        function onShowLineNumbersChanged() {
+            if (settingsLoader.item && settingsLoader.item.showLineNumbers !== root.showLineNumbers) {
+                settingsLoader.item.showLineNumbers = root.showLineNumbers
+            }
         }
 
         function onGutterPositionPxChanged() {

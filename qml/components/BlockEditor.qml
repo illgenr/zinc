@@ -9,6 +9,36 @@ import "BlockEditorEnterLogic.js" as EnterLogic
 FocusScope {
     id: root
 
+    property var blockLineNumbers: []
+
+    Timer {
+        id: lineNumberTimer
+        interval: 0
+        onTriggered: {
+            if (!EditorPreferences.showLineNumbers) { root.blockLineNumbers = []; return }
+            const markdown = blockModel.serializeContentToMarkdown()
+            const spans = MarkdownBlocks.parseWithSpans(markdown)
+            let offset = 0, line = 1
+            root.blockLineNumbers = spans.map(span => {
+                const start = span.start || 0
+                while (offset < start) if (markdown[offset++] === "\n") ++line
+                return line
+            })
+        }
+    }
+    Connections {
+        target: blockModel
+        function onDataChanged() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
+        function onCountChanged() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
+        function onRowsMoved() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
+        function onBlocksLoaded() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
+    }
+    Connections {
+        target: EditorPreferences
+        function onShowLineNumbersChanged() { lineNumberTimer.restart() }
+    }
+    Component.onCompleted: lineNumberTimer.restart()
+
     property string cursorTabId: ""
     property var cursorStates: ({})
     property string loadedCursorKey: ""
@@ -2481,9 +2511,11 @@ FocusScope {
         ColumnLayout {
             id: contentColumn
             
+            readonly property real lineNumberMargin: EditorPreferences.showLineNumbers
+                ? Math.max(32, String(root.blockLineNumbers[root.blockLineNumbers.length - 1] || 1).length * ThemeManager.fontSizeSmall * 0.7) + ThemeManager.spacingSmall : 0
             width: root.fullWidth
-                ? Math.max(0, parent.width - root.fullWidthHorizontalGutter * 2)
-                : Math.min(ThemeManager.editorMaxWidth, parent.width - ThemeManager.spacingXXLarge * 2)
+                ? Math.max(0, parent.width - (root.fullWidthHorizontalGutter + lineNumberMargin) * 2)
+                : Math.min(ThemeManager.editorMaxWidth, parent.width - (ThemeManager.spacingXXLarge + lineNumberMargin) * 2)
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 0
 
@@ -2578,8 +2610,8 @@ FocusScope {
                     readOnly: root.readOnly
                     selectByMouse: !root.readOnly
                     textFormat: TextEdit.PlainText
-                    wrapMode: pageHeaderLayout.compact ? TextEdit.NoWrap : TextEdit.Wrap
-                    clip: pageHeaderLayout.compact
+                    wrapMode: TextEdit.Wrap
+                    clip: false
                     color: ThemeManager.text
                     font.pixelSize: ThemeManager.fontSizeH1
                     font.weight: Font.Bold

@@ -517,7 +517,7 @@ Item {
             Item {
                 id: titleHeader
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(titleInput.implicitHeight, 40)
+                Layout.preferredHeight: Math.max(titleInput.height, 40)
                 Layout.topMargin: breadcrumbTrail.visible ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingSmall
                 Layout.leftMargin: ThemeManager.spacingSmall
@@ -546,8 +546,12 @@ Item {
                     }
                 }
 
-                TextInput {
+                TextEdit {
                     id: titleInput
+                    objectName: "titleInput"
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
 
                     width: parent.width
                     anchors.verticalCenter: parent.verticalCenter
@@ -687,6 +691,8 @@ Item {
                     anchors.fill: parent
                     implicitWidth: 0
                     implicitHeight: 0
+
+                    leftPadding: EditorPreferences.showLineNumbers ? lineNumbers.width + 36 : 6
 
                     wrapMode: TextArea.Wrap
                     readOnly: root.readOnly
@@ -863,6 +869,45 @@ Item {
                                 }
                                 slashTimer.restart()
                             })
+                        }
+                    }
+                }
+
+                Item {
+                    id: lineNumbers
+                    objectName: "markdownLineNumbers"
+                    visible: EditorPreferences.showLineNumbers
+                    width: Math.max(32, String(lineStarts.length).length * ThemeManager.fontSizeNormal * 0.7)
+                    x: editor.leftPadding - 28 - width
+                    height: parent.height
+                    clip: true
+                    readonly property var lineStarts: {
+                        if (!visible) return []
+                        const lines = editor.text.split("\n")
+                        let offset = 0
+                        return lines.map(line => {
+                            const start = offset
+                            offset += line.length + 1
+                            return start
+                        })
+                    }
+                    Repeater {
+                        model: lineNumbers.lineStarts
+                        Text {
+                            required property int index
+                            required property int modelData
+                            width: lineNumbers.width
+                            text: index + 1
+                            y: {
+                                // Re-evaluate after wrapping or text layout changes.
+                                const layout = [editor.width, editor.contentHeight, editor.text]
+                                const rect = editor.positionToRectangle(modelData)
+                                return editor.mapToItem(lineNumbers, 0, rect.y).y
+                            }
+                            color: ThemeManager.textMuted
+                            font.family: ThemeManager.monoFontFamily
+                            font.pixelSize: ThemeManager.fontSizeNormal
+                            horizontalAlignment: Text.AlignRight
                         }
                     }
                 }

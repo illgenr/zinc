@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QSqlDatabase>
+#include <QTimer>
 
 namespace zinc::ui {
 
@@ -21,6 +22,7 @@ class DataStore : public QObject {
 
     Q_PROPERTY(QString databasePath READ databasePath NOTIFY databasePathChanged)
     Q_PROPERTY(int schemaVersion READ schemaVersion NOTIFY schemaVersionChanged)
+    Q_PROPERTY(int pageHistoryDefaultDays READ pageHistoryDefaultDays WRITE setPageHistoryDefaultDays NOTIFY pageHistoryDefaultDaysChanged)
     Q_PROPERTY(QVariantMap pageTitles READ pageTitles NOTIFY pageTitlesChanged)
     
 public:
@@ -28,7 +30,7 @@ public:
     ~DataStore() override;
     
     static DataStore* create(QQmlEngine* engine, QJSEngine*);
-    static constexpr int kCurrentSchemaVersion = 22;
+    static constexpr int kCurrentSchemaVersion = 24;
     
     // Page operations
     Q_INVOKABLE QVariantList getAllPages();
@@ -147,6 +149,15 @@ public:
     // Plume-style storage: one markdown document per page.
     Q_INVOKABLE QString getPageContentMarkdown(const QString& pageId);
     Q_INVOKABLE void savePageContentMarkdown(const QString& pageId, const QString& markdown);
+
+    // Local revision history. An override of -1 inherits the default; 0 disables capture.
+    int pageHistoryDefaultDays() const;
+    void setPageHistoryDefaultDays(int days);
+    Q_INVOKABLE int pageHistoryOverrideDays(const QString& pageId) const;
+    Q_INVOKABLE int pageHistoryDays(const QString& pageId) const;
+    Q_INVOKABLE void setPageHistoryDays(const QString& pageId, int days);
+    Q_INVOKABLE void capturePageHistory();
+    Q_INVOKABLE QVariantList getPageHistory(const QString& pageId);
 
     // Attachments (images, etc)
     // Data URL format: data:<mime>;base64,<payload>
@@ -303,6 +314,9 @@ public:
     Q_INVOKABLE QUrl createFolder(const QUrl& parentFolder, const QString& name);
     
 signals:
+    void pageHistoryDefaultDaysChanged();
+    void pageHistorySettingsChanged(const QString& pageId);
+    void pageHistoryChanged(const QString& pageId);
     void pageTitlesChanged();
     void databasePathChanged();
     void schemaVersionChanged();
@@ -326,6 +340,10 @@ signals:
     void error(const QString& message);
 
 private:
+    void ensurePageHistoryBaseline(const QString& pageId);
+    void updatePageHistoryRetention();
+    void prunePageHistory();
+    QTimer* m_pageHistoryTimer = nullptr;
     void createTables();
     QString getDatabasePath();
     QString ensureDefaultNotebook();

@@ -269,6 +269,7 @@ add_library(zinc_ui STATIC
     src/ui/Cmark.cpp
     src/ui/DataStore.hpp
     src/ui/DataStore.cpp
+    src/ui/DataStoreHistory.cpp
     src/ui/SnapshotBuilder.hpp
     src/ui/SnapshotBuilder.cpp
     src/ui/MarkdownBlocks.hpp
@@ -449,6 +450,9 @@ set(ZINC_QML_FILES
     qml/components/MarkdownEditor.qml
     qml/components/BlockEditor.qml
     qml/components/TableDesignatorsMenu.qml
+    qml/components/PageHistoryView.qml
+    qml/components/PageHistoryRetention.qml
+    qml/components/PageHistoryMenu.qml
     qml/components/ScrollableTabStrip.qml
     qml/components/EditorTabCache.qml
     qml/components/BreadcrumbTrail.qml
@@ -862,6 +866,7 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_cli_mutations.cpp
 			        tests/qml/test_datastore_sync.cpp
                     tests/qml/test_datastore_lifetime.cpp
+                    tests/qml/test_page_history.cpp
 			        tests/qml/test_datastore_notebooks.cpp
 			        tests/qml/test_datastore_default_pages_content.cpp
 			        tests/qml/test_datastore_export.cpp

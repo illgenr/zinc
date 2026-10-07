@@ -203,6 +203,17 @@ Item {
         }
     }
 
+    Text {
+        objectName: "blockLineNumber"
+        visible: EditorPreferences.showLineNumbers && root.editor !== null
+        text: root.editor ? (root.editor.blockLineNumbers[root.blockIndex] || "") : ""
+        anchors.right: gutterLayer.left
+        anchors.rightMargin: ThemeManager.spacingSmall
+        color: ThemeManager.textMuted
+        font.family: ThemeManager.monoFontFamily
+        font.pixelSize: ThemeManager.fontSizeSmall
+    }
+
     // Selection + drag gutter (position-adjustable; placed outside layout so it doesn't shift content).
     Item {
         id: gutterLayer
