@@ -1692,6 +1692,7 @@ FocusScope {
     }
 
     readonly property real keyboardInset: keyboardHeightInWindow()
+    readonly property var tableScrollViewport: flickable
     readonly property real tableNavigationHeight: Math.max(48, flickable.height - keyboardInset)
 
     Connections {
@@ -1708,6 +1709,8 @@ FocusScope {
     }
 
     function scheduleEnsureFocusedCursorVisible() {
+        const item = currentBlockIndex >= 0 ? blockRepeater.itemAt(currentBlockIndex) : null
+        if (item && item.blockControl && item.blockControl.suppressCursorReveal) return
         cursorRevealTimer.restart()
     }
 
@@ -1722,6 +1725,7 @@ FocusScope {
 
         const block = blockRepeater.itemAt(root.currentBlockIndex)
         if (!block || !block.textControl || !("cursorRectangle" in block.textControl)) return
+        if (block.blockControl && block.blockControl.suppressCursorReveal) return
 
         const textControl = block.blockControl && block.blockControl.cursorRevealControl
                           ? block.blockControl.cursorRevealControl : block.textControl

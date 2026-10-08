@@ -30,6 +30,7 @@ public:
     void setSpellCheckEnabled(bool enabled);
     QVariantList misspellings() const { return m_misspellings; }
     Q_INVOKABLE QVariantList spellingSegments() const;
+    Q_INVOKABLE void applyNow();
 
 signals:
     void documentChanged();
@@ -40,7 +41,6 @@ signals:
 private:
     void rebuildHighlighter();
     void scheduleApply();
-    void applyNow();
     void scheduleSpellingUpdate();
 
     QPointer<QQuickTextDocument> m_document;

@@ -55,6 +55,7 @@ Item {
             fmt || ({}),
             ("typingAttrs" in s) ? (s.typingAttrs || ({})) : ({})
         )
+        if (out) out.tableFormat = fmt
         if (out && opts && opts.focusTarget) out.focusTarget = opts.focusTarget
         _apply(out)
     }

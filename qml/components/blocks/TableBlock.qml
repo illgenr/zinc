@@ -20,9 +20,146 @@ FocusScope {
     property var rowHeights: []
     property string pageId: editor ? editor.pageId : ""
     readonly property string headerMode: EditorPreferences.tableHeaderMode(pageId)
-    readonly property int headerSize: headerMode === "always" ||
+    readonly property int headerSize: frozenRowCount > 0 || headerMode === "always" ||
         (headerMode === "focus" && (activeFocus || designatorsMenu.visible)) ? 32 : 0
     property var tableRows: []
+    property var cellFormats: ({})
+    property var cellBorderMasks: ({})
+    // Top, bottom, left and right are independent bits; old tables retain their grid.
+    readonly property var borderSides: [
+        { label: "Top", bit: 1, opposite: 2, row: -1, column: 0 },
+        { label: "Bottom", bit: 2, opposite: 1, row: 1, column: 0 },
+        { label: "Left", bit: 4, opposite: 8, row: 0, column: -1 },
+        { label: "Right", bit: 8, opposite: 4, row: 0, column: 1 }
+    ]
+
+    function cellBorders(row, column) {
+        const mask = cellBorderMasks[row + ":" + column]
+        return mask === undefined ? 15 : mask
+    }
+
+    function selectionHasBorder(bit) {
+        for (let row = selectionTop; row <= selectionBottom; ++row) {
+            for (let column = selectionLeft; column <= selectionRight; ++column) {
+                if (!(cellBorders(row, column) & bit)) return false
+            }
+        }
+        return true
+    }
+
+    function setSelectedBorders(mask) { return applySelectedBorders(mask, 15) }
+
+    function applySelectedBorders(mask, sides) {
+        const next = Object.assign({}, cellBorderMasks)
+        function setSide(row, column, bit, enabled) {
+            if (row < 0 || row >= rowCount || column < 0 || column >= columnCount) return
+            const key = row + ":" + column
+            const previous = next[key] === undefined ? 15 : next[key]
+            next[key] = enabled ? previous | bit : previous & ~bit
+        }
+        for (let row = selectionTop; row <= selectionBottom; ++row) {
+            for (let column = selectionLeft; column <= selectionRight; ++column) {
+                for (const side of borderSides) {
+                    if (!(sides & side.bit)) continue
+                    const enabled = !!(mask & side.bit)
+                    setSide(row, column, side.bit, enabled)
+                    setSide(row + side.row, column + side.column, side.opposite, enabled)
+                }
+            }
+        }
+        cellBorderMasks = next
+        emitContent()
+        return true
+    }
+
+    function toggleSelectedBorder(bit) {
+        return applySelectedBorders(selectionHasBorder(bit) ? 0 : bit, bit)
+    }
+
+    function openCellContextMenu(row, column, x, y) {
+        if (editingRow === row && editingColumn === column && editor) {
+            const control = cellItem(row, column).control
+            const point = root.mapToItem(control, x, y)
+            return editor.openTextContextMenuForBlock(blockIndex, control, point.x, point.y)
+        }
+        commitEdit()
+        if (!isCellSelected(row, column)) selectCell(row, column, false)
+        designatorsMenu.popup(x, y)
+        return true
+    }
+    property var cellTypingAttrs: ({})
+    property int frozenRowCount: 0
+    readonly property bool canFreezeSelection: selectionTop === 0 && selectionLeft === 0 && selectionRight === columnCount - 1
+    property bool resizing: false
+    property bool dimensionChangePending: false
+    readonly property bool suppressCursorReveal: resizing || dimensionChangePending
+    readonly property real frozenHeight: {
+        const last = frozenRowCount > 0 ? cellItem(Math.min(frozenRowCount, rowCount) - 1, 0) : null
+        return last ? headerSize + last.y + last.height : 0
+    }
+
+    function finishDimensionChange() { dimensionChangePending = false }
+    function beginDimensionChange() {
+        dimensionChangePending = true
+        Qt.callLater(root.finishDimensionChange)
+    }
+    readonly property var inlineRuns: cellRuns(activeRow, activeColumn)
+    property var typingAttrs: ({})
+    readonly property real frozenOffset: {
+        if (frozenRowCount === 0 || !editor || !editor.tableScrollViewport) return 0
+        const viewport = editor.tableScrollViewport
+        const scrollY = viewport.contentY
+        const top = tableViewport.mapToItem(viewport.contentItem, 0, 0).y
+        return Math.max(0, Math.min(scrollY - top, tableViewport.height - frozenHeight))
+    }
+
+    function cellRuns(row, column) { return cellFormats[row + ":" + column] || [] }
+
+    function filterCellData(data, keep) {
+        const next = {}
+        for (const key of Object.keys(data)) {
+            const position = key.split(":").map(Number)
+            if (keep(position[0], position[1])) next[key] = data[key]
+        }
+        return next
+    }
+
+    function formatCells(format) {
+        const next = Object.assign({}, cellFormats)
+        const nextTyping = Object.assign({}, cellTypingAttrs)
+        for (let row = selectionTop; row <= selectionBottom; ++row) {
+            for (let column = selectionLeft; column <= selectionRight; ++column) {
+                const cell = cellItem(row, column)
+                const text = cell.editing ? cellText(row, column) : displayText(row, column)
+                const start = cell.editing ? cell.control.selectionStart : 0
+                const end = cell.editing ? cell.control.selectionEnd : text.length
+                const result = InlineRichText.applyFormat(text, cellRuns(row, column), start, end,
+                                                          cell.control.cursorPosition, format, typingAttrs)
+                next[row + ":" + column] = result.runs
+                if (cell.editing || text.length === 0) {
+                    nextTyping[row + ":" + column] = result.typingAttrs || ({})
+                    if (cell.editing) typingAttrs = result.typingAttrs || ({})
+                }
+            }
+        }
+        cellFormats = next
+        cellTypingAttrs = nextTyping
+        emitContent()
+        return true
+    }
+
+    function selectHeader(row, column, extend) {
+        commitEdit()
+        selectCell(row >= 0 ? row : activeRow, column >= 0 ? column : activeColumn, !!extend)
+        if (row >= 0) {
+            selectionAnchorColumn = 0
+            selectionFocusColumn = columnCount - 1
+        } else {
+            selectionAnchorRow = 0
+            selectionFocusRow = rowCount - 1
+        }
+        return true
+    }
 
     function displayText(row, column) { return Formula.display(tableRows, row, column) }
     function columnWidth(column) {
@@ -30,12 +167,50 @@ FocusScope {
     }
     function rowHeight(row) { return rowHeights[row] || 36 }
     function resizeColumn(column, size) {
+        beginDimensionChange()
         const next = columnWidths.slice()
         next[column] = Math.max(60, size)
         columnWidths = next
         emitContent()
     }
+    function measureCell(row, column, wrapped) {
+        const cell = cellItem(row, column)
+        cellMeasure.font = cell.control.font
+        cellMeasure.width = Math.max(1, columnWidth(column) - ThemeManager.spacingSmall * 2)
+        cellMeasure.wrapMode = wrapped ? TextEdit.Wrap : TextEdit.NoWrap
+        cellMeasure.text = cell.control.text
+        cellMeasure.runs = cellRuns(row, column)
+        measureHighlighter.applyNow()
+        return { width: cellMeasure.contentWidth, height: cellMeasure.contentHeight }
+    }
+
+    function autoSizeColumn(column) {
+        const widths = Array.from({length: rowCount}, (_, row) => measureCell(row, column, false).width)
+        resizeColumn(column, Math.ceil(Math.max(0, ...widths)) + ThemeManager.spacingSmall * 2)
+    }
+
+    function autoSizeRow(row) {
+        const heights = Array.from({length: columnCount}, (_, column) => measureCell(row, column, true).height)
+        resizeRow(row, Math.ceil(Math.max(0, ...heights)) + ThemeManager.spacingSmall * 2)
+    }
+
+    function insertCellNewline(row, column) {
+        const editing = editingRow === row && editingColumn === column
+        if (!editing) beginEdit(row, column)
+        const insert = () => {
+            const control = cellItem(row, column).control
+            const position = control.selectionStart
+            control.remove(position, control.selectionEnd)
+            control.insert(position, "\n")
+            control.cursorPosition = position + 1
+        }
+        if (editing) insert()
+        else Qt.callLater(insert)
+        return true
+    }
+
     function resizeRow(row, size) {
+        beginDimensionChange()
         const next = rowHeights.slice()
         next[row] = Math.max(36, size)
         rowHeights = next
@@ -61,6 +236,7 @@ FocusScope {
     property int editingRow: -1
     property int editingColumn: -1
     property string editOriginalText: ""
+    property var editOriginalRuns: []
     property var textControl: keyCatcher
 
     readonly property bool formulaEditing: editingRow >= 0 && editingColumn >= 0 &&
@@ -163,7 +339,16 @@ FocusScope {
     }
 
     function applyInlineFormatState(result) {
-        return false
+        if (!result) return false
+        if (result.tableFormat) return formatCells(result.tableFormat)
+        const next = Object.assign({}, cellFormats)
+        next[activeRow + ":" + activeColumn] = result.runs || []
+        cellFormats = next
+        typingAttrs = result.typingAttrs || ({})
+        cellTypingAttrs = Object.assign({}, cellTypingAttrs, { [activeRow + ":" + activeColumn]: typingAttrs })
+        if (editingRow >= 0 && "text" in result) setCellText(activeRow, activeColumn, result.text)
+        emitContent()
+        return true
     }
 
     function emptyRows(rows, columns) {
@@ -199,10 +384,19 @@ FocusScope {
         try {
             const object = JSON.parse(content || "")
             tableRows = normalizeRows(object && object.rows ? object.rows : null)
+            cellFormats = object.cellFormats || ({})
+            cellBorderMasks = object.cellBorderMasks || ({})
+            cellTypingAttrs = object.cellTypingAttrs || ({})
+            frozenRowCount = Math.max(0, Math.min(rowCount,
+                Number.isInteger(object.frozenRowCount) ? object.frozenRowCount : (object.freezeFirstRow === true ? 1 : 0)))
             columnWidths = Array.isArray(object.columnWidths) ? object.columnWidths.map(v => Number.isFinite(v) && v >= 60 ? v : 0) : []
             rowHeights = Array.isArray(object.rowHeights) ? object.rowHeights.map(v => Number.isFinite(v) && v >= 36 ? v : 0) : []
         } catch (error) {
             tableRows = emptyRows(3, 3)
+            cellFormats = ({})
+            cellBorderMasks = ({})
+            cellTypingAttrs = ({})
+            frozenRowCount = 0
             columnWidths = []
             rowHeights = []
         }
@@ -212,7 +406,7 @@ FocusScope {
 
     function emitContent() {
         if (updatingFromModel) return
-        const json = JSON.stringify({ rows: tableRows, columnWidths: columnWidths, rowHeights: rowHeights })
+        const json = JSON.stringify({ rows: tableRows, columnWidths: columnWidths, rowHeights: rowHeights, cellFormats: cellFormats, cellBorderMasks: cellBorderMasks, cellTypingAttrs: cellTypingAttrs, frozenRowCount: frozenRowCount })
         if (json === content || json === lastEmittedContent) return
         lastEmittedContent = json
         contentEdited(json)
@@ -235,6 +429,11 @@ FocusScope {
         if (row < 0 || row >= rowCount || column < 0 || column >= columnCount) return false
         const nextValue = value || ""
         if (cellText(row, column) === nextValue) return false
+        const reconciled = InlineRichText.reconcileTextChange(cellText(row, column), nextValue,
+                                                               cellRuns(row, column), cellTypingAttrs[row + ":" + column] || typingAttrs, nextValue.length)
+        const formats = Object.assign({}, cellFormats)
+        formats[row + ":" + column] = reconciled.runs || []
+        cellFormats = formats
         tableRows = withCellValue(tableRows, row, column, nextValue)
         emitContent()
         return true
@@ -309,6 +508,7 @@ FocusScope {
         const nextColumn = clampColumn(column)
         activeRow = nextRow
         activeColumn = nextColumn
+        typingAttrs = cellTypingAttrs[nextRow + ":" + nextColumn] || ({})
         selectionFocusRow = nextRow
         selectionFocusColumn = nextColumn
         if (!extendSelection) {
@@ -397,6 +597,10 @@ FocusScope {
 
     function removeLastRow() {
         if (rowCount <= 1) return false
+        cellBorderMasks = filterCellData(cellBorderMasks, (row, column) => row < rowCount - 1)
+        cellFormats = filterCellData(cellFormats, (row, column) => row < rowCount - 1)
+        cellTypingAttrs = filterCellData(cellTypingAttrs, (row, column) => row < rowCount - 1)
+        frozenRowCount = Math.min(frozenRowCount, rowCount - 1)
         rowHeights = rowHeights.slice(0, rowCount - 1)
         tableRows = tableRows.slice(0, rowCount - 1).map(row => row.slice())
         clampSelection()
@@ -416,6 +620,9 @@ FocusScope {
 
     function removeLastColumn() {
         if (columnCount <= 1) return false
+        cellBorderMasks = filterCellData(cellBorderMasks, (row, column) => column < columnCount - 1)
+        cellFormats = filterCellData(cellFormats, (row, column) => column < columnCount - 1)
+        cellTypingAttrs = filterCellData(cellTypingAttrs, (row, column) => column < columnCount - 1)
         columnWidths = columnWidths.slice(0, columnCount - 1)
         tableRows = tableRows.map(row => row.slice(0, columnCount - 1))
         clampSelection()
@@ -424,6 +631,7 @@ FocusScope {
     }
 
     function clearSelectedCells() {
+        cellFormats = filterCellData(cellFormats, (row, column) => !isCellSelected(row, column))
         tableRows = tableRows.map((row, rowIndex) => row.map((value, columnIndex) =>
             isCellSelected(rowIndex, columnIndex) ? "" : value))
         emitContent()
@@ -433,6 +641,7 @@ FocusScope {
     function beginEdit(row, column, replacement) {
         selectCell(row, column, false)
         editOriginalText = cellText(row, column)
+        editOriginalRuns = cellRuns(row, column)
         editingRow = row
         editingColumn = column
         if (replacement !== undefined) setCellText(row, column, replacement)
@@ -459,6 +668,8 @@ FocusScope {
         const row = editingRow
         const column = editingColumn
         setCellText(row, column, editOriginalText)
+        cellFormats = Object.assign({}, cellFormats, { [row + ":" + column]: editOriginalRuns })
+        emitContent()
         resetReference()
         editingRow = -1
         editingColumn = -1
@@ -482,7 +693,7 @@ FocusScope {
 
     implicitHeight: tableLayout.implicitHeight
     onImplicitHeightChanged: {
-        if (editor) editor.scheduleEnsureFocusedCursorVisible()
+        if (editor && !suppressCursorReveal) editor.scheduleEnsureFocusedCursorVisible()
     }
 
     Column {
@@ -512,19 +723,35 @@ FocusScope {
                 z: 20
                 enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
                 acceptedButtons: Qt.RightButton
+                cursorShape: undefined
                 onClicked: function(mouse) {
                     const point = mapToItem(root, mouse.x, mouse.y)
-                    designatorsMenu.popup(point.x, point.y)
+                    const gridPoint = mapToItem(tableGrid, mouse.x, mouse.y)
+                    if (root.frozenRowCount > 0 && gridPoint.y >= root.frozenOffset && gridPoint.y < root.frozenOffset + root.frozenHeight - root.headerSize)
+                        gridPoint.y -= root.frozenOffset
+                    const cell = root.cellAtPosition(gridPoint.x, gridPoint.y)
+                    if (cell) root.openCellContextMenu(cell.row, cell.column, point.x, point.y)
                 }
             }
 
             Row {
+                id: columnHeaders
                 x: root.headerSize
+                y: root.frozenOffset
+                z: 3
                 visible: root.headerSize > 0
                 Repeater {
                     model: root.columnCount
                     Rectangle {
+                        id: columnHeader
+                        readonly property int columnIndex: index
+                        objectName: "tableColumnHeader_" + index
                         width: root.columnWidth(index); height: root.headerSize
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: undefined
+                            onClicked: function(mouse) { root.selectHeader(-1, index, !!(mouse.modifiers & Qt.ShiftModifier)) }
+                        }
                         color: ThemeManager.surface
                         border.color: ThemeManager.border
                         Text {
@@ -532,6 +759,15 @@ FocusScope {
                             text: Formula.columnLabel(index)
                             color: ThemeManager.textMuted
                             font.pixelSize: ThemeManager.fontSizeSmall
+                        }
+                        ResizeArea {
+                            objectName: "tableColumnHeaderResize_" + columnHeader.columnIndex
+                            x: parent.width - width / 2
+                            width: 12; height: parent.height
+                            horizontal: true
+                            initialSize: root.columnWidth(columnHeader.columnIndex)
+                            onResize: function(delta) { root.resizeColumn(columnHeader.columnIndex, startSize + delta) }
+                            onDoubleClicked: root.autoSizeColumn(columnHeader.columnIndex)
                         }
                     }
                 }
@@ -561,16 +797,38 @@ FocusScope {
                         readonly property bool editing: root.editingRow === cellRow &&
                                                             root.editingColumn === cellColumn
 
+                        z: cellRow < root.frozenRowCount ? 2 : 0
+                        transform: Translate { y: cellFrame.cellRow < root.frozenRowCount ? root.frozenOffset : 0 }
+
                         Layout.minimumWidth: root.columnWidth(cellColumn)
                         Layout.maximumWidth: root.columnWidth(cellColumn)
                         Layout.preferredWidth: root.columnWidth(cellColumn)
                         Layout.fillHeight: true
                         implicitHeight: Math.max(cellEdit.contentHeight + ThemeManager.spacingSmall * 2, root.rowHeight(cellRow))
                         color: root.isCellSelected(cellRow, cellColumn)
-                               ? ThemeManager.accentLight
+                               ? Qt.tint(ThemeManager.background, ThemeManager.accentLight)
                                : ThemeManager.background
-                        border.width: activeCell ? 2 : 1
-                        border.color: activeCell ? ThemeManager.accent : ThemeManager.border
+                        readonly property int borderMask: root.cellBorders(cellRow, cellColumn)
+                        Repeater {
+                            model: root.borderSides
+                            delegate: Rectangle {
+                                required property var modelData
+                                objectName: "tableBorder_" + modelData.label
+                                visible: !!(cellFrame.borderMask & modelData.bit)
+                                color: ThemeManager.border
+                                x: modelData.bit === 8 ? cellFrame.width - 1 : 0
+                                y: modelData.bit === 2 ? cellFrame.height - 1 : 0
+                                width: modelData.bit <= 2 ? cellFrame.width : 1
+                                height: modelData.bit <= 2 ? 1 : cellFrame.height
+                            }
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            color: "transparent"
+                            border.width: 2
+                            border.color: ThemeManager.accent
+                            visible: cellFrame.activeCell
+                        }
 
                         TextEdit {
                             id: cellEdit
@@ -588,6 +846,14 @@ FocusScope {
                             selectByMouse: cellFrame.editing
                             persistentSelection: true
                             Keys.priority: Keys.BeforeItem
+
+                            SpellCheckHighlighter {
+                                document: cellEdit.textDocument
+                                runs: root.cellRuns(cellFrame.cellRow, cellFrame.cellColumn)
+                                spellCheckEnabled: GeneralPreferences.spellCheckEnabled
+                                    && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                                    && !root.cellText(cellFrame.cellRow, cellFrame.cellColumn).trim().startsWith("=")
+                            }
 
                             onTextChanged: {
                                 if (cellFrame.editing && text !== root.cellText(cellFrame.cellRow, cellFrame.cellColumn)) {
@@ -609,11 +875,23 @@ FocusScope {
                                 const shift = !!(event.modifiers & Qt.ShiftModifier)
                                 const control = !!(event.modifiers & Qt.ControlModifier)
 
+                                if (event.key === Qt.Key_Menu || (shift && event.key === Qt.Key_F10)) {
+                                    if (cellFrame.editing && root.editor) {
+                                        event.accepted = root.editor.openTextContextMenuForBlock(root.blockIndex, cellEdit)
+                                    } else {
+                                        const point = cellEdit.mapToItem(root, 0, cellEdit.height)
+                                        event.accepted = root.openCellContextMenu(cellFrame.cellRow, cellFrame.cellColumn, point.x, point.y)
+                                    }
+                                    return
+                                }
+
                                 if (cellFrame.editing) {
                                     const horizontal = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0
                                     const vertical = event.key === Qt.Key_Up ? -1 : event.key === Qt.Key_Down ? 1 : 0
                                     const page = event.key === Qt.Key_PageUp ? -1 : event.key === Qt.Key_PageDown ? 1 : 0
-                                    if (root.formulaEditing && (horizontal || vertical || page) &&
+                                    if (shift && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                                        event.accepted = root.insertCellNewline(cellFrame.cellRow, cellFrame.cellColumn)
+                                    } else if (root.formulaEditing && (horizontal || vertical || page) &&
                                         (shift || root.expectsReference())) {
                                         const row = root.referenceStart >= 0 ? root.referenceRow : root.editingRow
                                         const column = root.referenceStart >= 0 ? root.referenceColumn : root.editingColumn
@@ -662,7 +940,9 @@ FocusScope {
                                 } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
                                     event.accepted = root.moveTab(event.key === Qt.Key_Backtab || shift)
                                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                    event.accepted = root.moveEnter(shift)
+                                    event.accepted = shift
+                                        ? root.insertCellNewline(cellFrame.cellRow, cellFrame.cellColumn)
+                                        : root.moveEnter(false)
                                 } else if (event.key === Qt.Key_F2) {
                                     event.accepted = root.beginEdit(cellFrame.cellRow, cellFrame.cellColumn)
                                 } else if (event.key === Qt.Key_Delete) {
@@ -717,9 +997,14 @@ FocusScope {
                             }
 
                             onReleased: {
-                                if (!dragged && !root.formulaEditing && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
+                                if (!dragged && !designatorsMenu.visible && !root.formulaEditing && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
                                     root.beginEdit(cellFrame.cellRow, cellFrame.cellColumn)
                                 }
+                            }
+
+                            onPressAndHold: function(mouse) {
+                                const point = mapToItem(root, mouse.x, mouse.y)
+                                root.openCellContextMenu(cellFrame.cellRow, cellFrame.cellColumn, point.x, point.y)
                             }
 
                             onDoubleClicked: {
@@ -728,7 +1013,13 @@ FocusScope {
                         }
 
                         Rectangle {
+                            objectName: "tableRowHeader_" + cellFrame.cellRow
                             visible: cellFrame.cellColumn === 0 && root.headerSize > 0
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: undefined
+                                onClicked: function(mouse) { root.selectHeader(cellFrame.cellRow, -1, !!(mouse.modifiers & Qt.ShiftModifier)) }
+                            }
                             x: -root.headerSize; width: root.headerSize; height: parent.height
                             color: ThemeManager.surface
                             border.color: ThemeManager.border
@@ -738,6 +1029,14 @@ FocusScope {
                                 color: ThemeManager.textMuted
                                 font.pixelSize: ThemeManager.fontSizeSmall
                             }
+                            ResizeArea {
+                                objectName: "tableRowHeaderResize_" + cellFrame.cellRow
+                                y: parent.height - height / 2
+                                width: parent.width; height: 12
+                                initialSize: cellFrame.height
+                                onResize: function(delta) { root.resizeRow(cellFrame.cellRow, startSize + delta) }
+                                onDoubleClicked: root.autoSizeRow(cellFrame.cellRow)
+                            }
                         }
                         ResizeArea {
                             objectName: "tableColumnResize_" + cellFrame.cellRow + "_" + cellFrame.cellColumn
@@ -746,6 +1045,7 @@ FocusScope {
                             horizontal: true
                             onResize: function(delta) { root.resizeColumn(cellFrame.cellColumn, startSize + delta) }
                             initialSize: root.columnWidth(cellFrame.cellColumn)
+                            onDoubleClicked: root.autoSizeColumn(cellFrame.cellColumn)
                         }
                         ResizeArea {
                             objectName: "tableRowResize_" + cellFrame.cellRow + "_" + cellFrame.cellColumn
@@ -753,6 +1053,7 @@ FocusScope {
                             width: parent.width; height: 10
                             onResize: function(delta) { root.resizeRow(cellFrame.cellRow, startSize + delta) }
                             initialSize: cellFrame.height
+                            onDoubleClicked: root.autoSizeRow(cellFrame.cellRow)
                         }
                     }
                 }
@@ -790,6 +1091,57 @@ FocusScope {
         id: designatorsMenu
         objectName: "tableDesignatorsMenu"
         pageId: root.pageId
+        enabled: true
+        MenuSeparator {}
+        Menu {
+            id: cellBordersMenu
+            objectName: "tableBordersMenu"
+            title: "Cell borders"
+            palette: designatorsMenu.palette
+            MenuItem {
+                objectName: "tableBordersAll"
+                text: "All borders"
+                onTriggered: root.setSelectedBorders(15)
+            }
+            MenuItem {
+                objectName: "tableBordersNone"
+                text: "No borders"
+                onTriggered: root.setSelectedBorders(0)
+            }
+            MenuSeparator {}
+            Instantiator {
+                model: root.borderSides
+                onObjectAdded: function(index, object) { cellBordersMenu.insertItem(index + 3, object) }
+                onObjectRemoved: function(index, object) { cellBordersMenu.removeItem(object) }
+                delegate: MenuItem {
+                    required property var modelData
+                    objectName: "tableBorders" + modelData.label
+                    text: modelData.label + " border"
+                    checkable: true
+                    checked: root.selectionHasBorder(modelData.bit)
+                    onTriggered: root.toggleSelectedBorder(modelData.bit)
+                }
+            }
+        }
+        MenuSeparator {}
+        MenuItem {
+            objectName: "tableFreezeRows"
+            text: "Freeze selected top rows"
+            enabled: root.canFreezeSelection
+            onTriggered: {
+                root.frozenRowCount = root.selectionBottom + 1
+                root.emitContent()
+            }
+        }
+        MenuItem {
+            objectName: "tableUnfreezeRows"
+            text: "Unfreeze rows"
+            enabled: root.frozenRowCount > 0
+            onTriggered: {
+                root.frozenRowCount = 0
+                root.emitContent()
+            }
+        }
     }
 
     component ResizeArea: MouseArea {
@@ -797,20 +1149,31 @@ FocusScope {
         property real startPosition: 0
         property real startSize: 0
         property real initialSize: 0
+        property bool dragInitialized: false
         signal resize(real delta)
         z: 10
         hoverEnabled: true
         preventStealing: true
-        cursorShape: horizontal ? Qt.SplitHCursor : Qt.SplitVCursor
+        cursorShape: horizontal ? Qt.SizeHorCursor : Qt.SizeVerCursor
         onPressed: function(mouse) {
-            const point = mapToItem(root, mouse.x, mouse.y)
+            root.resizing = true
+            const point = mapToItem(null, mouse.x, mouse.y)
             startSize = initialSize
             startPosition = horizontal ? point.x : point.y
+            dragInitialized = true
         }
         onPositionChanged: function(mouse) {
-            if (!pressed) return
-            const point = mapToItem(root, mouse.x, mouse.y)
+            if (!pressed || !dragInitialized) return
+            const point = mapToItem(null, mouse.x, mouse.y)
             resize((horizontal ? point.x : point.y) - startPosition)
+        }
+        onReleased: {
+            dragInitialized = false
+            root.resizing = false
+        }
+        onCanceled: {
+            dragInitialized = false
+            root.resizing = false
         }
         Rectangle {
             anchors.centerIn: parent
@@ -836,6 +1199,18 @@ FocusScope {
             border.width: 1
             border.color: ThemeManager.border
             radius: ThemeManager.radiusSmall
+        }
+    }
+
+    TextEdit {
+        id: cellMeasure
+        visible: false
+        property var runs: []
+        InlineRichTextHighlighter {
+            id: measureHighlighter
+            document: cellMeasure.textDocument
+            runs: cellMeasure.runs
+            spellCheckEnabled: false
         }
     }
 

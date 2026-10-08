@@ -591,3 +591,48 @@ TEST_CASE("Installed dictionaries are discovered and selected from their actual 
     REQUIRE(spelling.check("hello").isEmpty());
     REQUIRE(spelling.dictionaryFolder() == QUrl::fromLocalFile(storage.path()));
 }
+
+TEST_CASE("Table cells check existing prose and respect the spelling switch", "[qml][spellcheck][table]") {
+    QQmlEngine engine;
+    auto root = create(engine, R"QML(
+        import "qrc:/qt/qml/zinc/qml/components/blocks"
+        ApplicationWindow {
+            width: 640; height: 480; visible: true
+            TableBlock {
+                id: table; width: parent.width
+                content: '{"rows":[["hello speling", "=SUM(A2:A2)"],["hello world", "2"]]}'
+                onContentEdited: function(value) { content = value }
+            }
+            Component.onCompleted: GeneralPreferences.spellCheckEnabled = true
+            function control() { return table.cellItem(0, 0).control }
+            function formula() { return table.cellItem(0, 1).control }
+            function setSpelling(enabled) { GeneralPreferences.spellCheckEnabled = enabled }
+            function edit() { table.beginEdit(0, 0) }
+            function finish() { table.commitEdit() }
+        }
+    )QML");
+    QVariant value;
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "control", Q_RETURN_ARG(QVariant, value)));
+    auto* control = value.value<QObject*>();
+    REQUIRE(control);
+    QTest::qWait(80);
+    REQUIRE(hasSpellingUnderline(control));
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "edit"));
+    QTest::qWait(30);
+    REQUIRE(hasSpellingUnderline(control));
+    control->setProperty("text", "hello world");
+    QTest::qWait(80);
+    REQUIRE_FALSE(hasSpellingUnderline(control));
+    control->setProperty("text", "hello speling");
+    QTest::qWait(80);
+    REQUIRE(hasSpellingUnderline(control));
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "finish"));
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "formula", Q_RETURN_ARG(QVariant, value)));
+    REQUIRE_FALSE(checker(value.value<QObject*>())->spellCheckEnabled());
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "setSpelling", Q_ARG(QVariant, false)));
+    QTest::qWait(30);
+    REQUIRE_FALSE(hasSpellingUnderline(control));
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "setSpelling", Q_ARG(QVariant, true)));
+    QTest::qWait(80);
+    REQUIRE(hasSpellingUnderline(control));
+}

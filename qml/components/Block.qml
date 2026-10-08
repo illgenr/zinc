@@ -323,6 +323,7 @@ Item {
 
     MouseArea {
         id: blockHover
+        cursorShape: undefined
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.NoButton
@@ -330,6 +331,7 @@ Item {
 
     MouseArea {
         id: multiSelectContextMenuMouse
+        cursorShape: undefined
         anchors.fill: parent
         enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
         acceptedButtons: Qt.RightButton
