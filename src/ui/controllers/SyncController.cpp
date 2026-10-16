@@ -1,4 +1,5 @@
 #include "ui/controllers/SyncController.hpp"
+#include <QRandomGenerator>
 #include "ui/DataStore.hpp"
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
@@ -43,13 +44,28 @@ constexpr const char* kSettingsDeviceName = "sync/device_name";
 constexpr qsizetype kPatchPreviewMaxChars = 512;
 constexpr int kDiscoveredPeerFailureThreshold = 3;
 
-void persist_setting(QSettings& settings, const char* key, const QVariant& value) {
+bool persist_setting(QSettings& settings, const char* key, const QVariant& value) {
     settings.setValue(QString::fromLatin1(key), value);
     settings.sync();
+    return settings.status() == QSettings::NoError;
 }
 
-Uuid get_or_create_device_id(QSettings& settings) {
-    const QString device_id_key = QString::fromLatin1(kSettingsDeviceId);
+std::unique_ptr<QSettings> sync_settings_for_store(QObject* store) {
+    const auto* dataStore = qobject_cast<DataStore*>(store);
+    if (dataStore && !dataStore->syncSettingsPath().isEmpty()) {
+        return std::make_unique<QSettings>(dataStore->syncSettingsPath(), QSettings::IniFormat);
+    }
+    return std::make_unique<QSettings>();
+}
+
+QString device_id_key_for_store(QObject* store) {
+    const auto* dataStore = qobject_cast<DataStore*>(store);
+    const auto storageId = dataStore ? dataStore->workspaceStorageId() : QString{};
+    return storageId.isEmpty() ? QString::fromLatin1(kSettingsDeviceId)
+        : QStringLiteral("sync/workspace_devices/%1/device_id").arg(storageId);
+}
+
+Uuid get_or_create_device_id(QSettings& settings, const QString& device_id_key) {
     QString stored_id = settings.value(device_id_key).toString();
     if (!stored_id.isEmpty()) {
         auto parsed_id = Uuid::parse(stored_id.toStdString());
@@ -302,43 +318,97 @@ SyncController::SyncController(QObject* parent)
         sync_activity_hold_ = false;
         notifySyncActivityIfChanged();
     });
+    document_auto_sync_timer_.setSingleShot(true);
+    connect(&document_auto_sync_timer_, &QTimer::timeout, this, [this]() { runAutomaticDocumentSync(); });
+    connect(this, &SyncController::documentTransferBusyChanged, this, [this]() {
+        if (documentTransferBusy() || !document_auto_sync_pending_) return;
+        document_auto_sync_pending_ = false;
+        scheduleAutomaticDocumentSync();
+    });
 
     auto* data_store = DataStore::create(nullptr, nullptr);
     sync_manager_->setCompatibilityInfo(QString{}, DataStore::kCurrentSchemaVersion);
-    const auto refresh_trusted_peers = [this, data_store]() {
-        sync_manager_->setTrustedPeerIds(trusted_peer_ids_from_store(data_store));
-    };
-    refresh_trusted_peers();
-    const auto refresh_blocked_peers = [this, data_store]() {
-        sync_manager_->setBlockedPeerIds(blocked_peer_ids_from_store(data_store));
-    };
-    refresh_blocked_peers();
-    if (data_store) {
-        connect(data_store, &DataStore::pairedDevicesChanged,
-                this, refresh_trusted_peers);
-        connect(data_store, &DataStore::unpairedDevicesChanged,
-                this, refresh_blocked_peers);
-        connect(data_store, &DataStore::currentUserNameChanged,
-                this, [this]() {
-                    if (!configured_ || workspace_name_.isEmpty()) {
-                        return;
-                    }
-                    const auto wasSyncing = sync_manager_->isSyncing();
-                    if (wasSyncing) {
-                        stopSync();
-                    }
-                    configureInternal(workspace_name_, device_name_, false, true);
-                    if (wasSyncing) {
-                        startSync();
-                    }
-                });
-        connect(sync_manager_.get(), &network::SyncManager::peerUnpaired,
-                this, [data_store](const Uuid& device_id) {
-                    // The peer unpaired us: drop our side of the pairing so we stop
-                    // reconnecting, but do not block it (re-pairing stays possible).
-                    data_store->removePairedDevice(QString::fromStdString(device_id.to_string()));
-                });
-    }
+    connect(sync_manager_.get(), &network::SyncManager::documentPayloadReceived,
+            this, [this](const Uuid& peer, const QByteArray& payload) {
+                auto* store = qobject_cast<DataStore*>(data_store_.data());
+                if (!store || !apply_incoming_enabled_ || pairing_flow_active_) return;
+                const auto session = store->attachmentSessionId();
+                const auto generation = snapshot_session_generation_;
+                const QPointer<network::Connection> connection = sync_manager_->documentConnection(peer);
+                QMetaObject::invokeMethod(this, [this, peer, payload, session, generation, connection] {
+                    if (snapshot_session_generation_ != generation || !apply_incoming_enabled_
+                        || pairing_flow_active_ || !connection
+                        || sync_manager_->documentConnection(peer) != connection) return;
+                    const QPointer<DataStore> current = qobject_cast<DataStore*>(data_store_.data());
+                    if (!current || current->attachmentSessionId() != session) return;
+                    const auto outcome = current->applyIncomingDocument(payload, session);
+                    const bool accepted = !outcome.isEmpty();
+                    if (snapshot_session_generation_ != generation || !connection
+                        || sync_manager_->documentConnection(peer) != connection
+                        || !current || current->attachmentSessionId() != session) return;
+                    const auto copy = QJsonDocument::fromJson(payload).object();
+                    const auto token = copy.value("transferId").toString();
+                    if (QUuid(token).isNull() || QUuid(token).toString(QUuid::WithoutBraces) != token) return;
+                    const QJsonObject receipt{{"transferId", token}, {"documentId", copy.value("documentId")},
+                        {"contentHash", copy.value("contentHash")}, {"accepted", accepted}, {"outcome", outcome}};
+                    sync_manager_->sendDocumentReceipt(peer, QJsonDocument(receipt).toJson(QJsonDocument::Compact));
+                }, Qt::QueuedConnection);
+            });
+    connect(sync_manager_.get(), &network::SyncManager::documentOfferReceived,
+            this, [this](const Uuid& peer, const QByteArray& payload) {
+                const auto* store = qobject_cast<DataStore*>(data_store_.data());
+                if (!store || !apply_incoming_enabled_ || pairing_flow_active_) return;
+                const auto session = store->attachmentSessionId();
+                const auto generation = snapshot_session_generation_;
+                const QPointer<network::Connection> connection = sync_manager_->documentConnection(peer);
+                QMetaObject::invokeMethod(this, [this, peer, payload, session, generation, connection] {
+                    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+                    if (!store || store->attachmentSessionId() != session || generation != snapshot_session_generation_
+                        || !apply_incoming_enabled_ || pairing_flow_active_ || !connection
+                        || sync_manager_->documentConnection(peer) != connection) return;
+                    handleDocumentOffer(peer, payload);
+                }, Qt::QueuedConnection);
+            });
+    connect(sync_manager_.get(), &network::SyncManager::documentChunkReceived,
+            this, [this](const Uuid& peer, const QByteArray& payload) {
+                const auto* store = qobject_cast<DataStore*>(data_store_.data());
+                if (!store || !apply_incoming_enabled_ || pairing_flow_active_) return;
+                const auto session = store->attachmentSessionId();
+                const auto generation = snapshot_session_generation_;
+                const QPointer<network::Connection> connection = sync_manager_->documentConnection(peer);
+                QMetaObject::invokeMethod(this, [this, peer, payload, session, generation, connection] {
+                    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+                    if (!store || store->attachmentSessionId() != session || generation != snapshot_session_generation_
+                        || !apply_incoming_enabled_ || pairing_flow_active_ || !connection
+                        || sync_manager_->documentConnection(peer) != connection) return;
+                    handleDocumentChunk(peer, payload);
+                }, Qt::QueuedConnection);
+            });
+    connect(sync_manager_.get(), &network::SyncManager::documentReceiptReceived,
+            this, [this](const Uuid& peer, const QByteArray& payload) {
+                const auto receipt = QJsonDocument::fromJson(payload).object();
+                const auto token = receipt.value("transferId").toString();
+                const auto* store = qobject_cast<DataStore*>(data_store_.data());
+                const auto it = pending_document_receipts_.constFind(token);
+                if (it == pending_document_receipts_.cend() || !store || store->attachmentSessionId() != it->session
+                    || it->peer != peer || !it->connection
+                    || sync_manager_->documentConnection(peer) != it->connection
+                    || receipt.value("documentId").toString() != it->documentId
+                    || receipt.value("contentHash").toString() != it->hash
+                    || !receipt.value("accepted").isBool()) return;
+                static const QStringList outcomes{"created", "updated", "current", "version", "deleted", "kept"};
+                const auto outcome = receipt.value("outcome").toString();
+                finishDocumentReceipt(token, receipt.value("accepted").toBool()
+                    ? "received" : "rejected (receiver busy, copy differs, or validation/save failed; retry)",
+                    outcomes.contains(outcome) ? outcome : QString());
+            });
+    connect(sync_manager_.get(), &network::SyncManager::peerUnpaired,
+            this, [this](const Uuid& device_id) {
+                if (auto* store = qobject_cast<DataStore*>(data_store_.data())) {
+                    // Re-pairing remains possible after a peer unpairs us.
+                    store->removePairedDevice(QString::fromStdString(device_id.to_string()));
+                }
+            });
 
     const auto upsertDiscoveredPeer =
         [this](const QString& deviceId,
@@ -392,6 +462,7 @@ SyncController::SyncController(QObject* parent)
                 }
                 emit peerCountChanged();
                 emit peersChanged();
+                noteDocumentPeersForAutomaticSync();
             });
     connect(sync_manager_.get(), &network::SyncManager::peerConnected,
             this, [this](const Uuid& device_id) {
@@ -406,6 +477,13 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::peerDisconnected,
             this, [this](const Uuid& device_id) {
+                if (incoming_document_transfer_ && incoming_document_transfer_->peer == device_id)
+                    finishIncomingDocumentTransfer(false, "unconfirmed (device disconnected)");
+                const auto tokens = pending_document_receipts_.keys();
+                for (const auto& token : tokens) {
+                    if (pending_document_receipts_.contains(token) && pending_document_receipts_[token].peer == device_id)
+                        finishDocumentReceipt(token, "unconfirmed (device disconnected)");
+                }
                 recordDiscoveredPeerFailure(QString::fromStdString(device_id.to_string()));
                 if (outbound_coordinator_) {
                     outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
@@ -422,12 +500,14 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::peerDiscovered,
             this, [this, upsertDiscoveredPeer](const network::PeerInfo& peer) {
+                const auto generation = snapshot_session_generation_;
                 emit peerDiscovered(
                     QString::fromStdString(peer.device_id.to_string()),
                     peer.device_name,
                     peer.workspace_name,
                     peer.host.toString(),
                     static_cast<int>(peer.port));
+                if (snapshot_session_generation_ != generation) return;
 
                 upsertDiscoveredPeer(
                     QString::fromStdString(peer.device_id.to_string()),
@@ -443,6 +523,7 @@ SyncController::SyncController(QObject* parent)
                          const QString& workspace_name,
                          const QString& host,
                          uint16_t port) {
+                const auto generation = snapshot_session_generation_;
                 upsertDiscoveredPeer(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
@@ -450,6 +531,7 @@ SyncController::SyncController(QObject* parent)
                     workspace_name_,
                     host,
                     static_cast<int>(port));
+                if (snapshot_session_generation_ != generation) return;
                 sendPendingDirectShareRequest(device_id);
                 sendPendingDirectShareResponse(device_id);
                 sendPendingDevicePairingRequest(device_id);
@@ -523,6 +605,7 @@ SyncController::SyncController(QObject* parent)
                          const QString& device_name,
                          const QString& host,
                          uint16_t port) {
+                const auto generation = snapshot_session_generation_;
                 upsertDiscoveredPeer(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
@@ -530,6 +613,7 @@ SyncController::SyncController(QObject* parent)
                     workspace_name_,
                     host,
                     static_cast<int>(port));
+                if (snapshot_session_generation_ != generation) return;
                 emit peerApprovalRequired(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
@@ -659,9 +743,6 @@ SyncController::SyncController(QObject* parent)
             this, &SyncController::incomingSnapshotsApplied);
     connect(inbound_coordinator_, &SyncInboundCoordinator::incomingSnapshotsApplied,
             this, &SyncController::holdSyncActivity);
-    data_store_ = data_store;
-    inbound_coordinator_->setDataStore(data_store_);
-
     outbound_coordinator_ = new SyncOutboundCoordinator(this);
     outbound_coordinator_->setDataStore(data_store_);
     outbound_coordinator_->setWorkspaceId(workspace_name_);
@@ -684,14 +765,7 @@ SyncController::SyncController(QObject* parent)
                     outbound_coordinator_->setApplyingIncomingSnapshots(applyingIncomingSnapshots());
                 }
             });
-    if (data_store) {
-        connect(data_store, &DataStore::pageContentPatchRejected,
-                outbound_coordinator_, [this](const QStringList&) {
-                    if (outbound_coordinator_) {
-                        outbound_coordinator_->handleContentPatchRejected();
-                    }
-                });
-    }
+    setDataStore(data_store);
 }
 
 SyncController::~SyncController() {
@@ -813,7 +887,8 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
     const qint64 receiveStartMs = sync_profile_enabled() ? QDateTime::currentMSecsSinceEpoch() : 0;
 
     QPointer<SyncController> guard(this);
-    snapshot_parse_pool_.start([guard, payload, receiveStartMs, peerIdString, peerNameTrimmed]() {
+    const auto generation = snapshot_session_generation_;
+    snapshot_parse_pool_.start([guard, generation, payload, receiveStartMs, peerIdString, peerNameTrimmed]() {
         auto result = parse_page_snapshot_payload(payload);
         result.remote_device_id = peerIdString;
         result.remote_device_name = peerNameTrimmed;
@@ -827,8 +902,8 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
 
         QMetaObject::invokeMethod(
             guard,
-            [guard, result = std::move(result), elapsedMs]() mutable {
-                if (!guard) {
+            [guard, generation, result = std::move(result), elapsedMs]() mutable {
+                if (!guard || guard->snapshot_session_generation_ != generation) {
                     return;
                 }
                 if (sync_profile_enabled() && elapsedMs > 0) {
@@ -841,10 +916,12 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
 }
 
 void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
+    const auto generation = snapshot_session_generation_;
     if (!result.valid) {
         if (!result.raw_payload.isEmpty()) {
             qWarning() << "SYNC: invalid PagesSnapshot JSON";
             emit pageSnapshotReceived(result.raw_payload);
+            if (snapshot_session_generation_ != generation) return;
         } else {
             qWarning() << "SYNC: PagesSnapshot missing pages array";
         }
@@ -855,13 +932,16 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
     if (result.manifest_only) {
         if (outbound_coordinator_) {
             outbound_coordinator_->handlePeerManifestReceived(result.manifest);
+            if (snapshot_session_generation_ != generation) return;
         }
         emit peerManifestReceived(result.manifest);
+        if (snapshot_session_generation_ != generation) return;
         finishInboundSyncActivity();
         return;
     }
 
     emit pageSnapshotReceived(result.raw_payload);
+    if (snapshot_session_generation_ != generation) return;
     network::write_sync_trace(QStringLiteral("snapshot_parse_done"), {
         {QStringLiteral("pages"), result.pages.size()},
         {QStringLiteral("attachments"), result.attachments.size()},
@@ -871,6 +951,7 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
 
     if (!result.attachments.isEmpty()) {
         emit attachmentSnapshotReceivedAttachments(result.attachments);
+        if (snapshot_session_generation_ != generation) return;
     }
 
     QVariantList pagesToApply = result.pages;
@@ -888,25 +969,31 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
             enrichedPages.append(page);
         }
         emit pageSnapshotReceivedPages(enrichedPages);
+        if (snapshot_session_generation_ != generation) return;
         pagesToApply = enrichedPages;
     } else {
         emit pageSnapshotReceivedPages(result.pages);
+        if (snapshot_session_generation_ != generation) return;
     }
 
     if (!result.blocks.isEmpty()) {
         emit blockSnapshotReceivedBlocks(result.blocks);
+        if (snapshot_session_generation_ != generation) return;
     }
 
     if (!result.deleted_pages.isEmpty()) {
         emit deletedPageSnapshotReceivedPages(result.deleted_pages);
+        if (snapshot_session_generation_ != generation) return;
     }
 
     if (!result.notebooks.isEmpty()) {
         emit notebookSnapshotReceivedNotebooks(result.notebooks);
+        if (snapshot_session_generation_ != generation) return;
     }
 
     if (!result.deleted_notebooks.isEmpty()) {
         emit deletedNotebookSnapshotReceivedNotebooks(result.deleted_notebooks);
+        if (snapshot_session_generation_ != generation) return;
     }
 
     if (apply_incoming_enabled_ && inbound_coordinator_) {
@@ -922,6 +1009,7 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
                                              result.deleted_notebooks,
                                              result.blocks);
     }
+    if (snapshot_session_generation_ != generation) return;
     finishInboundSyncActivity();
 }
 
@@ -937,12 +1025,55 @@ void SyncController::setDataStore(QObject* store) {
     if (data_store_ == store) {
         return;
     }
+    resetSyncSessionState();
+    const auto generation = ++datastore_binding_generation_;
+    for (const auto& connection : datastore_connections_) QObject::disconnect(connection);
+    datastore_connections_.clear();
     data_store_ = store;
     if (inbound_coordinator_) {
         inbound_coordinator_->setDataStore(store);
     }
     if (outbound_coordinator_) {
         outbound_coordinator_->setDataStore(store);
+    }
+    auto* typedStore = qobject_cast<DataStore*>(store);
+    const auto refreshTrusted = [this, generation]() {
+        if (datastore_binding_generation_ != generation) return;
+        sync_manager_->setTrustedPeerIds(trusted_peer_ids_from_store(
+            qobject_cast<DataStore*>(data_store_.data())));
+    };
+    const auto refreshBlocked = [this, generation]() {
+        if (datastore_binding_generation_ != generation) return;
+        sync_manager_->setBlockedPeerIds(blocked_peer_ids_from_store(
+            qobject_cast<DataStore*>(data_store_.data())));
+    };
+    refreshTrusted();
+    refreshBlocked();
+    if (typedStore) {
+        datastore_connections_.append(connect(typedStore, &DataStore::pairedDevicesChanged,
+                                             this, refreshTrusted));
+        datastore_connections_.append(connect(typedStore, &DataStore::localDocumentsChanged,
+            this, [this, generation]() {
+                if (datastore_binding_generation_ == generation) scheduleAutomaticDocumentSync();
+            }));
+        datastore_connections_.append(connect(typedStore, &DataStore::unpairedDevicesChanged,
+                                             this, refreshBlocked));
+        datastore_connections_.append(connect(typedStore, &DataStore::currentUserNameChanged,
+            this, [this, generation]() {
+                if (datastore_binding_generation_ != generation) return;
+                if (!configured_ || workspace_name_.isEmpty()) return;
+                const auto wasSyncing = sync_manager_->isSyncing();
+                if (wasSyncing) stopSync();
+                if (datastore_binding_generation_ != generation) return;
+                configureInternal(workspace_name_, device_name_, false, true);
+                if (datastore_binding_generation_ != generation) return;
+                if (wasSyncing) startSync();
+            }));
+        datastore_connections_.append(connect(typedStore, &DataStore::pageContentPatchRejected,
+            this, [this, generation](const QStringList&) {
+                if (datastore_binding_generation_ != generation) return;
+                if (outbound_coordinator_) outbound_coordinator_->handleContentPatchRejected();
+            }));
     }
     emit dataStoreChanged();
 }
@@ -1008,6 +1139,8 @@ void SyncController::setLocalAutoSyncEnabled(bool enabled) {
     if (outbound_coordinator_) {
         outbound_coordinator_->setLocalAutoSyncEnabled(enabled);
     }
+    if (enabled) scheduleAutomaticDocumentSync();
+    else document_auto_sync_timer_.stop();
     emit localAutoSyncEnabledChanged();
 }
 
@@ -1122,7 +1255,7 @@ bool SyncController::configureInternal(const QString& workspaceId,
         : deviceName.trimmed();
     QSettings settings;
     const auto device_id = use_persisted_device_id
-        ? get_or_create_device_id(settings)
+        ? get_or_create_device_id(settings, device_id_key_for_store(data_store_))
         : Uuid::generate();
     crypto::KeyPair keys;
     if (use_persisted_device_id) {
@@ -1137,6 +1270,17 @@ bool SyncController::configureInternal(const QString& workspaceId,
     } else {
         keys = crypto::generate_keypair();
     }
+    if (persist_settings) {
+        auto syncSettings = sync_settings_for_store(data_store_);
+        syncSettings->remove(QStringLiteral("sync/workspace_id"));
+        syncSettings->setValue(QString::fromLatin1(kSettingsWorkspaceName), resolvedWorkspaceName);
+        syncSettings->setValue(QString::fromLatin1(kSettingsDeviceName), resolved_name);
+        syncSettings->sync();
+        if (syncSettings->status() != QSettings::NoError) {
+            emit error(QStringLiteral("Failed to save sync configuration"));
+            return false;
+        }
+    }
     const auto previousWorkspaceName = workspace_name_;
     workspace_name_ = resolvedWorkspaceName;
     device_name_ = resolved_name;
@@ -1145,11 +1289,7 @@ bool SyncController::configureInternal(const QString& workspaceId,
                 << "from=" << previousWorkspaceName
                 << "to=" << workspace_name_;
     }
-    if (persist_settings) {
-        settings.remove(QStringLiteral("sync/workspace_id"));
-        persist_setting(settings, kSettingsWorkspaceName, workspace_name_);
-        persist_setting(settings, kSettingsDeviceName, resolved_name);
-    } else if (qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC")) {
+    if (!persist_settings && qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC")) {
         qInfo() << "SYNC: configureInternal transient"
                 << "workspace=" << workspace_name_
                 << "device=" << resolved_name;
@@ -1215,6 +1355,7 @@ bool SyncController::saveIdentity(const QString& workspaceId, const QString& dev
     }
 
     if (!configureInternal(resolvedWorkspaceName, resolvedDeviceName, true, true)) {
+        if (wasSyncing) startSync();
         return false;
     }
 
@@ -1231,13 +1372,16 @@ void SyncController::setWorkspaceName(const QString& workspaceName) {
         return;
     }
 
+    auto settings = sync_settings_for_store(data_store_);
+    if (!persist_setting(*settings, kSettingsWorkspaceName, trimmed)) {
+        emit error(QStringLiteral("Failed to save sync workspace name"));
+        return;
+    }
     const auto previousWorkspaceName = workspace_name_;
     workspace_name_ = trimmed;
     qInfo() << "SYNC: workspace name changed"
             << "from=" << previousWorkspaceName
             << "to=" << workspace_name_;
-    QSettings settings;
-    persist_setting(settings, kSettingsWorkspaceName, workspace_name_);
     if (outbound_coordinator_) {
         outbound_coordinator_->setWorkspaceId(workspace_name_);
         outbound_coordinator_->resetSessionState();
@@ -1253,19 +1397,22 @@ void SyncController::setDeviceName(const QString& deviceName) {
         return;
     }
 
+    auto settings = sync_settings_for_store(data_store_);
+    if (!persist_setting(*settings, kSettingsDeviceName, trimmed)) {
+        emit error(QStringLiteral("Failed to save sync device name"));
+        return;
+    }
     device_name_ = trimmed;
-    QSettings settings;
-    persist_setting(settings, kSettingsDeviceName, device_name_);
     emit deviceNameChanged();
 }
 
 bool SyncController::tryAutoStart(const QString& defaultDeviceName) {
-    QSettings settings;
-    const auto workspaceName = settings.value(QString::fromLatin1(kSettingsWorkspaceName)).toString();
+    auto settings = sync_settings_for_store(data_store_);
+    const auto workspaceName = settings->value(QString::fromLatin1(kSettingsWorkspaceName)).toString();
     if (workspaceName.isEmpty()) {
         return false;
     }
-    const auto deviceName = settings.value(QString::fromLatin1(kSettingsDeviceName), defaultDeviceName).toString();
+    const auto deviceName = settings->value(QString::fromLatin1(kSettingsDeviceName), defaultDeviceName).toString();
     if (!configure(workspaceName, deviceName)) {
         return false;
     }
@@ -1277,6 +1424,12 @@ bool SyncController::startSync() {
         emit error("Sync not configured");
         return false;
     }
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    sync_manager_->setDocumentTransferEnabled(store && store->isReady() && store->workspaceMode());
+    sync_manager_->setDocumentReceiptsEnabled(true);
+    sync_manager_->setDocumentOffersEnabled(true);
+    sync_manager_->setDocumentChunksEnabled(true);
+    sync_manager_->setDocumentTombstonesEnabled(true);
     static constexpr uint16_t preferred_port = 47888;
     const auto started = sync_manager_->start(preferred_port);
     if (outbound_coordinator_) {
@@ -1294,7 +1447,7 @@ bool SyncController::startPairingListener(const QString& defaultDeviceName) {
         ? QStringLiteral("This Device")
         : defaultDeviceName;
     QSettings settings;
-    const auto device_id = get_or_create_device_id(settings);
+    const auto device_id = get_or_create_device_id(settings, device_id_key_for_store(data_store_));
     const auto uuid_bytes = device_id.bytes();
     const std::vector<uint8_t> seed_input(uuid_bytes.begin(), uuid_bytes.end());
     const auto hashed = crypto::hash(seed_input, crypto::SEED_SIZE);
@@ -1309,12 +1462,14 @@ bool SyncController::startPairingListener(const QString& defaultDeviceName) {
     const auto* store = qobject_cast<DataStore*>(data_store_.data());
     const auto userName = store ? store->currentUserName() : QString{};
     sync_manager_->initialize(keys, QString{}, name, device_id, userName);
+    sync_manager_->setDocumentTransferEnabled(false);
     static constexpr uint16_t preferred_port = 47888;
     return sync_manager_->start(preferred_port);
 }
 
 void SyncController::stopSync() {
     sync_manager_->stop();
+    resetSyncSessionState();
     if (!remote_presences_.empty()) {
         remote_presences_.clear();
         emit remotePresenceChanged();
@@ -1324,6 +1479,30 @@ void SyncController::stopSync() {
         outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
         outbound_coordinator_->setRemoteAutoSyncEnabled(false);
     }
+}
+
+void SyncController::shutdownWorkspaceSession() {
+    stopSync();
+    pending_device_pairing_request_.reset();
+    pending_direct_share_request_.reset();
+    pending_direct_share_response_.reset();
+    setPairingFlowActive(false);
+    setDataStore(nullptr);
+    sync_manager_->setTrustedPeerIds({});
+    sync_manager_->setBlockedPeerIds({});
+    discovered_peers_.clear();
+    discovered_peer_failure_counts_.clear();
+    configured_ = false;
+    workspace_name_.clear();
+    device_name_.clear();
+    if (outbound_coordinator_) {
+        outbound_coordinator_->setWorkspaceId({});
+        outbound_coordinator_->resetSessionState();
+    }
+    emit discoveredPeersChanged();
+    emit configuredChanged();
+    emit workspaceNameChanged();
+    emit deviceNameChanged();
 }
 
 void SyncController::connectToPeer(const QString& deviceId,
@@ -1336,7 +1515,7 @@ void SyncController::connectToPeer(const QString& deviceId,
     }
 
     QSettings settings;
-    const auto stored = settings.value(QString::fromLatin1(kSettingsDeviceId)).toString();
+    const auto stored = settings.value(device_id_key_for_store(data_store_)).toString();
     if (!stored.isEmpty()) {
         auto parsedLocal = Uuid::parse(stored.toStdString());
         if (parsedLocal && *parsedLocal == *parsed) {
@@ -1589,8 +1768,7 @@ void SyncController::unpairDevice(const QString& deviceId) {
     }
 
     if (store) {
-        store->addUnpairedDevice(trimmed, deviceName, lastHost);
-        store->removePairedDevice(trimmed);
+        store->blockAndRemovePairedDevice(trimmed, deviceName, lastHost);
     }
 }
 
@@ -1646,9 +1824,24 @@ void SyncController::flushPendingIncomingSnapshots() {
 }
 
 void SyncController::resetPendingIncomingSnapshots() {
+    ++snapshot_session_generation_;
+    document_batch_.reset();
+    if (incoming_document_transfer_) {
+        delete incoming_document_transfer_->timer;
+        incoming_document_transfer_.reset();
+    }
+    const auto transfers = pending_document_receipts_;
+    pending_document_receipts_.clear();
+    for (const auto& transfer : transfers) delete transfer.timer;
+    emit documentTransferBusyChanged();
+    snapshot_parse_pool_.clear();
+    pending_snapshot_parses_ = 0;
+    sync_activity_hold_timer_.stop();
+    sync_activity_hold_ = false;
     if (inbound_coordinator_) {
         inbound_coordinator_->resetPendingIncomingSnapshots();
     }
+    notifySyncActivityIfChanged();
 }
 
 void SyncController::notifyLocalContentChanged() {
@@ -1663,6 +1856,420 @@ void SyncController::requestManualSync() {
     }
 }
 
+int SyncController::sendWorkspaceDocument(const QString& documentId, bool keepBoth) {
+    if (documentTransferBusy()) return 0;
+    return sendDocumentCopy(documentId, keepBoth);
+}
+
+int SyncController::sendDocumentCopy(const QString& documentId, bool keepBoth) {
+    const QPointer<DataStore> store = qobject_cast<DataStore*>(data_store_.data());
+    if (!store || pairing_flow_active_) return 0;
+    const auto previous = pending_document_receipts_.keys();
+    for (const auto& token : previous) {
+        if (pending_document_receipts_[token].documentId != documentId) continue;
+        delete pending_document_receipts_.take(token).timer;
+    }
+    const auto targets = document_batch_ ? document_batch_->targets : sync_manager_->documentPeerIds();
+    if (targets.empty()) {
+        emit error("Connect an approved device with document-copy support before sending files.");
+        return 0;
+    }
+    const bool allowLarge = std::any_of(targets.begin(), targets.end(), [this](const Uuid& peer) {
+        return sync_manager_->peerSupportsDocumentChunks(peer);
+    });
+    const auto generation = snapshot_session_generation_;
+    const auto session = store->attachmentSessionId();
+    auto payload = store->documentPayload(documentId, allowLarge);
+    if (keepBoth && !payload.isEmpty()) {
+        auto version = QJsonDocument::fromJson(payload).object();
+        version["keepBoth"] = true;
+        payload = QJsonDocument(version).toJson(QJsonDocument::Compact);
+    }
+    if (payload.isEmpty() || snapshot_session_generation_ != generation
+        || !store || store->attachmentSessionId() != session) return 0;
+    const auto document = QJsonDocument::fromJson(payload).object();
+    const bool tombstone = document.value("deleted").toBool();
+    int byteCount = 0;
+    for (const auto& value : document.value("entries").toArray()) {
+        const auto bytes = value.toObject().value("bytes").toString();
+        byteCount += bytes.size() / 4 * 3 - (bytes.endsWith("==") ? 2 : bytes.endsWith('=') ? 1 : 0);
+    }
+    const bool chunked = byteCount > 256 * 1024 || payload.size() > network::SyncManager::MAX_DOCUMENT_PAYLOAD_BYTES;
+    int sent = 0;
+    for (const auto& id : targets) {
+        if (snapshot_session_generation_ != generation) break;
+        if (chunked && !sync_manager_->peerSupportsDocumentChunks(id)) continue;
+        if (tombstone && !sync_manager_->peerSupportsDocumentTombstones(id)) continue;
+        auto copy = document;
+        const bool receipts = sync_manager_->peerSupportsDocumentReceipts(id);
+        const auto token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (receipts) copy["transferId"] = token;
+        const auto bytes = chunked ? payload : receipts ? QJsonDocument(copy).toJson(QJsonDocument::Compact) : payload;
+        const QPointer<network::Connection> connection = sync_manager_->documentConnection(id);
+        const QJsonObject begin{{"kind", "begin"}, {"transferId", token}, {"documentId", documentId},
+            {"contentHash", document.value("contentHash")}, {"total", int(payload.size())},
+            {"payloadHash", QString::fromLatin1(QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex())}};
+        QJsonObject offer{{"kind", "offer"}, {"transferId", token}, {"documentId", documentId},
+            {"name", document.value("name")}, {"contentHash", document.value("contentHash")}};
+        if (document.contains("versionOf")) {
+            offer["versionOf"] = document.value("versionOf");
+            offer["versionHash"] = document.value("versionHash");
+        }
+        // Placement rides on the offer so a move alone does not resend content. An offer too large
+        // for the offer channel falls back to the payload, which also carries placement.
+        if (document.value("placement").isObject()) offer["placement"] = document.value("placement");
+        const bool offering = document_batch_ && !tombstone && sync_manager_->peerSupportsDocumentOffers(id)
+            && QJsonDocument(offer).toJson(QJsonDocument::Compact).size() <= 1024;
+        const bool queued = offering
+            ? sync_manager_->sendDocumentOffer(id, QJsonDocument(offer).toJson(QJsonDocument::Compact))
+            : chunked ? sync_manager_->sendDocumentChunk(id, QJsonDocument(begin).toJson(QJsonDocument::Compact))
+            : sync_manager_->sendDocumentPayload(id, bytes);
+        if (document_batch_ && !offering) document_batch_->activeSent = true;
+        if (!queued) continue;
+        if (snapshot_session_generation_ != generation || !connection
+            || sync_manager_->documentConnection(id) != connection) break;
+        ++sent;
+        if (!receipts) continue;
+        auto* timer = new QTimer(this);
+        timer->setSingleShot(true);
+        pending_document_receipts_.insert(token, {id, documentId, document.value("contentHash").toString(),
+            session, connection, timer, (chunked || offering) ? bytes : QByteArray{}, 0, chunked, offering});
+        connect(timer, &QTimer::timeout, this, [this, token] {
+            finishDocumentReceipt(token, "unconfirmed (no receipt; retry)");
+        });
+        timer->start(15000);
+    }
+    emit documentTransferBusyChanged();
+    if (chunked && sent < int(targets.size()))
+        emit error("Larger copy was not queued for every device. Check connection and larger-copy support.");
+    if (tombstone && sent < int(targets.size()))
+        emit error("Deletion was not sent to every device; update Zinc on devices without deletion support.");
+    return sent;
+}
+
+bool SyncController::sendAllWorkspaceVersions() {
+    return startDocumentBatch(false);
+}
+
+void SyncController::scheduleAutomaticDocumentSync() {
+    if (!local_auto_sync_enabled_) return;
+    // Jitter keeps two devices that connect together from starting batches in lockstep.
+    document_auto_sync_timer_.start(1000 + QRandomGenerator::global()->bounded(1000));
+}
+
+// Schedule a sync when a document-capable peer becomes ready, so it receives files it missed.
+void SyncController::noteDocumentPeersForAutomaticSync() {
+    QSet<QString> current;
+    for (const auto& peer : sync_manager_->documentPeerIds()) current.insert(QString::fromStdString(peer.to_string()));
+    const bool added = !(current - document_auto_sync_peers_).isEmpty();
+    document_auto_sync_peers_ = current;
+    if (added) scheduleAutomaticDocumentSync();
+}
+
+void SyncController::runAutomaticDocumentSync() {
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    if (!store || !local_auto_sync_enabled_) return;
+    if (store->documentImportBusy() || pairing_flow_active_ || documentTransferBusy()
+        || !pending_document_receipts_.isEmpty()) {
+        document_auto_sync_pending_ = true;
+        if (!documentTransferBusy()) scheduleAutomaticDocumentSync();
+        return;
+    }
+    startDocumentBatch(true);
+}
+
+bool SyncController::startDocumentBatch(bool automatic) {
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    if (!store || store->documentImportBusy() || pairing_flow_active_ || documentTransferBusy()
+        || !pending_document_receipts_.isEmpty()) return false;
+    const auto targets = sync_manager_->documentPeerIds();
+    if (targets.empty() || !std::all_of(targets.begin(), targets.end(), [this](const Uuid& peer) {
+        return sync_manager_->peerSupportsDocumentReceipts(peer);
+    })) {
+        if (!automatic)
+            emit error("Syncing files requires connected approved devices with receipt support.");
+        return false;
+    }
+    DocumentBatch batch;
+    batch.automatic = automatic;
+    batch.token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    batch.session = store->attachmentSessionId();
+    batch.targets = targets;
+    for (const auto& value : store->workspaceDocuments()) {
+        const auto document = value.toMap();
+        const auto id = document.value("documentId").toString();
+        batch.remaining.append(id);
+        batch.names.insert(id, document.value("name").toString());
+    }
+    for (const auto& id : store->workspaceTombstoneIds()) {
+        batch.remaining.append(id);
+        batch.names.insert(id, "deleted document");
+    }
+    if (batch.remaining.isEmpty()) return false;
+    batch.total = batch.remaining.size();
+    document_batch_ = std::move(batch);
+    scheduleDocumentBatch();
+    emit documentTransferBusyChanged();
+    return true;
+}
+
+void SyncController::scheduleDocumentBatch() {
+    if (!document_batch_) return;
+    const auto token = document_batch_->token;
+    QTimer::singleShot(0, this, [this, token] {
+        if (document_batch_ && document_batch_->token == token) advanceDocumentBatch();
+    });
+}
+
+void SyncController::advanceDocumentBatch() {
+    if (!document_batch_ || !pending_document_receipts_.isEmpty()) return;
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    if (!store || store->attachmentSessionId() != document_batch_->session) return;
+    if (!document_batch_->active.isEmpty()) {
+        ++document_batch_->completed;
+        if (document_batch_->activeFailed) {
+            ++document_batch_->failed;
+            document_batch_->failures.append(document_batch_->names.value(document_batch_->active));
+        }
+        if (!document_batch_->activeFailed && !document_batch_->activeSent) ++document_batch_->unchanged;
+        document_batch_->active.clear();
+    }
+    if (document_batch_->remaining.isEmpty()) {
+        const auto batch = std::move(*document_batch_);
+        document_batch_.reset();
+        constexpr int automaticRetryLimit = 3;
+        const bool retry = batch.automatic && batch.failed > 0 && document_auto_sync_retries_ < automaticRetryLimit;
+        if (batch.automatic) document_auto_sync_retries_ = retry ? document_auto_sync_retries_ + 1 : 0;
+        if (retry && local_auto_sync_enabled_)
+            document_auto_sync_timer_.start((2000 << document_auto_sync_retries_) + QRandomGenerator::global()->bounded(1000));
+        else if (!batch.automatic || batch.failed > 0 || batch.unchanged < batch.total)
+            emit documentBatchStatus(QString("Changes finished · %1/%2 confirmed · %3 need attention")
+                .arg(batch.completed - batch.failed).arg(batch.total).arg(batch.failed)
+                + QString(" · %1 already current").arg(batch.unchanged)
+                + (batch.failures.isEmpty() ? QString{} : " · " + batch.failures.join(", ")));
+        emit documentTransferBusyChanged();
+        return;
+    }
+    document_batch_->active = document_batch_->remaining.takeFirst();
+    document_batch_->activeFailed = false;
+    document_batch_->activeSent = false;
+    const auto token = document_batch_->token;
+    const auto id = document_batch_->active;
+    if (!document_batch_->automatic)
+        emit documentBatchStatus(QString("Sending changes · %1/%2 · %3 need attention")
+            .arg(document_batch_->completed + 1).arg(document_batch_->total).arg(document_batch_->failed));
+    if (!document_batch_ || document_batch_->token != token) return;
+    const auto sent = sendDocumentCopy(id, true);
+    if (!document_batch_ || document_batch_->token != token) return;
+    if (sent != int(document_batch_->targets.size())) document_batch_->activeFailed = true;
+    scheduleDocumentBatch();
+}
+
+bool SyncController::documentTransferBusy() const {
+    if (document_batch_ || incoming_document_transfer_) return true;
+    return std::any_of(pending_document_receipts_.cbegin(), pending_document_receipts_.cend(),
+        [](const auto& transfer) { return !transfer.payload.isEmpty(); });
+}
+
+void SyncController::cancelDocumentTransfers() {
+    document_auto_sync_timer_.stop();
+    document_auto_sync_pending_ = false;
+    const bool batchCancelled = document_batch_.has_value();
+    document_batch_.reset();
+    if (incoming_document_transfer_) finishIncomingDocumentTransfer(false, "cancelled");
+    const auto tokens = pending_document_receipts_.keys();
+    for (const auto& token : tokens) finishDocumentReceipt(token, "cancelled");
+    if (batchCancelled) {
+        emit documentBatchStatus("Changes cancelled · delivery of queued copies unconfirmed");
+        emit documentTransferBusyChanged();
+    }
+}
+
+void SyncController::finishDocumentReceipt(const QString& transferId, const QString& outcome, const QString& detail) {
+    const auto it = pending_document_receipts_.find(transferId);
+    if (it == pending_document_receipts_.end()) return;
+    const auto transfer = it.value();
+    pending_document_receipts_.erase(it);
+    if (document_batch_ && document_batch_->active == transfer.documentId) {
+        if (outcome != "received") document_batch_->activeFailed = true;
+        scheduleDocumentBatch();
+    }
+    delete transfer.timer;
+    if (transfer.chunked && !transfer.offering && outcome != "received" && transfer.connection
+        && sync_manager_->documentConnection(transfer.peer) == transfer.connection) {
+        const QJsonObject cancel{{"kind", "cancel"}, {"transferId", transferId}};
+        sync_manager_->sendDocumentChunk(transfer.peer, QJsonDocument(cancel).toJson(QJsonDocument::Compact));
+    }
+    emit documentTransferBusyChanged();
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    if (!store || store->attachmentSessionId() != transfer.session) return;
+    const auto status = outcome == "cancelled" ? QString("cancelled (delivery unconfirmed)") : outcome;
+    emit documentCopyStatus(transfer.documentId, "Copy " + status + (detail.isEmpty() ? QString() : " · " + detail)
+        + " · device " + QString::fromStdString(transfer.peer.to_string()));
+}
+
+void SyncController::finishIncomingDocumentTransfer(bool accepted, const QString& outcome, const QString& documentOutcome) {
+    if (!incoming_document_transfer_) return;
+    const auto transfer = std::move(*incoming_document_transfer_);
+    incoming_document_transfer_.reset();
+    delete transfer.timer;
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    if (store && store->attachmentSessionId() == transfer.session) {
+        if (transfer.connection && sync_manager_->documentConnection(transfer.peer) == transfer.connection) {
+            const QJsonObject receipt{{"transferId", transfer.token}, {"documentId", transfer.documentId},
+                {"contentHash", transfer.hash}, {"accepted", accepted}, {"outcome", documentOutcome}};
+            sync_manager_->sendDocumentReceipt(transfer.peer, QJsonDocument(receipt).toJson(QJsonDocument::Compact));
+        }
+        emit documentCopyStatus(transfer.documentId, "Incoming copy " + outcome);
+    }
+    emit documentTransferBusyChanged();
+}
+
+bool SyncController::sendOfferedDocument(const QString& token) {
+    const auto it = pending_document_receipts_.find(token);
+    if (it == pending_document_receipts_.end()) return false;
+    it->offering = false;
+    it->timer->start(15000);
+    if (document_batch_) document_batch_->activeSent = true;
+    if (!it->chunked) return sync_manager_->sendDocumentPayload(it->peer, it->payload);
+    const QJsonObject begin{{"kind", "begin"}, {"transferId", token}, {"documentId", it->documentId},
+        {"contentHash", it->hash}, {"total", int(it->payload.size())},
+        {"payloadHash", QString::fromLatin1(QCryptographicHash::hash(it->payload, QCryptographicHash::Sha256).toHex())}};
+    return sync_manager_->sendDocumentChunk(it->peer, QJsonDocument(begin).toJson(QJsonDocument::Compact));
+}
+
+void SyncController::handleDocumentOffer(const Uuid& peer, const QByteArray& payload) {
+    const auto packet = QJsonDocument::fromJson(payload).object();
+    const auto token = packet.value("transferId").toString();
+    const auto id = packet.value("documentId").toString();
+    const auto hash = packet.value("contentHash").toString();
+    const QPointer<DataStore> store = qobject_cast<DataStore*>(data_store_.data());
+    if (!store || QUuid(token).isNull() || QUuid(token).toString(QUuid::WithoutBraces) != token
+        || QUuid(id).isNull() || QUuid(id).toString(QUuid::WithoutBraces) != id || hash.size() != 64) return;
+    if (packet.value("kind").toString() == "offer") {
+        const auto name = packet.value("name").toString();
+        if (name.isEmpty() || name.size() > 255) return;
+        const auto session = store->attachmentSessionId();
+        const QPointer<network::Connection> connection = sync_manager_->documentConnection(peer);
+        const bool have = !documentTransferBusy() && store->documentMatches(id, name, hash,
+            packet.value("versionOf").toString(), packet.value("versionHash").toString());
+        if (!store || store->attachmentSessionId() != session || !connection
+            || sync_manager_->documentConnection(peer) != connection) return;
+        if (have && packet.value("placement").isObject()) {
+            store->applyDocumentPlacement(id, packet.value("placement").toObject());
+            if (!store || store->attachmentSessionId() != session || sync_manager_->documentConnection(peer) != connection) return;
+        }
+        const QJsonObject result{{"kind", "result"}, {"transferId", token}, {"documentId", id},
+            {"contentHash", hash}, {"have", have}};
+        sync_manager_->sendDocumentOffer(peer, QJsonDocument(result).toJson(QJsonDocument::Compact));
+        return;
+    }
+    const auto it = pending_document_receipts_.constFind(token);
+    if (packet.value("kind").toString() != "result" || !packet.value("have").isBool()
+        || it == pending_document_receipts_.cend() || !it->offering || it->peer != peer
+        || it->documentId != id || it->hash != hash || it->session != store->attachmentSessionId()
+        || !it->connection || sync_manager_->documentConnection(peer) != it->connection) return;
+    if (packet.value("have").toBool()) finishDocumentReceipt(token, "received", "current");
+    else if (!sendOfferedDocument(token)) finishDocumentReceipt(token, "unconfirmed (send failed; retry)");
+}
+
+void SyncController::handleDocumentChunk(const Uuid& peer, const QByteArray& payload) {
+    const auto packet = QJsonDocument::fromJson(payload).object();
+    const auto token = packet.value("transferId").toString();
+    const auto kind = packet.value("kind").toString();
+    auto* store = qobject_cast<DataStore*>(data_store_.data());
+    if (!store) return;
+    if (kind == "next") {
+        auto it = pending_document_receipts_.find(token);
+        if (it == pending_document_receipts_.end() || it->peer != peer || !it->chunked || it->offering
+            || it->session != store->attachmentSessionId() || !it->connection
+            || it->connection != sync_manager_->documentConnection(peer)) return;
+        const auto offset = packet.value("offset");
+        if (!offset.isDouble() || offset.toDouble(-1) != it->offset || it->offset >= it->payload.size()) return;
+        const auto bytes = it->payload.mid(it->offset, network::SyncManager::DOCUMENT_CHUNK_BYTES);
+        const QJsonObject chunk{{"kind", "data"}, {"transferId", token}, {"offset", it->offset},
+            {"bytes", QString::fromLatin1(bytes.toBase64())}};
+        it->offset += bytes.size();
+        it->timer->start(15000);
+        const auto documentId = it->documentId;
+        const int percent = it->offset * 100 / it->payload.size();
+        emit documentCopyStatus(documentId, "Sending copy · " + QString::number(percent) + "%");
+        // Progress handlers may cancel or switch workspaces before the next packet is queued.
+        it = pending_document_receipts_.find(token);
+        if (it == pending_document_receipts_.end() || !it->connection
+            || it->connection != sync_manager_->documentConnection(peer)) return;
+        if (!sync_manager_->sendDocumentChunk(peer, QJsonDocument(chunk).toJson(QJsonDocument::Compact)))
+            finishDocumentReceipt(token, "unconfirmed (send failed; retry)");
+        return;
+    }
+    if (kind == "begin") {
+        const auto id = packet.value("documentId").toString();
+        const auto hash = packet.value("contentHash").toString();
+        const auto payloadHash = packet.value("payloadHash").toString();
+        if (QUuid(token).isNull() || QUuid(token).toString(QUuid::WithoutBraces) != token
+            || QUuid(id).isNull() || QUuid(id).toString(QUuid::WithoutBraces) != id
+            || hash.size() != 64 || payloadHash.size() != 64) return;
+        const auto total = packet.value("total");
+        if (documentTransferBusy() || store->documentImportBusy() || !total.isDouble()
+            || total.toDouble() != total.toInt() || total.toInt() <= 0
+            || total.toInt() > DataStore::kChunkedDocumentPayloadLimit) {
+            const QJsonObject receipt{{"transferId", token}, {"documentId", id}, {"contentHash", hash}, {"accepted", false}};
+            sync_manager_->sendDocumentReceipt(peer, QJsonDocument(receipt).toJson(QJsonDocument::Compact));
+            return;
+        }
+        auto* timer = new QTimer(this);
+        timer->setSingleShot(true);
+        incoming_document_transfer_ = IncomingDocumentTransfer{peer, token, id, hash, store->attachmentSessionId(),
+            payloadHash, sync_manager_->documentConnection(peer), timer, {}, total.toInt()};
+        connect(timer, &QTimer::timeout, this, [this] { finishIncomingDocumentTransfer(false, "unconfirmed (transfer timed out)"); });
+        timer->start(15000);
+        emit documentTransferBusyChanged();
+    } else {
+        if (!incoming_document_transfer_ || incoming_document_transfer_->peer != peer
+            || incoming_document_transfer_->token != token || !incoming_document_transfer_->connection
+            || incoming_document_transfer_->connection != sync_manager_->documentConnection(peer)
+            || incoming_document_transfer_->session != store->attachmentSessionId()) return;
+        if (kind == "cancel") { finishIncomingDocumentTransfer(false, "cancelled"); return; }
+        if (kind != "data") return;
+        auto& transfer = *incoming_document_transfer_;
+        const auto offset = packet.value("offset");
+        const auto decoded = QByteArray::fromBase64Encoding(packet.value("bytes").toString().toLatin1(),
+            QByteArray::AbortOnBase64DecodingErrors);
+        if (!offset.isDouble() || offset.toDouble(-1) != transfer.payload.size() || !decoded
+            || decoded.decoded.isEmpty() || decoded.decoded.size() > network::SyncManager::DOCUMENT_CHUNK_BYTES
+            || decoded.decoded.size() > transfer.total - transfer.payload.size()) {
+            finishIncomingDocumentTransfer(false, "rejected (invalid chunk)");
+            return;
+        }
+        transfer.payload.append(decoded.decoded);
+        transfer.timer->start(15000);
+        if (transfer.payload.size() == transfer.total) {
+            const auto document = QJsonDocument::fromJson(transfer.payload).object();
+            const auto session = transfer.session;
+            const auto generation = snapshot_session_generation_;
+            const auto bytes = transfer.payload;
+            const bool verified = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) == transfer.payloadHash
+                && document.value("documentId").toString() == transfer.documentId
+                && document.value("contentHash").toString() == transfer.hash;
+            const auto documentOutcome = verified ? store->applyIncomingDocument(bytes, session, true) : QString();
+            const bool accepted = !documentOutcome.isEmpty();
+            if (generation == snapshot_session_generation_ && incoming_document_transfer_)
+                finishIncomingDocumentTransfer(accepted, accepted ? "received · " + documentOutcome : "rejected (validation/save failed)",
+                                               documentOutcome);
+            return;
+        }
+    }
+    if (!incoming_document_transfer_ || incoming_document_transfer_->token != token) return;
+    const auto documentId = incoming_document_transfer_->documentId;
+    const int offset = incoming_document_transfer_->payload.size();
+    const int percent = offset * 100 / incoming_document_transfer_->total;
+    emit documentCopyStatus(documentId, "Receiving copy · " + QString::number(percent) + "%");
+    if (!incoming_document_transfer_ || incoming_document_transfer_->token != token) return;
+    const QJsonObject next{{"kind", "next"}, {"transferId", token}, {"offset", offset}};
+    if (!sync_manager_->sendDocumentChunk(peer, QJsonDocument(next).toJson(QJsonDocument::Compact)))
+        finishIncomingDocumentTransfer(false, "unconfirmed (connection lost)");
+}
+
 void SyncController::flushPendingSend() {
     if (outbound_coordinator_) {
         outbound_coordinator_->flushPendingSend();
@@ -1670,6 +2277,10 @@ void SyncController::flushPendingSend() {
 }
 
 void SyncController::resetSyncSessionState() {
+    document_auto_sync_timer_.stop();
+    document_auto_sync_pending_ = false;
+    document_auto_sync_retries_ = 0;
+    document_auto_sync_peers_.clear();
     resetPendingIncomingSnapshots();
     if (outbound_coordinator_) {
         outbound_coordinator_->resetSessionState();

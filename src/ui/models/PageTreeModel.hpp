@@ -31,6 +31,7 @@ public:
         RowVisibleRole,
         IsSharedRole,
         IsIncomingSharedRole,
+        EntryRole,
     };
 
     explicit PageTreeModel(QObject* parent = nullptr);
@@ -53,7 +54,8 @@ public:
     Q_INVOKABLE void rebuild(const QVariantList& pages,
                              const QVariantList& notebooks,
                              const QVariantMap& expandedStateByNodeKey,
-                             const QString& sortMode);
+                             const QString& sortMode,
+                             const QVariantList& workspaceRows = {});
     Q_INVOKABLE void refreshDerivedState();
 
 signals:
@@ -86,6 +88,8 @@ private:
         QString storage_notebook_id;
         QString storage_parent_id;
         int storage_depth = 0;
+        // Workspace file/trash rows: the listing entry (paths, ids, availability).
+        QVariantMap entry;
     };
 
     std::vector<TreeRow> rows_;

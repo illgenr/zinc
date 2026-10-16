@@ -1689,7 +1689,7 @@ TEST_CASE("DataStore: incoming ACL revocation hides a mirror and permits an expl
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
     REQUIRE(store.resetDatabase());
-    REQUIRE(store.schemaVersion() == 24);
+    REQUIRE(store.schemaVersion() == zinc::ui::DataStore::kCurrentSchemaVersion);
     store.setCurrentUserName(QStringLiteral("Alice"));
 
     const auto pageId =

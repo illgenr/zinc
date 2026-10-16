@@ -35,6 +35,7 @@ private:
     void queueFlush();
     bool invokeApply(const char* methodName, const QVariantList& batch, bool optional = false);
 
+    quint64 session_generation_ = 0;
     QPointer<QObject> data_store_;
     QVariantList pending_pages_;
     QVariantList pending_deleted_pages_;

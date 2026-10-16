@@ -9,6 +9,7 @@ Item {
     property Component editorComponent
     property var activeEditor: null
     property var entries: ({})
+    property bool workspaceChanging: false
     property bool startupWarmupEnabled: false
     property bool startupFrameRendered: false
     property var warmupQueue: []
@@ -104,7 +105,7 @@ Item {
         if (needsFocus) {
             const editor = activeEditor
             Qt.callLater(() => {
-                if (root.visible && root.enabled && root.activeEditor === editor && editor.pageId === pageId) {
+                if (root && editor && root.visible && root.enabled && root.activeEditor === editor && editor.pageId === pageId) {
                     editor.focusContent()
                 }
             })
@@ -120,6 +121,19 @@ Item {
         for (const tabId of Object.keys(entries)) entries[tabId].editor.flushIfDirty()
     }
 
+    function flushAll() {
+        for (const tabId of Object.keys(entries)) {
+            if (!entries[tabId].editor.flushIfDirty()) return false
+        }
+        return true
+    }
+
+    function release() {
+        if (!flushAll()) return false
+        clear()
+        return true
+    }
+
     function clear() {
         warmupTimer.stop()
         warmupQueue = []
@@ -130,6 +144,7 @@ Item {
         const previous = entries
         entries = ({})
         for (const tabId of Object.keys(previous)) {
+            previous[tabId].editor.clearPage()
             previous[tabId].editor.visible = false
             previous[tabId].editor.enabled = false
             previous[tabId].editor.destroy()
@@ -150,7 +165,7 @@ Item {
         for (const tabId of Object.keys(entries)) {
             if (openIds.indexOf(tabId) >= 0) continue
             const editor = entries[tabId].editor
-            editor.flushIfDirty()
+            if (!editor.flushIfDirty()) continue
             if (editor === activeEditor) activeEditor = null
             delete entries[tabId]
             editor.visible = false
@@ -171,7 +186,7 @@ Item {
             }
         }
         function onSchemaVersionChanged() {
-            if (DataStore.schemaVersion < 0) root.clear()
+            if (!root.workspaceChanging && DataStore.schemaVersion < 0) root.clear()
         }
     }
 }

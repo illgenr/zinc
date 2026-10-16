@@ -30,6 +30,43 @@ QString readAllText(const QString& path) {
 
 } // namespace
 
+TEST_CASE("QML: deferred block focus retains its cursor while waiting for a block", "[qml][editor][tabs][cursor-regression]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 900; height: 640; visible: true
+            BlockEditor { id: editor; anchors.fill: parent }
+            function requestFocus() {
+                editor.loadFromMarkdown("First paragraph")
+                editor.focusBlockAtDeferred(1, 2)
+            }
+            function publishBlock() {
+                editor.blocksModel.append({blockId: "delayed-block", blockType: "paragraph",
+                    content: "Other paragraph", depth: 0, checked: false, collapsed: false,
+                    language: "", headingLevel: 0})
+            }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/DeferredCursor.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    window->requestActivate();
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "requestFocus"));
+    QTest::qWait(120); // Let at least one 50-ms focus attempt precede publication.
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "publishBlock"));
+    QTest::qWait(150);
+    REQUIRE(window->activeFocusItem());
+    REQUIRE(window->activeFocusItem()->property("text").toString() == "Other paragraph");
+    REQUIRE(window->activeFocusItem()->property("cursorPosition").toInt() == 2);
+}
+
 TEST_CASE("QML: tabs restore independent cursor locations", "[qml][editor][tabs][cursor-regression]") {
     const auto markdown = GENERATE(false, true);
     const auto samePage = GENERATE(false, true);
@@ -573,7 +610,7 @@ TEST_CASE("QML: editor tab drags route cross-window drops from global release po
     REQUIRE(main.contains(QStringLiteral("poppedEditorWindowDropArea.mapToGlobal(0, 0)")));
     REQUIRE(main.contains(QStringLiteral("root.debugUiLog(\"tab hit-test secondary window\"")));
     REQUIRE(main.contains(QStringLiteral("root.poppedEditorTabs = out")));
-    REQUIRE(main.contains(QStringLiteral("const target = root.poppedEditorWindowById(targetWindowId)\n        if (!target) return false\n\n        const mainResult")));
+    REQUIRE(main.contains(QStringLiteral("const target = root.poppedEditorWindowById(targetWindowId)\n        if (!target) return false")));
     REQUIRE(main.contains(QStringLiteral("appRoot.moveEditorTabToPoppedWindowById(editorTabDragProxy.dragTabId, targetWindowId)")));
     REQUIRE(main.contains(QStringLiteral("appRoot.popInEditorTabAtIndex(modelData.tabId, insertIndex)")));
     REQUIRE(main.contains(QStringLiteral("insideMainWindow")));
@@ -641,7 +678,7 @@ TEST_CASE("QML: General preferences can persist editor tab layout", "[qml][edito
     REQUIRE(prefs.contains(QStringLiteral("property bool saveEditorTabLayoutOnClose: false")));
     REQUIRE(page.contains(QStringLiteral("id: saveEditorTabLayoutSwitch")));
     REQUIRE(page.contains(QStringLiteral("GeneralPreferences.saveEditorTabLayoutOnClose")));
-    REQUIRE(main.contains(QStringLiteral("id: editorTabLayoutSettings")));
+    REQUIRE(main.contains(QStringLiteral("DataStore.editorTabLayout()")));
     REQUIRE(main.contains(QStringLiteral("function persistEditorTabLayout()")));
     REQUIRE(main.contains(QStringLiteral("function restoreEditorTabLayoutIfEnabled()")));
 }
@@ -653,13 +690,15 @@ TEST_CASE("QML: closed tabs reopen in reverse closing order", "[qml][editor][tab
         var root = {
             editorTabs: [{tabId: 'a', pageId: 'one'}, {tabId: 'b', pageId: 'two'}, {tabId: 'c', pageId: 'three'}],
             closedEditorTabs: [], activeEditorTabId: 'c',
+            saveSucceeds: true, workspaceChanging: false,
+            flushWorkspaceEdits: function() { return this.saveSucceeds; },
             pageById: function(id) { return id !== 'deleted'; },
             activateEditorTab: function(id) { this.activeEditorTabId = id; return true; },
             insertTabAt: function(tabs, tab, index) { var out = tabs.slice(); out.splice(index, 0, tab); return out; }
         };
     )");
     REQUIRE_FALSE(result.isError());
-    for (const auto& name : {QString("closeEditorTab"), QString("reopenClosedEditorTab")}) {
+    for (const auto& name : {QString("closeEditorTab"), QString("closeActiveEditorTab"), QString("reopenClosedEditorTab")}) {
         const auto start = main.indexOf("function " + name + "(");
         REQUIRE(start >= 0);
         const auto bodyStart = main.indexOf('{', start);
@@ -675,7 +714,15 @@ TEST_CASE("QML: closed tabs reopen in reverse closing order", "[qml][editor][tab
         REQUIRE_FALSE(result.isError());
     }
     REQUIRE(engine.evaluate("root.reopenClosedEditorTab()").toBool() == false);
-    engine.evaluate("root.closeEditorTab('c'); root.closeEditorTab('b')");
+    engine.evaluate("root.saveSucceeds = false");
+    REQUIRE_FALSE(engine.evaluate("root.closeActiveEditorTab()").toBool());
+    REQUIRE(engine.evaluate("root.editorTabs.length").toInt() == 3);
+    REQUIRE(engine.evaluate("root.closedEditorTabs.length").toInt() == 0);
+    REQUIRE(engine.evaluate("root.activeEditorTabId").toString() == "c");
+    engine.evaluate("root.saveSucceeds = true");
+
+    REQUIRE(engine.evaluate("root.closeActiveEditorTab()").toBool());
+    REQUIRE(engine.evaluate("root.closeActiveEditorTab()").toBool());
     REQUIRE(engine.evaluate("root.editorTabs.length").toInt() == 1);
     engine.evaluate("root.closeEditorTab('a')");
     REQUIRE(engine.evaluate("root.closedEditorTabs.length").toInt() == 2);
@@ -877,4 +924,176 @@ TEST_CASE("QML: tabs retain multi-block selections", "[qml][editor][tabs][select
     REQUIRE(QGuiApplication::clipboard()->text() == copied);
     REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
     REQUIRE(window->activeFocusItem()->property("selectionColor").value<QColor>().alpha() > 0);
+}
+
+
+TEST_CASE("QML: releasing an editor cache flushes hidden tabs and preserves failed edits", "[workspace][qml][editor][cache-release]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+        import QtQuick
+        import zinc
+        EditorTabCache {
+            id: cache
+            property var first
+            property var second
+            editorComponent: Component {
+                Item {
+                    property string pageId: "pending"
+                    property bool dirty: true
+                    property bool failSave: false
+                    property int flushCalls: 0
+                    property bool cleared: false
+                    function flushIfDirty() {
+                        ++flushCalls
+                        if (failSave) return false
+                        dirty = false
+                        return true
+                    }
+                    function clearPage() { cleared = true; pageId = "" }
+                }
+            }
+            function allowRetry() { second.failSave = false }
+            function entryCount() { return Object.keys(entries).length }
+            Component.onCompleted: {
+                first = editorComponent.createObject(cache, {visible: true})
+                second = editorComponent.createObject(cache, {visible: false, failSave: true})
+                entries = {a: {editor: first}, b: {editor: second}}
+                activeEditor = first
+            }
+        }
+    )QML", QUrl("qrc:/qt/qml/zinc/tests/CacheRelease.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> cache(component.create());
+    REQUIRE(cache);
+    auto* first = cache->property("first").value<QObject*>();
+    auto* second = cache->property("second").value<QObject*>();
+    REQUIRE(first);
+    REQUIRE(second);
+    QVariant result;
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "release", Q_RETURN_ARG(QVariant, result)));
+    REQUIRE_FALSE(result.toBool());
+    REQUIRE(second->property("dirty").toBool());
+    REQUIRE_FALSE(first->property("cleared").toBool());
+    REQUIRE_FALSE(second->property("cleared").toBool());
+    REQUIRE(cache->property("activeEditor").value<QObject*>() == first);
+    REQUIRE(first->property("flushCalls").toInt() == 1);
+    REQUIRE(second->property("flushCalls").toInt() == 1);
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "allowRetry"));
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "release", Q_RETURN_ARG(QVariant, result)));
+    REQUIRE(result.toBool());
+    REQUIRE_FALSE(second->property("dirty").toBool());
+    REQUIRE(first->property("cleared").toBool());
+    REQUIRE(second->property("cleared").toBool());
+    REQUIRE(first->property("pageId").toString().isEmpty());
+    REQUIRE(second->property("pageId").toString().isEmpty());
+    REQUIRE_FALSE(cache->property("activeEditor").value<QObject*>());
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "entryCount", Q_RETURN_ARG(QVariant, result)));
+    REQUIRE(result.toInt() == 0);
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "release", Q_RETURN_ARG(QVariant, result)));
+    REQUIRE(result.toBool());
+}
+
+
+TEST_CASE("QML: removing cached tabs retains failed saves for retry", "[workspace][qml][editor][cache-removal]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+        import QtQuick
+        import zinc
+        EditorTabCache {
+            id: cache
+            property var draft
+            function removeTab() { tabs = [] }
+            function restoreTab() { tabs = [{tabId: "draft"}] }
+            function entryCount() { return Object.keys(entries).length }
+            editorComponent: Component {
+                Item {
+                    property string pageId: "draft-page"
+                    property string content: "Unsaved text"
+                    property string savedContent: ""
+                    property bool dirty: true
+                    property bool failSave: true
+                    function flushIfDirty() {
+                        if (failSave) return false
+                        savedContent = content
+                        dirty = false
+                        return true
+                    }
+                }
+            }
+            Component.onCompleted: {
+                tabs = [{tabId: "draft"}]
+                draft = editorComponent.createObject(cache)
+                entries = {draft: {editor: draft}}
+                activeEditor = draft
+            }
+        }
+    )QML", QUrl("qrc:/qt/qml/zinc/tests/CacheRemoval.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> cache(component.create());
+    REQUIRE(cache);
+    QPointer<QObject> draft = cache->property("draft").value<QObject*>();
+    REQUIRE(draft);
+    const bool active = GENERATE(false, true);
+    if (!active) REQUIRE(cache->setProperty("activeEditor", QVariant::fromValue<QObject*>(nullptr)));
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "removeTab"));
+    QTest::qWait(1);
+    REQUIRE(draft);
+    REQUIRE(draft->property("dirty").toBool());
+    REQUIRE(draft->property("content").toString() == "Unsaved text");
+    REQUIRE(cache->property("activeEditor").value<QObject*>() == (active ? draft.data() : nullptr));
+    QVariant count;
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "entryCount", Q_RETURN_ARG(QVariant, count)));
+    REQUIRE(count.toInt() == 1);
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "restoreTab"));
+    REQUIRE(cache->property("draft").value<QObject*>() == draft);
+    REQUIRE(draft->setProperty("failSave", false));
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "removeTab"));
+    REQUIRE(draft->property("savedContent").toString() == "Unsaved text");
+    REQUIRE_FALSE(draft->property("dirty").toBool());
+    REQUIRE(cache->property("activeEditor").value<QObject*>() == nullptr);
+    REQUIRE(QMetaObject::invokeMethod(cache.get(), "entryCount", Q_RETURN_ARG(QVariant, count)));
+    REQUIRE(count.toInt() == 0);
+    QTest::qWait(1);
+    REQUIRE_FALSE(draft);
+}
+
+TEST_CASE("QML: workspace cache release waits for every window and editor mode", "[workspace][qml][editor][cache-release]") {
+    const auto main = readAllText(":/qt/qml/zinc/qml/Main.qml");
+    QJSEngine engine;
+    REQUIRE_FALSE(engine.evaluate(R"JS(
+        var calls = [];
+        function cache(name, succeeds) {
+            return {flushAll: function() { calls.push('flush:' + name); return succeeds; },
+                    clear: function() { calls.push('clear:' + name); }};
+        }
+        var mobileEditorCache = cache('mobile', true);
+        var desktopBlockEditorCache = cache('block', true);
+        var desktopMarkdownEditorCache = cache('markdown', true);
+        var detached = cache('detached', false);
+        var root = {pendingTitleEdits: {}, mobileEditorPageItem: {editorCaches: [mobileEditorCache]},
+                    poppedEditorWindowObjects: {window: {editorCaches: [detached]}}};
+    )JS").isError());
+    for (const auto name : {"workspaceEditorCaches", "flushAllEditors", "releaseEditorCaches"}) {
+        const auto start = main.indexOf(QString("function %1(").arg(name));
+        REQUIRE(start >= 0);
+        int end = main.indexOf('{', start) + 1;
+        int depth = 1;
+        while (end < main.size() && depth > 0) {
+            if (main[end] == '{') ++depth;
+            if (main[end] == '}') --depth;
+            ++end;
+        }
+        const auto result = engine.evaluate(QString("root.%1 = ").arg(name) + main.mid(start, end - start));
+        INFO(result.toString().toStdString());
+        REQUIRE_FALSE(result.isError());
+    }
+    REQUIRE_FALSE(engine.evaluate("root.releaseEditorCaches()").toBool());
+    REQUIRE(engine.evaluate("calls.join(',')").toString() == "flush:mobile,flush:block,flush:markdown,flush:detached");
+    REQUIRE_FALSE(engine.evaluate("calls = []; detached.flushAll = function() { calls.push('flush:detached'); return true; }").isError());
+    REQUIRE(engine.evaluate("root.releaseEditorCaches()").toBool());
+    REQUIRE(engine.evaluate("calls.join(',')").toString() == "flush:mobile,flush:block,flush:markdown,flush:detached,clear:mobile,clear:block,clear:markdown,clear:detached");
 }

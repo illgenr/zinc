@@ -267,9 +267,12 @@ add_library(zinc_ui STATIC
     src/ui/AttachmentAsyncImageProvider.cpp
     src/ui/Cmark.hpp
     src/ui/Cmark.cpp
+    src/ui/WorkspaceDirectory.cpp
+    src/ui/WorkspaceDirectory.hpp
     src/ui/DataStore.hpp
     src/ui/DataStore.cpp
     src/ui/DataStoreHistory.cpp
+    src/ui/DataStoreDocuments.cpp
     src/ui/SnapshotBuilder.hpp
     src/ui/SnapshotBuilder.cpp
     src/ui/MarkdownBlocks.hpp
@@ -438,6 +441,7 @@ endif()
 
 set(ZINC_QML_FILES
     qml/Main.qml
+    qml/WorkspacePreview.qml
     qml/sync/SyncPreferences.qml
     qml/sync/SnapshotBuilder.js
     qml/sync/ShareContactSync.qml
@@ -485,6 +489,7 @@ set(ZINC_QML_FILES
 	    qml/components/PageIconSelectorPopup.qml
 	    qml/components/PageGraphView.qml
 	    qml/components/PageTree.qml
+    qml/components/WorkspaceFilesPane.qml
 	    qml/components/SearchDialog.qml
     qml/dialogs/PairingDialog.qml
     qml/dialogs/SharedUserPairingDialog.qml
@@ -865,6 +870,9 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_cli_note.cpp
 			        tests/qml/test_cli_mutations.cpp
 			        tests/qml/test_datastore_sync.cpp
+                    tests/qml/test_datastore_workspace.cpp
+                    tests/qml/test_attachment_workspace.cpp
+                    tests/qml/test_workspace_directory.cpp
                     tests/qml/test_datastore_lifetime.cpp
                     tests/qml/test_page_history.cpp
 			        tests/qml/test_datastore_notebooks.cpp
@@ -908,6 +916,7 @@ if(ZINC_BUILD_TESTS)
                 tests/qml/test_sync_inbound_coordinator.cpp
                 tests/qml/test_sync_outbound_coordinator.cpp
                 tests/qml/test_loopback_sync_transport.cpp
+                tests/qml/test_discovery_lifecycle.cpp
                 tests/qml/test_sync_settings_page_qml.cpp
                 tests/qml/test_sync_incoming_approval.cpp
                 tests/qml/test_sync_unpair.cpp

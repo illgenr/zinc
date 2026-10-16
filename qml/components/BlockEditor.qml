@@ -282,6 +282,8 @@ FocusScope {
     property string pageCreatedAt: ""
     property string pageUpdatedAt: ""
     property string pageId: ""
+    // Markdown files under Files: the title is the file name and cannot be edited here.
+    readonly property bool isFilePage: !!DataStore && pageId !== "" && DataStore.isFilePageId(pageId)
     property bool readOnly: false
     property bool fullWidth: false
     readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
@@ -319,6 +321,8 @@ FocusScope {
     signal pageIconSelected(string pageId, string icon)
     signal externalLinkRequested(string url)
     signal navigateToPage(string targetPageId)
+    // Main's WorkspaceFilesPane: pickers and confirmations for the File/Folder slash commands.
+    property var filesController: null
     signal showPagePicker(int blockIndex)
     signal createChildPageRequested(string title, int blockIndex)
     signal createChildPageInlineRequested(string title, int blockIndex, int replaceStart, int replaceEnd)
@@ -554,6 +558,17 @@ FocusScope {
         } else if (type === "toggle" && (content || "") === "") {
             blockModel.setProperty(blockIndex, "content", "Toggle")
         }
+    }
+
+    // Copies or links a picked file into the workspace, then replaces the slash token with a link
+    // to it. Markdown links open in Zinc; other files open in their default application.
+    function requestWorkspaceFileLink(command, blockIndex, start, end) {
+        if (!root.filesController) return false
+        const requestedPageId = root.pageId
+        return root.filesController.requestFileReference(!!command.folder, !!command.link, function(reference, name) {
+            if (root.pageId !== requestedPageId || root.readOnly) return
+            root.insertPageLinkAt(blockIndex, start, end, reference, name)
+        })
     }
 
     function insertPageLinkAt(blockIndex, start, end, pageId, pageTitle) {
@@ -1315,13 +1330,11 @@ FocusScope {
         if (root.debugSearchUi) {
             console.log("SEARCHUI: BlockEditor.loadPage id=", id, "current=", pageId)
         }
+        // Save current page first if we have one
+        if (pageId && pageId !== "" && pageId !== id && !flushIfDirty()) return false
         loadedCursorKey = ""
         focusTimer.stop()
         clearCrossBlockSelection()
-        // Save current page first if we have one
-        if (pageId && pageId !== "" && pageId !== id) {
-            flushIfDirty()
-        }
         
         pageId = id
         blockModel.clearUndoStack()
@@ -1347,6 +1360,10 @@ FocusScope {
     }
 
     function clearPage() {
+        saveTimer.stop()
+        remoteMergeCoalesceTimer.stop()
+        remoteRefreshDeferTimer.stop()
+        _remoteMergeScheduled = false
         loadedCursorKey = ""
         focusTimer.stop()
         clearCrossBlockSelection()
@@ -1360,23 +1377,33 @@ FocusScope {
     }
     
     function saveBlocks() {
-        if (readOnly || !pageId || pageId === "") return
+        if (readOnly || !pageId || pageId === "") return false
         
         try {
             const markdown = blockModel.serializeContentToMarkdown()
+            // savePageContentMarkdown emits pageContentChanged synchronously; record the save
+            // first so that echo is recognized instead of merged back over the live blocks.
+            const previousMarkdown = lastSavedMarkdown
+            const previousSavedAtMs = lastSavedAtMs
             lastSavedMarkdown = markdown
             lastSavedAtMs = Date.now()
+            if (!DataStore || !DataStore.savePageContentMarkdown(pageId, markdown)) {
+                lastSavedMarkdown = previousMarkdown
+                lastSavedAtMs = previousSavedAtMs
+                return false
+            }
             if (EditorPreferences.showCharacterCount) bodyCharacterCount = markdown.length
             if (EditorPreferences.showWordCount) bodyWordCount = countWords(markdown)
             if (DataStore) {
-                DataStore.savePageContentMarkdown(pageId, markdown)
                 if (debugSyncUi) {
                     console.log("SYNCUI: BlockEditor contentSaved pageId=", pageId, "ts=", Date.now())
                 }
                 root.contentSaved(pageId)
             }
+            return true
         } catch (e) {
             console.log("Error saving blocks:", e)
+            return false
         }
     }
     
@@ -1437,13 +1464,14 @@ FocusScope {
     }
 
     function flushIfDirty() {
-        if (!dirty) return
+        if (!dirty) return true
         if (debugSyncUi) {
             console.log("SYNCUI: BlockEditor flushIfDirty pageId=", pageId, "realtime=", realtimeSyncEnabled, "ts=", Date.now())
         }
         saveTimer.stop()
-        saveBlocks()
+        if (!saveBlocks()) return false
         dirty = false
+        return true
     }
     
     function scheduleAutosave() {
@@ -2594,7 +2622,7 @@ FocusScope {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             enabled: !root.readOnly
-                            onClicked: pageIconSelector.open()
+                            onClicked: if (!root.isFilePage) pageIconSelector.open()
                         }
                     }
 
@@ -2611,7 +2639,7 @@ FocusScope {
                         height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
 
                     text: pageTitle
-                    readOnly: root.readOnly
+                    readOnly: root.readOnly || root.isFilePage
                     selectByMouse: !root.readOnly
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
@@ -3180,7 +3208,8 @@ FocusScope {
                 const inlineBlockTransform = inline && root.slashCommandTransformsBlock(command)
                 const needsImmediateMutation = command.type !== "date" &&
                                               command.type !== "datetime" &&
-                                              command.type !== "image"
+                                              command.type !== "image" &&
+                                              command.type !== "workspaceFile"
                 const needsBlockMutation = !inline || inlineBlockTransform
                 if (needsImmediateMutation) {
                     if (needsBlockMutation) blockModel.beginUndoMacro("Slash command")
@@ -3215,6 +3244,8 @@ FocusScope {
                     } else {
                         inlinePagePicker.openAt(ThemeManager.spacingLarge, ThemeManager.spacingLarge, query)
                     }
+                } else if (command.type === "workspaceFile") {
+                    root.requestWorkspaceFileLink(command, idx, root.pendingSlashReplaceStart, root.pendingSlashReplaceEnd)
                 } else if (!inline && command.type === "date") {
                     pendingDateInsertBlockIndex = idx
                     datePicker.selectedDate = new Date()
@@ -3271,7 +3302,8 @@ FocusScope {
                 const shouldRefocus = command.type !== "date" &&
                                       command.type !== "datetime" &&
                                       command.type !== "image" &&
-                                      command.type !== "page"
+                                      command.type !== "page" &&
+                                      command.type !== "workspaceFile"
                 if (shouldRefocus && (!inline || inlineBlockTransform)) {
                     scheduleLater(() => {
                         const item = blockRepeater.itemAt(idx)
@@ -3449,10 +3481,12 @@ FocusScope {
                 } else if (attemptsRemaining > 0) {
                     attemptsRemaining = attemptsRemaining - 1
                     focusTimer.start()
+                    return // Keep the requested cursor position until the block exists.
                 }
             } else if (attemptsRemaining > 0) {
                 attemptsRemaining = attemptsRemaining - 1
                 focusTimer.start()
+                return
             }
             targetCursorPos = -1
         }

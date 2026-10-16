@@ -118,6 +118,10 @@ Item {
     property string _pendingTemplateParentPageId: ""
     readonly property bool interactionPopupVisible: typeaheadPopup.visible || sortMenu.visible
         || (pageContextMenuLoader.item !== null && pageContextMenuLoader.item.visible)
+        || fileContextMenu.visible
+    // WorkspaceFilesPane that owns file pickers, confirmations and status for workspace file rows.
+    property var filesController: null
+    readonly property int workspaceFileRowLimit: 2000
 
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
@@ -185,7 +189,7 @@ Item {
     }
 
     function beginRenamePage(pageId, title) {
-        if (!pageId || pageId === "") return
+        if (!pageId || pageId === "" || isFilePageId(pageId)) return
         root._inlineMode = "rename"
         root._inlineKind = "page"
         root._inlinePageId = pageId
@@ -226,47 +230,48 @@ Item {
     function commitInlineEdit() {
         if (!root.databaseActive) {
             cancelInlineEdit()
-            return
+            return true
         }
         const text = (root._inlineText || "").trim()
         if (root._inlineMode === "newNotebook") {
             if (!text) {
                 cancelInlineEdit()
-                return
+                return true
             }
             if (DataStore && DataStore.createNotebook) {
-                DataStore.createNotebook(text)
+                if (!DataStore.createNotebook(text)) return false
             }
             cancelInlineEdit()
             loadPagesFromStorage()
             emitPagesChangedSafe()
-            return
+            return true
         }
         if (root._inlineMode === "rename" && root._inlineKind === "page") {
             if (!root._inlinePageId || root._inlinePageId === "") {
                 cancelInlineEdit()
-                return
+                return true
             }
             if (text) {
-                updatePageTitle(root._inlinePageId, text)
+                if (!updatePageTitle(root._inlinePageId, text)) return false
             }
             cancelInlineEdit()
-            return
+            return true
         }
         if (root._inlineMode === "rename" && root._inlineKind === "notebook") {
             if (!root._inlineNotebookId || root._inlineNotebookId === "") {
                 cancelInlineEdit()
-                return
+                return true
             }
             if (DataStore && DataStore.renameNotebook && text) {
-                DataStore.renameNotebook(root._inlineNotebookId, text)
+                if (!DataStore.renameNotebook(root._inlineNotebookId, text)) return false
             }
             cancelInlineEdit()
             loadPagesFromStorage()
             emitPagesChangedSafe()
-            return
+            return true
         }
         cancelInlineEdit()
+        return true
     }
 
     function emitPagesChangedSafe() {
@@ -570,6 +575,80 @@ Item {
         uiDebugPageTree("storageReload:deferred", { reason: reason || "" })
     }
 
+    function isWorkspaceFileKind(kind) {
+        return kind === "files-root" || kind === "file-folder" || kind === "file"
+            || kind === "trash-root" || kind === "trash-item"
+    }
+
+    function workspaceRowHasMenu(kind, entry) {
+        const e = entry || {}
+        return kind === "file" || kind === "trash-item" || (kind === "file-folder" && !!e.documentId)
+    }
+
+    // Copied files, local links and trashed documents as tree rows, grouped after pages and shared pages.
+    // Markdown files under Files open as pages ("doc:<id>" or "link:<id>"); they are leaves.
+    function isFilePageId(pageId) {
+        return !!DataStore && !!pageId && DataStore.isFilePageId(pageId)
+    }
+
+    function filePageIdForEntry(entry) {
+        return DataStore && entry && entry.available ? DataStore.filePageIdForEntry(entry) : ""
+    }
+
+    function workspaceTreeRows() {
+        if (!DataStore || DataStore.schemaVersion < 0 || DataStore.workspaceFolder.toString().length === 0) return []
+        let budget = root.workspaceFileRowLimit
+        // Copied Markdown files placed in the page tree appear there instead of under Files.
+        const placed = {}
+        DataStore.filePages().forEach(page => { placed[page.pageId] = true })
+        const fileRow = (entry, depth) => ({
+            kind: entry.isDirectory && !entry.linkId ? "file-folder" : "file",
+            notebookId: entry.linkId ? "link:" + entry.linkId : "file:" + entry.relativePath,
+            title: entry.name + (entry.linkId ? " → " + entry.target : "") + (entry.available ? "" : " (unavailable)"),
+            icon: entry.linkId ? "↗" : entry.isDirectory ? "📁" : root.filePageIdForEntry(entry) ? "📝" : "📎",
+            depth: depth,
+            expanded: false,
+            entry: entry
+        })
+        const walk = (entries, depth) => entries.reduce((rows, entry) => {
+            if (budget-- <= 0) return rows
+            const children = entry.isDirectory && entry.available && !entry.linkId
+                ? walk(DataStore.workspaceFileEntries(entry.relativePath), depth + 1) : []
+            return rows.concat([fileRow(entry, depth)], children)
+        }, [])
+        const trashRow = entry => ({
+            kind: "trash-item",
+            notebookId: "trash:" + entry.documentId,
+            title: entry.name,
+            icon: entry.isDirectory ? "📁" : "📎",
+            depth: 1,
+            entry: Object.assign({ trashed: true, available: true }, entry)
+        })
+        const group = (kind, title, icon, rows) => rows.length === 0 ? [] : [{
+            kind: kind, notebookId: kind, title: title, icon: icon, depth: 0,
+            expanded: kind === "files-root", entry: {}
+        }].concat(rows)
+        const roots = DataStore.workspaceFileEntries("").filter(entry => !placed["doc:" + entry.documentId])
+        return group("files-root", "Files", "🗂", walk(roots.concat(DataStore.localLinks()), 1))
+            .concat(group("trash-root", "Trash", "🗑", DataStore.trashedDocuments().map(trashRow)))
+    }
+
+    function workspaceRowEntry(kind, notebookId) {
+        const idx = indexOfNodeKey(nodeKeyForParts(kind, "", notebookId))
+        return idx >= 0 ? (pageModel.get(idx).entry || {}) : {}
+    }
+
+    // Markdown files open in Zinc; other files open with the platform handler; trashed documents
+    // only offer Restore from the menu.
+    function activateWorkspaceRow(kind, notebookId) {
+        if (kind !== "file") return false
+        const entry = workspaceRowEntry(kind, notebookId)
+        const filePageId = filePageIdForEntry(entry)
+        if (filePageId) root.pageSelected(filePageId, entry.name)
+        else if (root.filesController) root.filesController.openEntry(entry)
+        return true
+    }
+
     function requestStorageReload(reason) {
         if (shouldDeferStorageReload()) {
             deferStorageReload(reason)
@@ -603,6 +682,10 @@ Item {
         }
         if (!draggedPageId || draggedPageId === "") {
             root.uiDebugPageTree("drag:movePageTo:abort", { reason: "missingDraggedId" })
+            return
+        }
+        if (parentKind === "page" && isFilePageId(targetPageId)) {
+            root.uiDebugPageTree("drag:movePageTo:abort", { reason: "filePageIsLeaf" })
             return
         }
 
@@ -860,7 +943,8 @@ Item {
     }
 
     function gapDropTargetForRow(row, fallbackIndex) {
-        if (!row) {
+        // Workspace file and trash rows are not page containers.
+        if (!row || isWorkspaceFileKind(row.kind)) {
             return {
                 valid: false,
                 index: fallbackIndex,
@@ -940,7 +1024,7 @@ Item {
 
         const row = pageModel.get(gapIndex)
         return {
-            valid: !!row,
+            valid: !!row && !isWorkspaceFileKind(row.kind),
             index: gapIndex,
             kind: insideGap ? "root" : (row ? (row.kind || "page") : "root"),
             pageId: insideGap ? "" : (row ? (row.pageId || "") : ""),
@@ -1077,6 +1161,14 @@ Item {
         return nodeKeyForRow(pageModel.get(rowIndex))
     }
 
+    function indexOfNodeKey(nodeKey) {
+        if (!nodeKey) return -1
+        for (let i = 0; i < pageModel.count; i++) {
+            if (nodeKeyForRow(pageModel.get(i)) === nodeKey) return i
+        }
+        return -1
+    }
+
     function selectedNodeCount() {
         return selectedNodeKeys ? selectedNodeKeys.length : 0
     }
@@ -1200,7 +1292,7 @@ Item {
         const selectedPages = {}
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i] || {}
-            if (row.kind !== "page" || !row.pageId) continue
+            if (row.kind !== "page" || !row.pageId || isFilePageId(row.pageId)) continue
             if (row.notebookId && selectedNotebooks[row.notebookId]) continue
             selectedPages[row.pageId] = row
         }
@@ -1715,6 +1807,29 @@ Item {
     Connections {
         target: DataStore
 
+        function onDatabasePathChanged() {
+            if (!root._componentReady) return
+            loadPagesDebounceTimer.stop()
+            viewportRestoreTimer.stop()
+            viewportGuardTimer.stop()
+            cancelInlineEdit()
+            root.selectedPageId = ""
+            setSelectionKeys([])
+            root._selectionAnchorIndex = -1
+            root._suppressNextStoragePageReloads = 0
+            root._storageReloadDeferred = false
+            root._lastTreeSnapshotKey = ""
+            root._pendingViewportContentY = -1
+            root._lastStableContentY = 0
+            root._viewportGuardActive = false
+            clearPendingViewportRestore()
+            pageModel.clear()
+            pageList.currentIndex = -1
+            root._persistedExpandedStateByNodeKey = loadPersistedExpandedState()
+            loadPagesFromStorage()
+            emitPagesChangedSafe()
+        }
+
         function onPagesChanged() {
             uiDebugPageTree("DataStore.onPagesChanged")
             root.verifyPendingDragMove("pagesChanged")
@@ -1731,6 +1846,9 @@ Item {
             }
             requestStorageReload("pagesChanged")
         }
+
+        function onWorkspaceDocumentsChanged() { requestStorageReload("workspaceDocumentsChanged") }
+        function onLocalLinksChanged() { requestStorageReload("localLinksChanged") }
 
         function onNotebooksChanged() {
             uiDebugPageTree("DataStore.onNotebooksChanged")
@@ -2046,19 +2164,21 @@ Item {
         for (let i = 0; i < pageModel.count; i++) {
             const row = pageModel.get(i)
             if (row && row.kind === "page" && row.pageId === pageId) {
-                pageModel.setProperty(i, "title", newTitle)
                 if (DataStore && DataStore.renamePage) {
-                    DataStore.renamePage(pageId, newTitle)
+                    if (!DataStore.renamePage(pageId, newTitle)) return false
+                    pageModel.setProperty(i, "title", newTitle)
                 } else {
+                    pageModel.setProperty(i, "title", newTitle)
                     savePagesToStorage({
                         preserveViewport: true,
                         viewportSnapshot: viewportSnapshot
                     })
                 }
                 emitPagesChangedSafe()
-                break
+                return true
             }
         }
+        return false
     }
 
     // Update only the visible tree row title without persisting or re-sorting.
@@ -2739,17 +2859,21 @@ Item {
             const t0 = profile ? Date.now() : 0
             debugLogPageTreeViewport("load:start")
             const selectedPageId = root.selectedPageId || ""
-            const preserveKeyboardCurrent = pageList && pageList.activeFocus
+            // Typeahead moves focus into its popup; the keyboard row must still survive a reload.
+            const preserveKeyboardCurrent = pageList && (pageList.activeFocus || typeaheadPopup.opened)
+            const keyboardCurrentKey = preserveKeyboardCurrent ? nodeKeyForIndex(pageList.currentIndex) : ""
             let selectedIndex = -1
             let t1 = 0
             if (profile) t1 = Date.now()
-            let pages = DataStore ? DataStore.getAllPages() : []
+            let pages = DataStore ? DataStore.getAllPages().concat(DataStore.filePages()) : []
             let notebooks = (DataStore && DataStore.getAllNotebooks) ? DataStore.getAllNotebooks() : []
             if (profile) {
                 console.log("SYNC_PROFILE: PageTree loadPagesFromStorage getAllPages+getAllNotebooks_ms=", Date.now() - t1)
             }
             const includeSortTimestamps = preserveKeyboardCurrent && (root.sortMode === "updatedAt" || root.sortMode === "createdAt")
+            const workspaceRows = root.workspaceTreeRows()
             const snapshotKey = root.treeSnapshotKey(pages || [], notebooks || [], includeSortTimestamps)
+                + "|" + JSON.stringify(workspaceRows.map(row => [row.notebookId, row.title, row.depth]))
             if (snapshotKey !== root._lastTreeSnapshotKey) {
                 const expandedState = snapshotExpandedState()
                 const mergedExpandedState = {}
@@ -2769,7 +2893,7 @@ Item {
                 // Rebuild is not atomic from ListView's perspective: during rename/delete churn
                 // the view can briefly report only the first few realized rows. Keep the saved
                 // viewport authoritative until contentHeight stabilizes again.
-                rebuildModel(pages || [], notebooks || [], mergedExpandedState)
+                rebuildModel(pages || [], notebooks || [], mergedExpandedState, workspaceRows)
                 restoreExpandedState(mergedExpandedState)
                 persistExpandedState(snapshotExpandedState())
                 restorePageListViewport(viewportSnapshot)
@@ -2786,7 +2910,10 @@ Item {
                 debugLogPageTreeViewport("load:refreshOnly")
             }
 
-            if (selectedPageId !== "") {
+            const keyboardIndex = indexOfNodeKey(keyboardCurrentKey)
+            if (keyboardIndex >= 0 && rowVisible(keyboardIndex)) {
+                if (pageList.currentIndex !== keyboardIndex) pageList.currentIndex = keyboardIndex
+            } else if (selectedPageId !== "") {
                 selectedIndex = indexOfPageId(selectedPageId)
                 if (selectedIndex >= 0 && pageList && pageList.currentIndex !== selectedIndex) {
                     // Do not clear currentIndex during reload; restoring it to the selected page
@@ -2835,12 +2962,13 @@ Item {
         return false
     }
 
-    function rebuildModel(pages, notebooks, expandedStateByNodeKey) {
+    function rebuildModel(pages, notebooks, expandedStateByNodeKey, workspaceRows) {
         debugLogPageTreeStructure("rebuild:start", {
             pages: pages ? pages.length : 0,
             notebooks: notebooks ? notebooks.length : 0
         })
-        pageModel.rebuild(pages || [], notebooks || [], expandedStateByNodeKey || {}, root.sortMode || "alphabetical")
+        pageModel.rebuild(pages || [], notebooks || [], expandedStateByNodeKey || {}, root.sortMode || "alphabetical",
+                          workspaceRows || [])
         debugLogPageTreeStructure("rebuild:done", {
             modelCount: pageModel.count
         })
@@ -2989,6 +3117,7 @@ Item {
     }
 
     function handleRowTap(kind, pageId, notebookId, title) {
+        if (activateWorkspaceRow(kind, notebookId)) return
         if (kind !== "page") {
             handleGroupTap(kind, notebookId)
             return
@@ -3019,6 +3148,7 @@ Item {
     }
 
     function activateRow(kind, pageId, notebookId, title) {
+        if (activateWorkspaceRow(kind, notebookId)) return
         if (kind !== "page") {
             handleGroupTap(kind, notebookId)
             return
@@ -3029,20 +3159,22 @@ Item {
 
     function canTransferTreeNode(kind, id) {
         if (!root.databaseActive || !id) return false
+        // Linked and folder-contained Markdown keep their place under Files.
+        if (kind === "page" && isFilePageId(id)) return id.indexOf("doc:") === 0 && id.indexOf("/") < 0
         const node = kind === "page" ? DataStore.getPage(id)
                    : kind === "notebook" ? DataStore.getNotebook(id) : null
         return !!node && Object.keys(node).length > 0 && !node.isIncomingSharedPage
     }
 
     function copyTreeNode(kind, id) {
-        if (!canTransferTreeNode(kind, id)) return false
+        if (!canTransferTreeNode(kind, id) || isFilePageId(id)) return false
         root._copiedTreeNode = { kind: kind, id: id }
         return true
     }
 
     function pasteTreeNode(kind, id) {
         const source = root._copiedTreeNode
-        if (!source || !canTransferTreeNode(kind, id)) return false
+        if (!source || !canTransferTreeNode(kind, id) || isFilePageId(id)) return false
         const copiedId = DataStore.transferTreeNode(source.kind, source.id, kind, id, true)
         if (!copiedId) return false
         root.loadPagesFromStorage()
@@ -3074,7 +3206,7 @@ Item {
             if (row.kind === "notebook" && !(kind === "notebook" && row.notebookId === id)) {
                 destinations.push({ pageId: "notebook:" + row.notebookId,
                                     title: row.title, icon: "📁", depth: 0 })
-            } else if (row.kind === "page" && !excluded[row.pageId]) {
+            } else if (row.kind === "page" && !excluded[row.pageId] && !isFilePageId(row.pageId)) {
                 destinations.push({ pageId: "page:" + row.pageId,
                                     title: row.title, icon: row.icon, depth: row.depth })
             }
@@ -3093,6 +3225,13 @@ Item {
 
     function openContextMenu(kind, pageId, notebookId, title) {
         if (!root.enableContextMenu) return
+        if (kind === "file" || kind === "file-folder" || kind === "trash-item") {
+            if (!root.filesController) return
+            fileContextMenu.targetKind = kind
+            fileContextMenu.targetEntry = workspaceRowEntry(kind, notebookId)
+            fileContextMenu.popup()
+            return
+        }
         if (kind !== "page" && kind !== "notebook") return
         const menu = pageContextMenuLoader.item
         if (!menu) return
@@ -4177,7 +4316,7 @@ Item {
 		                RowLayout {
                         objectName: "pageTreeActionButtons_" + index
 	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed && !rowBackground.rowLifted
-	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder ? 1 : 2
+	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder || root.workspaceRowHasMenu(model.kind, model.entry) ? 1 : 2
 	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
 	                    readonly property bool reserveActionsWidth: actionsShown
 	                    Layout.alignment: Qt.AlignVCenter
@@ -4187,7 +4326,7 @@ Item {
 	                    Layout.maximumWidth: reserveActionsWidth ? actionsWidth : 0
 	                    spacing: 2
 		                    visible: !collapsed && reserveActionsWidth &&
-                                     (model.kind === "page" || model.kind === "notebook") &&
+                                     (model.kind === "page" || model.kind === "notebook" || root.workspaceRowHasMenu(model.kind, model.entry)) &&
                                      !model.isIncomingSharedPage
 	                    opacity: actionsShown ? 1 : 0
 	                    
@@ -4195,7 +4334,7 @@ Item {
 	                        id: addChildButton
 	                        objectName: "pageTreeAddChildButton_" + index
 	                        Layout.alignment: Qt.AlignVCenter
-                            visible: !delegateItem.rowIsCollapsedFolder
+                            visible: !delegateItem.rowIsCollapsedFolder && !root.workspaceRowHasMenu(model.kind, model.entry)
 	                        width: root.actionButtonSize
 	                        height: root.actionButtonSize
 	                        radius: ThemeManager.radiusSmall
@@ -4272,6 +4411,71 @@ Item {
 	    }
         }
 	    
+	    // Context menu for workspace file, link and trash rows
+	    Menu {
+	        id: fileContextMenu
+	        objectName: "pageTreeFileContextMenu"
+	        property string targetKind: ""
+	        property var targetEntry: ({})
+	        readonly property bool busy: !!root.filesController && root.filesController.filesBusy
+	        palette.window: ThemeManager.surface
+	        palette.windowText: ThemeManager.text
+	        palette.text: ThemeManager.text
+	        palette.buttonText: ThemeManager.text
+	        palette.highlight: ThemeManager.surfaceHover
+	        palette.highlightedText: ThemeManager.text
+
+	        MenuItem {
+	            objectName: "pageTreeFileOpenMenuItem"
+	            text: "Open"
+	            visible: fileContextMenu.targetKind === "file"
+	            height: visible ? implicitHeight : 0
+	            enabled: !!fileContextMenu.targetEntry.available
+	            onTriggered: root.activateWorkspaceRow("file", fileContextMenu.targetKind === "file"
+	                ? (fileContextMenu.targetEntry.linkId ? "link:" + fileContextMenu.targetEntry.linkId
+	                                                       : "file:" + fileContextMenu.targetEntry.relativePath) : "")
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileOpenExternallyMenuItem"
+	            text: "Open in default app"
+	            visible: fileContextMenu.targetKind === "file" && root.filePageIdForEntry(fileContextMenu.targetEntry) !== ""
+	            height: visible ? implicitHeight : 0
+	            onTriggered: root.filesController.openEntry(fileContextMenu.targetEntry)
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileMoveMenuItem"
+	            text: "Move to…"
+	            readonly property string filePageId: fileContextMenu.targetKind === "file"
+	                ? root.filePageIdForEntry(fileContextMenu.targetEntry) : ""
+	            visible: filePageId !== "" && root.canTransferTreeNode("page", filePageId)
+	            height: visible ? implicitHeight : 0
+	            onTriggered: root.beginMoveTreeNode("page", filePageId)
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileRemoveLinkMenuItem"
+	            text: "Remove link"
+	            visible: !!fileContextMenu.targetEntry.linkId
+	            height: visible ? implicitHeight : 0
+	            onTriggered: root.filesController.removeLink(fileContextMenu.targetEntry.linkId)
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileDeleteMenuItem"
+	            text: "Move to Trash…"
+	            visible: fileContextMenu.targetKind !== "trash-item" && !!fileContextMenu.targetEntry.documentId
+	            height: visible ? implicitHeight : 0
+	            enabled: !fileContextMenu.busy
+	            onTriggered: root.filesController.requestDelete(fileContextMenu.targetEntry)
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileRestoreMenuItem"
+	            text: "Restore"
+	            visible: fileContextMenu.targetKind === "trash-item"
+	            height: visible ? implicitHeight : 0
+	            enabled: !fileContextMenu.busy
+	            onTriggered: root.filesController.restoreDocument(fileContextMenu.targetEntry.documentId)
+	        }
+	    }
+
 	    // Context menu for page actions
 	    Loader {
 	        id: pageContextMenuLoader
@@ -4291,6 +4495,8 @@ Item {
             property string targetTitle: ""
             property bool canCollapseAll: false
             property bool canExpandAll: false
+            // Markdown files placed in the tree: no note-only actions (rename, delete, share, templates, children).
+            readonly property bool targetIsFile: targetKind === "page" && root.isFilePageId(targetPageId)
 
             function refreshExpansionActions() {
                 canCollapseAll = root.hasAnyExpandableRowsWithState(true)
@@ -4325,6 +4531,8 @@ Item {
                 palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
                 palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
                 text: "Copy"
+                visible: !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
                 enabled: root.canTransferTreeNode(pageContextMenu.targetKind,
                     pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
                 onTriggered: root.copyTreeNode(pageContextMenu.targetKind,
@@ -4336,6 +4544,8 @@ Item {
                 palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
                 palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
                 text: "Paste"
+                visible: !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
                 enabled: !!root._copiedTreeNode && root.canTransferTreeNode(pageContextMenu.targetKind,
                     pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
                 onTriggered: root.pasteTreeNode(pageContextMenu.targetKind,
@@ -4356,6 +4566,22 @@ Item {
             MenuSeparator {}
 
             MenuItem {
+                objectName: "pageTreeReturnToFilesMenuItem"
+                text: "Return to Files"
+                visible: pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
+                onTriggered: DataStore.setFilePagePlacement(pageContextMenu.targetPageId, "", "", 0)
+            }
+
+            MenuItem {
+                objectName: "pageTreeOpenExternallyMenuItem"
+                text: "Open in default app"
+                visible: pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
+                onTriggered: DataStore.openFilePageExternally(pageContextMenu.targetPageId)
+            }
+
+            MenuItem {
                 objectName: "pageTreeOpenInNewTabMenuItem"
                 text: "Open in new tab"
                 visible: pageContextMenu.targetKind === "page"
@@ -4367,7 +4593,7 @@ Item {
             MenuItem {
                 objectName: "pageTreeSharePageMenuItem"
                 text: "Share Page"
-                visible: pageContextMenu.targetKind === "page"
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.sharePageRequested(pageContextMenu.targetPageId, pageContextMenu.targetTitle)
@@ -4385,7 +4611,7 @@ Item {
             MenuItem {
                 objectName: "pageTreeSharedWithPageMenuItem"
                 text: "Shared With…"
-                visible: pageContextMenu.targetKind === "page"
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.sharedWithPageRequested(
@@ -4406,6 +4632,8 @@ Item {
 
             MenuItem {
                 text: pageContextMenu.targetKind === "notebook" ? "New page in notebook" : "Add sub-page"
+                visible: !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
                 onTriggered: {
                     if (pageContextMenu.targetKind === "notebook") {
                         root.createPageWithNotebook("", pageContextMenu.targetNotebookId)
@@ -4417,7 +4645,7 @@ Item {
 
             MenuItem {
                 text: "Create Template from Page"
-                visible: pageContextMenu.targetKind === "page"
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.createTemplateFromPage(pageContextMenu.targetPageId)
@@ -4425,7 +4653,7 @@ Item {
 
             MenuItem {
                 text: "Create a Subpage from Template"
-                visible: pageContextMenu.targetKind === "page"
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.beginCreateSubpageFromTemplate(pageContextMenu.targetPageId)
@@ -4438,6 +4666,8 @@ Item {
 
             MenuItem {
                 text: "Rename"
+                visible: !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
                 onTriggered: {
                     if (pageContextMenu.targetKind === "notebook") {
                         root.beginRenameNotebook(pageContextMenu.targetNotebookId, pageContextMenu.targetTitle)
@@ -4450,6 +4680,8 @@ Item {
             MenuSeparator {}
 
             MenuItem {
+                visible: !pageContextMenu.targetIsFile || (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
+                height: visible ? implicitHeight : 0
                 text: (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
                     ? "Delete selected items"
                     : (pageContextMenu.targetKind === "notebook" ? "Delete notebook" : "Delete")

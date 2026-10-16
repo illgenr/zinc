@@ -161,7 +161,14 @@ int main(int argc, char *argv[])
 
     parser.addPositionalArgument(QStringLiteral("command"),
                                  QStringLiteral("Command to run (e.g. 'list')."));
+    const QCommandLineOption workspacePreviewOption(QStringLiteral("workspace-preview"),
+        QStringLiteral("Open the isolated local workspace preview (no network sync)."));
+    parser.addOption(workspacePreviewOption);
+    parser.addOption(QCommandLineOption(QStringLiteral("no-sync"),
+        QStringLiteral("Disable automatic network sync and pairing discovery.")));
     parser.process(app);
+    const bool workspacePreview = parser.isSet(workspacePreviewOption);
+    if (workspacePreview) app.setApplicationName("Zinc Workspace Preview");
 
     if (parser.isSet(dbPathOption)) {
         qputenv("ZINC_DB_PATH", parser.value(dbPathOption).toUtf8());
@@ -221,9 +228,19 @@ int main(int argc, char *argv[])
         QTextStream(stdout) << QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)) << QLatin1Char('\n');
     };
 
+    const auto openCommandStore = [](zinc::ui::DataStore& store) {
+        QObject::connect(&store, &zinc::ui::DataStore::error, &store, [](const QString& message) {
+            QTextStream(stderr) << message << QLatin1Char('\n');
+        });
+        if (!store.restoreWorkspaceSelection()) return false;
+        if (store.isReady()) return true;
+        QTextStream(stderr) << "No workspace is open. Open a workspace in Zinc or use --db for compatibility storage.\n";
+        return false;
+    };
+
     if (!positional.isEmpty() && positional.first() == QStringLiteral("list")) {
         zinc::ui::DataStore store;
-        if (!store.initialize()) {
+        if (!openCommandStore(store)) {
             return 1;
         }
 
@@ -237,7 +254,7 @@ int main(int argc, char *argv[])
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("note")) {
         zinc::ui::DataStore store;
-        if (!store.initialize()) {
+        if (!openCommandStore(store)) {
             return 1;
         }
 
@@ -258,7 +275,7 @@ int main(int argc, char *argv[])
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("notebook-create")) {
         zinc::ui::DataStore store;
-        if (!store.initialize()) {
+        if (!openCommandStore(store)) {
             return 1;
         }
 
@@ -280,7 +297,7 @@ int main(int argc, char *argv[])
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("notebook-delete")) {
         zinc::ui::DataStore store;
-        if (!store.initialize()) {
+        if (!openCommandStore(store)) {
             return 1;
         }
 
@@ -304,7 +321,7 @@ int main(int argc, char *argv[])
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("page-create")) {
         zinc::ui::DataStore store;
-        if (!store.initialize()) {
+        if (!openCommandStore(store)) {
             return 1;
         }
 
@@ -332,7 +349,7 @@ int main(int argc, char *argv[])
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("page-delete")) {
         zinc::ui::DataStore store;
-        if (!store.initialize()) {
+        if (!openCommandStore(store)) {
             return 1;
         }
 
@@ -401,8 +418,29 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("gammaRaySafeMode"), gammaRayMode);
     engine.rootContext()->setContextProperty(QStringLiteral("debugSyncUiEnabled"), debugSyncUi);
-    engine.addImageProvider(QStringLiteral("attachments"),
-                        new zinc::ui::AttachmentAsyncImageProvider());
+    auto* dataStore = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    QString workspaceStartupError;
+    const auto startupErrorConnection = QObject::connect(
+        dataStore, &zinc::ui::DataStore::error, &engine,
+        [&workspaceStartupError](const QString& message) {
+            workspaceStartupError = message;
+            qWarning().noquote() << "Workspace startup:" << message;
+        });
+    if (!dataStore->restoreWorkspaceSelection()) {
+        qWarning() << "Startup workspace restoration failed; no workspace is open.";
+        workspaceStartupError = QObject::tr("Could not open the saved workspace. %1\nUse Open Workspace to choose an available folder.")
+                                    .arg(workspaceStartupError);
+    }
+    QObject::disconnect(startupErrorConnection);
+    engine.rootContext()->setContextProperty(QStringLiteral("workspaceStartupError"), workspaceStartupError);
+    auto* attachmentProvider = new zinc::ui::AttachmentAsyncImageProvider(
+        dataStore->isReady() ? dataStore->attachmentsPath() : QString(), dataStore->attachmentSessionId());
+    engine.addImageProvider(QStringLiteral("attachments"), attachmentProvider);
+    QObject::connect(dataStore, &zinc::ui::DataStore::attachmentContextChanged, &engine,
+                     [dataStore, attachmentProvider] {
+        attachmentProvider->setAttachmentsPath(dataStore->isReady() ? dataStore->attachmentsPath() : QString(),
+                                               dataStore->attachmentSessionId());
+    });
 
     if (!gammaRayMode) {
         QObject::connect(
@@ -437,7 +475,11 @@ int main(int argc, char *argv[])
         Qt::QueuedConnection);
     
     // Load main QML
-    engine.loadFromModule("zinc", "Main");
+    if (workspacePreview && dataStore->workspaceStorageId().isEmpty() && dataStore->isReady()
+        && !qEnvironmentVariableIsSet("ZINC_DB_PATH") && !qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
+        dataStore->closeAndRememberWorkspace();
+    }
+    engine.loadFromModule("zinc", workspacePreview ? "WorkspacePreview" : "Main");
     if (engine.rootObjects().isEmpty()) {
         qCritical() << "No QML root objects loaded; exiting.";
         return -1;

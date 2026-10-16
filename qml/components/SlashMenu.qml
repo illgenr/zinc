@@ -49,10 +49,17 @@ Popup {
         { type: "quote", label: "Quote", description: "Block quote", icon: "❝" },
         { type: "divider", label: "Divider", description: "Horizontal line", icon: "—" },
         { type: "toggle", label: "Toggle", description: "Collapsible content", icon: "▶" },
-        { type: "page", label: "Page", description: "Link to or create a page", icon: "🔗" }
+        { type: "page", label: "Page", description: "Link to or create a page", icon: "🔗" },
+        { type: "workspaceFile", folder: false, link: false, label: "File", description: "Copy a file into the workspace and link it", icon: "📎" },
+        { type: "workspaceFile", folder: true, link: false, label: "Folder", description: "Copy a folder into the workspace and link it", icon: "📁" },
+        { type: "workspaceFile", folder: false, link: true, label: "File link", description: "Link a file in place (this device only)", icon: "↗" },
+        { type: "workspaceFile", folder: true, link: true, label: "Folder link", description: "Link a folder in place (this device only)", icon: "↗" }
     ]
+    // Workspace file commands need an open workspace folder.
+    readonly property bool workspaceFilesAvailable: !!DataStore && DataStore.workspaceFolder.toString().length > 0
+    readonly property var availableCommands: commands.filter(cmd => cmd.type !== "workspaceFile" || workspaceFilesAvailable)
     
-    property var filteredCommands: commands
+    property var filteredCommands: availableCommands
 
     function clamp(value, minValue, maxValue) {
         return Math.max(minValue, Math.min(value, maxValue))
@@ -83,10 +90,10 @@ Popup {
     
     function updateFilteredCommands() {
         if (filterText.length === 0) {
-            filteredCommands = commands
+            filteredCommands = availableCommands
         } else {
             let lower = filterText.toLowerCase()
-            filteredCommands = commands.filter(cmd => 
+            filteredCommands = availableCommands.filter(cmd =>
                 cmd.label.toLowerCase().includes(lower) ||
                 cmd.type.toLowerCase().includes(lower)
             )

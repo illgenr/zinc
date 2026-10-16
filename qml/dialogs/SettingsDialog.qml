@@ -16,6 +16,8 @@ Dialog {
     }
     signal pairDeviceRequested()
     signal pairUserRequested()
+    property var changeDatabase: null
+    property var resetData: null
     property var syncController: null
     property bool developerConsoleEnabled: false
     property bool focusDebugLogging: true
@@ -747,6 +749,7 @@ Dialog {
                     onPairDevice: { root.pairDeviceRequested(); root.close() }
                 }
                 SettingsPages.DataSettingsPage {
+                    changeDatabase: root.changeDatabase
                     isMobile: root.isMobile
                     onResetAllDataRequested: resetConfirmDialog.open()
                 }
@@ -877,6 +880,7 @@ Dialog {
                     onPairDevice: { root.pairDeviceRequested(); root.close() }
                 }
                 SettingsPages.DataSettingsPage {
+                    changeDatabase: root.changeDatabase
                     isMobile: root.isMobile
                     onResetAllDataRequested: resetConfirmDialog.open()
                 }
@@ -906,6 +910,9 @@ Dialog {
     // Confirmation dialog for reset
     Dialog {
         id: resetConfirmDialog
+        property string workspaceSessionId: ""
+        onAboutToShow: workspaceSessionId = DataStore.attachmentSessionId
+        onClosed: workspaceSessionId = ""
         title: "Reset Database?"
         anchors.centerIn: parent
         modal: true
@@ -959,6 +966,7 @@ Dialog {
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
                     text: "Reset"
+                    enabled: DataStore && DataStore.schemaVersion >= 0
                     
                     background: Rectangle {
                         implicitHeight: 40
@@ -975,7 +983,11 @@ Dialog {
                     }
                     
                     onClicked: {
-                        DataStore.resetDatabase()
+                        if (resetConfirmDialog.workspaceSessionId !== DataStore.attachmentSessionId) {
+                            resetConfirmDialog.close()
+                            return
+                        }
+                        if (!root.resetData || !root.resetData()) return
                         resetConfirmDialog.close()
                         root.close()
                     }
@@ -1089,7 +1101,7 @@ Dialog {
                     text: "Save"
                     objectName: "deviceNameEditSaveButton"
                     width: Math.max(120, (deviceNameEditDialog.width - ThemeManager.spacingMedium * 3) / 2)
-                    enabled: DataStore && deviceNameEditDialog.trimmed(deviceNameEditDialog.nameText).length > 0
+                    enabled: DataStore && DataStore.schemaVersion >= 0 && deviceNameEditDialog.trimmed(deviceNameEditDialog.nameText).length > 0
                     onClicked: {
                         const name = deviceNameEditDialog.trimmed(deviceNameEditDialog.nameText)
                         if (name === "") {
@@ -1186,7 +1198,7 @@ Dialog {
                     Layout.fillWidth: true
                     text: "Save"
                     objectName: "endpointEditSaveButton"
-                    enabled: DataStore && endpointEditDialog.trimmed(endpointEditDialog.hostText).length > 0
+                    enabled: DataStore && DataStore.schemaVersion >= 0 && endpointEditDialog.trimmed(endpointEditDialog.hostText).length > 0
                     onClicked: {
                         const host = endpointEditDialog.trimmed(endpointEditDialog.hostText)
                         const port = endpointEditDialog.parsedPortOrDefault()
@@ -1218,7 +1230,7 @@ Dialog {
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
                     text: "Save & Connect"
-                    enabled: DataStore && syncController && syncController.syncing &&
+                    enabled: DataStore && DataStore.schemaVersion >= 0 && syncController && syncController.syncing &&
                              endpointEditDialog.trimmed(endpointEditDialog.hostText).length > 0
                     onClicked: {
                         const host = endpointEditDialog.trimmed(endpointEditDialog.hostText)

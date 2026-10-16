@@ -5,6 +5,7 @@ import zinc
 
 SettingsPage {
     id: page
+    enabled: DataStore && DataStore.schemaVersion >= 0
 
     signal pairDevice()
 

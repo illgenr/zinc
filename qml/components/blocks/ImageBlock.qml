@@ -10,6 +10,7 @@ Item {
     property var editor: null
     property int blockIndex: -1
     property string imageSource: ""
+    property int attachmentRetry: 0
     property real desiredWidth: 0
     property real desiredHeight: 0
     property bool updatingFromModel: false
@@ -65,6 +66,14 @@ Item {
     Component.onCompleted: loadFromContent()
     onContentChanged: loadFromContent()
 
+    Connections {
+        target: DataStore
+        function onAttachmentsChanged() {
+            if (root.imageSource.startsWith("image://attachments/") && image.status !== Image.Ready)
+                root.attachmentRetry += 1
+        }
+    }
+
     implicitHeight: Math.max(imageWrap.implicitHeight + ThemeManager.spacingSmall * 2, 80)
 
     Timer {
@@ -105,7 +114,11 @@ Item {
                     id: image
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectFit
-                    source: root.imageSource
+                    source: root.imageSource.startsWith("image://attachments/")
+                            ? root.imageSource + (root.imageSource.indexOf("?") >= 0 ? "&" : "?")
+                              + "session=" + DataStore.attachmentSessionId
+                              + "&retry=" + root.attachmentRetry
+                            : root.imageSource
                     sourceSize.width: Math.max(1, Math.round(width))
                     sourceSize.height: Math.max(1, Math.round(height))
                     cache: true

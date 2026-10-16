@@ -172,3 +172,37 @@ TEST_CASE("MarkdownBlocks: legacy link blocks serialize to zinc page links", "[q
     const auto md = codec.serializeContent(blocks);
     REQUIRE(md.contains(QStringLiteral("[Example](zinc://page/00000000-0000-0000-0000-000000000001)")));
 }
+
+TEST_CASE("MarkdownBlocks: source-preserving merge keeps untouched external Markdown bytes",
+          "[qml][markdown][file-pages]") {
+    zinc::ui::MarkdownBlocks codec;
+    const auto original = QStringLiteral(
+        "---\ntitle: Sample\ntags: [a, b]\n---\n\n"
+        "Setext Heading\n==============\n\n"
+        "* star bullet\n* another\n\n"
+        "> quote line one\ncontinued lazily\n\n"
+        "Last paragraph.\n");
+
+    // The block editor's view of the file: parse, then serialize.
+    const auto normalized = codec.serializeContent(codec.parse(original));
+    REQUIRE(normalized != original);
+    REQUIRE(codec.mergePreservingSource(original, normalized) == original);
+
+    // An edit to one block rewrites only that block; front matter and lazy quotes keep their bytes.
+    auto edited = normalized;
+    edited.replace(QStringLiteral("Last paragraph."), QStringLiteral("Edited paragraph."));
+    const auto merged = codec.mergePreservingSource(original, edited);
+    REQUIRE(merged == QString(original).replace(QStringLiteral("Last paragraph."), QStringLiteral("Edited paragraph.")));
+
+    // Inserted and removed blocks.
+    const auto inserted = codec.mergePreservingSource(original, QStringLiteral("New first\n\n") + normalized);
+    REQUIRE(inserted == QStringLiteral("New first\n\n") + original);
+    auto removed = normalized;
+    removed.replace(QStringLiteral("* star bullet\n* another\n\n"), QString());
+    REQUIRE(codec.mergePreservingSource(original, removed)
+            == QString(original).replace(QStringLiteral("* star bullet\n* another\n\n"), QString()));
+
+    // The merged text always parses to the edited blocks.
+    REQUIRE(codec.parse(merged) == codec.parse(edited));
+    REQUIRE(codec.mergePreservingSource(QString(), QStringLiteral("Fresh\n")) == QStringLiteral("Fresh\n"));
+}

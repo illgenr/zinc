@@ -40,6 +40,11 @@ struct PeerConnection {
     int retry_count = 0;
     bool initiated_by_us = false;
     bool hello_received = false;
+    bool document_protocol_supported = false;
+    bool document_receipts_supported = false;
+    bool document_chunks_supported = false;
+    bool document_offers_supported = false;
+    bool document_tombstones_supported = false;
     bool approved = true;
     // When true, the peers_ map key is a temporary placeholder and may be rekeyed
     // to the real remoteId after Hello (e.g. inbound connections or manual hostname connect).
@@ -88,6 +93,7 @@ public:
      * Stop all sync activity.
      */
     Q_INVOKABLE void stop();
+    [[nodiscard]] quint64 sessionGeneration() const { return session_generation_; }
     
     /**
      * Connect to a specific peer.
@@ -156,6 +162,29 @@ public:
 
     void setCompatibilityInfo(const QString& client_version,
                               int db_schema_version);
+
+    // Opt in before start only when a document receiver is installed.
+    // Disabled by default; callers install a staged receiver before opting in.
+    bool setDocumentTransferEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocuments(const Uuid& device_id) const;
+    [[nodiscard]] std::vector<Uuid> documentPeerIds() const;
+    bool sendDocumentPayload(const Uuid& device_id, const QByteArray& payload);
+    bool setDocumentOffersEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocumentOffers(const Uuid& device_id) const;
+    bool sendDocumentOffer(const Uuid& device_id, const QByteArray& payload);
+    // Deletion tombstones travel as payloads only to peers that advertise them.
+    bool setDocumentTombstonesEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocumentTombstones(const Uuid& device_id) const;
+    bool setDocumentChunksEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocumentChunks(const Uuid& device_id) const;
+    bool sendDocumentChunk(const Uuid& device_id, const QByteArray& payload);
+    static constexpr int DOCUMENT_CHUNK_BYTES = 64 * 1024;
+    static constexpr int MAX_DOCUMENT_CHUNK_MESSAGE_BYTES = 96 * 1024;
+    bool setDocumentReceiptsEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocumentReceipts(const Uuid& device_id) const;
+    [[nodiscard]] Connection* documentConnection(const Uuid& device_id) const;
+    bool sendDocumentReceipt(const Uuid& device_id, const QByteArray& payload);
+    static constexpr int MAX_DOCUMENT_PAYLOAD_BYTES = 512 * 1024;
     
     /**
      * Disconnect from a peer.
@@ -171,6 +200,7 @@ public:
     class LoopbackSyncTransport* loopbackTransport() const { return loopback_transport_; }
     void attachLoopbackTransport(class LoopbackSyncTransport* transport);
     void receiveLoopbackPeerConnected(const Uuid& device_id);
+    void receiveLoopbackPeerDisconnected(const Uuid& device_id);
     void receiveLoopbackMessage(const Uuid& peer_id,
                                 const QString& peer_device_name,
                                 MessageType type,
@@ -247,6 +277,10 @@ signals:
                               const Uuid& peer_id,
                               const QString& peer_device_name);
     void presenceReceived(const Uuid& peer_id, const QByteArray& payload);
+    void documentChunkReceived(const Uuid& peer_id, const QByteArray& payload);
+    void documentReceiptReceived(const Uuid& peer_id, const QByteArray& payload);
+    void documentOfferReceived(const Uuid& peer_id, const QByteArray& payload);
+    void documentPayloadReceived(const Uuid& peer_id, const QByteArray& payload);
     void error(const QString& message);
 
 private slots:
@@ -270,7 +304,13 @@ private:
     QString user_name_;
     QString client_version_;
     int db_schema_version_ = ZINC_DB_SCHEMA_VERSION;
+    bool document_transfer_enabled_ = false;
+    bool document_receipts_enabled_ = false;
+    bool document_chunks_enabled_ = false;
+    bool document_offers_enabled_ = false;
+    bool document_tombstones_enabled_ = false;
     
+    quint64 session_generation_ = 0;
     bool syncing_ = false;
     bool started_ = false;
     bool stopping_ = false;

@@ -42,6 +42,8 @@ QString property_name_for_role(int role) {
             return QStringLiteral("isShared");
         case PageTreeModel::IsIncomingSharedRole:
             return QStringLiteral("isIncomingSharedPage");
+        case PageTreeModel::EntryRole:
+            return QStringLiteral("entry");
         default:
             return {};
     }
@@ -97,6 +99,8 @@ QVariant PageTreeModel::data(const QModelIndex& index, int role) const {
             return row.is_shared;
         case IsIncomingSharedRole:
             return row.is_incoming_shared;
+        case EntryRole:
+            return row.entry;
         default:
             return {};
     }
@@ -154,6 +158,9 @@ bool PageTreeModel::setData(const QModelIndex& index, const QVariant& value, int
         case IsIncomingSharedRole:
             row.is_incoming_shared = value.toBool();
             break;
+        case EntryRole:
+            row.entry = value.toMap();
+            break;
         default:
             return false;
     }
@@ -180,6 +187,7 @@ QHash<int, QByteArray> PageTreeModel::roleNames() const {
         {RowVisibleRole, "rowVisible"},
         {IsSharedRole, "isShared"},
         {IsIncomingSharedRole, "isIncomingSharedPage"},
+        {EntryRole, "entry"},
     };
 }
 
@@ -235,7 +243,8 @@ void PageTreeModel::clear() {
 void PageTreeModel::rebuild(const QVariantList& pages,
                             const QVariantList& notebooks,
                             const QVariantMap& expandedStateByNodeKey,
-                            const QString& sortMode) {
+                            const QString& sortMode,
+                            const QVariantList& workspaceRows) {
     std::vector<TreeRow> page_rows;
     page_rows.reserve(static_cast<size_t>(pages.size()));
     for (const auto& value : pages) {
@@ -456,6 +465,15 @@ void PageTreeModel::rebuild(const QVariantList& pages,
         }
     }
 
+    // Workspace file and trash rows arrive already ordered; only expansion is restored here.
+    for (const auto& value : workspaceRows) {
+        auto row = fromVariantMap(value.toMap());
+        const auto key = nodeKeyForParts(row.kind, QString(), row.notebook_id);
+        const auto it = expandedStateByNodeKey.constFind(key);
+        if (it != expandedStateByNodeKey.cend()) row.expanded = it->toBool();
+        next_rows.push_back(std::move(row));
+    }
+
     beginResetModel();
     rows_ = std::move(next_rows);
     updateDerivedState();
@@ -519,6 +537,11 @@ PageTreeModel::TreeRow PageTreeModel::normalize(TreeRow row) {
         QStringLiteral("shared-root"),
         QStringLiteral("shared-user"),
         QStringLiteral("shared-notebook"),
+        QStringLiteral("files-root"),
+        QStringLiteral("file-folder"),
+        QStringLiteral("file"),
+        QStringLiteral("trash-root"),
+        QStringLiteral("trash-item"),
     };
     if (!valid_kinds.contains(row.kind)) row.kind = QStringLiteral("page");
     if (row.kind == QStringLiteral("page") && row.icon.trimmed().isEmpty()) {
@@ -556,6 +579,7 @@ PageTreeModel::TreeRow PageTreeModel::fromVariantMap(const QVariantMap& map) {
     row.storage_notebook_id = row.notebook_id;
     row.storage_parent_id = row.parent_id;
     row.storage_depth = row.depth;
+    row.entry = map.value(QStringLiteral("entry")).toMap();
     return normalize(std::move(row));
 }
 
@@ -585,6 +609,7 @@ QVariantMap PageTreeModel::toVariantMap(const TreeRow& row) {
     map.insert(QStringLiteral("storageNotebookId"), row.storage_notebook_id);
     map.insert(QStringLiteral("storageParentId"), row.storage_parent_id);
     map.insert(QStringLiteral("storageDepth"), row.storage_depth);
+    map.insert(QStringLiteral("entry"), row.entry);
     return map;
 }
 
@@ -604,6 +629,7 @@ int PageTreeModel::roleForPropertyName(const QString& property) {
     if (property == QStringLiteral("rowVisible")) return RowVisibleRole;
     if (property == QStringLiteral("isShared")) return IsSharedRole;
     if (property == QStringLiteral("isIncomingSharedPage")) return IsIncomingSharedRole;
+    if (property == QStringLiteral("entry")) return EntryRole;
     return -1;
 }
 

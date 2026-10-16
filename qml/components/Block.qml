@@ -204,9 +204,17 @@ Item {
     }
 
     Text {
+        id: lineNumberLabel
         objectName: "blockLineNumber"
         visible: EditorPreferences.showLineNumbers && root.editor !== null
         text: root.editor ? (root.editor.blockLineNumbers[root.blockIndex] || "") : ""
+        // Share the first text line's baseline; geometry reads below are binding dependencies for mapToItem.
+        y: {
+            const control = root.textControl
+            if (!visible || !control) return ThemeManager.spacingSmall
+            void (root.height + blockLoader.y + control.y + control.height + control.baselineOffset)
+            return control.mapToItem(root, 0, control.baselineOffset).y - baselineOffset
+        }
         anchors.right: gutterLayer.left
         anchors.rightMargin: ThemeManager.spacingSmall
         color: ThemeManager.textMuted

@@ -5,6 +5,7 @@ import zinc
 
 SettingsPage {
     id: page
+    enabled: DataStore && DataStore.schemaVersion >= 0
     property var syncController: null
     property string pendingWorkspaceName: ""
     property string statusMessage: ""
@@ -110,6 +111,13 @@ SettingsPage {
                 to: 10000
                 value: DataStore ? DataStore.deletedPagesRetentionLimit() : 100
                 editable: true
+
+                Connections {
+                    target: DataStore
+                    function onDatabasePathChanged() {
+                        deletedPagesRetentionSpin.value = DataStore.deletedPagesRetentionLimit()
+                    }
+                }
 
                 onValueModified: {
                     if (DataStore) {

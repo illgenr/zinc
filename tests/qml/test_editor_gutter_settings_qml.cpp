@@ -7,6 +7,7 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QTest>
+#include <cmath>
 #include <memory>
 #include "ui/qml_types.hpp"
 
@@ -489,4 +490,46 @@ TEST_CASE("QML: block line numbers match Markdown source after edits", "[qml][ed
     CHECK(number->property("text").toString() == "4");
     REQUIRE(QMetaObject::invokeMethod(host.get(), "reset"));
     CHECK_FALSE(number->isVisible());
+}
+
+TEST_CASE("QML: block line numbers align with the first text baseline", "[qml][editor][line-numbers]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            BlockEditor { id: editor; objectName: "editor"; anchors.fill: parent }
+            function populate() {
+                EditorPreferences.showLineNumbers = true
+                editor.loadFromMarkdown("# Heading\n\nparagraph " + "wrapping text ".repeat(40))
+            }
+            function reset() { EditorPreferences.showLineNumbers = false }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/tests/BlockLineAlign.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "populate"));
+    QTest::qWait(50);
+    auto* editor = host->findChild<QObject*>("editor");
+    REQUIRE(editor);
+    for (int index : {0, 1}) {
+        INFO("block " << index);
+        QVariant blockResult;
+        REQUIRE(QMetaObject::invokeMethod(editor, "blockItemAt", Q_RETURN_ARG(QVariant, blockResult), Q_ARG(QVariant, index)));
+        auto* block = qobject_cast<QQuickItem*>(blockResult.value<QObject*>());
+        REQUIRE(block);
+        auto* number = block->findChild<QQuickItem*>("blockLineNumber");
+        auto* text = qvariant_cast<QQuickItem*>(block->property("textControl"));
+        REQUIRE(number);
+        REQUIRE(text);
+        const qreal numberBaseline = number->mapToScene(QPointF(0, number->baselineOffset())).y();
+        const qreal textBaseline = text->mapToScene(QPointF(0, text->baselineOffset())).y();
+        CHECK(std::abs(numberBaseline - textBaseline) <= 1.0);
+    }
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "reset"));
 }

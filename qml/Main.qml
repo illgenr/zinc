@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtCore
+import QtQuick.Dialogs
 import zinc
 import Zinc 1.0
 import "components"
@@ -15,7 +15,8 @@ ApplicationWindow {
 
     function scheduleLater(callback) {
         if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
-        Qt.callLater(callback)
+        const generation = root.workspaceUiGeneration
+        Qt.callLater(() => { if (root && generation === root.workspaceUiGeneration) callback() })
     }
     width: 1200
     height: 800
@@ -26,6 +27,51 @@ ApplicationWindow {
     color: ThemeManager.background
     
     property var currentPage: null
+    property bool workspaceChanging: false
+    property int workspaceUiGeneration: 0
+    property string workspaceError: typeof workspaceStartupError !== "undefined" ? workspaceStartupError : ""
+    property var pendingTitleEdits: ({})
+
+    FolderDialog {
+        id: workspacePicker
+        title: "Open Workspace"
+        onAccepted: root.openWorkspace(selectedFolder)
+    }
+    header: Column {
+        width: root.width
+        Label {
+            objectName: "workspaceErrorLabel"
+            width: parent.width
+            visible: text.length > 0
+            text: root.workspaceError
+            color: ThemeManager.danger
+            wrapMode: Text.Wrap
+        }
+    }
+    Rectangle {
+        anchors.fill: parent
+        z: 100
+        visible: !root.databaseActive
+        color: ThemeManager.background
+        Column {
+            anchors.centerIn: parent
+            spacing: ThemeManager.spacingSmall
+            Label { text: "No workspace open"; color: ThemeManager.text }
+            Button {
+                objectName: "closedWorkspaceOpenButton"
+                text: "Open Workspace…"
+                palette.button: ThemeManager.surface
+                palette.buttonText: ThemeManager.text
+                onClicked: workspacePicker.open()
+            }
+            Button {
+                text: "Settings"
+                palette.button: ThemeManager.surface
+                palette.buttonText: ThemeManager.text
+                onClicked: settingsDialog.open()
+            }
+        }
+    }
     property var shareContacts: []
     property var pendingShareTarget: null
     property bool sidebarCollapsed: false
@@ -74,6 +120,19 @@ ApplicationWindow {
     property var closedEditorTabs: []
     property string activeEditorTabId: ""
     property var poppedEditorTabs: []
+    onPoppedEditorTabsChanged: {
+        const ids = root.poppedEditorTabs.map(window => window.windowId)
+        const retained = []
+        for (let i = poppedEditorWindowModel.count - 1; i >= 0; --i) {
+            const id = poppedEditorWindowModel.get(i).windowId
+            if (ids.indexOf(id) < 0) poppedEditorWindowModel.remove(i)
+            else retained.push(id)
+        }
+        for (const id of ids) {
+            if (retained.indexOf(id) < 0) poppedEditorWindowModel.append({ windowId: id })
+        }
+        root.poppedEditorRevision += 1
+    }
     readonly property bool editorTabsVisible: root.editorTabs.length >= 2
     readonly property bool shouldShowEditorTabDropTarget: root.editorTabsVisible || root.poppedEditorTabs.length > 0
     readonly property int editorTabDragThresholdPx: 8
@@ -89,6 +148,9 @@ ApplicationWindow {
     property string activeSecondaryEditorWindowId: ""
     property bool editorTabLayoutRestored: false
     property var mobileEditorPageItem: null
+    property var mobileFilesPane: null
+    readonly property var activeFilesPane: isMobile ? mobileFilesPane : desktopFiles
+    property var mobilePageTreeItem: null
     property bool developerConsoleVisible: false
     property bool developerConsolePoppedOut: false
     property var editorTabHistoryById: ({})
@@ -343,21 +405,6 @@ ApplicationWindow {
         }
     }
 
-    Settings {
-        id: windowPositionSettings
-        category: "WindowGeometry"
-    }
-
-    Settings {
-        id: uiLayoutSettings
-        category: "UILayout"
-    }
-
-    Settings {
-        id: editorTabLayoutSettings
-        category: "EditorTabs"
-    }
-
     function normalizedPageTreeSidebarWidth(value) {
         const numeric = Number(value)
         if (!isFinite(numeric)) return ThemeManager.sidebarWidth
@@ -368,7 +415,7 @@ ApplicationWindow {
         if (!root.uiLayoutPersistenceEnabled) return
         if (root.isMobilePlatform) return
         root.pageTreeSidebarWidth = root.normalizedPageTreeSidebarWidth(
-                    uiLayoutSettings.value("pageTreeWidth", ThemeManager.sidebarWidth))
+                    DataStore.pageTreeSidebarWidth(ThemeManager.sidebarWidth))
     }
 
     function capturePageTreeSidebarWidth() {
@@ -380,7 +427,7 @@ ApplicationWindow {
         if (!root.uiLayoutPersistenceEnabled) return
         if (root.isMobilePlatform) return
         root.capturePageTreeSidebarWidth()
-        uiLayoutSettings.setValue("pageTreeWidth", root.pageTreeSidebarWidth)
+        DataStore.setPageTreeSidebarWidth(root.pageTreeSidebarWidth)
     }
 
     function canPersistWindowGeometry() {
@@ -412,10 +459,11 @@ ApplicationWindow {
         }
 
         root.windowGeometryRestoreInProgress = true
-        const rawX = windowPositionSettings.value("x", NaN)
-        const rawY = windowPositionSettings.value("y", NaN)
-        const rawWidth = windowPositionSettings.value("width", NaN)
-        const rawHeight = windowPositionSettings.value("height", NaN)
+        const geometry = DataStore.windowGeometry()
+        const rawX = geometry.x
+        const rawY = geometry.y
+        const rawWidth = geometry.width
+        const rawHeight = geometry.height
         const savedX = Number(rawX)
         const savedY = Number(rawY)
         const savedWidth = Number(rawWidth)
@@ -480,14 +528,14 @@ ApplicationWindow {
                         "w=", root.width,
                         "h=", root.height)
         }
+        const geometry = { width: root.width, height: root.height }
         if (root.canPersistWindowPosition()) {
-            windowPositionSettings.setValue("x", root.x)
-            windowPositionSettings.setValue("y", root.y)
+            geometry.x = root.x
+            geometry.y = root.y
         } else if (root.debugWindowGeometry) {
             console.log("WINDOW_GEOMETRY: persist position skipped for platform plugin=", root.windowPlatformPlugin)
         }
-        windowPositionSettings.setValue("width", root.width)
-        windowPositionSettings.setValue("height", root.height)
+        DataStore.setWindowGeometry(geometry)
     }
 
     function scheduleWindowGeometryPersist() {
@@ -530,6 +578,7 @@ ApplicationWindow {
         target: DataStore
 
         function onSchemaVersionChanged() {
+            if (root.workspaceChanging) return
             if (!DataStore || DataStore.schemaVersion >= 0) return
             root.currentPage = null
             root.editorTabHistoryById = ({})
@@ -736,7 +785,7 @@ ApplicationWindow {
         // Handle Android back button
         Keys.onBackPressed: function(event) {
             if (mobileStack.depth > 1) {
-                mobileStack.pop()
+                root.returnToMobilePages()
                 event.accepted = true
             }
         }
@@ -769,21 +818,31 @@ ApplicationWindow {
                 RowLayout {
                     anchors.fill: parent                    
                     
-                    Rectangle {
-                        width: 32
-                        height: 32
+                    ToolButton {
+                        id: mobileZincMenuButton
+                        objectName: "mobileZincMenuButton"
+                        Layout.minimumWidth: 32
+                        Layout.maximumWidth: 32
+                        Layout.minimumHeight: 32
+                        Layout.maximumHeight: 32
                         Layout.alignment: Qt.AlignVCenter
                         Layout.leftMargin: ThemeManager.spacingSmall
-                        radius: ThemeManager.radiusSmall
-                        color: ThemeManager.accent
-                        
-                        Text {
-                            anchors.centerIn: parent
+                        padding: 0
+                        Accessible.name: "Zinc menu"
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: mobileZincMenuButton.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
+                            border.color: ThemeManager.accent
+                        }
+                        contentItem: Text {
                             text: "Z"
-                            color: "white"
+                            color: ThemeManager.text
                             font.pixelSize: ThemeManager.fontSizeLarge
                             font.bold: true
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                         }
+                        onClicked: zincMenu.popup(mobileZincMenuButton, 0, height)
                     }
                     
                     Text {
@@ -869,12 +928,24 @@ ApplicationWindow {
                     onCollapseRequested: mobileSidebarActionsCollapsed = !mobileSidebarActionsCollapsed
                 }
 
+                WorkspaceFilesPane {
+                    id: mobileFiles
+                    syncController: appSyncController
+                    objectName: "mobileWorkspaceFiles"
+                    Layout.fillWidth: true
+                    Component.onCompleted: root.mobileFilesPane = mobileFiles
+                    Component.onDestruction: if (root.mobileFilesPane === mobileFiles) root.mobileFilesPane = null
+                    onOperationStarted: root.workspaceError = ""
+                }
                 // Notes list
                 PageTree {
                     id: mobilePageTree
                     objectName: "mobilePageTree"
+                    Component.onCompleted: root.mobilePageTreeItem = mobilePageTree
+                    Component.onDestruction: if (root.mobilePageTreeItem === mobilePageTree) root.mobilePageTreeItem = null
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    filesController: mobileFiles
                     debugUi: root.debugUi
                     debugSyncUi: root.debugSyncUi
                     remoteCursors: appSyncController ? appSyncController.remoteCursors : []
@@ -992,6 +1063,7 @@ ApplicationWindow {
         
         Page {
             id: mobileEditorPage
+            readonly property var editorCaches: [mobileEditorCache]
             readonly property var mobileBlockEditor: mobileEditorCache.activeEditor
             background: Rectangle { color: ThemeManager.background }
 
@@ -1050,7 +1122,7 @@ ApplicationWindow {
                             radius: ThemeManager.radiusSmall
                             color: parent.pressed ? ThemeManager.surfaceActive : "transparent"
                         }
-                        onClicked: mobileStack.pop()
+                        onClicked: root.returnToMobilePages()
                     }
                     
                     Text {
@@ -1276,6 +1348,7 @@ ApplicationWindow {
 
                 EditorTabCache {
                     id: mobileEditorCache
+                    workspaceChanging: root.workspaceChanging
                     startupWarmupEnabled: root.restoredEditorTabsReady
                     enabled: root.databaseActive
                     Layout.fillWidth: true
@@ -1299,6 +1372,7 @@ ApplicationWindow {
 
                     editorComponent: Component {
                         BlockEditor {
+                            filesController: root.activeFilesPane
                             id: mobileBlockEditor
                             property var tabPage: null
                             cursorStates: root.editorCursorStates
@@ -1507,11 +1581,11 @@ ApplicationWindow {
                     radius: ThemeManager.radiusSmall
                     color: zincMenuButton.hovered ? ThemeManager.accentHover : ThemeManager.accent
                 }
-                onClicked: zincMenu.popup(0, height)
+                onClicked: zincMenu.popup(zincMenuButton, 0, height)
                 Shortcut {
                     enabled: zincMenuButton.visible && !root.isMobile
                     sequence: ShortcutPreferences.openZincMenuShortcut
-                    onActivated: zincMenu.popup(0, zincMenuButton.height)
+                    onActivated: zincMenu.popup(zincMenuButton, 0, zincMenuButton.height)
                 }
 
                 Menu {
@@ -1527,6 +1601,62 @@ ApplicationWindow {
                     palette.buttonText: ThemeManager.text
                     palette.highlight: ThemeManager.surfaceHover
                     palette.highlightedText: ThemeManager.text
+
+                    Menu {
+                        title: "Workspace"
+                        MenuItem { text: "Open Workspace…"; onTriggered: workspacePicker.open() }
+                        MenuItem {
+                            text: "Close Workspace"
+                            enabled: root.databaseActive && !root.workspaceChanging
+                            onTriggered: root.closeWorkspace()
+                        }
+                    }
+
+                    Menu {
+                        id: zincFileMenu
+                        objectName: "zincFileMenu"
+                        title: "File"
+                        enabled: DataStore.workspaceFolder.toString().length > 0 && !!root.activeFilesPane
+                        implicitWidth: Math.max(240, zincAddFolderLinkMenuItem.implicitWidth) + leftPadding + rightPadding
+                        MenuItem {
+                            objectName: "zincCopyFileMenuItem"
+                            text: "Copy File to Workspace…"
+                            enabled: !!root.activeFilesPane && !root.activeFilesPane.filesBusy
+                            onTriggered: root.activeFilesPane.showPicker(false)
+                        }
+                        MenuItem {
+                            objectName: "zincCopyFolderMenuItem"
+                            text: "Copy Folder to Workspace…"
+                            enabled: !!root.activeFilesPane && !root.activeFilesPane.filesBusy
+                            onTriggered: root.activeFilesPane.showPicker(true)
+                        }
+                        MenuItem {
+                            objectName: "zincAddFileLinkMenuItem"
+                            text: "Add File Symbolic Link to Workspace…"
+                            enabled: root.activeFilesPane?.linkCapabilityError === ""
+                            onTriggered: root.activeFilesPane.showPicker(false, true)
+                        }
+                        MenuItem {
+                            id: zincAddFolderLinkMenuItem
+                            objectName: "zincAddFolderLinkMenuItem"
+                            text: "Add Folder Symbolic Link to Workspace…"
+                            enabled: root.activeFilesPane?.linkCapabilityError === ""
+                            onTriggered: root.activeFilesPane.showPicker(true, true)
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            objectName: "zincSendChangesMenuItem"
+                            text: "Sync Files Now"
+                            enabled: !!root.activeFilesPane && root.activeFilesPane.canSendChanges
+                            onTriggered: root.activeFilesPane.sendChanges()
+                        }
+                        MenuItem {
+                            objectName: "zincRefreshFilesMenuItem"
+                            text: "Refresh Files"
+                            enabled: !!root.activeFilesPane && !root.activeFilesPane.filesBusy
+                            onTriggered: root.activeFilesPane.refreshFiles()
+                        }
+                    }
 
                     Menu {
                         objectName: "zincViewMenu"
@@ -2212,11 +2342,19 @@ ApplicationWindow {
                 }
 
                 // Page tree
+                WorkspaceFilesPane {
+                    id: desktopFiles
+                    syncController: appSyncController
+                    objectName: "desktopWorkspaceFiles"
+                    Layout.fillWidth: true
+                    onOperationStarted: root.workspaceError = ""
+                }
                 PageTree {
                     id: pageTree
                     objectName: "pageTree"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    filesController: desktopFiles
                     debugUi: root.debugUi
                     debugSyncUi: root.debugSyncUi
                     remoteCursors: appSyncController ? appSyncController.remoteCursors : []
@@ -2309,6 +2447,7 @@ ApplicationWindow {
 
                         EditorTabCache {
                             id: desktopBlockEditorCache
+                            workspaceChanging: root.workspaceChanging
                             startupWarmupEnabled: root.restoredEditorTabsReady
                             enabled: root.databaseActive
                             Layout.fillWidth: true
@@ -2318,6 +2457,7 @@ ApplicationWindow {
                             currentPage: root.currentPage
                             editorComponent: Component {
                                 BlockEditor {
+                                    filesController: root.activeFilesPane
                                     id: blockEditor
                                     property var tabPage: null
                                     cursorStates: root.editorCursorStates
@@ -2453,6 +2593,7 @@ ApplicationWindow {
 
                     EditorTabCache {
                         id: desktopMarkdownEditorCache
+                        workspaceChanging: root.workspaceChanging
                         startupWarmupEnabled: root.restoredEditorTabsReady
                         enabled: root.databaseActive
                         Layout.fillWidth: true
@@ -2462,6 +2603,7 @@ ApplicationWindow {
                         currentPage: root.currentPage
                         editorComponent: Component {
                             MarkdownEditor {
+                                filesController: root.activeFilesPane
                                 id: markdownEditor
                                 property var tabPage: null
                                 cursorStates: root.editorCursorStates
@@ -2653,21 +2795,28 @@ ApplicationWindow {
         }
     }
 
+    ListModel { id: poppedEditorWindowModel }
+
     Instantiator {
         id: poppedEditorWindowRepeater
         objectName: "poppedEditorWindowRepeater"
-        model: root.poppedEditorTabs
+        model: poppedEditorWindowModel
 
         delegate: Window {
             id: poppedEditorWindow
+            required property string windowId
             PageHistoryView {
                 id: poppedPageHistory
                 pageId: poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : ""
             }
 
+            readonly property var editorCaches: [poppedBlockEditorCache, poppedMarkdownEditorCache]
             readonly property var poppedBlockEditor: poppedBlockEditorCache.activeEditor
             readonly property var poppedMarkdownEditor: poppedMarkdownEditorCache.activeEditor
-            property var windowModel: root.normalizedPoppedEditorWindow(modelData)
+            property var windowModel: {
+                root.poppedEditorRevision
+                return root.poppedEditorWindowById(windowId)
+            }
             property var activeTab: {
                 root.poppedEditorRevision
                 return root.activePoppedEditorTab(windowModel)
@@ -2684,8 +2833,7 @@ ApplicationWindow {
 
             onClosing: function(close) {
                 if (windowModel) {
-                    root.rememberPoppedEditorWindowObject(windowModel.windowId, null)
-                    root.closePoppedEditorWindow(windowModel.windowId)
+                    close.accepted = root.closePoppedEditorWindow(windowModel.windowId)
                 }
             }
 
@@ -2721,7 +2869,7 @@ ApplicationWindow {
                 if (windowModel) root.rememberPoppedEditorWindowObject(windowModel.windowId, poppedEditorWindow)
                 rememberWindowState()
             }
-            Component.onDestruction: if (windowModel) root.rememberPoppedEditorWindowObject(windowModel.windowId, null)
+            Component.onDestruction: root.rememberPoppedEditorWindowObject(windowId, null)
             onXChanged: rememberWindowState()
             onYChanged: rememberWindowState()
             onWidthChanged: rememberWindowState()
@@ -2739,24 +2887,31 @@ ApplicationWindow {
                 editor.focusContent()
             }
 
-            onActiveTabChanged: {
-                if (!activeTab) return
-                root.debugUiLog("secondary active tab", root.tabLogTitle(activeTab))
-                if (root.editorMode === 0 && poppedBlockEditorCache) poppedBlockEditorCache.loadPage(activeTab.pageId)
-                if (root.editorMode === 1 && poppedMarkdownEditorCache) poppedMarkdownEditorCache.loadPage(activeTab.pageId)
+            onActiveTabChanged: poppedPageLoadTimer.restart()
+
+            Timer {
+                id: poppedPageLoadTimer
+                interval: 0
+                onTriggered: {
+                    if (root.workspaceChanging || !poppedEditorWindow.activeTab) return
+                    const tab = poppedEditorWindow.activeTab
+                    root.debugUiLog("secondary active tab", root.tabLogTitle(tab))
+                    if (root.editorMode === 0) poppedBlockEditorCache.loadPage(tab.pageId)
+                    if (root.editorMode === 1) poppedMarkdownEditorCache.loadPage(tab.pageId)
+                }
             }
 
             function switchPoppedEditorMode() {
+                if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
                 const pageId = activeTab && activeTab.pageId ? activeTab.pageId : ""
                 if (root.editorMode === 0) {
-                    if (poppedBlockEditor && poppedBlockEditor.flushIfDirty) poppedBlockEditor.flushIfDirty()
                     root.persistEditorMode(1)
                     if (pageId && poppedMarkdownEditorCache) poppedMarkdownEditorCache.loadPage(pageId)
-                    return
+                    return true
                 }
-                if (poppedMarkdownEditor && poppedMarkdownEditor.flushIfDirty) poppedMarkdownEditor.flushIfDirty()
                 root.persistEditorMode(0)
                 if (pageId && poppedBlockEditorCache) poppedBlockEditorCache.loadPage(pageId)
+                return true
             }
 
             DropArea {
@@ -3052,6 +3207,7 @@ ApplicationWindow {
 
                         EditorTabCache {
                             id: poppedBlockEditorCache
+                            workspaceChanging: root.workspaceChanging
                             startupWarmupEnabled: root.restoredEditorTabsReady
                             enabled: root.databaseActive
                             Layout.fillWidth: true
@@ -3061,6 +3217,7 @@ ApplicationWindow {
                             currentPage: poppedEditorWindow.activeTab ? root.currentPageFromPage(root.pageById(poppedEditorWindow.activeTab.pageId), poppedEditorWindow.activeTab.pageId) : null
                             editorComponent: Component {
                                 BlockEditor {
+                                    filesController: root.activeFilesPane
                                     id: poppedBlockEditor
                                     property var tabPage: null
                                     cursorStates: root.editorCursorStates
@@ -3106,6 +3263,7 @@ ApplicationWindow {
 
                         EditorTabCache {
                             id: poppedMarkdownEditorCache
+                            workspaceChanging: root.workspaceChanging
                             startupWarmupEnabled: root.restoredEditorTabsReady
                             enabled: root.databaseActive
                             Layout.fillWidth: true
@@ -3115,6 +3273,7 @@ ApplicationWindow {
                             currentPage: poppedEditorWindow.activeTab ? root.currentPageFromPage(root.pageById(poppedEditorWindow.activeTab.pageId), poppedEditorWindow.activeTab.pageId) : null
                             editorComponent: Component {
                                 MarkdownEditor {
+                                    filesController: root.activeFilesPane
                                     id: poppedMarkdownEditor
                                     property var tabPage: null
                                     cursorStates: root.editorCursorStates
@@ -3177,7 +3336,7 @@ ApplicationWindow {
                 sequence: ShortcutPreferences.previousEditorTabShortcut
                 onActivated: {
                     if (poppedEditorWindow.windowModel && root.cyclePoppedEditorTabs(poppedEditorWindow.windowModel.windowId, -1)) {
-                        scheduleLater(() => poppedEditorWindow.focusEditorContent())
+                        scheduleLater(() => { if (poppedEditorWindow) poppedEditorWindow.focusEditorContent() })
                     }
                 }
             }
@@ -3187,7 +3346,7 @@ ApplicationWindow {
                 sequence: ShortcutPreferences.nextEditorTabShortcut
                 onActivated: {
                     if (poppedEditorWindow.windowModel && root.cyclePoppedEditorTabs(poppedEditorWindow.windowModel.windowId, 1)) {
-                        scheduleLater(() => poppedEditorWindow.focusEditorContent())
+                        scheduleLater(() => { if (poppedEditorWindow) poppedEditorWindow.focusEditorContent() })
                     }
                 }
             }
@@ -3708,6 +3867,8 @@ ApplicationWindow {
     SettingsDialog {
         id: settingsDialog
         syncController: appSyncController
+        changeDatabase: root.changeLegacyDatabase
+        resetData: root.resetWorkspaceData
         developerConsoleEnabled: root.developerConsoleVisible
 
         onDeveloperConsoleToggleRequested: function(enabled) {
@@ -3715,10 +3876,12 @@ ApplicationWindow {
         }
         
         onPairDeviceRequested: {
+            if (!root.databaseActive) return
             pairingDialog.open()
         }
 
         onPairUserRequested: {
+            if (!root.databaseActive) return
             sharedUserPairingDialog.open()
         }
 
@@ -4264,11 +4427,13 @@ ApplicationWindow {
                         width: Math.min(130, Math.max(100, parent.width))
                         text: "Accept"
                         onClicked: {
+                            const session = DataStore.attachmentSessionId
                             const id = incomingHostnamePairDialog.deviceId
                             const ws = incomingHostnamePairDialog.workspaceId
                             if (appSyncController && id !== "" && ws !== "" && appSyncController.sendPairingResponse) {
                                 appSyncController.sendPairingResponse(id, true, "", ws)
                             }
+                            if (DataStore.attachmentSessionId !== session) return
 
                             // Persist pairing and switch to the new workspace.
                             if (DataStore && id !== "" && ws !== "") {
@@ -4276,18 +4441,22 @@ ApplicationWindow {
                                     ? incomingHostnamePairDialog.deviceName
                                     : "Paired device"
                                 DataStore.savePairedDevice(id, name, ws)
+                                if (DataStore.attachmentSessionId !== session) return
                                 if (incomingHostnamePairDialog.host && incomingHostnamePairDialog.host !== "" && incomingHostnamePairDialog.port > 0) {
                                     DataStore.updatePairedDeviceEndpoint(id, incomingHostnamePairDialog.host, incomingHostnamePairDialog.port)
                                 }
                             }
+                            if (DataStore.attachmentSessionId !== session) return
                             if (appSyncController && id !== "") {
                                 appSyncController.approvePeer(id, true)
                             }
 
+                            if (DataStore.attachmentSessionId !== session) return
                             if (appSyncController && ws !== "") {
                                 const currentDeviceName = appSyncController.deviceName
                                 scheduleLater(function() {
                                     if (appSyncController.stopSync) appSyncController.stopSync()
+                                    if (DataStore.attachmentSessionId !== session) return
                                     if (appSyncController.configure) {
                                         appSyncController.configure(ws, currentDeviceName)
                                     }
@@ -4414,6 +4583,7 @@ ApplicationWindow {
             const payload = root.pendingCursorPersist
             root.pendingCursorPersist = null
             if (!payload || !DataStore) return
+            if (payload.sessionId !== DataStore.attachmentSessionId) return
             if (!DataStore.setLastViewedCursor) return
             if (!payload.pageId || payload.pageId === "") return
             DataStore.setLastViewedCursor(payload.pageId, payload.blockIndex, payload.cursorPos)
@@ -4421,9 +4591,11 @@ ApplicationWindow {
     }
 
     function scheduleCursorPersist(pageId, blockIndex, cursorPos) {
+        if (root.workspaceChanging) return
         if (!DataStore || !DataStore.setLastViewedCursor) return
         if (!pageId || pageId === "") return
-        root.pendingCursorPersist = { pageId: pageId, blockIndex: blockIndex, cursorPos: cursorPos }
+        root.pendingCursorPersist = { pageId: pageId, blockIndex: blockIndex, cursorPos: cursorPos,
+                                      sessionId: DataStore.attachmentSessionId }
         cursorPersistTimer.restart()
     }
 
@@ -4462,24 +4634,150 @@ ApplicationWindow {
         return root.editorMode === 1 ? "Hy" : "MD"
     }
 
+    function workspaceEditorCaches() {
+        const caches = root.mobileEditorPageItem ? root.mobileEditorPageItem.editorCaches.slice() : []
+        caches.push(desktopBlockEditorCache, desktopMarkdownEditorCache)
+        for (const window of Object.values(root.poppedEditorWindowObjects)) {
+            caches.push(...window.editorCaches)
+        }
+        return caches
+    }
+
+    function flushAllEditors() {
+        for (const pageId of Object.keys(root.pendingTitleEdits)) {
+            const title = root.pendingTitleEdits[pageId]
+            const page = DataStore.getPage(pageId)
+            if (page.pageId && page.title !== title && !DataStore.renamePage(pageId, title)) return false
+            delete root.pendingTitleEdits[pageId]
+        }
+        return root.workspaceEditorCaches().every(cache => cache.flushAll())
+    }
+
+    function openWorkspace(folder) { return root.changeWorkspace(folder, false) }
+    function closeWorkspace() { return root.changeWorkspace(null, true) }
+
+    function flushWorkspaceEdits() {
+        root.workspaceError = ""
+        if (pageTree && !pageTree.commitInlineEdit()) return false
+        if (root.mobilePageTreeItem && !root.mobilePageTreeItem.commitInlineEdit()) return false
+        if (root.workspaceError || !root.flushAllEditors() || !DataStore.capturePageHistory()) return false
+        return true
+    }
+
+    function returnToMobilePages() {
+        if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
+        root.persistShutdownUiState("mobile-close-pop-editor")
+        mobileStack.pop()
+        return true
+    }
+
+    function changeLegacyDatabase(action, location, fileName) {
+        if (DataStore.workspaceMode) return false
+        if (["open", "create", "move", "close"].indexOf(action) < 0) return false
+        return root.changeWorkspace(null, false, function() {
+            if (action === "open") return DataStore.openDatabaseFile(location)
+            if (action === "create") return DataStore.createNewDatabase(location, fileName)
+            if (action === "move") return DataStore.moveDatabaseToFolder(location)
+            return DataStore.closeDatabase()
+        })
+    }
+
+    function resetWorkspaceData() {
+        if (!root.databaseActive) return false
+        return root.changeWorkspace(null, false, function() { return DataStore.resetDatabase() })
+    }
+
+    function changeWorkspace(folder, closing, storageChange) {
+        if (DataStore.documentImportBusy) {
+            root.workspaceError = "Cancel or finish the current file operation before changing workspaces."
+            return false
+        }
+        if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
+        root.persistShutdownUiState("workspace-change")
+        cursorPersistTimer.stop()
+        const cursor = root.pendingCursorPersist
+        if (cursor && cursor.sessionId === DataStore.attachmentSessionId)
+            DataStore.setLastViewedCursor(cursor.pageId, cursor.blockIndex, cursor.cursorPos)
+        root.pendingCursorPersist = null
+        root.workspaceChanging = true
+        presenceTimer.stop()
+        appSyncController.shutdownWorkspaceSession()
+        // Shutdown cancels these requests even if the selection commit rolls back.
+        // A surviving pairing dialog would also suppress restarting the old session.
+        for (const dialog of [pairingDialog, sharedUserPairingDialog, incomingPairDialog,
+                              incomingHostnamePairDialog, incomingDirectShareDialog]) dialog.close()
+        const changed = storageChange ? storageChange()
+                                    : closing ? DataStore.closeAndRememberWorkspace() : DataStore.openAndRememberWorkspace(folder)
+        if (changed) {
+            root.workspaceUiGeneration += 1
+            for (const cache of root.workspaceEditorCaches()) cache.clear()
+            root.currentPage = null
+            root.editorTabs = []
+            root.poppedEditorTabs = []
+            root.closedEditorTabs = []
+            root.activeEditorTabId = ""
+            root.activeSecondaryEditorWindowId = ""
+            root.editorCursorStates = ({})
+            root.editorTabHistoryById = ({})
+            root.pendingTitleEdits = ({})
+            root.pendingStartupCursorHint = null
+            root.pendingSearchBlockIndex = -1
+            root.pendingSearchBlockId = ""
+            root.pendingShareTarget = null
+            root.pendingSyncConflicts = []
+            root.shareContacts = []
+            root.localCursorPageId = ""
+            root.localCursorBlockIndex = -1
+            root.localCursorPos = -1
+            root.localTitlePreviewPageId = ""
+            root.localTitlePreviewValue = ""
+            root.resetSyncSessionState()
+            for (const dialog of [syncConflictDialog, repairRequiredDialog, shareTargetDialog,
+                                  sharedWithDialog, searchDialog, pagePickerDialog]) dialog.close()
+            while (mobileStack.depth > 1) mobileStack.pop()
+            root.mobilePagesList = DataStore.getAllPages()
+            root.mobilePagesListRefreshDeferred = false
+            root.startupPageAppliedDesktop = false
+            root.startupPageAppliedMobile = false
+            root.editorTabLayoutRestored = false
+            root.restoredEditorTabsReady = false
+            root.restorePageTreeSidebarWidth()
+        }
+        if (root.databaseActive) appSyncController.dataStore = DataStore
+        root.workspaceChanging = false
+        if (changed && root.databaseActive) {
+            root.refreshShareContacts()
+            root.applyStartupPageDesktop()
+            root.applyStartupPageMobile()
+        }
+        root.tryStartSync()
+        return changed
+    }
+
+    function releaseEditorCaches() {
+        if (!root.flushAllEditors()) return false
+        for (const cache of root.workspaceEditorCaches()) cache.clear()
+        return true
+    }
+
     function switchEditorMode() {
+        if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
         const pageId = root.currentPage ? root.currentPage.id : ""
         if (root.editorMode === 0) {
-            if (blockEditor && blockEditor.flushIfDirty) blockEditor.flushIfDirty()
             persistEditorMode(1)
             if (pageId && desktopMarkdownEditorCache) {
                 desktopMarkdownEditorCache.loadPage(pageId)
                 scheduleLater(() => markdownEditor.focusContent && markdownEditor.focusContent())
             }
-            return
+            return true
         }
 
-        if (markdownEditor && markdownEditor.flushIfDirty) markdownEditor.flushIfDirty()
         persistEditorMode(0)
         if (pageId && desktopBlockEditorCache) {
             desktopBlockEditorCache.loadPage(pageId)
             scheduleLater(() => root.applyPendingStartupFocusIfAny(blockEditor, pageId))
         }
+        return true
     }
 
     function focusActiveEditor(target) {
@@ -4536,7 +4834,9 @@ ApplicationWindow {
     }
 
     function previewPageTitleInTrees(pageId, newTitle) {
-        if (!pageId || pageId === "") return
+        if (root.workspaceChanging) return
+        if (!pageId || pageId === "" || (DataStore && DataStore.isFilePageId(pageId))) return
+        root.pendingTitleEdits[pageId] = newTitle
         if (pageTree && pageTree.updatePageTitlePreview) {
             pageTree.updatePageTitlePreview(pageId, newTitle)
         }
@@ -4569,6 +4869,7 @@ ApplicationWindow {
     }
 
     function commitPageTitleInTrees(pageId, newTitle) {
+        if (root.workspaceChanging) return
         if (!pageId || pageId === "") return
         if (pageTree && pageTree.updatePageTitle) {
             pageTree.updatePageTitle(pageId, newTitle)
@@ -4805,8 +5106,9 @@ ApplicationWindow {
     }
 
     function closeEditorTab(tabId) {
+        if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
         const tabs = root.editorTabs || []
-        if (tabs.length <= 1) return
+        if (tabs.length <= 1) return false
         let removedIndex = -1
         const remaining = []
         for (let i = 0; i < tabs.length; i++) {
@@ -4816,13 +5118,14 @@ ApplicationWindow {
                 remaining.push(tabs[i])
             }
         }
-        if (removedIndex < 0) return
+        if (removedIndex < 0) return false
         root.closedEditorTabs = root.closedEditorTabs.concat([{ tab: tabs[removedIndex], index: removedIndex }])
         root.editorTabs = remaining
         if (tabId === root.activeEditorTabId) {
             const next = remaining[Math.min(removedIndex, remaining.length - 1)]
             if (next) root.activateEditorTab(next.tabId)
         }
+        return true
     }
 
     function reopenClosedEditorTab() {
@@ -4840,8 +5143,7 @@ ApplicationWindow {
         if (!root.activeEditorTabId || root.activeEditorTabId === "") return false
         const tabs = root.editorTabs || []
         if (tabs.length <= 1) return false
-        root.closeEditorTab(root.activeEditorTabId)
-        return true
+        return root.closeEditorTab(root.activeEditorTabId)
     }
 
     function cycleEditorTabs(direction) {
@@ -4858,6 +5160,7 @@ ApplicationWindow {
     }
 
     function popOutEditorTab(tabId) {
+        if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
         const tabs = root.editorTabs || []
         let target = null
         const remaining = []
@@ -4913,6 +5216,7 @@ ApplicationWindow {
     }
 
     function closePoppedEditorWindow(windowId) {
+        if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
         const windows = root.poppedEditorTabs || []
         const out = []
         let removed = false
@@ -4966,6 +5270,7 @@ ApplicationWindow {
     }
 
     function removePoppedEditorTab(tabId) {
+        if (root.workspaceChanging || !root.flushWorkspaceEdits()) return { tab: null, windowId: "" }
         let target = null
         let sourceWindowId = ""
         const windows = root.poppedEditorTabs || []
@@ -5151,6 +5456,8 @@ ApplicationWindow {
     function moveEditorTabToPoppedWindow(tabId, targetTabId) {
         if (!tabId || tabId === "" || !targetTabId || targetTabId === "" || tabId === targetTabId) return false
 
+        if (root.indexOfEditorTab(root.editorTabs || [], tabId) >= 0
+                && (root.workspaceChanging || !root.flushWorkspaceEdits())) return false
         const mainResult = root.removeEditorTabFromList(root.editorTabs || [], tabId)
         let draggedTab = mainResult.tab
         if (mainResult.tab) {
@@ -5191,6 +5498,17 @@ ApplicationWindow {
         const target = root.poppedEditorWindowById(targetWindowId)
         if (!target) return false
 
+        if (root.indexOfEditorTab(target.tabs || [], tabId) >= 0) {
+            if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
+            const currentTarget = root.poppedEditorWindowById(targetWindowId)
+            const reordered = root.removeEditorTabFromList(currentTarget.tabs || [], tabId)
+            root.updatePoppedEditorWindow(targetWindowId, reordered.remaining.concat([reordered.tab]), tabId)
+            root.activeSecondaryEditorWindowId = targetWindowId
+            return true
+        }
+
+        if (root.indexOfEditorTab(root.editorTabs || [], tabId) >= 0
+                && (root.workspaceChanging || !root.flushWorkspaceEdits())) return false
         const mainResult = root.removeEditorTabFromList(root.editorTabs || [], tabId)
         let draggedTab = mainResult.tab
         if (mainResult.tab) {
@@ -5206,7 +5524,8 @@ ApplicationWindow {
         }
         if (!draggedTab) return false
 
-        root.updatePoppedEditorWindow(targetWindowId, (target.tabs || []).concat([draggedTab]), draggedTab.tabId)
+        const currentTarget = root.poppedEditorWindowById(targetWindowId)
+        root.updatePoppedEditorWindow(targetWindowId, (currentTarget.tabs || []).concat([draggedTab]), draggedTab.tabId)
         root.activeSecondaryEditorWindowId = targetWindowId
         root.debugUiLog("move tab to secondary window", root.tabLogTitle(draggedTab))
         return true
@@ -5268,16 +5587,14 @@ ApplicationWindow {
 
     function persistEditorTabLayout() {
         if (!GeneralPreferences.saveEditorTabLayoutOnClose) {
-            editorTabLayoutSettings.setValue("layout", "")
-            editorTabLayoutSettings.sync()
+            DataStore.setEditorTabLayout("")
             return
         }
         const layout = {
             main: root.serializableEditorTabs(root.editorTabs || []),
             popped: root.serializablePoppedEditorWindows(root.poppedEditorTabs || [])
         }
-        editorTabLayoutSettings.setValue("layout", JSON.stringify(layout))
-        editorTabLayoutSettings.sync()
+        DataStore.setEditorTabLayout(JSON.stringify(layout))
     }
 
     function persistShutdownUiState(reason) {
@@ -5285,8 +5602,6 @@ ApplicationWindow {
         root.persistPageTreeSidebarWidth()
         root.persistWindowGeometry()
         root.persistEditorTabLayout()
-        uiLayoutSettings.sync()
-        windowPositionSettings.sync()
     }
 
     function serializablePoppedEditorWindows(source) {
@@ -5315,7 +5630,7 @@ ApplicationWindow {
         if (root.editorTabLayoutRestored) return false
         root.editorTabLayoutRestored = true
         if (!GeneralPreferences.saveEditorTabLayoutOnClose) return false
-        const raw = editorTabLayoutSettings.value("layout", "")
+        const raw = DataStore.editorTabLayout()
         if (!raw || raw === "") return false
         let parsed = null
         try {
@@ -5452,6 +5767,8 @@ ApplicationWindow {
     function navigateToPage(pageId, options) {
         const id = pageId || ""
         if (!id || id === "") return false
+        // Workspace file references that are not editable Markdown open in their default application.
+        if (DataStore && DataStore.isFilePageId(id) && !DataStore.getPage(id).pageId) return DataStore.openFileReference(id)
         const page = root.pageById(id)
         if (!page || (page.isIncomingSharedPage && page.shareState === "revoked")) return false
 
@@ -5616,6 +5933,7 @@ ApplicationWindow {
     }
 
     function applyStartupPageDesktop() {
+        if (root.workspaceChanging) return
         if (startupPageAppliedDesktop || isMobile) return
         const pages = pageTree ? pageTree.getAllPages() : []
         if (!pages || pages.length === 0) return
@@ -5631,6 +5949,7 @@ ApplicationWindow {
     }
 
     function applyStartupPageMobile() {
+        if (root.workspaceChanging) return
         if (startupPageAppliedMobile || !isMobile) return
         if (!DataStore) return
         const pages = DataStore.getAllPages()
@@ -5675,11 +5994,14 @@ ApplicationWindow {
             root.resetSyncSessionState()
         }
 
+        function onError(message) { root.workspaceError = message }
+
         function onSchemaVersionChanged() {
             root.resetSyncSessionState()
         }
 
         function onPagesChanged() {
+            if (root.workspaceChanging) return
             const t0 = root.debugSyncUi ? Date.now() : 0
             root.pruneViewHistoryStacks()
             root.refreshEditorTabsFromStorage()
@@ -6006,6 +6328,7 @@ ApplicationWindow {
     }
 
     function scheduleOutgoingSnapshot() {
+        if (root.workspaceChanging || !root.databaseActive) return
         if (appSyncController && appSyncController.notifyLocalContentChanged) {
             appSyncController.notifyLocalContentChanged()
         }
@@ -6062,6 +6385,8 @@ ApplicationWindow {
     }
 
     function tryStartSync() {
+        if (root.workspaceChanging) return
+        if (!root.databaseActive) return
         if (root.syncDisabled) return
         if (!appSyncController) return
         if (appSyncController.syncing) return
@@ -6149,6 +6474,7 @@ ApplicationWindow {
             if (Qt.application.state === Qt.ApplicationSuspended
                     || Qt.application.state === Qt.ApplicationHidden
                     || Qt.application.state === Qt.ApplicationInactive) {
+                if (!root.flushWorkspaceEdits()) return
                 root.persistShutdownUiState("application-state-" + Qt.application.state)
             }
         }
@@ -6156,6 +6482,10 @@ ApplicationWindow {
     
     // Handle Android back button
     onClosing: function(close) {
+        if (root.workspaceChanging || !root.flushWorkspaceEdits()) {
+            close.accepted = false
+            return
+        }
         if (isMobile && mobileStack.depth > 1) {
             root.persistShutdownUiState("mobile-close-pop-editor")
             close.accepted = false

@@ -3,6 +3,7 @@
 #include "network/sync_manager.hpp"
 
 #include <QMetaObject>
+#include <QPointer>
 
 namespace zinc::network {
 
@@ -20,14 +21,15 @@ void LoopbackSyncTransport::attach(const Uuid& deviceId,
 }
 
 void LoopbackSyncTransport::detach(const Uuid& deviceId) {
-    endpoints_.erase(deviceId);
     for (auto it = edges_.begin(); it != edges_.end();) {
         if (it->first == deviceId || it->second == deviceId) {
-            it = edges_.erase(it);
+            const auto edge = *it++;
+            disconnectPeers(edge.first, edge.second);
         } else {
             ++it;
         }
     }
+    endpoints_.erase(deviceId);
 }
 
 bool LoopbackSyncTransport::connectPeers(const Uuid& a, const Uuid& b) {
@@ -41,17 +43,36 @@ bool LoopbackSyncTransport::connectPeers(const Uuid& a, const Uuid& b) {
     }
     edges_.insert(edgeKey(a, b));
 
-    QMetaObject::invokeMethod(aIt->second.manager, [manager = aIt->second.manager, b]() {
+    QMetaObject::invokeMethod(aIt->second.manager, [manager = aIt->second.manager, b,
+        peer = QPointer<SyncManager>(bIt->second.manager),
+        generation = aIt->second.manager->sessionGeneration(),
+        peerGeneration = bIt->second.manager->sessionGeneration()]() {
+        if (manager->sessionGeneration() != generation || !peer ||
+            peer->sessionGeneration() != peerGeneration) return;
         manager->receiveLoopbackPeerConnected(b);
     }, Qt::QueuedConnection);
-    QMetaObject::invokeMethod(bIt->second.manager, [manager = bIt->second.manager, a]() {
+    QMetaObject::invokeMethod(bIt->second.manager, [manager = bIt->second.manager, a,
+        peer = QPointer<SyncManager>(aIt->second.manager),
+        generation = bIt->second.manager->sessionGeneration(),
+        peerGeneration = aIt->second.manager->sessionGeneration()]() {
+        if (manager->sessionGeneration() != generation || !peer ||
+            peer->sessionGeneration() != peerGeneration) return;
         manager->receiveLoopbackPeerConnected(a);
     }, Qt::QueuedConnection);
     return true;
 }
 
 void LoopbackSyncTransport::disconnectPeers(const Uuid& a, const Uuid& b) {
-    edges_.erase(edgeKey(a, b));
+    if (!edges_.erase(edgeKey(a, b))) return;
+    for (const auto& [device, peer] : {std::make_pair(a, b), std::make_pair(b, a)}) {
+        const auto endpoint = endpoints_.find(device);
+        if (endpoint == endpoints_.end()) continue;
+        auto* manager = endpoint->second.manager;
+        QMetaObject::invokeMethod(manager, [manager, peer, generation = manager->sessionGeneration()] {
+            if (manager->sessionGeneration() == generation)
+                manager->receiveLoopbackPeerDisconnected(peer);
+        }, Qt::QueuedConnection);
+    }
 }
 
 bool LoopbackSyncTransport::isConnected(const Uuid& a, const Uuid& b) const {
@@ -94,7 +115,12 @@ void LoopbackSyncTransport::send(const Uuid& senderId,
 
         QMetaObject::invokeMethod(
             recipientIt->second.manager,
-            [manager = recipientIt->second.manager, senderId, senderName, type, payload]() {
+            [manager = recipientIt->second.manager, sender = QPointer<SyncManager>(senderIt->second.manager),
+             generation = recipientIt->second.manager->sessionGeneration(),
+             senderGeneration = senderIt->second.manager->sessionGeneration(),
+             senderId, senderName, type, payload]() {
+                if (manager->sessionGeneration() != generation || !sender ||
+                    sender->sessionGeneration() != senderGeneration) return;
                 manager->receiveLoopbackMessage(senderId, senderName, type, payload);
             },
             Qt::QueuedConnection);

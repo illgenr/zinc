@@ -99,6 +99,8 @@ QObject* SyncInboundCoordinator::dataStore() const {
 }
 
 void SyncInboundCoordinator::setDataStore(QObject* store) {
+    if (data_store_ == store) return;
+    resetPendingIncomingSnapshots();
     data_store_ = store;
 }
 
@@ -166,6 +168,7 @@ void SyncInboundCoordinator::enqueueSnapshot(const QVariantList& attachments,
 }
 
 void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
+    const auto generation = session_generation_;
     QElapsedTimer flushTimer;
     const auto debugEnabled = inboundSyncDebugEnabled();
     if (debugEnabled) {
@@ -233,27 +236,33 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
 
     for (const auto& batch : pendingAttachments) {
         invokeApply("applyAttachmentUpdates", batch.toList());
+        if (session_generation_ != generation) return;
     }
 
     const auto pageUpdates = flattenBatches(pendingPages);
     if (!pageUpdates.isEmpty()) {
         invokeApply("applyPageUpdates", pageUpdates);
+        if (session_generation_ != generation) return;
     }
 
     for (const auto& batch : pendingDeletedPages) {
         invokeApply("applyDeletedPageUpdates", batch.toList());
+        if (session_generation_ != generation) return;
     }
 
     for (const auto& batch : pendingNotebooks) {
         invokeApply("applyNotebookUpdates", batch.toList(), true);
+        if (session_generation_ != generation) return;
     }
 
     for (const auto& batch : pendingDeletedNotebooks) {
         invokeApply("applyDeletedNotebookUpdates", batch.toList(), true);
+        if (session_generation_ != generation) return;
     }
 
     for (const auto& batch : pendingBlocks) {
         invokeApply("applyBlockUpdates", batch.toList());
+        if (session_generation_ != generation) return;
     }
 
     applying_incoming_snapshots_ = false;
@@ -272,6 +281,7 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
 }
 
 void SyncInboundCoordinator::resetPendingIncomingSnapshots() {
+    ++session_generation_;
     flush_timer_.stop();
     flush_pending_queued_ = false;
     pending_pages_.clear();

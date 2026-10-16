@@ -96,11 +96,11 @@ void DataStore::ensurePageHistoryBaseline(const QString& pageId) {
             {now, now + pageHistoryDays(pageId) * dayMs, pageId});
 }
 
-void DataStore::prunePageHistory() {
-    if (!m_ready) return;
+bool DataStore::prunePageHistory() {
+    if (!m_ready) return true;
     const auto now = QDateTime::currentMSecsSinceEpoch();
-    execute(m_db, "DELETE FROM page_history_entries WHERE expires_at <= ?", {now});
-    execute(m_db, "DELETE FROM page_history_state WHERE expires_at <= ?", {now});
+    return execute(m_db, "DELETE FROM page_history_entries WHERE expires_at <= ?", {now})
+        && execute(m_db, "DELETE FROM page_history_state WHERE expires_at <= ?", {now});
 }
 
 void DataStore::updatePageHistoryRetention() {
@@ -116,14 +116,20 @@ void DataStore::updatePageHistoryRetention() {
     prunePageHistory();
 }
 
-void DataStore::capturePageHistory() {
-    if (!m_ready || !m_db.isOpen()) return;
-    prunePageHistory();
+bool DataStore::capturePageHistory() {
+    if (!m_ready) return true;
+    if (!m_db.isOpen()) {
+        emit error(QStringLiteral("Failed to record page history: database is closed"));
+        return false;
+    }
     const auto now = QDateTime::currentMSecsSinceEpoch();
     const int defaultDays = pageHistoryDefaultDays();
-    if (!m_db.transaction()) return;
+    if (!m_db.transaction()) {
+        emit error(QStringLiteral("Failed to start page history transaction"));
+        return false;
+    }
     // Also seed pages created/imported since the last capture. Only enabled pages qualify.
-    bool ok = execute(m_db, "INSERT OR IGNORE INTO page_history_state "
+    bool ok = prunePageHistory() && execute(m_db, "INSERT OR IGNORE INTO page_history_state "
                            "(page_id, title, content_markdown, recorded_at, expires_at) "
                            "SELECT p.id, p.title, p.content_markdown, ?, ? + ? * COALESCE(s.days, ?) "
                            "FROM pages p LEFT JOIN page_history_settings s ON s.page_id = p.id "
@@ -157,7 +163,8 @@ void DataStore::capturePageHistory() {
         previous.prepare("SELECT group_id, group_started_at, recorded_at, first_line, last_line "
                          "FROM page_history_entries WHERE page_id = ? ORDER BY id DESC LIMIT 1");
         previous.addBindValue(id);
-        if (previous.exec() && previous.next() &&
+        if (!previous.exec()) { ok = false; break; }
+        if (previous.next() &&
             sameGroup(now, previous.value(1).toLongLong(), previous.value(2).toLongLong(),
                       first, last, previous.value(3).toInt(), previous.value(4).toInt())) {
             groupId = previous.value(0).toString();
@@ -176,9 +183,10 @@ void DataStore::capturePageHistory() {
     if (!ok || !m_db.commit()) {
         m_db.rollback();
         emit error(QStringLiteral("Failed to record page history"));
-        return;
+        return false;
     }
     for (const auto& id : changedPages) emit pageHistoryChanged(id);
+    return true;
 }
 
 QVariantList DataStore::getPageHistory(const QString& pageId) {

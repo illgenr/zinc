@@ -36,7 +36,11 @@ enum class MessageType : uint8_t {
 
     // Pages sync
     PagesSnapshot = 0x40,
-    PresenceUpdate = 0x41
+    PresenceUpdate = 0x41,
+    DocumentPayload = 0x42,
+    DocumentReceipt = 0x43,
+    DocumentChunk = 0x44,
+    DocumentOffer = 0x45
 };
 
 /**

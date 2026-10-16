@@ -12,6 +12,7 @@
 #include <QUuid>
 #include <QRegularExpression>
 #include <QFile>
+#include <QDir>
 #include "ui/SpellChecker.hpp"
 #include <QTextBlock>
 #include <QTextDocument>
@@ -462,6 +463,9 @@ TEST_CASE("Changing the active dictionary rechecks existing documents", "[qml][s
     REQUIRE_FALSE(menu->property("suggestions").toList().isEmpty());
     REQUIRE(hasSpellingUnderline(root.get()));
     REQUIRE(spelling.importDictionary(QUrl::fromLocalFile(aff.fileName())).isEmpty());
+    // The process singleton retains the directory from its first initialization,
+    // which may precede a workspace fixture changing the application namespace.
+    const auto installed = QDir(spelling.dictionaryFolder().toLocalFile()).filePath(id);
     QTest::qWait(50);
     REQUIRE_FALSE(hasSpellingUnderline(root.get()));
     REQUIRE(combo->property("currentValue").toString() == id);
@@ -471,7 +475,6 @@ TEST_CASE("Changing the active dictionary rechecks existing documents", "[qml][s
     QTest::qWait(50);
     REQUIRE(spelling.currentDictionary() == "en_US");
     REQUIRE(hasSpellingUnderline(root.get()));
-    const auto installed = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/dictionaries/" + id;
     REQUIRE(QFile::remove(installed + ".aff"));
     REQUIRE(QFile::remove(installed + ".dic"));
 }
@@ -513,7 +516,7 @@ TEST_CASE("Personal words persist per dictionary without editing dictionary file
 TEST_CASE("Spelling menu adds unknown words even without suggestions and rechecks the document", "[qml][spellcheck]") {
     QQmlEngine engine;
     auto& spelling = zinc::ui::SpellChecker::instance();
-    const QString word = "qzx" + QUuid::createUuid().toString().remove(QRegularExpression("[^a-f]"));
+    const QString word = QString(40, 'z') + QUuid::createUuid().toString().remove(QRegularExpression("[^a-f]"));
     auto root = create(engine, R"(
         Item {
             TextEdit {

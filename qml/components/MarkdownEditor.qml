@@ -35,6 +35,8 @@ Item {
     property string pageCreatedAt: ""
     property string pageUpdatedAt: ""
     property string pageId: ""
+    // Markdown files under Files: the title is the file name and cannot be edited here.
+    readonly property bool isFilePage: !!DataStore && pageId !== "" && DataStore.isFilePageId(pageId)
     property bool readOnly: false
     property bool fullWidth: false
     readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
@@ -46,6 +48,8 @@ Item {
     signal titleEditingFinished(string pageId, string newTitle)
     signal pageIconSelected(string pageId, string icon)
     signal navigateToPage(string targetPageId)
+    // Main's WorkspaceFilesPane: pickers and confirmations for the File/Folder slash commands.
+    property var filesController: null
     signal cursorMoved(int blockIndex, int cursorPos)
 
     property var blockSpans: []
@@ -169,9 +173,7 @@ Item {
         if (root.debugSearchUi) {
             console.log("SEARCHUI: MarkdownEditor.loadPage id=", id, "current=", pageId)
         }
-        if (pageId && pageId !== "" && pageId !== id) {
-            flushIfDirty()
-        }
+        if (pageId && pageId !== "" && pageId !== id && !flushIfDirty()) return false
         loadedCursorKey = ""
         pageId = id
         loadFromStorage()
@@ -244,20 +246,23 @@ Item {
     }
 
     function flushIfDirty() {
-        if (dirty) saveBlocks()
+        return !dirty || saveBlocks()
     }
 
     function saveBlocks() {
         saveTimer.stop()
-        if (readOnly || !pageId || pageId === "") return
+        if (readOnly || !pageId || pageId === "") return false
         try {
             if (EditorPreferences.showCharacterCount) bodyCharacterCount = (editor.text || "").length
             if (EditorPreferences.showWordCount) bodyWordCount = countWords(editor.text || "")
-            lastSavedMarkdown = editor.text || ""
-            if (DataStore) DataStore.savePageContentMarkdown(pageId, lastSavedMarkdown)
+            const markdown = editor.text || ""
+            if (!DataStore || !DataStore.savePageContentMarkdown(pageId, markdown)) return false
+            lastSavedMarkdown = markdown
             dirty = false
+            return true
         } catch (e) {
             console.log("MarkdownEditor: Error saving blocks:", e)
+            return false
         }
     }
 
@@ -340,7 +345,7 @@ Item {
     }
 
     function scheduleAutosave() {
-        if (readOnly || loadingContent) return
+        if (readOnly || loadingContent || editor.text === stripHeaderIfPresent(lastSavedMarkdown)) return
         dirty = true
         lastLocalEditMs = Date.now()
         saveTimer.restart()
@@ -542,7 +547,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: pageIconSelector.open()
+                        onClicked: if (!root.isFilePage) pageIconSelector.open()
                     }
                 }
 
@@ -560,7 +565,7 @@ Item {
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeH1
                 font.weight: Font.Bold
-                readOnly: root.readOnly
+                readOnly: root.readOnly || root.isFilePage
                 selectByMouse: !root.readOnly
                 activeFocusOnPress: !root.readOnly
 
@@ -1107,6 +1112,17 @@ Item {
             } else if (command.type === "page") {
                 // Placeholder page link.
                 replaceWith("[Page](zinc://page/)")
+            } else if (command.type === "workspaceFile" && root.filesController) {
+                // Replace the slash line once the file is copied or linked; if the text moved
+                // meanwhile, append the link instead of overwriting other edits.
+                const requestedPageId = root.pageId
+                const span = { start: b.start, end: b.end, text: editor.text.substring(b.start, b.end) }
+                root.filesController.requestFileReference(!!command.folder, !!command.link, function(reference, name) {
+                    if (root.pageId !== requestedPageId || root.readOnly) return
+                    const link = "[" + name.replace(/([\\\[\]])/g, "\\$1") + "](zinc://page/" + reference + ")"
+                    if (editor.text.substring(span.start, span.end) === span.text) root.replaceRange(span.start, span.end, link + "\n")
+                    else root.replaceRange(editor.text.length, editor.text.length, "\n" + link + "\n")
+                })
             }
         }
     }

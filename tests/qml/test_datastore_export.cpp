@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QUrl>
 
@@ -131,9 +132,20 @@ TEST_CASE("DataStore: export notebooks as html", "[qml][datastore][export]") {
     REQUIRE(html.contains(QStringLiteral("<")));
     REQUIRE(html.contains(QStringLiteral("<style>")));
     REQUIRE(html.contains(QStringLiteral("input type=\"checkbox\"")));
-    REQUIRE(html.contains(QStringLiteral("onclick=\"return false\"")));
-    REQUIRE(html.contains(QStringLiteral("disabled")));
-    REQUIRE(html.contains(QStringLiteral("checked")));
+    // Sanitized task inputs are inert without an inline JavaScript handler.
+    auto inputs = QRegularExpression(QStringLiteral("<input\\b[^>]*>")).globalMatch(html);
+    int taskCount = 0;
+    int checkedCount = 0;
+    while (inputs.hasNext()) {
+        const auto input = inputs.next().captured();
+        REQUIRE(input.contains(QStringLiteral("type=\"checkbox\"")));
+        REQUIRE(input.contains(QStringLiteral("disabled")));
+        REQUIRE_FALSE(input.contains(QStringLiteral("onclick")));
+        checkedCount += input.contains(QStringLiteral("checked")) ? 1 : 0;
+        ++taskCount;
+    }
+    REQUIRE(taskCount == 2);
+    REQUIRE(checkedCount == 1);
 }
 
 TEST_CASE("DataStore: html export includes a canonical URL for its exported file", "[qml][datastore][export][canonical]") {

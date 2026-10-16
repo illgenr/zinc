@@ -57,7 +57,9 @@ TEST_CASE("QML: Mobile navigation controls return to the current editor", "[qml]
 
     const auto notesHeaderPos = main.indexOf(QStringLiteral("id: mobileNotesListComponent"));
     REQUIRE(notesHeaderPos >= 0);
-    const auto notesHeader = main.mid(notesHeaderPos, 4500);
+    const auto notesHeaderEnd = main.indexOf(QStringLiteral("id: mobileEditorComponent"), notesHeaderPos);
+    REQUIRE(notesHeaderEnd > notesHeaderPos);
+    const auto notesHeader = main.mid(notesHeaderPos, notesHeaderEnd - notesHeaderPos);
     const auto syncButtonsPos = notesHeader.indexOf(QStringLiteral("SyncButtons {"));
     const auto syncIndicatorPos = notesHeader.indexOf(QStringLiteral("objectName: \"mobileSyncActivityIndicator\""));
     const auto editorButtonPos = notesHeader.indexOf(QStringLiteral("objectName: \"mobileCurrentEditorButton\""));

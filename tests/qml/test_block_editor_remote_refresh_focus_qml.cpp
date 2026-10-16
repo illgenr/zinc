@@ -8,6 +8,7 @@
 #include <QUrl>
 #include <chrono>
 #include <memory>
+#include <string>
 
 #include "ui/qml_types.hpp"
 
@@ -214,4 +215,79 @@ TEST_CASE("QML: BlockEditor flushes deferred remote refresh after realtime grace
     }, 1000));
 
     REQUIRE(editor->property("activeFocus").toBool());
+}
+
+TEST_CASE("QML: BlockEditor keeps the new block focused after Enter and autosave", "[qml][sync][editor-enter]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: true
+            property alias editor: editor
+            function focusedBlockIndex() {
+                for (let i = 0; i < editor.blocksModel.count; ++i) {
+                    const item = editor.blockItemAt(i)
+                    if (item && item.textControl && item.textControl.activeFocus) return i
+                }
+                return -1
+            }
+            function cursorPosition() {
+                const item = editor.blockItemAt(focusedBlockIndex())
+                return item ? item.textControl.cursorPosition : -1
+            }
+            Component.onCompleted: {
+                DataStore.resetDatabase()
+                DataStore.applyPageUpdates([{ pageId: "p1", title: "Page", parentId: "", depth: 0, sortOrder: 0,
+                                              updatedAt: "2026-01-01 00:00:00", contentMarkdown: "first" }])
+                editor.loadPage("p1")
+            }
+            BlockEditor { id: editor; anchors.fill: parent }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorEnterAutosaveHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    REQUIRE(window);
+    window->requestActivate();
+    auto* editor = root->property("editor").value<QObject*>();
+    REQUIRE(editor);
+
+    auto focusedIndex = [&]() {
+        QVariant result;
+        QMetaObject::invokeMethod(root.get(), "focusedBlockIndex", Q_RETURN_ARG(QVariant, result));
+        return result.toInt();
+    };
+    auto blockCount = [&]() {
+        return editor->property("blocksModel").value<QObject*>()->property("count").toInt();
+    };
+
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 0), Q_ARG(QVariant, 5)));
+    REQUIRE(waitUntil([&]() { return focusedIndex() == 0; }));
+    QTest::keyClick(window, Qt::Key_Return);
+    REQUIRE(waitUntil([&]() { return blockCount() == 2 && focusedIndex() == 1; }));
+
+    // Let autosave and the remote-refresh edit grace window elapse without further typing.
+    QTest::qWait(2800);
+    CHECK(blockCount() == 2);
+    CHECK(focusedIndex() == 1);
+    QVariant cursor;
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "cursorPosition", Q_RETURN_ARG(QVariant, cursor)));
+    CHECK(cursor.toInt() == 0);
+
+    for (char ch : std::string("second")) QTest::keyClick(window, ch);
+    REQUIRE(waitUntil([&]() {
+        QVariant item;
+        QMetaObject::invokeMethod(editor, "blockItemAt", Q_RETURN_ARG(QVariant, item), Q_ARG(QVariant, 1));
+        auto* block = item.value<QObject*>();
+        return block && editor->property("blocksModel").value<QObject*>() &&
+               qvariant_cast<QObject*>(block->property("textControl"))->property("text").toString() == "second";
+    }));
 }

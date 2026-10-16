@@ -1,4 +1,5 @@
 #include "ui/DataStore.hpp"
+#include "ui/WorkspaceDirectory.hpp"
 #include "ui/MarkdownBlocks.hpp"
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -83,6 +84,20 @@ constexpr int kMaxDeletedPagesRetention = 10000;
 constexpr qint64 kDeleteConflictSkewToleranceMs = 1000;
 constexpr auto kDefaultPagesSeedTimestamp = "1900-01-01 00:00:00.000";
 const QString kDefaultPageIcon = QStringLiteral("📄");
+
+const QStringList kWindowGeometryKeys{QStringLiteral("x"), QStringLiteral("y"),
+                                      QStringLiteral("width"), QStringLiteral("height")};
+
+QString local_ui_state_path() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+        + QStringLiteral("/ui-state.ini");
+}
+
+std::unique_ptr<QSettings> local_ui_state_settings() {
+    const auto path = local_ui_state_path();
+    if (QFileInfo::exists(path) && !QFileInfo(path).isFile()) return nullptr;
+    return std::make_unique<QSettings>(path, QSettings::IniFormat);
+}
 
 QString normalize_page_icon(const QVariant& value) {
     const auto icon = value.toString().trimmed();
@@ -1065,12 +1080,6 @@ QString rewrite_zinc_page_links(const QString& markdown, const QHash<QString, QS
     return out;
 }
 
-int deleted_pages_retention_limit() {
-    QSettings settings;
-    return normalize_retention_limit(
-        settings.value(QString::fromLatin1(kSettingsDeletedPagesRetention),
-                       kDefaultDeletedPagesRetention).toInt());
-}
 
 int startup_page_mode() {
     QSettings settings;
@@ -1085,31 +1094,6 @@ int editor_mode() {
 bool editor_full_width() {
     QSettings settings;
     return settings.value(QString::fromLatin1(kSettingsEditorFullWidth), false).toBool();
-}
-
-QString startup_fixed_page_id() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsStartupFixedPageId), QString{}).toString();
-}
-
-QString last_viewed_page_id() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsLastViewedPageId), QString{}).toString();
-}
-
-QString last_viewed_cursor_page_id() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsLastViewedCursorPageId), QString{}).toString();
-}
-
-int last_viewed_cursor_block_index() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsLastViewedCursorBlockIndex), -1).toInt();
-}
-
-int last_viewed_cursor_pos() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsLastViewedCursorPos), -1).toInt();
 }
 
 QString export_last_folder_path() {
@@ -1339,10 +1323,6 @@ bool is_safe_attachment_id(const QString& id) {
     return true;
 }
 
-QString attachment_file_path_for_id(QString id) {
-    id = normalize_attachment_id(std::move(id));
-    return resolve_attachments_dir() + "/" + id;
-}
 
 bool write_bytes_atomic(const QString& path, const QByteArray& bytes) {
     QSaveFile file(path);
@@ -1484,6 +1464,7 @@ DataStore::DataStore(QObject* parent)
 }
 
 DataStore::~DataStore() {
+    stopDocumentImport();
     capturePageHistory();
     if (m_db.isOpen()) {
         m_db.close();
@@ -1498,11 +1479,12 @@ DataStore::~DataStore() {
 }
 
 QString DataStore::getDatabasePath() {
-    return resolve_database_path();
+    return databasePath();
 }
 
 bool DataStore::initialize() {
     if (m_ready) return true;
+    if (m_workspaceClosed) return false;
     
     QString dbPath = getDatabasePath();
     qDebug() << "DataStore: Opening database at" << dbPath;
@@ -1526,13 +1508,30 @@ bool DataStore::initialize() {
     
     createTables();
     m_ready = true;
-    runMigrations();
-    if (is_fresh_database_for_default_seeding(m_db)) {
+    if (!runMigrations()) {
+        m_ready = false;
+        m_db.close();
+        return false;
+    }
+    if (!m_workspace && is_fresh_database_for_default_seeding(m_db)) {
         seedDefaultPages();
     }
     ensureDefaultNotebook();
+    QDir().mkpath(attachmentsPath());
+    if (m_workspace && !recoverDocumentImports()) {
+        m_ready = false;
+        m_db.close();
+        return false;
+    }
+    if (m_workspace) {
+        recoverLocalLinks();
+        purgeExpiredTrash();
+    }
     m_pageHistoryTimer->start();
     qDebug() << "DataStore: Database initialized successfully";
+    m_attachmentSessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_filePages.clear();
+    emit attachmentContextChanged();
     emit databasePathChanged();
     emit schemaVersionChanged();
     return true;
@@ -2647,7 +2646,7 @@ QString DataStore::saveAttachmentFromDataUrl(const QString& dataUrl) {
     const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto updatedAt = now_timestamp_utc();
 
-    if (!write_bytes_atomic(attachment_file_path_for_id(id), parsed->bytes)) {
+    if (!write_bytes_atomic(attachmentFilePath(id), parsed->bytes)) {
         qWarning() << "DataStore: saveAttachmentFromDataUrl failed to write file id=" << id;
         return {};
     }
@@ -2688,7 +2687,7 @@ QVariantList DataStore::getAttachmentsForSync() {
     while (query.next()) {
         const auto id = query.value(0).toString();
         const auto fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
-        const auto path = attachment_file_path_for_id(fileName);
+        const auto path = attachmentFilePath(fileName);
         const auto bytes = read_file_bytes(path);
         if (!bytes || bytes->isEmpty()) {
             qWarning() << "DataStore: Missing attachment file id=" << id << "path=" << path;
@@ -2732,7 +2731,7 @@ QVariantList DataStore::getAttachmentsForSyncSince(const QString& updatedAtCurso
     while (query.next()) {
         const auto id = query.value(0).toString();
         const auto fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
-        const auto path = attachment_file_path_for_id(fileName);
+        const auto path = attachmentFilePath(fileName);
         const auto bytes = read_file_bytes(path);
         if (!bytes || bytes->isEmpty()) {
             qWarning() << "DataStore: Missing attachment file id=" << id << "path=" << path;
@@ -2792,7 +2791,7 @@ QVariantList DataStore::getAttachmentsForSyncFiltered(const QVariantList& peerMa
         if (peerIds.contains(id)) continue; // peer already has this attachment
 
         const QString fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
-        const auto bytes = read_file_bytes(attachment_file_path_for_id(fileName));
+        const auto bytes = read_file_bytes(attachmentFilePath(fileName));
         if (!bytes || bytes->isEmpty()) {
             qWarning() << "DataStore: Missing attachment file id=" << id;
             continue;
@@ -2853,7 +2852,7 @@ QVariantList DataStore::getAttachmentsByIds(const QVariantList& attachmentIds) {
     while (query.next()) {
         const auto id = query.value(0).toString();
         const auto fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
-        const auto path = attachment_file_path_for_id(fileName);
+        const auto path = attachmentFilePath(fileName);
         const auto bytes = read_file_bytes(path);
         if (!bytes || bytes->isEmpty()) {
             qWarning() << "DataStore: Missing attachment file id=" << id << "path=" << path;
@@ -2926,7 +2925,7 @@ void DataStore::applyAttachmentUpdates(const QVariantList& attachments) {
 
         const auto bytes = QByteArray::fromBase64(b64.toLatin1(), QByteArray::Base64Encoding);
         if (bytes.isEmpty()) continue;
-        if (!write_bytes_atomic(attachment_file_path_for_id(normalizedId), bytes)) continue;
+        if (!write_bytes_atomic(attachmentFilePath(normalizedId), bytes)) continue;
 
         upsert.bindValue(0, normalizedId);
         upsert.bindValue(1, mime);
@@ -2996,6 +2995,7 @@ QVariantMap DataStore::getPage(const QString& pageId) {
     QVariantMap page;
     
     if (!m_ready) return page;
+    if (isFilePageId(pageId)) return filePage(pageId);
     
     QSqlQuery query(m_db);
     query.prepare("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, created_at, updated_at FROM pages WHERE id = ?");
@@ -3033,7 +3033,8 @@ QString DataStore::createPage(const QString& title,
                               const QString& notebookId,
                               int depth,
                               int sortOrder) {
-    if (!m_ready) return {};
+    // File pages are leaves: notes cannot be nested under a file another device may lack.
+    if (!m_ready || isFilePageId(parentId)) return {};
 
     const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto updatedAt = now_timestamp_utc();
@@ -3080,7 +3081,7 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
                                           const QString& notebookId,
                                           int depth,
                                           int sortOrder) {
-    if (!m_ready || templatePageId.isEmpty()) {
+    if (!m_ready || templatePageId.isEmpty() || isFilePageId(templatePageId) || isFilePageId(parentId)) {
         return {};
     }
 
@@ -3128,6 +3129,21 @@ QString DataStore::transferTreeNode(const QString& sourceKind,
     if (!m_ready || sourceId.isEmpty() || targetId.isEmpty()) return {};
     if (sourceKind != "page" && sourceKind != "notebook") return {};
     if (targetKind != "page" && targetKind != "notebook") return {};
+    if (targetKind == "page" && isFilePageId(targetId)) return {};
+    if (sourceKind == "page" && isFilePageId(sourceId)) {
+        // A copied Markdown file moves (never copies) by changing its synced placement.
+        if (copy) return {};
+        int nextOrder = 0;
+        const auto siblings = getAllPages() + filePages();
+        for (const auto& entry : siblings) {
+            const auto page = entry.toMap();
+            const bool sibling = targetKind == "page" ? page.value("parentId").toString() == targetId
+                : page.value("parentId").toString().isEmpty() && page.value("notebookId").toString() == targetId;
+            if (sibling) nextOrder = std::max(nextOrder, page.value("sortOrder").toInt() + 1);
+        }
+        return setFilePagePlacement(sourceId, targetKind == "notebook" ? targetId : QString(),
+                                    targetKind == "page" ? targetId : QString(), nextOrder) ? sourceId : QString();
+    }
 
     const auto source = sourceKind == "page" ? getPage(sourceId) : getNotebook(sourceId);
     const auto target = targetKind == "page" ? getPage(targetId) : getNotebook(targetId);
@@ -3218,10 +3234,10 @@ QString DataStore::transferTreeNode(const QString& sourceKind,
     return resultId;
 }
 
-void DataStore::renamePage(const QString& pageId, const QString& title) {
-    if (!m_ready) return;
-    if (pageId.isEmpty()) return;
-    if (incoming_page_is_read_only(m_db, pageId)) return;
+bool DataStore::renamePage(const QString& pageId, const QString& title) {
+    if (!m_ready) return false;
+    if (pageId.isEmpty() || isFilePageId(pageId)) return false;
+    if (incoming_page_is_read_only(m_db, pageId)) return false;
 
     ensurePageHistoryBaseline(pageId);
 
@@ -3248,16 +3264,17 @@ void DataStore::renamePage(const QString& pageId, const QString& title) {
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to rename page:" << query.lastError().text();
         emit error("Failed to rename page: " + query.lastError().text());
-        return;
+        return false;
     }
-    if (query.numRowsAffected() <= 0) return;
+    if (query.numRowsAffected() <= 0) return false;
     mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, std::nullopt);
     emit pagesChanged();
+    return true;
 }
 
 void DataStore::setPageIcon(const QString& pageId, const QString& icon) {
     if (!m_ready) return;
-    if (pageId.isEmpty()) return;
+    if (pageId.isEmpty() || isFilePageId(pageId)) return;
     if (incoming_page_is_read_only(m_db, pageId)) return;
 
     QString oldUpdatedAt;
@@ -3294,7 +3311,7 @@ void DataStore::savePage(const QVariantMap& page) {
     if (!m_ready) return;
     
     const QString pageId = page.value(QStringLiteral("pageId")).toString();
-    if (pageId.isEmpty()) return;
+    if (pageId.isEmpty() || isFilePageId(pageId)) return;
     if (incoming_page_is_read_only(m_db, pageId)) return;
 
     ensurePageHistoryBaseline(pageId);
@@ -3370,7 +3387,7 @@ void DataStore::savePage(const QVariantMap& page) {
 }
 
 void DataStore::deletePage(const QString& pageId) {
-    if (!m_ready) return;
+    if (!m_ready || isFilePageId(pageId)) return;
     
     const QString deletedAt = now_timestamp_utc();
 
@@ -3388,13 +3405,14 @@ void DataStore::deletePage(const QString& pageId) {
 
     delete_pending_page_sync(m_db, pageId);
     upsert_deleted_page(m_db, pageId, deletedAt);
-    prune_deleted_pages(m_db, deleted_pages_retention_limit());
+    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     
     emit pagesChanged();
 }
 
-void DataStore::saveAllPages(const QVariantList& pages) {
+void DataStore::saveAllPages(const QVariantList& treePages) {
     if (!m_ready) return;
+    const auto pages = placeFilePages(treePages);
     
     m_db.transaction();
     const QString updatedAt = now_timestamp_utc();
@@ -3455,7 +3473,7 @@ void DataStore::saveAllPages(const QVariantList& pages) {
         deleteAll.exec("DELETE FROM pages");
     }
 
-    prune_deleted_pages(m_db, deleted_pages_retention_limit());
+    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
 
     QSqlQuery selectQuery(m_db);
     selectQuery.prepare("SELECT notebook_id, title, icon, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
@@ -3577,8 +3595,9 @@ void DataStore::saveAllPages(const QVariantList& pages) {
     emit pagesChanged();
 }
 
-void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantList& pages) {
+void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantList& treePages) {
     if (!m_ready) return;
+    const auto pages = placeFilePages(treePages);
 
     // Empty notebookId means "loose notes" (no notebook).
     const auto resolvedNotebookId = notebookId;
@@ -3641,7 +3660,7 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         deleteAll.exec();
     }
 
-    prune_deleted_pages(m_db, deleted_pages_retention_limit());
+    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
 
     QSqlQuery selectQuery(m_db);
     selectQuery.prepare("SELECT title, icon, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
@@ -3755,8 +3774,10 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
     emit pagesChanged();
 }
 
-void DataStore::updatePageTreePlacements(const QVariantList& pages) {
-    if (!m_ready || pages.isEmpty()) return;
+void DataStore::updatePageTreePlacements(const QVariantList& treePages) {
+    if (!m_ready || treePages.isEmpty()) return;
+    const auto pages = placeFilePages(treePages);
+    if (pages.isEmpty()) return;
 
     m_db.transaction();
     const QString updatedAt = now_timestamp_utc();
@@ -4411,6 +4432,7 @@ QString DataStore::getPageContentMarkdown(const QString& pageId) {
     if (!m_ready || pageId.isEmpty()) {
         return {};
     }
+    if (isFilePageId(pageId)) return readFilePage(pageId);
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral("SELECT content_markdown FROM pages WHERE id = ?"));
     query.addBindValue(pageId);
@@ -4420,11 +4442,12 @@ QString DataStore::getPageContentMarkdown(const QString& pageId) {
     return query.value(0).toString();
 }
 
-void DataStore::savePageContentMarkdown(const QString& pageId, const QString& markdown) {
+bool DataStore::savePageContentMarkdown(const QString& pageId, const QString& markdown) {
     if (!m_ready || pageId.isEmpty()) {
-        return;
+        return false;
     }
-    if (incoming_page_is_read_only(m_db, pageId)) return;
+    if (isFilePageId(pageId)) return saveFilePage(pageId, markdown);
+    if (incoming_page_is_read_only(m_db, pageId)) return false;
 
     ensurePageHistoryBaseline(pageId);
 
@@ -4438,7 +4461,7 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
             oldUpdatedAt = existing.value(0).toString();
             oldMarkdown = existing.value(1).toString();
             if (oldMarkdown == markdown) {
-                return;
+                return true;
             }
         }
     }
@@ -4485,7 +4508,7 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save page content:" << query.lastError().text();
         emit error("Failed to save page content: " + query.lastError().text());
-        return;
+        return false;
     }
 
     mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, markdown);
@@ -4498,6 +4521,7 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
         {QStringLiteral("source"), QStringLiteral("savePageContentMarkdown")},
     });
     emit pageContentChanged(pageId);
+    return true;
 }
 
 void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
@@ -4628,23 +4652,84 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
         }
     }
 
-    prune_deleted_pages(m_db, deleted_pages_retention_limit());
+    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     m_db.commit();
     if (changed) {
         emit pagesChanged();
     }
 }
 
+std::unique_ptr<QSettings> DataStore::windowGeometrySettings() const {
+    auto settings = local_ui_state_settings();
+    if (!settings) return nullptr;
+    settings->beginGroup(QStringLiteral("WindowGeometry"));
+    return settings;
+}
+
+std::unique_ptr<QSettings> DataStore::uiStateSettings() const {
+    if (m_workspaceClosed) return nullptr;
+    if (workspaceStorageId().isEmpty()) return std::make_unique<QSettings>();
+    auto settings = local_ui_state_settings();
+    if (!settings) return nullptr;
+    settings->beginGroup(QStringLiteral("workspaces/") + workspaceStorageId());
+    return settings;
+}
+
+std::unique_ptr<QSettings> DataStore::syncSettings() const {
+    if (m_workspaceClosed) return nullptr;
+    const auto path = syncSettingsPath();
+    if (!path.isEmpty() && QFileInfo::exists(path) && !QFileInfo(path).isFile()) return nullptr;
+    return path.isEmpty() ? std::make_unique<QSettings>()
+        : std::make_unique<QSettings>(path, QSettings::IniFormat);
+}
+
+bool DataStore::writeSyncSetting(const QString& key, const QVariant& value) {
+    auto settings = syncSettings();
+    if (!settings) {
+        emit error(QStringLiteral("Cannot save sync settings: workspace settings are unavailable"));
+        return false;
+    }
+    if (!settings->isWritable()) {
+        emit error(QStringLiteral("Failed to save sync settings"));
+        return false;
+    }
+    const auto previous = settings->value(key);
+    if (settings->status() != QSettings::NoError) {
+        emit error(QStringLiteral("Failed to read sync settings"));
+        return false;
+    }
+    settings->setValue(key, value);
+    settings->sync();
+    if (settings->status() == QSettings::NoError) return true;
+    if (previous.isValid()) settings->setValue(key, previous);
+    else settings->remove(key);
+    emit error(QStringLiteral("Failed to save sync settings"));
+    return false;
+}
+
+bool DataStore::syncAutoSyncEnabled() const {
+    auto settings = syncSettings();
+    return settings ? settings->value(QStringLiteral("Sync/autoSyncEnabled"), true).toBool() : true;
+}
+
+bool DataStore::setSyncAutoSyncEnabled(bool enabled) {
+    if (!writeSyncSetting(QStringLiteral("Sync/autoSyncEnabled"), enabled)) return false;
+    emit syncAutoSyncEnabledChanged();
+    return true;
+}
+
 int DataStore::deletedPagesRetentionLimit() const {
-    return deleted_pages_retention_limit();
+    auto settings = syncSettings();
+    return settings ? normalize_retention_limit(settings->value(
+        QString::fromLatin1(kSettingsDeletedPagesRetention), kDefaultDeletedPagesRetention).toInt())
+        : kDefaultDeletedPagesRetention;
 }
 
 void DataStore::setDeletedPagesRetentionLimit(int limit) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsDeletedPagesRetention),
-                      normalize_retention_limit(limit));
+    if (!writeSyncSetting(QString::fromLatin1(kSettingsDeletedPagesRetention),
+                          normalize_retention_limit(limit))) return;
     if (m_ready) {
-        prune_deleted_pages(m_db, deleted_pages_retention_limit());
+        prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     }
 }
 
@@ -4658,27 +4743,31 @@ void DataStore::setStartupPageMode(int mode) {
 }
 
 QString DataStore::startupFixedPageId() const {
-    return startup_fixed_page_id();
+    auto settings = uiStateSettings();
+    return settings ? settings->value(QString::fromLatin1(kSettingsStartupFixedPageId)).toString() : QString{};
 }
 
 void DataStore::setStartupFixedPageId(const QString& pageId) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsStartupFixedPageId), pageId);
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QString::fromLatin1(kSettingsStartupFixedPageId), pageId);
 }
 
 QString DataStore::lastViewedPageId() const {
-    return last_viewed_page_id();
+    auto settings = uiStateSettings();
+    return settings ? settings->value(QString::fromLatin1(kSettingsLastViewedPageId)).toString() : QString{};
 }
 
 void DataStore::setLastViewedPageId(const QString& pageId) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsLastViewedPageId), pageId);
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QString::fromLatin1(kSettingsLastViewedPageId), pageId);
 }
 
 QString DataStore::resolveStartupPageId(const QVariantList& pages) const {
     return resolve_startup_page_id(startup_page_mode(),
-                                  last_viewed_page_id(),
-                                  startup_fixed_page_id(),
+                                  lastViewedPageId(),
+                                  startupFixedPageId(),
                                   pages);
 }
 
@@ -4701,34 +4790,36 @@ void DataStore::setEditorFullWidth(bool enabled) {
 }
 
 QVariantMap DataStore::lastViewedCursor() const {
-    QVariantMap cursor;
-    cursor.insert(QStringLiteral("pageId"), last_viewed_cursor_page_id());
-    cursor.insert(QStringLiteral("blockIndex"), last_viewed_cursor_block_index());
-    cursor.insert(QStringLiteral("cursorPos"), last_viewed_cursor_pos());
-    return cursor;
+    auto settings = uiStateSettings();
+    return {{QStringLiteral("pageId"), settings ? settings->value(QString::fromLatin1(kSettingsLastViewedCursorPageId)).toString() : QString{}},
+            {QStringLiteral("blockIndex"), settings ? settings->value(QString::fromLatin1(kSettingsLastViewedCursorBlockIndex), -1).toInt() : -1},
+            {QStringLiteral("cursorPos"), settings ? settings->value(QString::fromLatin1(kSettingsLastViewedCursorPos), -1).toInt() : -1}};
 }
 
 void DataStore::setLastViewedCursor(const QString& pageId, int blockIndex, int cursorPos) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsLastViewedCursorPageId), pageId);
-    settings.setValue(QString::fromLatin1(kSettingsLastViewedCursorBlockIndex),
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QString::fromLatin1(kSettingsLastViewedCursorPageId), pageId);
+    settings->setValue(QString::fromLatin1(kSettingsLastViewedCursorBlockIndex),
                       normalize_cursor_int(blockIndex));
-    settings.setValue(QString::fromLatin1(kSettingsLastViewedCursorPos),
+    settings->setValue(QString::fromLatin1(kSettingsLastViewedCursorPos),
                       normalize_cursor_int(cursorPos));
 }
 
 QVariantMap DataStore::resolveStartupCursorHint(const QString& startupPageId) const {
+    const auto cursor = lastViewedCursor();
     return startup_cursor_hint(startup_page_mode(),
                                startupPageId,
-                               last_viewed_cursor_page_id(),
-                               last_viewed_cursor_block_index(),
-                               last_viewed_cursor_pos());
+                               cursor.value(QStringLiteral("pageId")).toString(),
+                               cursor.value(QStringLiteral("blockIndex")).toInt(),
+                               cursor.value(QStringLiteral("cursorPos")).toInt());
 }
 
 QVariantMap DataStore::pageTreeExpansionState(const QString& clientScope) const {
-    QSettings settings;
+    auto settings = uiStateSettings();
+    if (!settings) return {};
     const auto stored =
-        settings.value(page_tree_expansion_settings_key(clientScope), QVariantMap{}).toMap();
+        settings->value((workspaceStorageId().isEmpty() ? page_tree_expansion_settings_key(clientScope) : QString::fromLatin1(kSettingsPageTreeExpansionState)), QVariantMap{}).toMap();
     QVariantMap normalized;
     for (auto it = stored.constBegin(); it != stored.constEnd(); ++it) {
         const auto key = it.key().trimmed();
@@ -4750,8 +4841,76 @@ void DataStore::setPageTreeExpansionState(const QString& clientScope,
         }
         normalized.insert(key, it.value().toBool());
     }
-    QSettings settings;
-    settings.setValue(page_tree_expansion_settings_key(clientScope), normalized);
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue((workspaceStorageId().isEmpty() ? page_tree_expansion_settings_key(clientScope) : QString::fromLatin1(kSettingsPageTreeExpansionState)), normalized);
+}
+
+QVariantMap DataStore::windowGeometry() {
+    QSettings legacy;
+    legacy.beginGroup(QStringLiteral("WindowGeometry"));
+    auto settings = windowGeometrySettings();
+    const bool canMigrate = settings && settings->isWritable()
+        && settings->status() == QSettings::NoError;
+    QVariantMap geometry;
+    QStringList copiedKeys;
+    for (const auto& key : kWindowGeometryKeys) {
+        const auto saved = settings ? settings->value(key) : QVariant{};
+        const auto value = saved.isValid() ? saved : legacy.value(key);
+        if (value.isValid()) geometry.insert(key, value);
+        if (canMigrate && !saved.isValid() && value.isValid()) {
+            settings->setValue(key, value);
+            copiedKeys.append(key);
+        }
+    }
+    if (canMigrate) {
+        settings->sync();
+        if (settings->status() == QSettings::NoError) {
+            for (const auto& key : kWindowGeometryKeys) legacy.remove(key);
+            legacy.sync();
+        } else {
+            for (const auto& key : copiedKeys) settings->remove(key);
+        }
+    }
+    return geometry;
+}
+
+bool DataStore::setWindowGeometry(const QVariantMap& geometry) {
+    windowGeometry();
+    auto settings = windowGeometrySettings();
+    if (settings && settings->isWritable() && settings->status() == QSettings::NoError) {
+        for (const auto& key : kWindowGeometryKeys) {
+            if (geometry.contains(key)) settings->setValue(key, geometry.value(key));
+        }
+        settings->sync();
+        if (settings->status() == QSettings::NoError) return true;
+    }
+    emit error(QStringLiteral("Failed to save window geometry"));
+    return false;
+}
+
+QString DataStore::editorTabLayout() const {
+    auto settings = uiStateSettings();
+    return settings ? settings->value(QStringLiteral("EditorTabs/layout")).toString() : QString{};
+}
+
+void DataStore::setEditorTabLayout(const QString& layout) {
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QStringLiteral("EditorTabs/layout"), layout);
+    settings->sync();
+}
+
+int DataStore::pageTreeSidebarWidth(int defaultWidth) const {
+    auto settings = uiStateSettings();
+    return settings ? settings->value(QStringLiteral("UILayout/pageTreeWidth"), defaultWidth).toInt() : defaultWidth;
+}
+
+void DataStore::setPageTreeSidebarWidth(int width) {
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QStringLiteral("UILayout/pageTreeWidth"), width);
+    settings->sync();
 }
 
 QString DataStore::currentUserName() const {
@@ -4964,7 +5123,7 @@ QVariantList DataStore::getBlocksForPage(const QString& pageId) {
 }
 
 void DataStore::saveBlocksForPage(const QString& pageId, const QVariantList& blocks) {
-    if (!m_ready) return;
+    if (!m_ready || isFilePageId(pageId)) return;
     if (incoming_page_is_read_only(m_db, pageId)) return;
     
     m_db.transaction();
@@ -5007,7 +5166,7 @@ void DataStore::saveBlocksForPage(const QString& pageId, const QVariantList& blo
 }
 
 void DataStore::deleteBlocksForPage(const QString& pageId) {
-    if (!m_ready) return;
+    if (!m_ready || isFilePageId(pageId)) return;
     if (incoming_page_is_read_only(m_db, pageId)) return;
     
     QSqlQuery query(m_db);
@@ -6130,6 +6289,39 @@ void DataStore::addUnpairedDevice(const QString& deviceId,
     emit unpairedDevicesChanged();
 }
 
+void DataStore::blockAndRemovePairedDevice(const QString& deviceId,
+                                          const QString& deviceName,
+                                          const QString& lastHost) {
+    if (!m_ready || deviceId.isEmpty() || !m_db.transaction()) return;
+
+    QSqlQuery block(m_db);
+    block.prepare(R"SQL(
+        INSERT INTO unpaired_devices (device_id, device_name, last_host, unpaired_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(device_id) DO UPDATE SET
+            device_name = excluded.device_name,
+            last_host = excluded.last_host,
+            unpaired_at = excluded.unpaired_at;
+    )SQL");
+    block.addBindValue(deviceId);
+    block.addBindValue(deviceName);
+    block.addBindValue(lastHost);
+    QSqlQuery remove(m_db);
+    remove.prepare("DELETE FROM paired_devices WHERE device_id = ?");
+    remove.addBindValue(deviceId);
+    if (!block.exec() || !remove.exec() || !m_db.commit()) {
+        m_db.rollback();
+        qWarning() << "DataStore: Failed to unpair device" << deviceId;
+        return;
+    }
+
+    // Both writes must finish before a notification can replace this workspace.
+    const auto session = m_attachmentSessionId;
+    emit unpairedDevicesChanged();
+    if (m_attachmentSessionId != session) return;
+    emit pairedDevicesChanged();
+}
+
 void DataStore::removeUnpairedDevice(const QString& deviceId) {
     if (!m_ready || deviceId.isEmpty()) return;
 
@@ -6266,6 +6458,7 @@ QString DataStore::createNotebook(const QString& name) {
     q.addBindValue(now);
     if (!q.exec()) {
         qWarning() << "DataStore: Failed to create notebook:" << q.lastError().text();
+        emit error("Failed to create notebook: " + q.lastError().text());
         return {};
     }
 
@@ -6273,9 +6466,9 @@ QString DataStore::createNotebook(const QString& name) {
     return notebookId;
 }
 
-void DataStore::renameNotebook(const QString& notebookId, const QString& name) {
-    if (!m_ready) return;
-    if (notebookId.isEmpty()) return;
+bool DataStore::renameNotebook(const QString& notebookId, const QString& name) {
+    if (!m_ready) return false;
+    if (notebookId.isEmpty()) return false;
 
     const auto nbName = normalize_notebook_name(name);
     const auto now = now_timestamp_utc();
@@ -6287,9 +6480,12 @@ void DataStore::renameNotebook(const QString& notebookId, const QString& name) {
     q.addBindValue(notebookId);
     if (!q.exec()) {
         qWarning() << "DataStore: Failed to rename notebook:" << q.lastError().text();
-        return;
+        emit error("Failed to rename notebook: " + q.lastError().text());
+        return false;
     }
+    if (q.numRowsAffected() <= 0) return false;
     emit notebooksChanged();
+    return true;
 }
 
 void DataStore::deleteNotebook(const QString& notebookId) {
@@ -6332,7 +6528,7 @@ void DataStore::deleteNotebook(const QString& notebookId, bool deletePages) {
         for (const auto& pageId : pageIds) {
             upsert_deleted_page(m_db, pageId, deletedAt);
         }
-        prune_deleted_pages(m_db, deleted_pages_retention_limit());
+        prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     } else {
         // Preserve pages as "Loose notes" (empty notebookId).
         QSqlQuery move(m_db);
@@ -6599,10 +6795,22 @@ void DataStore::applyDeletedNotebookUpdates(const QVariantList& deletedNotebooks
 }
 
 QString DataStore::databasePath() const {
-    return resolve_database_path();
+    if (m_workspace) return m_workspace->databasePath();
+    return m_workspaceClosed ? QString() : resolve_database_path();
 }
 
 bool DataStore::resetDatabase() {
+    if (m_workspaceClosed) {
+        emit error(QStringLiteral("Reset database failed: no workspace is open"));
+        return false;
+    }
+    if (m_workspace) {
+        QSqlQuery documents(m_db);
+        if (!documents.exec("SELECT 1 FROM workspace_documents LIMIT 1") || documents.next()) {
+            emit error("Database reset is unavailable while this workspace has managed-document records.");
+            return false;
+        }
+    }
     qDebug() << "DataStore: Resetting database...";
 
     const auto pairedDevices = getPairedDevices();
@@ -6633,7 +6841,7 @@ bool DataStore::resetDatabase() {
     QFile::remove(dbPath + "-shm");
 
     // Remove attachments stored alongside the DB (best-effort).
-    QDir(resolve_attachments_dir()).removeRecursively();
+    QDir(attachmentsPath()).removeRecursively();
     
     // Reinitialize
     if (!initialize()) {
@@ -6969,7 +7177,7 @@ bool DataStore::runMigrations() {
                 if (hasData) {
                     const auto bytes = select.value(2).toByteArray();
                     if (!bytes.isEmpty()) {
-                        const auto path = attachment_file_path_for_id(id);
+                        const auto path = attachmentFilePath(id);
                         if (!QFile::exists(path)) {
                             write_bytes_atomic(path, bytes);
                         }
@@ -7671,6 +7879,79 @@ bool DataStore::runMigrations() {
         currentVersion = 24;
     }
 
+    // Migration 25: managed copies and restartable local import bookkeeping.
+    if (currentVersion < 25) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        if (!migration.exec(QStringLiteral(R"SQL(CREATE TABLE workspace_documents (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                is_directory INTEGER NOT NULL, content_hash TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL CHECK(state IN ('staging', 'prepared', 'ready'))))SQL"))
+            || !migration.exec(QStringLiteral("PRAGMA user_version = 25"))
+            || !m_db.commit()) {
+            m_db.rollback();
+            return false;
+        }
+        currentVersion = 25;
+    }
+
+    // Migration 26: names are labels, not identities; heads, recoverable replacement/deletion and seen states.
+    if (currentVersion < 26) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        const QStringList statements{
+            QStringLiteral(R"SQL(CREATE TABLE workspace_documents_v26 (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL,
+                is_directory INTEGER NOT NULL, content_hash TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL CHECK(state IN ('staging', 'prepared', 'ready', 'replacing', 'deleting', 'deleted')),
+                pending_hash TEXT NOT NULL DEFAULT '', trash_entry TEXT NOT NULL DEFAULT '',
+                version_of TEXT NOT NULL DEFAULT '', version_hash TEXT NOT NULL DEFAULT ''))SQL"),
+            QStringLiteral("INSERT INTO workspace_documents_v26(id, name, is_directory, content_hash, state) "
+                           "SELECT id, name, is_directory, content_hash, state FROM workspace_documents"),
+            QStringLiteral("DROP TABLE workspace_documents"),
+            QStringLiteral("ALTER TABLE workspace_documents_v26 RENAME TO workspace_documents"),
+            QStringLiteral(R"SQL(CREATE TABLE workspace_document_states (
+                document_id TEXT NOT NULL, head TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK(kind IN ('ancestor', 'preserved')),
+                recorded_at INTEGER NOT NULL, PRIMARY KEY(document_id, head)))SQL"),
+            QStringLiteral("INSERT INTO workspace_document_states(document_id, head, kind, recorded_at) "
+                           "SELECT id, content_hash, 'ancestor', 0 FROM workspace_documents "
+                           "WHERE state = 'ready' AND content_hash != ''"),
+            QStringLiteral("PRAGMA user_version = 26")
+        };
+        for (const auto& statement : statements) {
+            if (!migration.exec(statement)) {
+                qWarning() << "DataStore: migration 26 failed:" << migration.lastError().text();
+                m_db.rollback();
+                return false;
+            }
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 26;
+    }
+
+    // Migration 27: synced page-tree placement for copied Markdown files edited as pages.
+    if (currentVersion < 27) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        const QStringList statements{
+            QStringLiteral("ALTER TABLE workspace_documents ADD COLUMN placement_notebook_id TEXT NOT NULL DEFAULT ''"),
+            QStringLiteral("ALTER TABLE workspace_documents ADD COLUMN placement_parent_id TEXT NOT NULL DEFAULT ''"),
+            QStringLiteral("ALTER TABLE workspace_documents ADD COLUMN placement_sort_order INTEGER NOT NULL DEFAULT 0"),
+            QStringLiteral("ALTER TABLE workspace_documents ADD COLUMN placement_updated_at TEXT NOT NULL DEFAULT ''"),
+            QStringLiteral("PRAGMA user_version = 27")
+        };
+        for (const auto& statement : statements) {
+            if (!migration.exec(statement)) {
+                qWarning() << "DataStore: migration 27 failed:" << migration.lastError().text();
+                m_db.rollback();
+                return false;
+            }
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 27;
+    }
+
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;
     emit schemaVersionChanged();
     return true;
@@ -7818,7 +8099,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
                 const auto mime = a.value(0).toString();
                 const auto fileName = a.value(1).toString().isEmpty() ? attachmentId : a.value(1).toString();
 
-                const auto srcPath = attachment_file_path_for_id(fileName);
+                const auto srcPath = attachmentFilePath(fileName);
                 const auto bytes = read_file_bytes(srcPath);
                 if (!bytes || bytes->isEmpty()) {
                     emit error(QStringLiteral("Export failed: missing attachment file %1").arg(attachmentId));
@@ -8829,6 +9110,10 @@ bool copy_dir_recursive(const QString& srcPath, const QString& dstPath) {
 } // namespace
 
 bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
+    if (m_workspace || m_workspaceClosed) {
+        emit error(QStringLiteral("Use workspace actions to change workspace storage."));
+        return false;
+    }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
         emit error(QStringLiteral("Move database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
@@ -8866,7 +9151,8 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
         return false;
     }
 
-    const auto oldAttachmentsDir = resolve_attachments_dir();
+    if (!capturePageHistory()) return false;
+    const auto oldAttachmentsDir = attachmentsPath();
     const auto newAttachmentsDir = QDir(dstDirPath).filePath(QStringLiteral("attachments"));
 
     // Close the DB before copying.
@@ -8930,6 +9216,10 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
 }
 
 bool DataStore::openDatabaseFile(const QUrl& file) {
+    if (m_workspace || m_workspaceClosed) {
+        emit error(QStringLiteral("Use workspace actions to change workspace storage."));
+        return false;
+    }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
         emit error(QStringLiteral("Open database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
@@ -8956,7 +9246,7 @@ bool DataStore::openDatabaseFile(const QUrl& file) {
     const auto prevOverride = database_path_override_from_settings();
     const auto prevDbPath = resolve_database_path();
 
-    closeDatabase();
+    if (!closeDatabase()) return false;
     set_database_path_override_in_settings(path);
     if (!initialize()) {
         set_database_path_override_in_settings(prevOverride);
@@ -8976,6 +9266,10 @@ bool DataStore::openDatabaseFile(const QUrl& file) {
 }
 
 bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
+    if (m_workspace || m_workspaceClosed) {
+        emit error(QStringLiteral("Use workspace actions to change workspace storage."));
+        return false;
+    }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
         emit error(QStringLiteral("Create database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
@@ -9017,7 +9311,7 @@ bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
     const auto prevOverride = database_path_override_from_settings();
     const auto prevDbPath = resolve_database_path();
 
-    closeDatabase();
+    if (!closeDatabase()) return false;
     set_database_path_override_in_settings(newDbPath);
     if (!initialize()) {
         set_database_path_override_in_settings(prevOverride);
@@ -9036,28 +9330,470 @@ bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
     return true;
 }
 
-void DataStore::closeDatabase() {
-    capturePageHistory();
+bool DataStore::closeConnection() {
+    m_filePages.clear();
+    if (documentImportBusy()) { emit error("Cancel or finish the current file operation before changing workspaces."); return false; }
+    if (!capturePageHistory()) return false;
     m_pageHistoryTimer->stop();
-    if (!m_ready && !m_db.isValid()) {
-        emit schemaVersionChanged();
-        return;
-    }
-
-    if (m_db.isOpen()) {
-        m_db.close();
-    }
+    if (m_db.isOpen()) m_db.close();
     const auto connection = m_db.connectionName();
     m_db = {};
     if (QCoreApplication::instance() && !connection.isEmpty() && QSqlDatabase::contains(connection)) {
         QSqlDatabase::removeDatabase(connection);
     }
     m_ready = false;
+    m_pageTitles.clear();
+    m_pageTitlesValid = false;
+    return true;
+}
 
+bool DataStore::closeDatabase() {
+    return closeWorkspace(false);
+}
+
+bool DataStore::closeAndRememberWorkspace() {
+    return closeWorkspace(true);
+}
+
+bool DataStore::closeWorkspace(bool rememberSelection) {
+    if (rememberSelection && (qEnvironmentVariableIsSet("ZINC_DB_PATH")
+                              || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR"))) {
+        emit error(QStringLiteral("Workspace changes are disabled while storage paths are controlled by environment variables."));
+        return false;
+    }
+    const bool wasReady = m_ready;
+    const bool wasClosed = m_workspaceClosed;
+    if (!closeConnection()) return false;
+    if (rememberSelection) {
+        m_workspaceClosed = true;
+        if (!rememberWorkspaceSelection()) {
+            m_workspaceClosed = wasClosed;
+            if (wasReady && !initialize()) {
+                emit error(QStringLiteral("Workspace closure failed and the previous database could not be reopened."));
+            }
+            return false;
+        }
+    }
+    m_attachmentSessionId.clear();
+    emit attachmentContextChanged();
+    if (m_workspace || rememberSelection) {
+        m_workspace.reset();
+        m_workspaceClosed = true;
+        emit databasePathChanged();
+    }
     emit schemaVersionChanged();
     emit notebooksChanged();
     emit pagesChanged();
     emit attachmentsChanged();
+    emit pairedDevicesChanged();
+    emit sharedUsersChanged();
+    return true;
+}
+
+bool DataStore::rememberWorkspaceSelection() {
+    if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")
+        || (!m_workspace && !m_workspaceClosed)) {
+        emit error(QStringLiteral("Only an explicit workspace selection can be remembered."));
+        return false;
+    }
+    auto settings = local_ui_state_settings();
+    const auto key = QStringLiteral("Application/workspaceSelection");
+    if (settings) {
+        settings->sync();
+        if (settings->isWritable() && settings->status() == QSettings::NoError) {
+            const auto previous = settings->value(key);
+            settings->setValue(key, QVariantMap{
+                {QStringLiteral("closed"), m_workspaceClosed},
+                {QStringLiteral("path"), m_workspace && !m_workspaceClosed ? m_workspace->rootPath() : QString{}}});
+            settings->sync();
+            if (settings->status() == QSettings::NoError) return true;
+            if (previous.isValid()) settings->setValue(key, previous);
+            else settings->remove(key);
+        }
+    }
+    emit error(QStringLiteral("Failed to remember workspace selection."));
+    return false;
+}
+
+namespace {
+QString legacy_migration_root() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+}
+
+QString legacy_migration_journal() {
+    return QDir(legacy_migration_root()).filePath("legacy-workspace-migration.json");
+}
+
+QJsonObject read_legacy_migration() {
+    const auto path = legacy_migration_journal();
+    QFile file(path);
+    if (QFileInfo(path).isSymLink() || !file.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+bool write_legacy_migration(const QJsonObject& record) {
+    QSaveFile file(legacy_migration_journal());
+    const auto bytes = QJsonDocument(record).toJson();
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+}
+
+QStringList legacy_view_keys(const QString& source) {
+    return {QString::fromLatin1(kSettingsStartupFixedPageId), QString::fromLatin1(kSettingsLastViewedPageId),
+            QString::fromLatin1(kSettingsLastViewedCursorPageId), QString::fromLatin1(kSettingsLastViewedCursorBlockIndex),
+            QString::fromLatin1(kSettingsLastViewedCursorPos), QStringLiteral("EditorTabs/layout"),
+            QStringLiteral("UILayout/pageTreeWidth"), page_tree_expansion_settings_key(source)};
+}
+
+bool finish_legacy_migration(QJsonObject record) {
+    if (record.value("cleanupDone").toBool()) return true;
+    QSettings legacy;
+    if (QFileInfo(legacy.fileName()).isDir() || !legacy.isWritable()
+        || legacy.status() != QSettings::NoError) return false;
+    const auto allowedKeys = legacy_view_keys(record.value("source").toString());
+    QVariantMap removed;
+    for (const auto& key : record.value("uiKeys").toArray()) {
+        if (allowedKeys.contains(key.toString()) && legacy.contains(key.toString())) {
+            removed.insert(key.toString(), legacy.value(key.toString()));
+            legacy.remove(key.toString());
+        }
+    }
+    legacy.sync();
+    if (legacy.status() != QSettings::NoError) {
+        // QSettings shares pending changes between instances, even after a failed write.
+        for (auto it = removed.cbegin(); it != removed.cend(); ++it) legacy.setValue(it.key(), it.value());
+        return false;
+    }
+    record.insert("cleanupDone", true);
+    return write_legacy_migration(record);
+}
+
+bool valid_legacy_snapshot(const QString& path) {
+    if (!QFileInfo(path).isFile() || QFileInfo(path).isSymLink()) return false;
+    const auto name = "zinc_legacy_check_" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    bool valid = false;
+    {
+        auto database = QSqlDatabase::addDatabase("QSQLITE", name);
+        database.setDatabaseName(path);
+        database.setConnectOptions("QSQLITE_OPEN_READONLY");
+        if (database.open()) {
+            QSqlQuery query(database);
+            valid = query.exec("PRAGMA quick_check") && query.next() && query.value(0).toString() == "ok";
+            query.finish();
+            valid = valid && query.exec("PRAGMA user_version") && query.next()
+                && query.value(0).toInt() <= DataStore::kCurrentSchemaVersion;
+        }
+    }
+    QSqlDatabase::removeDatabase(name);
+    return valid;
+}
+
+bool snapshot_legacy_database(const QString& source, const QString& destination) {
+    const auto name = "zinc_legacy_backup_" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    bool copied = false;
+    {
+        auto database = QSqlDatabase::addDatabase("QSQLITE", name);
+        database.setDatabaseName(source);
+        database.setConnectOptions("QSQLITE_OPEN_READONLY");
+        if (database.open()) {
+            QSqlQuery backup(database);
+            backup.prepare("VACUUM INTO ?");
+            backup.addBindValue(destination);
+            copied = backup.exec();
+        }
+    }
+    QSqlDatabase::removeDatabase(name);
+    return copied && valid_legacy_snapshot(destination);
+}
+
+bool copy_legacy_attachments(const QString& source, const QString& destination) {
+    const QFileInfo directory(source);
+    if (!directory.isDir() || !directory.isReadable() || directory.isSymLink()) return false;
+    const auto entries = QDir(source).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    for (const auto& entry : entries) {
+        if (entry.isSymLink()) return false;
+        const auto target = QDir(destination).filePath(entry.fileName());
+        if (entry.isDir()) {
+            if (!QDir().mkdir(target) || !copy_legacy_attachments(entry.absoluteFilePath(), target)) return false;
+        } else {
+            if (!entry.isFile() || !QFile::copy(entry.absoluteFilePath(), target)) return false;
+            QFile original(entry.absoluteFilePath()), copied(target);
+            QCryptographicHash originalHash(QCryptographicHash::Sha256), copiedHash(QCryptographicHash::Sha256);
+            if (!original.open(QIODevice::ReadOnly) || !copied.open(QIODevice::ReadOnly)
+                || !originalHash.addData(&original) || !copiedHash.addData(&copied)
+                || originalHash.result() != copiedHash.result()) return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+bool DataStore::migrateLegacyWorkspace() {
+    const auto source = QFileInfo(resolve_database_path()).absoluteFilePath();
+    const auto destination = QDir(legacy_migration_root()).filePath("Legacy Workspace");
+    const auto stage = destination + ".migrating";
+    const auto fail = [this](const QString& message) {
+        emit error("Legacy workspace migration failed: " + message + " Originals were retained; restart Zinc to retry.");
+        return false;
+    };
+    if (!QDir().mkpath(legacy_migration_root())) return fail("cannot create application-local storage.");
+    QLockFile migrationLock(QDir(legacy_migration_root()).filePath("legacy-workspace-migration.lock"));
+    migrationLock.setStaleLockTime(0);
+    if (!migrationLock.tryLock()) return fail("another Zinc process is migrating this store.");
+
+    auto record = read_legacy_migration();
+    if (QFileInfo::exists(legacy_migration_journal()) || QFileInfo(legacy_migration_journal()).isSymLink()) {
+        if (record.value("formatVersion").toInt() != 1 || record.value("source").toString() != source)
+            return fail("the migration journal is invalid or belongs to another legacy database.");
+    } else {
+        for (const auto& path : {destination, stage}) {
+            if (QFileInfo::exists(path) || QFileInfo(path).isSymLink()) return fail("destination already exists: " + path);
+        }
+        record = {{"formatVersion", 1}, {"source", source}, {"ready", false}};
+        if (!write_legacy_migration(record)) return fail("cannot record migration ownership.");
+        qInfo("DataStore: Legacy migration journal saved");
+    }
+    for (const auto& path : {destination, stage}) {
+        if (QFileInfo(path).isSymLink()) return fail("migration storage must not be a symbolic link.");
+    }
+    if (!QFileInfo::exists(destination)) {
+        if (record.value("ready").toBool() && !QFileInfo(stage).isDir())
+            return fail("the prepared workspace is missing.");
+        // The durable journal reserves this staging directory before its creation.
+        // Preserve completed workspace metadata on retry so storage identity stays stable.
+        if (!QFileInfo::exists(stage + "/.zinc/workspace.json")) {
+            if (QFileInfo::exists(stage) && !QDir(stage).removeRecursively()) return fail("cannot clear incomplete staging.");
+            if (!QDir().mkdir(stage)) return fail("cannot create migration staging.");
+        }
+        QFile pending(stage + "/.zinc-legacy-migration");
+        if (QFileInfo(pending.fileName()).isSymLink() || !pending.open(QIODevice::WriteOnly)
+            || pending.write("Migration pending\n") < 0) return fail("cannot protect incomplete staging.");
+        pending.close();
+        QString failure;
+        auto workspace = WorkspaceDirectory::open(stage, failure, true);
+        if (!workspace) return fail(failure);
+        qInfo("DataStore: Legacy migration staging created");
+        if (!record.value("ready").toBool()) {
+            if (!valid_legacy_snapshot(source))
+                return fail("the original database is unreadable or unsupported.");
+            for (const auto& suffix : {"", "-wal", "-shm", "-journal"}) {
+                const auto path = workspace->databasePath() + suffix;
+                if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFile::remove(path)))
+                    return fail("cannot clear the previous staged snapshot.");
+            }
+            // Upgrade only the adopted copy when it opens; retain the source schema/data.
+            if (!snapshot_legacy_database(source, workspace->databasePath()))
+                return fail("cannot create a consistent SQLite snapshot.");
+            qInfo("DataStore: Legacy migration snapshot copied");
+            if (!QDir(workspace->attachmentsPath()).removeRecursively()
+                || !QDir().mkdir(workspace->attachmentsPath())
+                || !copy_legacy_attachments(attachmentsPath(), workspace->attachmentsPath()))
+                return fail("cannot copy or verify attachments; check permissions and remove symbolic links from the attachment source.");
+
+            QSettings legacy;
+            legacy.sync();
+            auto deviceId = legacy.value("sync/device_id").toString();
+            if (QUuid(deviceId).isNull()) {
+                deviceId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+                legacy.setValue("sync/device_id", deviceId);
+            }
+            legacy.setValue("sync/workspace_devices/" + workspace->storageId() + "/device_id", deviceId);
+            legacy.sync();
+            if (legacy.status() != QSettings::NoError) return fail("cannot preserve this device's local identity.");
+            QSettings sync(QDir(stage).filePath(".zinc/local/sync.ini"), QSettings::IniFormat);
+            sync.clear();
+            for (const auto& key : legacy.allKeys()) {
+                if ((key.startsWith("sync/") || key.startsWith("Sync/"))
+                    && key != "sync/device_id" && !key.startsWith("sync/workspace_devices/"))
+                    sync.setValue(key, legacy.value(key));
+            }
+            sync.sync();
+            if (sync.status() != QSettings::NoError) return fail("cannot preserve workspace sync configuration.");
+            auto state = local_ui_state_settings();
+            if (!state) return fail("local UI state is unavailable.");
+            state->beginGroup("workspaces/" + workspace->storageId());
+            QJsonArray copiedKeys;
+            for (const auto& key : legacy_view_keys(source)) {
+                if (!legacy.contains(key)) continue;
+                const auto target = key.startsWith(QString::fromLatin1(kSettingsPageTreeExpansionState) + '/')
+                    ? QString::fromLatin1(kSettingsPageTreeExpansionState) : key;
+                state->setValue(target, legacy.value(key));
+                copiedKeys.append(key);
+            }
+            state->endGroup();
+            state->sync();
+            if (state->status() != QSettings::NoError) return fail("cannot preserve scoped UI state.");
+            record.insert("uiKeys", copiedKeys);
+            record.insert("ready", true);
+            if (!write_legacy_migration(record)) return fail("cannot record the validated migration snapshot.");
+            qInfo("DataStore: Legacy migration ready recorded");
+        }
+        if (!valid_legacy_snapshot(workspace->databasePath())) return fail("the prepared database is invalid.");
+        workspace.reset();
+        if (!QDir().rename(stage, destination)) return fail("cannot publish the prepared workspace.");
+        qInfo("DataStore: Legacy migration published");
+    } else if (!record.value("ready").toBool()) {
+        return fail("an unexpected workspace occupies the migration destination.");
+    }
+    if (!valid_legacy_snapshot(destination + "/.zinc/zinc.db")) return fail("the published database is invalid.");
+    const auto pending = destination + "/.zinc-legacy-migration";
+    if (QFileInfo(pending).isSymLink() || (QFileInfo::exists(pending) && !QFile::remove(pending)))
+        return fail("cannot release the completed migration marker.");
+    if (!openAndRememberWorkspace(QUrl::fromLocalFile(destination))) return fail("cannot open and remember the migrated workspace.");
+    qInfo("DataStore: Legacy migration selection committed");
+    if (!finish_legacy_migration(record)) emit error("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup.");
+    return true;
+}
+
+bool DataStore::restoreWorkspaceSelection() {
+    if (m_ready || m_workspace) {
+        emit error(QStringLiteral("Startup workspace restoration requires an inactive datastore."));
+        return false;
+    }
+    if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
+        return initialize();
+    }
+    auto settings = local_ui_state_settings();
+    if (settings) settings->sync();
+    if (!settings || settings->status() != QSettings::NoError) {
+        m_workspaceClosed = true;
+        emit error(QStringLiteral("Failed to read saved workspace selection."));
+        return false;
+    }
+    const auto saved = settings->value(QStringLiteral("Application/workspaceSelection"));
+    if (!saved.isValid()) {
+        if (!QFileInfo::exists(resolve_database_path()) && !QFileInfo::exists(legacy_migration_journal())) return initialize();
+        if (migrateLegacyWorkspace()) return true;
+        closeConnection();
+        m_db.close();
+        m_ready = false;
+        m_workspace.reset();
+        m_workspaceClosed = true;
+        m_attachmentSessionId.clear();
+        return false;
+    }
+    const auto selection = saved.toMap();
+    m_workspaceClosed = true;
+    if (selection.value(QStringLiteral("closed")).toBool()) return true;
+    const auto path = selection.value(QStringLiteral("path")).toString();
+    if (path.isEmpty() || !QFileInfo(QDir(path).filePath(QStringLiteral(".zinc/workspace.json"))).isFile()) {
+        emit error(QStringLiteral("Saved workspace is unavailable: ") + path);
+        return false;
+    }
+    if (!openWorkspaceDirectory(QUrl::fromLocalFile(path))) return false;
+    const auto migration = read_legacy_migration();
+    if (path == QDir(legacy_migration_root()).filePath("Legacy Workspace")
+        && migration.value("ready").toBool() && !finish_legacy_migration(migration))
+        emit error("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup.");
+    return true;
+}
+
+bool DataStore::openWorkspaceDirectory(const QUrl& directory) {
+    return openWorkspace(directory, false);
+}
+
+bool DataStore::openAndRememberWorkspace(const QUrl& directory) {
+    return openWorkspace(directory, true);
+}
+
+bool DataStore::openWorkspace(const QUrl& directory, bool rememberSelection) {
+    if (documentImportBusy()) { emit error("Cancel or finish the current file operation before changing workspaces."); return false; }
+    if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
+        emit error(QStringLiteral("Workspace changes are disabled while storage paths are controlled by environment variables."));
+        return false;
+    }
+    if (!directory.isLocalFile()) {
+        emit error(QStringLiteral("Workspace must be a writable local directory."));
+        return false;
+    }
+    if (m_workspace && QFileInfo(directory.toLocalFile()).canonicalFilePath() == m_workspace->rootPath()) {
+        if (!QFileInfo(m_workspace->databasePath()).isFile()) {
+            emit error(QStringLiteral("The active workspace database is missing or is not a file."));
+            return false;
+        }
+        QString failure;
+        if (!m_workspace->validate(failure)) {
+            emit error(failure);
+            return false;
+        }
+        return !rememberSelection || rememberWorkspaceSelection();
+    }
+    QString failure;
+    auto candidate = WorkspaceDirectory::open(directory.toLocalFile(), failure);
+    if (!candidate) {
+        emit error(failure);
+        return false;
+    }
+    // Validate existing SQLite content read-only before releasing the usable session.
+    if (QFileInfo::exists(candidate->databasePath())) {
+        const auto connectionName = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        bool valid = false;
+        {
+            auto database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+            database.setDatabaseName(candidate->databasePath());
+            database.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+            if (database.open()) {
+                QSqlQuery query(database);
+                valid = query.exec(QStringLiteral("PRAGMA quick_check")) && query.next()
+                    && query.value(0).toString() == QStringLiteral("ok");
+                query.finish();
+                valid = valid && query.exec(QStringLiteral("PRAGMA user_version")) && query.next()
+                    && query.value(0).toInt() <= kCurrentSchemaVersion;
+            }
+        }
+        QSqlDatabase::removeDatabase(connectionName);
+        if (!valid) {
+            emit error(QStringLiteral("Workspace database is invalid or uses an unsupported schema."));
+            return false;
+        }
+    }
+    const bool wasReady = m_ready;
+    if (!closeConnection()) return false;
+    auto previous = std::move(m_workspace);
+    const bool wasClosed = m_workspaceClosed;
+    m_workspace = std::move(candidate);
+    m_workspaceClosed = false;
+    if (!initialize() || (rememberSelection && !rememberWorkspaceSelection())) {
+        closeConnection();
+        m_workspace = std::move(previous);
+        m_workspaceClosed = wasClosed;
+        if (wasReady && !initialize()) {
+            emit error(QStringLiteral("Workspace opening failed and the previous database could not be reopened."));
+        } else {
+            emit error(QStringLiteral("Workspace opening failed; previous session restored."));
+        }
+        return false;
+    }
+    emit notebooksChanged();
+    emit pagesChanged();
+    emit attachmentsChanged();
+    emit pairedDevicesChanged();
+    emit sharedUsersChanged();
+    return true;
+}
+
+QString DataStore::syncSettingsPath() const {
+    return m_workspace ? QDir(m_workspace->rootPath()).filePath(QStringLiteral(".zinc/local/sync.ini")) : QString{};
+}
+
+QString DataStore::workspaceStorageId() const {
+    return m_workspace ? m_workspace->storageId() : QString();
+}
+
+QUrl DataStore::workspaceFolder() const {
+    return m_workspace ? QUrl::fromLocalFile(m_workspace->rootPath()) : QUrl{};
+}
+
+bool DataStore::workspaceMode() const {
+    return m_workspace || m_workspaceClosed;
+}
+
+QString DataStore::attachmentsPath() const {
+    if (m_workspace) return m_workspace->attachmentsPath();
+    return m_workspaceClosed ? QString() : resolve_attachments_dir();
+}
+
+QString DataStore::attachmentFilePath(QString id) const {
+    return QDir(attachmentsPath()).filePath(normalize_attachment_id(std::move(id)));
 }
 
 } // namespace zinc::ui

@@ -63,6 +63,10 @@ CMakeCache.txt
 # Cursor plans
 .plan*
 
+# Implementation plans
+workspace-refactor-log.md
+workspace-refactor-spec.md
+
 # MCP configs
 /.serena
 

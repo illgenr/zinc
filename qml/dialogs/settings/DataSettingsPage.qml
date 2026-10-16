@@ -8,6 +8,8 @@ import zinc
 SettingsPage {
     id: page
     property bool isMobile: false
+    property var changeDatabase: null
+    readonly property bool databaseActive: DataStore && DataStore.schemaVersion >= 0
     signal resetAllDataRequested()
     property ListModel notebooksModel: ListModel {}
     property bool exportAllNotebooks: true
@@ -107,6 +109,7 @@ SettingsPage {
     }
 
     function canExport() {
+        if (!page.databaseActive) return false
         if (!exportDestinationFolder || exportDestinationFolder === "") return false
         if (exportAllNotebooks) return true
         return selectedNotebookIds().length > 0
@@ -254,8 +257,64 @@ SettingsPage {
     }
 
     SettingsSection {
+        objectName: "trashRetentionSection"
+        title: "Trash"
+        visible: DataStore && DataStore.workspaceMode
+        SettingsRow {
+            label: "Retention"
+            Flow {
+                width: parent.width
+                spacing: ThemeManager.spacingSmall
+                SettingsComboBox {
+                    id: trashRetentionMode
+                    objectName: "trashRetentionMode"
+                    width: Math.min(190, parent.width)
+                    model: ["Delete after", "Keep forever"]
+                    currentIndex: DataStore && DataStore.trashRetentionDays > 0 ? 0 : 1
+                    onActivated: DataStore.trashRetentionDays = currentIndex === 0
+                        ? Math.max(1, parseInt(trashRetentionDays.text, 10) || 7) : 0
+                }
+                TextField {
+                    id: trashRetentionDays
+                    objectName: "trashRetentionDays"
+                    visible: trashRetentionMode.currentIndex === 0
+                    width: Math.min(90, parent.width)
+                    text: String(DataStore && DataStore.trashRetentionDays > 0 ? DataStore.trashRetentionDays : 7)
+                    validator: IntValidator { bottom: 1; top: 36500 }
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    color: ThemeManager.text
+                    background: Rectangle {
+                        color: ThemeManager.surfaceHover
+                        border.color: trashRetentionDays.activeFocus ? ThemeManager.accent : ThemeManager.border
+                        radius: ThemeManager.radiusSmall
+                    }
+                    onEditingFinished: {
+                        if (acceptableInput) DataStore.trashRetentionDays = parseInt(text, 10)
+                        text = String(DataStore.trashRetentionDays > 0 ? DataStore.trashRetentionDays : 7)
+                    }
+                }
+                Text {
+                    visible: trashRetentionDays.visible
+                    text: "days"
+                    height: trashRetentionMode.height
+                    verticalAlignment: Text.AlignVCenter
+                    color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            text: "Deleted files and replaced file versions stay in this workspace's trash so they can be restored. Items older than the retention period are permanently deleted when Zinc opens."
+            color: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+    }
+
+    SettingsSection {
         title: "Database"
-        
+
         Text {
             Layout.fillWidth: true
             text: "Path: " + (DataStore ? DataStore.databasePath : "N/A")
@@ -283,6 +342,7 @@ SettingsPage {
             id: moveDatabaseButton
             Layout.fillWidth: true
             text: "Move Database…"
+            enabled: DataStore && !DataStore.workspaceMode
 
             background: Rectangle {
                 implicitHeight: 40
@@ -310,6 +370,7 @@ SettingsPage {
         SettingsButton {
             Layout.fillWidth: true
             text: "Create New Database…"
+            enabled: DataStore && !DataStore.workspaceMode
 
             background: Rectangle {
                 implicitHeight: 40
@@ -340,6 +401,7 @@ SettingsPage {
         SettingsButton {
             Layout.fillWidth: true
             text: "Open Database…"
+            enabled: DataStore && !DataStore.workspaceMode
 
             background: Rectangle {
                 implicitHeight: 40
@@ -367,7 +429,7 @@ SettingsPage {
         SettingsButton {
             Layout.fillWidth: true
             text: "Close Database"
-            enabled: DataStore && DataStore.schemaVersion >= 0
+            enabled: DataStore && DataStore.schemaVersion >= 0 && !DataStore.workspaceMode
 
             background: Rectangle {
                 implicitHeight: 40
@@ -387,15 +449,16 @@ SettingsPage {
 
             onClicked: {
                 if (!DataStore) return
-                DataStore.closeDatabase()
-                databaseSucceeded = true
-                databaseStatus = "Database closed."
+                databaseSucceeded = page.changeDatabase ? page.changeDatabase("close", "", "") : false
+                databaseStatus = databaseSucceeded ? "Database closed."
+                                                   : "Could not close database. Page history could not be saved."
             }
         }
         
         SettingsButton {
             Layout.fillWidth: true
             text: "Run Migrations"
+            enabled: page.databaseActive
             
             background: Rectangle {
                 implicitHeight: 40
@@ -423,6 +486,7 @@ SettingsPage {
 
     SettingsSection {
         title: "Export"
+        enabled: page.databaseActive
 
         SettingsButton {
             Layout.fillWidth: true
@@ -456,6 +520,7 @@ SettingsPage {
 
     SettingsSection {
         title: "Import"
+        enabled: page.databaseActive
 
         SettingsButton {
             Layout.fillWidth: true
@@ -488,6 +553,7 @@ SettingsPage {
     
     SettingsSection {
         title: "⚠️ Danger Zone"
+        enabled: page.databaseActive
         
         SettingsButton {
             Layout.fillWidth: true
@@ -750,7 +816,7 @@ SettingsPage {
 
                 SettingsButton {
                     text: "Import"
-                    enabled: importSourceFolder && importSourceFolder !== ""
+                    enabled: page.databaseActive && importSourceFolder && importSourceFolder !== ""
                     onClicked: {
                         if (!DataStore) return
                         importStatus = ""
@@ -941,7 +1007,7 @@ SettingsPage {
 
                 SettingsButton {
                     text: "Export"
-                    enabled: folderPickerCurrentFolder && folderPickerCurrentFolder !== ""
+                    enabled: page.databaseActive && folderPickerCurrentFolder && folderPickerCurrentFolder !== ""
                     onClicked: {
                         const chosen = (folderPickerSelectedFolder && folderPickerSelectedFolder !== "")
                             ? folderPickerSelectedFolder
@@ -1134,7 +1200,7 @@ SettingsPage {
                             : databaseFolderPickerCurrentFolder
                         databaseFolderPickerStatus = ""
                         if (databaseFolderPickerMode === "move") {
-                            const ok = DataStore.moveDatabaseToFolder(chosen)
+                            const ok = page.changeDatabase ? page.changeDatabase("move", chosen, "") : false
                             if (ok) {
                                 databaseSucceeded = true
                                 databaseStatus = "Database moved."
@@ -1325,7 +1391,7 @@ SettingsPage {
                         if (!DataStore) return
                         databaseStatus = ""
                         databaseSucceeded = false
-                        const ok = DataStore.createNewDatabase(databaseCreateFolder, newDbFileName)
+                        const ok = page.changeDatabase ? page.changeDatabase("create", databaseCreateFolder, newDbFileName) : false
                         if (ok) {
                             databaseSucceeded = true
                             databaseStatus = "Database created."
@@ -1526,7 +1592,7 @@ SettingsPage {
                     onClicked: {
                         if (!DataStore) return
                         databaseFilePickerStatus = ""
-                        const ok = DataStore.openDatabaseFile(databaseFilePickerSelectedFile)
+                        const ok = page.changeDatabase ? page.changeDatabase("open", databaseFilePickerSelectedFile, "") : false
                         if (ok) {
                             databaseSucceeded = true
                             databaseStatus = "Database opened."

@@ -59,7 +59,8 @@ QString debug_peer_name(const PeerConnection* peer) {
 }
 
 void emit_peer_connected_later(SyncManager* manager, const Uuid& device_id) {
-    QMetaObject::invokeMethod(manager, [manager, device_id]() {
+    QMetaObject::invokeMethod(manager, [manager, device_id, generation = manager->sessionGeneration()]() {
+        if (manager->sessionGeneration() != generation) return;
         emit manager->peerConnected(device_id);
     }, Qt::QueuedConnection);
 }
@@ -104,6 +105,7 @@ void SyncManager::initialize(const crypto::KeyPair& identity,
                              const QString& device_name,
                              const Uuid& device_id,
                              const QString& user_name) {
+    if (!device_id_.is_nil()) stop();
     identity_ = identity;
     workspace_name_ = workspace_name.trimmed();
     device_name_ = device_name;
@@ -181,8 +183,8 @@ bool SyncManager::start(uint16_t port) {
 }
 
 void SyncManager::stop() {
-    if (!started_) return;
-    
+    ++session_generation_;
+    if (loopback_transport_) loopback_transport_->detach(device_id_);
     stopping_ = true;
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: stop";
@@ -195,6 +197,7 @@ void SyncManager::stop() {
             continue;
         }
         auto* raw = peer->connection.release();
+        QObject::disconnect(raw, nullptr, this, nullptr);
         raw->disconnect();
         raw->deleteLater();
     }
@@ -573,6 +576,7 @@ void SyncManager::sendUnpair(const Uuid& device_id) {
 }
 
 void SyncManager::setTrustedPeerIds(const std::set<Uuid>& device_ids) {
+    const auto generation = session_generation_;
     trusted_peer_ids_ = device_ids;
 
     std::vector<Uuid> stale_peer_ids;
@@ -588,6 +592,7 @@ void SyncManager::setTrustedPeerIds(const std::set<Uuid>& device_ids) {
 
     for (const auto& id : stale_peer_ids) {
         disconnectFromPeer(id);
+        if (session_generation_ != generation) return;
     }
 
     for (auto it = autoconnect_attempted_.begin(); it != autoconnect_attempted_.end();) {
@@ -614,7 +619,8 @@ int SyncManager::connectedPeerCount() const {
 
 bool SyncManager::isPeerConnected(const Uuid& device_id) const {
     if (loopback_transport_) {
-        return loopback_connected_peer_ids_.find(device_id) != loopback_connected_peer_ids_.end();
+        return loopback_connected_peer_ids_.find(device_id) != loopback_connected_peer_ids_.end()
+            && loopback_transport_->isConnected(device_id_, device_id);
     }
     const auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second) {
@@ -643,11 +649,20 @@ void SyncManager::attachLoopbackTransport(LoopbackSyncTransport* transport) {
 }
 
 void SyncManager::receiveLoopbackPeerConnected(const Uuid& device_id) {
-    if (!loopback_transport_ || device_id.is_nil() || device_id == device_id_) {
+    if (!loopback_transport_ || device_id.is_nil() || device_id == device_id_
+        || !loopback_transport_->isConnected(device_id_, device_id)) {
         return;
     }
     if (loopback_connected_peer_ids_.insert(device_id).second) {
         emit peerConnected(device_id);
+        emit peersChanged();
+    }
+}
+
+void SyncManager::receiveLoopbackPeerDisconnected(const Uuid& device_id) {
+    if (!loopback_transport_ || loopback_transport_->isConnected(device_id_, device_id)) return;
+    if (loopback_connected_peer_ids_.erase(device_id)) {
+        emit peerDisconnected(device_id);
         emit peersChanged();
     }
 }
@@ -881,6 +896,28 @@ void SyncManager::onMessageReceived(MessageType type,
         case MessageType::Hello:
             handleHello(*conn, payload);
             break;
+        case MessageType::DocumentOffer:
+            if (!peerSupportsDocumentOffers(peer_id) || payload.empty() || payload.size() > 1024) return;
+            emit documentOfferReceived(peer_id, QByteArray(
+                reinterpret_cast<const char*>(payload.data()), static_cast<int>(payload.size())));
+            break;
+        case MessageType::DocumentChunk:
+            if (!peerSupportsDocumentChunks(peer_id) || payload.empty()
+                || payload.size() > MAX_DOCUMENT_CHUNK_MESSAGE_BYTES) return;
+            emit documentChunkReceived(peer_id, QByteArray(
+                reinterpret_cast<const char*>(payload.data()), static_cast<int>(payload.size())));
+            break;
+        case MessageType::DocumentReceipt:
+            if (!peerSupportsDocumentReceipts(peer_id) || payload.empty() || payload.size() > 1024) return;
+            emit documentReceiptReceived(peer_id, QByteArray(
+                reinterpret_cast<const char*>(payload.data()), static_cast<int>(payload.size())));
+            break;
+        case MessageType::DocumentPayload:
+            if (!peerSupportsDocuments(peer_id) || payload.empty()
+                || payload.size() > MAX_DOCUMENT_PAYLOAD_BYTES) return;
+            emit documentPayloadReceived(peer_id, QByteArray(
+                reinterpret_cast<const char*>(payload.data()), static_cast<int>(payload.size())));
+            break;
         case MessageType::PagesSnapshot: {
             QElapsedTimer parseTimer;
             const bool profile = qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
@@ -1041,7 +1078,8 @@ void SyncManager::onMessageReceived(MessageType type,
             qInfo() << "SYNC: peer unpaired us"
                     << "remote_id=" << QString::fromStdString(peer_id.to_string())
                     << "remote_name=" << debug_peer_name(peer_ptr);
-            QMetaObject::invokeMethod(this, [this, peer_id]() {
+            QMetaObject::invokeMethod(this, [this, generation = session_generation_, peer_id]() {
+                if (session_generation_ != generation) return;
                 emit peerUnpaired(peer_id);
             }, Qt::QueuedConnection);
             disconnectFromPeer(peer_id);
@@ -1062,6 +1100,15 @@ void SyncManager::sendHello(Connection& conn) const {
     obj["port"] = static_cast<int>(listeningPort());
     obj["clientVersion"] = client_version_;
     obj["dbSchemaVersion"] = db_schema_version_;
+    if (document_transfer_enabled_) {
+        obj["documentProtocol"] = 1;
+        if (document_receipts_enabled_) {
+            obj["documentReceipts"] = 1;
+            if (document_chunks_enabled_) obj["documentChunks"] = 1;
+            if (document_offers_enabled_) obj["documentOffers"] = 1;
+            if (document_tombstones_enabled_) obj["documentTombstones"] = 1;
+        }
+    }
     const auto peerIt = std::find_if(
         peers_.cbegin(), peers_.cend(),
         [&conn](const auto& entry) {
@@ -1160,7 +1207,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
                     << "remote_name=" << name
                     << "endpoint=" << helloHostStr
                     << "port=" << helloPeerPort;
-            QMetaObject::invokeMethod(this, [this, expected = currentKey, actual = remoteId, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+            QMetaObject::invokeMethod(this, [this, generation = session_generation_, expected = currentKey, actual = remoteId, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+                if (session_generation_ != generation) return;
                 emit peerIdentityMismatch(expected, actual, name, hostStr, peerPort);
                 emit error(QStringLiteral("Peer identity mismatch: expected %1 but got %2 at %3:%4. Re-pair required.")
                                .arg(QString::fromStdString(expected.to_string()),
@@ -1179,7 +1227,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
                     << "remote_name=" << name
                     << "endpoint=" << helloHostStr
                     << "port=" << helloPeerPort;
-            QMetaObject::invokeMethod(this, [this, remoteId, remoteWorkspaceName, localWorkspaceName = workspace_name_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+            QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, remoteWorkspaceName, localWorkspaceName = workspace_name_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+                if (session_generation_ != generation) return;
                 emit peerWorkspaceMismatch(remoteId, remoteWorkspaceName, localWorkspaceName, name, hostStr, peerPort);
                 emit error(QStringLiteral("Peer workspace mismatch: device %1 is not in this workspace. Re-pair required.")
                                .arg(QString::fromStdString(remoteId.to_string())));
@@ -1195,7 +1244,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
                     << "remote_name=" << name
                     << "endpoint=" << helloHostStr
                     << "port=" << helloPeerPort;
-            QMetaObject::invokeMethod(this, [this, remoteId, remoteDbSchemaVersion, localDbSchemaVersion = db_schema_version_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+            QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, remoteDbSchemaVersion, localDbSchemaVersion = db_schema_version_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+                if (session_generation_ != generation) return;
                 emit peerSchemaMismatch(remoteId, remoteDbSchemaVersion, localDbSchemaVersion, name, hostStr, peerPort);
                 emit error(QStringLiteral("Sync blocked: database schema mismatch with %1. Local schema v%2, peer schema v%3. Update both devices before syncing.")
                                .arg(name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name)
@@ -1237,7 +1287,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
                 << "remote_schema=" << remoteDbSchemaVersion
                 << "local_schema=" << db_schema_version_
                 << "remote_name=" << name;
-        QMetaObject::invokeMethod(this, [this, remoteId, remoteClientVersion, localClientVersion = client_version_, remoteSchemaVersionMissing, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+        QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, remoteClientVersion, localClientVersion = client_version_, remoteSchemaVersionMissing, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+            if (session_generation_ != generation) return;
             emit peerClientVersionMismatch(remoteId, remoteClientVersion, localClientVersion, name, hostStr, peerPort);
             const auto peerName = name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name;
             const auto peerVersion = remoteClientVersion.isEmpty() ? QStringLiteral("unknown") : remoteClientVersion;
@@ -1274,6 +1325,16 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     {
         auto& peer = *currentIt->second;
         peer.hello_received = true;
+        peer.document_protocol_supported = obj.value("documentProtocol").isDouble()
+            && obj.value("documentProtocol").toDouble() == 1.0;
+        peer.document_receipts_supported = obj.value("documentReceipts").isDouble()
+            && obj.value("documentReceipts").toDouble() == 1.0;
+        peer.document_offers_supported = obj.value("documentOffers").isDouble()
+            && obj.value("documentOffers").toDouble() == 1.0;
+        peer.document_chunks_supported = obj.value("documentChunks").isDouble()
+            && obj.value("documentChunks").toDouble() == 1.0;
+        peer.document_tombstones_supported = obj.value("documentTombstones").isDouble()
+            && obj.value("documentTombstones").toDouble() == 1.0;
         peer.device_name = name;
         peer.host = conn.peerAddress();
         peer.port = port > 0 && port <= 65535 ? static_cast<uint16_t>(port) : conn.peerPort();
@@ -1338,7 +1399,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     const bool initiatedByUs = updatedPeer.initiated_by_us;
 
     // Use queued emission to avoid re-entrancy hazards (slots may trigger additional sync actions).
-    QMetaObject::invokeMethod(this, [this, remoteId, name, workspaceName, hostStr, peerPort]() {
+    QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, name, workspaceName, hostStr, peerPort]() {
+        if (session_generation_ != generation) return;
         emit peerHelloReceived(remoteId, name, workspaceName, hostStr, peerPort);
     }, Qt::QueuedConnection);
 
@@ -1390,6 +1452,102 @@ bool SyncManager::isTrustedPeer(const Uuid& device_id) const {
 
 bool SyncManager::isBlockedPeer(const Uuid& device_id) const {
     return blocked_peer_ids_.find(device_id) != blocked_peer_ids_.end();
+}
+
+bool SyncManager::setDocumentTransferEnabled(bool enabled) {
+    if (started_) return false;
+    document_transfer_enabled_ = enabled;
+    return true;
+}
+
+bool SyncManager::peerSupportsDocuments(const Uuid& device_id) const {
+    const auto it = peers_.find(device_id);
+    return document_transfer_enabled_ && it != peers_.end() && it->second
+        && it->second->hello_received && it->second->document_protocol_supported
+        && it->second->approved && !it->second->pairing_only
+        && it->second->connection && it->second->connection->isConnected();
+}
+
+bool SyncManager::sendDocumentPayload(const Uuid& device_id, const QByteArray& payload) {
+    if (payload.isEmpty() || payload.size() > MAX_DOCUMENT_PAYLOAD_BYTES
+        || !peerSupportsDocuments(device_id)) return false;
+    return peers_.at(device_id)->connection->send(MessageType::DocumentPayload,
+        std::vector<uint8_t>(payload.begin(), payload.end())).is_ok();
+}
+
+bool SyncManager::setDocumentOffersEnabled(bool enabled) {
+    if (started_) return false;
+    document_offers_enabled_ = enabled;
+    return true;
+}
+
+bool SyncManager::peerSupportsDocumentOffers(const Uuid& device_id) const {
+    return document_offers_enabled_ && peerSupportsDocumentReceipts(device_id)
+        && peers_.at(device_id)->document_offers_supported;
+}
+
+bool SyncManager::sendDocumentOffer(const Uuid& device_id, const QByteArray& payload) {
+    if (payload.isEmpty() || payload.size() > 1024 || !peerSupportsDocumentOffers(device_id)) return false;
+    return peers_.at(device_id)->connection->send(MessageType::DocumentOffer,
+        std::vector<uint8_t>(payload.begin(), payload.end())).is_ok();
+}
+
+bool SyncManager::setDocumentTombstonesEnabled(bool enabled) {
+    if (started_) return false;
+    document_tombstones_enabled_ = enabled;
+    return true;
+}
+
+bool SyncManager::peerSupportsDocumentTombstones(const Uuid& device_id) const {
+    return document_tombstones_enabled_ && peerSupportsDocumentReceipts(device_id)
+        && peers_.at(device_id)->document_tombstones_supported;
+}
+
+bool SyncManager::setDocumentChunksEnabled(bool enabled) {
+    if (started_) return false;
+    document_chunks_enabled_ = enabled;
+    return true;
+}
+
+bool SyncManager::peerSupportsDocumentChunks(const Uuid& device_id) const {
+    return document_chunks_enabled_ && peerSupportsDocumentReceipts(device_id)
+        && peers_.at(device_id)->document_chunks_supported;
+}
+
+bool SyncManager::sendDocumentChunk(const Uuid& device_id, const QByteArray& payload) {
+    if (payload.isEmpty() || payload.size() > MAX_DOCUMENT_CHUNK_MESSAGE_BYTES
+        || !peerSupportsDocumentChunks(device_id)) return false;
+    return peers_.at(device_id)->connection->send(MessageType::DocumentChunk,
+        std::vector<uint8_t>(payload.begin(), payload.end())).is_ok();
+}
+
+bool SyncManager::setDocumentReceiptsEnabled(bool enabled) {
+    if (started_) return false;
+    document_receipts_enabled_ = enabled;
+    return true;
+}
+
+bool SyncManager::peerSupportsDocumentReceipts(const Uuid& device_id) const {
+    return document_receipts_enabled_ && peerSupportsDocuments(device_id)
+        && peers_.at(device_id)->document_receipts_supported;
+}
+
+Connection* SyncManager::documentConnection(const Uuid& device_id) const {
+    return peerSupportsDocuments(device_id) ? peers_.at(device_id)->connection.get() : nullptr;
+}
+
+bool SyncManager::sendDocumentReceipt(const Uuid& device_id, const QByteArray& payload) {
+    if (payload.isEmpty() || payload.size() > 1024 || !peerSupportsDocumentReceipts(device_id)) return false;
+    return peers_.at(device_id)->connection->send(MessageType::DocumentReceipt,
+        std::vector<uint8_t>(payload.begin(), payload.end())).is_ok();
+}
+
+std::vector<Uuid> SyncManager::documentPeerIds() const {
+    std::vector<Uuid> ids;
+    for (const auto& [id, peer] : peers_) {
+        if (peerSupportsDocuments(id)) ids.push_back(id);
+    }
+    return ids;
 }
 
 void SyncManager::sendPageSnapshot(const std::vector<uint8_t>& payload) {

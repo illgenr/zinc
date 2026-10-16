@@ -7,6 +7,7 @@
 #include <QUdpSocket>
 #include <QTimer>
 #include <QVariant>
+#include <QPointer>
 
 namespace zinc::network {
 namespace {
@@ -60,8 +61,13 @@ Result<void, Error> UdpDiscoveryBackend::ensureSockets() {
 
 void UdpDiscoveryBackend::closeSockets() {
     if (!socket_) return;
-    socket_->leaveMulticastGroup(kMulticastGroup);
-    socket_.reset();
+    auto* socket = socket_.release();
+    socket->leaveMulticastGroup(kMulticastGroup);
+    QObject::disconnect(socket, nullptr, this, nullptr);
+    socket->setParent(nullptr);
+    socket->close();
+    // Qt can emit channelReadyRead after a readyRead callback stops discovery.
+    socket->deleteLater();
 }
 
 Result<void, Error> UdpDiscoveryBackend::start_advertising(const ServiceInfo& info) {
@@ -114,7 +120,9 @@ void UdpDiscoveryBackend::stop_browsing() {
 void UdpDiscoveryBackend::onReadyRead() {
     if (!socket_ || !browsing_) return;
 
-    while (socket_->hasPendingDatagrams()) {
+    // A peer callback can stop browsing and destroy or replace the socket.
+    const QPointer<QUdpSocket> socket = socket_.get();
+    while (socket && socket == socket_.get() && browsing_ && socket->hasPendingDatagrams()) {
         // Some platforms/drivers can transiently report -1 for pendingDatagramSize().
         // Avoid resizing to a negative value (which can crash/oom) by reading into a fixed buffer.
         static constexpr int kMaxDatagramBytes = 64 * 1024;
@@ -123,7 +131,7 @@ void UdpDiscoveryBackend::onReadyRead() {
 
         QHostAddress sender;
         quint16 sender_port = 0;
-        const auto read = socket_->readDatagram(datagram.data(), datagram.size(), &sender, &sender_port);
+        const auto read = socket->readDatagram(datagram.data(), datagram.size(), &sender, &sender_port);
         Q_UNUSED(sender_port)
         if (read <= 0) {
             continue;

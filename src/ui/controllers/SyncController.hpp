@@ -3,10 +3,12 @@
 #include "network/sync_manager.hpp"
 #include <QObject>
 #include <QPointer>
+#include <QList>
 #include <QThreadPool>
 #include <QTimer>
 #include <QQmlEngine>
 #include <QHash>
+#include <QSet>
 #include <QVariantList>
 #include <map>
 #include <optional>
@@ -26,6 +28,7 @@ class SyncController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     
+    Q_PROPERTY(bool documentTransferBusy READ documentTransferBusy NOTIFY documentTransferBusyChanged)
     Q_PROPERTY(bool syncing READ isSyncing NOTIFY syncingChanged)
     Q_PROPERTY(QObject* dataStore READ dataStore WRITE setDataStore NOTIFY dataStoreChanged)
     Q_PROPERTY(bool applyIncomingEnabled READ applyIncomingEnabled WRITE setApplyIncomingEnabled NOTIFY applyIncomingEnabledChanged)
@@ -84,6 +87,7 @@ public:
     Q_INVOKABLE bool startSync();
     Q_INVOKABLE bool startPairingListener(const QString& defaultDeviceName);
     Q_INVOKABLE void stopSync();
+    Q_INVOKABLE void shutdownWorkspaceSession();
     Q_INVOKABLE void connectToPeer(const QString& deviceId,
                                    const QString& host,
                                    int port);
@@ -123,6 +127,10 @@ public:
     Q_INVOKABLE void resetPendingIncomingSnapshots();
     Q_INVOKABLE void notifyLocalContentChanged();
     Q_INVOKABLE void requestManualSync();
+    Q_INVOKABLE int sendWorkspaceDocument(const QString& documentId, bool keepBoth = false);
+    Q_INVOKABLE bool sendAllWorkspaceVersions();
+    [[nodiscard]] bool documentTransferBusy() const;
+    Q_INVOKABLE void cancelDocumentTransfers();
     Q_INVOKABLE void flushPendingSend();
     Q_INVOKABLE void resetSyncSessionState();
     Q_INVOKABLE void sendPresence(const QString& pageId,
@@ -132,6 +140,9 @@ public:
                                   const QString& titlePreview = QString());
 
 signals:
+    void documentTransferBusyChanged();
+    void documentCopyStatus(const QString& documentId, const QString& message);
+    void documentBatchStatus(const QString& message);
     void syncingChanged();
     void dataStoreChanged();
     void applyIncomingEnabledChanged();
@@ -260,11 +271,64 @@ private:
     QHash<QString, int> discovered_peer_failure_counts_;
     std::map<Uuid, SyncPresence> remote_presences_;
     QPointer<QObject> data_store_;
+    QList<QMetaObject::Connection> datastore_connections_;
+    quint64 datastore_binding_generation_ = 0;
     QPointer<SyncInboundCoordinator> inbound_coordinator_;
     QPointer<SyncOutboundCoordinator> outbound_coordinator_;
     bool apply_incoming_enabled_ = true;
     bool local_auto_sync_enabled_ = true;
     bool pairing_flow_active_ = false;
+    struct PendingDocumentReceipt {
+        Uuid peer;
+        QString documentId;
+        QString hash;
+        QString session;
+        QPointer<network::Connection> connection;
+        QTimer* timer;
+        QByteArray payload;
+        int offset = 0;
+        bool chunked = false, offering = false;
+    };
+    struct IncomingDocumentTransfer {
+        Uuid peer;
+        QString token, documentId, hash, session, payloadHash;
+        QPointer<network::Connection> connection;
+        QTimer* timer;
+        QByteArray payload;
+        int total;
+    };
+    struct DocumentBatch {
+        QString token, session, active;
+        QStringList remaining, failures;
+        QHash<QString, QString> names;
+        std::vector<Uuid> targets;
+        int total = 0, completed = 0, failed = 0, unchanged = 0;
+        bool activeFailed = false, activeSent = false;
+        bool automatic = false;
+    };
+    std::optional<DocumentBatch> document_batch_;
+    // Automatic document sync: local document changes and newly ready document peers start a
+    // quiet Send-changes batch while local auto sync is enabled.
+    QTimer document_auto_sync_timer_;
+    bool document_auto_sync_pending_ = false;
+    // Retries after an automatic batch had failures, e.g. a peer busy with its own batch.
+    int document_auto_sync_retries_ = 0;
+    QSet<QString> document_auto_sync_peers_;
+    void scheduleAutomaticDocumentSync();
+    void runAutomaticDocumentSync();
+    void noteDocumentPeersForAutomaticSync();
+    bool startDocumentBatch(bool automatic);
+    int sendDocumentCopy(const QString& documentId, bool keepBoth);
+    void scheduleDocumentBatch();
+    void advanceDocumentBatch();
+    std::optional<IncomingDocumentTransfer> incoming_document_transfer_;
+    void handleDocumentOffer(const Uuid& peer, const QByteArray& payload);
+    bool sendOfferedDocument(const QString& token);
+    void handleDocumentChunk(const Uuid& peer, const QByteArray& payload);
+    void finishIncomingDocumentTransfer(bool accepted, const QString& outcome, const QString& documentOutcome = {});
+    QHash<QString, PendingDocumentReceipt> pending_document_receipts_;
+    void finishDocumentReceipt(const QString& transferId, const QString& outcome, const QString& detail = {});
+    quint64 snapshot_session_generation_ = 0;
     int pending_snapshot_parses_ = 0;
     bool sync_activity_hold_ = false;
     bool notified_sync_activity_ = false;
