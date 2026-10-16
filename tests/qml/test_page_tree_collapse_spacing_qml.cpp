@@ -807,7 +807,7 @@ TEST_CASE("QML: PageTree row actions do not reserve title width until hover", "[
     }));
 }
 
-TEST_CASE("QML: PageTree expandable rows always show expand glyph left of node icon", "[qml][pagetree][layout][expand]") {
+TEST_CASE("QML: PageTree expandable rows swap node icon for expand glyph on hover", "[qml][pagetree][layout][expand]") {
     registerTypesOnce();
 
     QQmlEngine engine;
@@ -892,7 +892,25 @@ TEST_CASE("QML: PageTree expandable rows always show expand glyph left of node i
 
     const auto expandedGlyph = expandGlyph->property("text").toString();
     REQUIRE(expandedGlyph == QStringLiteral("﹀"));
-    REQUIRE(expandGlyph->mapToItem(notebookRow, QPointF(0, 0)).x() < nodeIcon->mapToItem(notebookRow, QPointF(0, 0)).x());
+
+    // The glyph shares the icon's slot: the icon shows until the row is hovered.
+    const auto centerX = [&](QQuickItem* item) {
+        return item->mapToItem(notebookRow, QPointF(item->width() / 2, 0)).x();
+    };
+    REQUIRE(std::abs(centerX(expandGlyph) - centerX(nodeIcon)) < 1.0);
+    QTest::mouseMove(window, QPoint(window->width() - 2, window->height() - 2), 1);
+    REQUIRE(waitUntil([&]() { return !notebookRow->property("rowHovered").toBool(); }));
+    REQUIRE(nodeIcon->isVisible());
+    REQUIRE_FALSE(expandGlyph->isVisible());
+
+    QTest::mouseMove(window, centerPointInWindow(notebookRow), 1);
+    REQUIRE(waitUntil([&]() { return notebookRow->property("rowHovered").toBool(); }));
+    REQUIRE(expandGlyph->isVisible());
+    REQUIRE_FALSE(nodeIcon->isVisible());
+
+    // Desktop adds child pages from the context menu, not an inline "+" button.
+    auto* addButton = requireItem(notebookRow, QStringLiteral("pageTreeAddChildButton_%1").arg(notebookIndex));
+    REQUIRE_FALSE(addButton->isVisible());
 
     REQUIRE(QMetaObject::invokeMethod(pageTree,
         "setExpandedAtIndex",

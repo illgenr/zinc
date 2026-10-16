@@ -103,6 +103,10 @@ Item {
     property bool _componentReady: false
     readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
     readonly property int _inlineRowHeight: root._isMobile ? 44 : 36
+    readonly property int _treeIndentWidth: 12
+    readonly property int _treeIconSlotWidth: 18
+    // Desktop adds child pages via the context menu / shortcuts; mobile keeps the inline button.
+    readonly property bool _showAddChildButton: root._isMobile
 
     property string _inlineMode: "" // "" | "newNotebook" | "rename"
     property string _inlineKind: "" // "page" | "notebook"
@@ -3995,7 +3999,7 @@ Item {
                         readonly property real chipPaddingX: ThemeManager.spacingSmall
                         readonly property real chipX: collapsed
                             ? ThemeManager.spacingSmall
-                            : ThemeManager.spacingSmall + model.depth * 20 + 12
+                            : ThemeManager.spacingSmall + model.depth * root._treeIndentWidth
                         readonly property real maxTitleWidth: Math.max(0,
                             rowBackground.width - chipX - treeRowIcon.implicitWidth - chipPaddingX * 4)
                         readonly property real chipTitleWidth: collapsed
@@ -4129,29 +4133,37 @@ Item {
                     
 		            RowLayout {
 		                anchors.fill: parent
-		                anchors.leftMargin: collapsed ? ThemeManager.spacingSmall : (ThemeManager.spacingSmall + model.depth * 20)
+		                anchors.leftMargin: collapsed ? ThemeManager.spacingSmall : (ThemeManager.spacingSmall + model.depth * root._treeIndentWidth)
 		                anchors.rightMargin: ThemeManager.spacingSmall
 		                spacing: ThemeManager.spacingSmall
 		                z: 1
                         opacity: rowBackground.rowLifted ? 0 : 1
 	                
-	                // Left affordance: dedicated expand/collapse glyph plus notebook/page icon.
-	                RowLayout {
-	                    Layout.fillHeight: true
-	                    Layout.alignment: Qt.AlignVCenter
-	                    Layout.preferredWidth: 26
-	                    spacing: 2
+                    // Left affordance: the node icon doubles as the expand/collapse control.
+                    // The icon is shown by default; hovering a row with children swaps in the glyph.
+                    Item {
+                        id: treeRowIconSlot
+                        readonly property bool showExpandGlyph: delegateItem.rowHasKids && delegateItem.rowHovered
+                        Layout.fillHeight: true
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredWidth: root._treeIconSlotWidth
+                        Layout.minimumWidth: root._treeIconSlotWidth
 
-	                    Item {
-	                        Layout.fillHeight: true
-	                        Layout.alignment: Qt.AlignVCenter
-	                        Layout.preferredWidth: 10
-	                        Layout.minimumWidth: 10
+                        Text {
+                            id: treeRowIcon
+                            objectName: "pageTreeNodeIcon_" + index
+                            anchors.centerIn: parent
+                            visible: !treeRowIconSlot.showExpandGlyph
+                            text: model.kind === "notebook" ? "📁" : (model.icon || "📄")
+                            color: ThemeManager.text
+                            font.pixelSize: collapsed ? 14 : 12
+                        }
 
                         Text {
                             id: expandGlyph
                             objectName: "pageTreeExpandGlyph_" + index
                             anchors.centerIn: parent
+                            visible: treeRowIconSlot.showExpandGlyph
                             text: delegateItem.rowHasKids ? (model.expanded ? "﹀" : "〉") : ""
                             color: ThemeManager.textMuted
                             font.pixelSize: collapsed ? 11 : 10
@@ -4170,16 +4182,6 @@ Item {
                         }
                     }
 
-                    Text {
-                        id: treeRowIcon
-                        objectName: "pageTreeNodeIcon_" + index
-                        Layout.alignment: Qt.AlignVCenter
-                        text: model.kind === "notebook" ? "📁" : (model.icon || "📄")
-                        color: ThemeManager.text
-                        font.pixelSize: collapsed ? 14 : 12
-                    }
-                }
-                
 	                // Page title
 	                Item {
 	                    Layout.fillWidth: true
@@ -4316,7 +4318,8 @@ Item {
 		                RowLayout {
                         objectName: "pageTreeActionButtons_" + index
 	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed && !rowBackground.rowLifted
-	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder || root.workspaceRowHasMenu(model.kind, model.entry) ? 1 : 2
+	                    readonly property bool addChildShown: root._showAddChildButton && !delegateItem.rowIsCollapsedFolder && !root.workspaceRowHasMenu(model.kind, model.entry)
+	                    readonly property int visibleActionCount: addChildShown ? 2 : 1
 	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
 	                    readonly property bool reserveActionsWidth: actionsShown
 	                    Layout.alignment: Qt.AlignVCenter
@@ -4334,7 +4337,7 @@ Item {
 	                        id: addChildButton
 	                        objectName: "pageTreeAddChildButton_" + index
 	                        Layout.alignment: Qt.AlignVCenter
-                            visible: !delegateItem.rowIsCollapsedFolder && !root.workspaceRowHasMenu(model.kind, model.entry)
+                            visible: parent.addChildShown
 	                        width: root.actionButtonSize
 	                        height: root.actionButtonSize
 	                        radius: ThemeManager.radiusSmall
