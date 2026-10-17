@@ -71,10 +71,9 @@ TEST_CASE("QML: Title editing commits on focus loss", "[qml][editor][title]") {
     const auto iconSelector = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageIconSelectorPopup.qml"));
     REQUIRE(!iconSelector.isEmpty());
     REQUIRE(iconSelector.contains(QStringLiteral("property string selectedCategory")));
-    REQUIRE(iconSelector.contains(QStringLiteral("placeholderText: \"Search icons\"")));
-    REQUIRE(iconSelector.contains(QStringLiteral("function visibleIcons()")));
-    REQUIRE(iconSelector.contains(QStringLiteral("name: \"Work\"")));
-    REQUIRE(iconSelector.contains(QStringLiteral("name: \"Tech\"")));
+    REQUIRE(iconSelector.contains(QStringLiteral("placeholderText: \"Search icons…\"")));
+    REQUIRE(iconSelector.contains(QStringLiteral("readonly property var visibleIcons")));
+    REQUIRE(iconSelector.contains(QStringLiteral("function openNear(anchor)")));
 }
 
 TEST_CASE("QML: Long page titles wrap without overlapping breadcrumbs", "[qml][editor][title][history]") {

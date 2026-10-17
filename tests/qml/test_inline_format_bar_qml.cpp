@@ -291,3 +291,61 @@ TEST_CASE("QML: formatting visibility persists across engines", "[qml][formattin
         CHECK(restored->property("collapsed").toBool() == collapsed);
     }
 }
+
+TEST_CASE("QML: desktop page title aligns with content and icon sits in the gutter", "[qml][formatting][page-header]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 900; height: 640; visible: true
+            BlockEditor {
+                objectName: "editor"; anchors.fill: parent
+                id: editor
+                pageId: "align-page"; pageTitle: "Aligned title"
+            }
+            Component.onCompleted: editor.blocksModel.append({ blockId: "a", blockType: "paragraph", content: "Body", depth: 0, checked: false, collapsed: false, language: "", headingLevel: 0 })
+        }
+    )", QUrl("qrc:/qt/qml/zinc/TitleAlignTest.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* editor = host->findChild<QQuickItem*>(QStringLiteral("editor"));
+    REQUIRE(editor);
+    QTest::qWait(50);
+    auto* title = host->findChild<QQuickItem*>(QStringLiteral("titleInput"));
+    auto* icon = host->findChild<QQuickItem*>(QStringLiteral("pageIconButton"));
+    const auto findItem = [](auto&& self, QQuickItem* item, const QString& name) -> QQuickItem* {
+        if (!item) return nullptr;
+        if (item->objectName() == name) return item;
+        for (auto* child : item->childItems()) {
+            if (auto* found = self(self, child, name)) return found;
+        }
+        return nullptr;
+    };
+    auto* block = findItem(findItem, findItem(findItem, editor, QStringLiteral("blockDelegate_0")), QStringLiteral("editableBlockText"));
+    REQUIRE(title);
+    REQUIRE(icon);
+    REQUIRE(block);
+
+    const auto check = [&]() {
+        const qreal titleX = title->mapToItem(editor, QPointF()).x();
+        const qreal blockX = block->mapToItem(editor, QPointF()).x();
+        const qreal iconLeft = icon->mapToItem(editor, QPointF()).x();
+        const qreal iconRight = icon->mapToItem(editor, QPointF(icon->width(), 0)).x();
+        INFO("title x " << titleX << " body text x " << blockX << " icon " << iconLeft << ".." << iconRight);
+        CHECK(std::abs(titleX - blockX) <= 1);
+        CHECK(iconRight <= titleX);
+        CHECK(iconLeft >= 0);
+    };
+    check();
+    qobject_cast<QQuickWindow*>(host.get())->setWidth(420);
+    QTest::qWait(50);
+    check();
+    REQUIRE(editor->setProperty("fullWidth", true));
+    QTest::qWait(50);
+    check();
+}

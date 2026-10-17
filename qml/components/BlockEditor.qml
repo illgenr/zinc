@@ -280,6 +280,8 @@ FocusScope {
     property bool readOnly: false
     property bool fullWidth: false
     readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
+    // Desktop keeps the page icon in the left gutter so the title lines up with block text.
+    readonly property int pageIconGutterWidth: 36 + ThemeManager.spacingSmall
     property int topLeftReservedWidth: 0
     property int topRightReservedWidth: 0
     property alias formattingBarCollapsed: formatBar.collapsed
@@ -2540,9 +2542,12 @@ FocusScope {
             
             readonly property real lineNumberMargin: EditorPreferences.showLineNumbers
                 ? Math.max(32, String(root.blockLineNumbers[root.blockLineNumbers.length - 1] || 1).length * ThemeManager.fontSizeSmall * 0.7) + ThemeManager.spacingSmall : 0
+            readonly property int sideMargin: formatBar._isMobile
+                ? ThemeManager.spacingXXLarge
+                : Math.max(ThemeManager.spacingXXLarge, root.pageIconGutterWidth)
             width: root.fullWidth
                 ? Math.max(0, parent.width - (root.fullWidthHorizontalGutter + lineNumberMargin) * 2)
-                : Math.min(ThemeManager.editorMaxWidth, parent.width - (ThemeManager.spacingXXLarge + lineNumberMargin) * 2)
+                : Math.min(ThemeManager.editorMaxWidth, parent.width - (sideMargin + lineNumberMargin) * 2)
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 0
 
@@ -2592,7 +2597,7 @@ FocusScope {
                     Layout.column: 0
                     Layout.fillWidth: true
                     Layout.preferredHeight: pageHeaderLayout.compact ? Math.max(pageIconButton.height, titleInput.height) : titleInput.height
-                    Layout.minimumWidth: pageHeaderLayout.compact ? Math.min(pageHeaderLayout.width * 0.75, Math.max(180, titleMetrics.advanceWidth(titleInput.text) + pageIconButton.width + ThemeManager.spacingSmall)) : 0
+                    Layout.minimumWidth: pageHeaderLayout.compact ? Math.min(pageHeaderLayout.width * 0.75, Math.max(180, titleMetrics.advanceWidth(titleInput.text))) : 0
                     Layout.columnSpan: breadcrumbTrail.visible ? 1 : pageHeaderLayout.columns
 
                     Item {
@@ -2601,8 +2606,16 @@ FocusScope {
 
                         width: 36
                         height: 40
-                        x: pageHeaderLayout.compact ? 0 : -width - ThemeManager.spacingSmall
+                        x: -width - ThemeManager.spacingSmall
                         anchors.verticalCenter: titleInput.verticalCenter
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: ThemeManager.radiusLarge
+                            color: ThemeManager.surfaceHover
+                            opacity: (iconHover.containsMouse || pageIconSelector.opened) && !root.isFilePage ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: ThemeManager.animationFast } }
+                        }
 
                         Text {
                             anchors.centerIn: parent
@@ -2617,7 +2630,7 @@ FocusScope {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             enabled: !root.readOnly
-                            onClicked: if (!root.isFilePage) pageIconSelector.open()
+                            onClicked: if (!root.isFilePage) pageIconSelector.openNear(pageIconButton)
                         }
                     }
 
@@ -2626,7 +2639,7 @@ FocusScope {
                         id: titleInput
                         objectName: "titleInput"
 
-                        x: pageHeaderLayout.compact ? pageIconButton.width + ThemeManager.spacingSmall : 0
+                        x: 0
                         width: Math.max(0, parent.width - x)
                         anchors.verticalCenter: parent.verticalCenter
                         verticalAlignment: TextEdit.AlignVCenter

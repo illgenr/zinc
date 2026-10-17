@@ -469,6 +469,7 @@ set(ZINC_QML_FILES
     qml/components/BlockEditorEnterLogic.js
     qml/components/ScrollMath.js
     qml/components/PagePaths.js
+    qml/components/PageIconCatalog.js
 	    qml/components/Block.qml
 	    qml/components/SyncButtons.qml
 	    qml/components/DeveloperConsolePane.qml
@@ -919,6 +920,7 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_inline_highlighter_binding_loop.cpp
 				        tests/qml/test_cmark.cpp
 				        tests/qml/test_inline_format_bar_qml.cpp
+                tests/qml/test_page_icon_catalog_qml.cpp
                 tests/qml/test_multi_remote_cursor_qml.cpp
                 tests/qml/test_page_tree_remote_cursor_qml.cpp
 		        tests/qml/test_sync_controller_settings.cpp
