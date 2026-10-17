@@ -154,3 +154,52 @@ TEST_CASE("QML: Todo checkbox Up and Down move through contiguous todos then blo
     REQUIRE(window->activeFocusItem()->objectName() != QStringLiteral("todoCheckbox_4"));
     REQUIRE(editor->property("currentBlockIndex").toInt() == 3);
 }
+
+TEST_CASE("QML: Enter twice on a todo creates a todo then converts it to a focused paragraph",
+          "[qml][blockeditor][todo][keyboard]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createTodoKeyboardHost(engine);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    const auto rowAt = [blockModel](int index) {
+        QVariantMap returned;
+        REQUIRE(QMetaObject::invokeMethod(blockModel,
+                                          "get",
+                                          Q_RETURN_ARG(QVariantMap, returned),
+                                          Q_ARG(int, index)));
+        return returned;
+    };
+
+    QTest::keyClick(window, Qt::Key_End);
+    QTest::qWait(50);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::qWait(200);
+
+    REQUIRE(rowAt(2).value(QStringLiteral("blockType")).toString() == QStringLiteral("todo"));
+    REQUIRE(rowAt(2).value(QStringLiteral("content")).toString().isEmpty());
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 2);
+
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::qWait(200);
+
+    REQUIRE(rowAt(2).value(QStringLiteral("blockType")).toString() == QStringLiteral("paragraph"));
+    REQUIRE(rowAt(2).value(QStringLiteral("blockId")).toString() != QStringLiteral("c"));
+    QQuickItem* focused = window->activeFocusItem();
+    REQUIRE(focused);
+    REQUIRE(focused->inherits("QQuickTextEdit"));
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 2);
+
+    QTest::keyClick(window, Qt::Key_X);
+    QTest::qWait(80);
+    REQUIRE(rowAt(2).value(QStringLiteral("content")).toString() == QStringLiteral("x"));
+}

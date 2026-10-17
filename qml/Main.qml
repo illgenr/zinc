@@ -8,6 +8,7 @@ import "components"
 import "dialogs"
 import "dialogs/settings" as SettingsPages
 import "sync" as Sync
+import "sync/ConflictQueue.js" as ConflictQueue
 
 ApplicationWindow {
     id: root
@@ -23,7 +24,7 @@ ApplicationWindow {
     minimumWidth: 400
     minimumHeight: 600
     visible: true
-    title: currentPage ? (root.displayPageTitle(currentPage.id, currentPage.title) + " - Zinc") : "Zinc"
+    title: currentPage ? (root.currentPageDisplayTitle() + " - Zinc") : "Zinc"
     color: ThemeManager.background
     
     property var currentPage: null
@@ -1146,7 +1147,7 @@ ApplicationWindow {
                     
                     Text {
                         Layout.fillWidth: true
-                        text: root.currentPage ? (root.currentPageIcon() + " " + root.displayPageTitle(root.currentPage.id, root.currentPage.title)) : "📄 Note"
+                        text: root.currentPage ? (root.currentPageIcon() + " " + root.currentPageDisplayTitle()) : "📄 Note"
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeLarge
                         font.weight: Font.Medium
@@ -3470,17 +3471,14 @@ ApplicationWindow {
     }
 
     function hasPendingConflict(pageId) {
-        if (!pageId || pageId === "") return false
-        if (syncConflictDialog.visible &&
-            syncConflictDialog.conflict &&
-            syncConflictDialog.conflict.pageId === pageId) {
-            return true
-        }
-        for (var i = 0; i < pendingSyncConflicts.length; i++) {
-            var c = pendingSyncConflicts[i]
-            if (c && c.pageId === pageId) return true
-        }
-        return false
+        const activePageId = syncConflictDialog.visible ? syncConflictDialog.pageId : ""
+        return ConflictQueue.isPending(activePageId, pendingSyncConflicts, pageId)
+    }
+
+    function fullSyncConflict(conflict) {
+        if (!DataStore || !DataStore.getPageConflict) return conflict
+        const fullConflict = DataStore.getPageConflict(conflict.pageId)
+        return fullConflict && fullConflict.pageId ? fullConflict : conflict
     }
 
     function enqueueOutstandingConflicts() {
@@ -3499,13 +3497,9 @@ ApplicationWindow {
 
     function showSyncConflict(conflict) {
         if (!conflict || !conflict.pageId) return
-        var resolvedConflict = conflict
-        if (DataStore && DataStore.getPageConflict) {
-            var fullConflict = DataStore.getPageConflict(conflict.pageId)
-            if (fullConflict && fullConflict.pageId) {
-                resolvedConflict = fullConflict
-            }
-        }
+        // DataStore emits pageConflictsChanged then pageConflictDetected for the same page.
+        if (hasPendingConflict(conflict.pageId)) return
+        const resolvedConflict = root.fullSyncConflict(conflict)
         if (root.debugSyncUi) console.log("SYNCUI: showSyncConflict pageId=", conflict.pageId, "dialogVisible=", syncConflictDialog.visible)
         if (syncConflictDialog.visible) {
             pendingSyncConflicts.push(resolvedConflict)
@@ -3561,10 +3555,12 @@ ApplicationWindow {
         parent: Overlay.overlay
 
         onClosed: {
-            if (pendingSyncConflicts.length <= 0) return
-            var next = pendingSyncConflicts.shift()
-            if (next) {
-                syncConflictDialog.conflict = next
+            const queued = ConflictQueue.nextOutstanding(
+                pendingSyncConflicts,
+                pageId => !DataStore || !DataStore.hasPageConflict || DataStore.hasPageConflict(pageId))
+            pendingSyncConflicts = queued.remaining
+            if (queued.next) {
+                syncConflictDialog.conflict = root.fullSyncConflict(queued.next)
                 syncConflictDialog.open()
             }
         }
@@ -4884,6 +4880,14 @@ ApplicationWindow {
     function displayPageTitle(pageId, fallbackTitle) {
         const preview = root.remoteTitlePreviewForPage(pageId)
         return preview !== "" ? preview : (fallbackTitle || "")
+    }
+
+    // Editors mutate currentPage.title in place while typing, which bindings can't see;
+    // reading the local preview makes header bindings re-evaluate on edit and on commit.
+    function currentPageDisplayTitle() {
+        if (!root.currentPage) return ""
+        if (root.localTitlePreviewPageId === root.currentPage.id) return root.localTitlePreviewValue
+        return root.displayPageTitle(root.currentPage.id, root.currentPage.title)
     }
 
     function tabLogTitle(tabOrTitle) {

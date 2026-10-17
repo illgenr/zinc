@@ -121,3 +121,43 @@ TEST_CASE("QML: SlashMenu mobile layout avoids keyboard and respects theme", "[q
     REQUIRE(qml.contains(QStringLiteral("leftMargin: ThemeManager.spacingSmall")));
     REQUIRE(qml.contains(QStringLiteral("rightMargin: ThemeManager.spacingSmall")));
 }
+
+TEST_CASE("QML: SlashMenu h1/h2/h3 filters select the matching heading first", "[qml][slashmenu]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: false\n"
+        "    SlashMenu { id: menu; objectName: \"slashMenu\" }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/SlashMenuHeadingAliasHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* menu = root->findChild<QObject*>(QStringLiteral("slashMenu"));
+    REQUIRE(menu);
+
+    for (int level = 1; level <= 3; ++level) {
+        for (const auto& filter : {QStringLiteral("h%1").arg(level), QStringLiteral("H%1").arg(level)}) {
+            REQUIRE(menu->setProperty("filterText", filter));
+            const auto filtered = menu->property("filteredCommands").toList();
+            REQUIRE(!filtered.isEmpty());
+            const auto first = filtered.first().toMap();
+            REQUIRE(first.value(QStringLiteral("type")).toString() == QStringLiteral("heading"));
+            REQUIRE(first.value(QStringLiteral("level")).toInt() == level);
+        }
+    }
+}

@@ -444,6 +444,7 @@ set(ZINC_QML_FILES
     qml/WorkspacePreview.qml
     qml/sync/SyncPreferences.qml
     qml/sync/SnapshotBuilder.js
+    qml/sync/ConflictQueue.js
     qml/sync/ShareContactSync.qml
     qml/editor/EditorPreferences.qml
     qml/llm/LlmPreferences.qml
@@ -897,6 +898,7 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_block_editor_cursor_visibility_qml.cpp
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp
 			        tests/qml/test_block_editor_enter_logic_qml.cpp
+                    tests/qml/test_sync_conflict_queue_qml.cpp
                     tests/qml/test_block_editor_slash_commands_qml.cpp
                     tests/qml/test_block_editor_backspace_delete_empty_block_qml.cpp
                     tests/qml/test_block_editor_home_end_shortcuts_qml.cpp

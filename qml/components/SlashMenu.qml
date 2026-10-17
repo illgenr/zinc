@@ -30,9 +30,9 @@ Popup {
     
     property var commands: [
         { type: "paragraph", label: "Text", description: "Plain text paragraph", icon: "📝" },
-        { type: "heading", level: 1, label: "Heading 1", description: "Large heading", icon: "H1" },
-        { type: "heading", level: 2, label: "Heading 2", description: "Medium heading", icon: "H2" },
-        { type: "heading", level: 3, label: "Heading 3", description: "Small heading", icon: "H3" },
+        { type: "heading", level: 1, label: "Heading 1", description: "Large heading", icon: "H1", aliases: ["h1"] },
+        { type: "heading", level: 2, label: "Heading 2", description: "Medium heading", icon: "H2", aliases: ["h2"] },
+        { type: "heading", level: 3, label: "Heading 3", description: "Small heading", icon: "H3", aliases: ["h3"] },
         { type: "bulleted", label: "Bulleted list", description: "Multi-line list block", icon: "•" },
         { type: "numbered", label: "Numbered list", description: "Ordered list item", icon: "1." },
         { type: "todo", label: "To-do", description: "Checkbox item", icon: "☑️" },
@@ -95,7 +95,8 @@ Popup {
             let lower = filterText.toLowerCase()
             filteredCommands = availableCommands.filter(cmd =>
                 cmd.label.toLowerCase().includes(lower) ||
-                cmd.type.toLowerCase().includes(lower)
+                cmd.type.toLowerCase().includes(lower) ||
+                (cmd.aliases || []).some(alias => alias.startsWith(lower))
             )
         }
         commandList.currentIndex = 0

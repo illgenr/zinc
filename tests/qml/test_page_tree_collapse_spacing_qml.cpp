@@ -6,6 +6,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QColor>
+#include <QFile>
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
@@ -998,4 +999,88 @@ TEST_CASE("QML: PageTree node icons render stored icons with theme text color", 
 
     REQUIRE(nodeIcon->property("text").toString() == QStringLiteral("🧭"));
     REQUIRE(qvariant_cast<QColor>(nodeIcon->property("color")) == QColor(QStringLiteral("#e6e6e6")));
+}
+
+TEST_CASE("QML: PageTree wrapped titles stay vertically centered in their row", "[qml][pagetree][layout][wrap]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 160\n"
+        "    height: 360\n"
+        "    visible: true\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        showNewPageButton: false\n"
+        "        showNewNotebookButton: false\n"
+        "        showSortButton: false\n"
+        "        titleDisplayMode: \"wrap\"\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeWrappedTitleHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(80);
+
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    auto* pageList = findOrNull(pageTree, "pageTree_list");
+    REQUIRE(pageList);
+
+    QQuickItem* row = nullptr;
+    REQUIRE(waitUntil([&]() {
+        QMetaObject::invokeMethod(pageList, "positionViewAtBeginning");
+        QMetaObject::invokeMethod(pageList, "forceLayout");
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, 0))
+            && row;
+    }));
+
+    auto* title = requireItem(row, QStringLiteral("pageTreeTitleText_0"));
+    title->setProperty("text", QStringLiteral("A long page title that wraps onto several lines"));
+    REQUIRE(waitUntil([&]() { return title->property("lineCount").toInt() > 1; }));
+
+    REQUIRE(title->property("verticalAlignment").toInt() == Qt::AlignVCenter);
+    const qreal painted = title->property("paintedHeight").toReal();
+    const qreal slack = title->height() - painted;
+    REQUIRE(slack >= 0.0);
+    REQUIRE(row->property("rowHeight").toInt() >= static_cast<int>(painted));
+}
+
+TEST_CASE("QML: PageTree mobile rows show drag handle only when selected and pack actions tightly",
+          "[qml][pagetree][mobile]") {
+    QFile file(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
+    REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const auto qml = QString::fromUtf8(file.readAll());
+
+    const auto handleStart = qml.indexOf(QStringLiteral("id: mobileDragHandle"));
+    REQUIRE(handleStart >= 0);
+    const auto handleVisible = qml.indexOf(QStringLiteral("visible:"), handleStart);
+    const auto handleBody = qml.indexOf(QStringLiteral("Text {"), handleVisible);
+    REQUIRE(handleBody > handleVisible);
+    REQUIRE(qml.mid(handleVisible, handleBody - handleVisible).contains(QStringLiteral("rowBackground.selected")));
+
+    REQUIRE(qml.contains(QStringLiteral("readonly property int _actionButtonWidth: _isMobile ?")));
+    REQUIRE(qml.contains(QStringLiteral("readonly property int _actionButtonSpacing: _isMobile ? 0 : 2")));
+    REQUIRE(qml.count(QStringLiteral("width: root._actionButtonWidth")) == 2);
+    REQUIRE(!qml.contains(QStringLiteral("width: root.actionButtonSize\n")));
 }

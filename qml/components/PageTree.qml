@@ -105,6 +105,9 @@ Item {
     readonly property int _inlineRowHeight: root._isMobile ? 44 : 36
     readonly property int _treeIndentWidth: 12
     readonly property int _treeIconSlotWidth: 18
+    // Mobile action buttons keep their full-height touch target but sit closer together.
+    readonly property int _actionButtonWidth: _isMobile ? Math.round(actionButtonSize * 0.75) : actionButtonSize
+    readonly property int _actionButtonSpacing: _isMobile ? 0 : 2
     // Desktop adds child pages via the context menu / shortcuts; mobile keeps the inline button.
     readonly property bool _showAddChildButton: root._isMobile
 
@@ -4193,6 +4196,7 @@ Item {
 
                     Text {
                         id: titleText
+                        objectName: "pageTreeTitleText_" + index
                         anchors.fill: parent
                         text: {
                             // Depend only on _cursorPageSetRevision (changes when cursors move
@@ -4208,7 +4212,7 @@ Item {
                         font.pixelSize: ThemeManager.fontSizeSmall
                         elide: root.titleDisplayMode === "truncate" ? Text.ElideRight : Text.ElideNone
                         wrapMode: root.titleDisplayMode === "truncate" ? Text.NoWrap : Text.Wrap
-                        verticalAlignment: lineCount > 1 ? Text.AlignTop : Text.AlignVCenter
+                        verticalAlignment: Text.AlignVCenter
                         visible: !parent.editingThisRow
                     }
 
@@ -4251,7 +4255,8 @@ Item {
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.preferredWidth: 18
 	                    width: 18
-                    visible: root._isMobile && (model.kind === "page") && !model.isIncomingSharedPage && !collapsed
+                    visible: root._isMobile && (model.kind === "page") && !model.isIncomingSharedPage && !collapsed &&
+                             (rowBackground.selected || mobileDragHandler.active)
 
                     Text {
                         anchors.centerIn: parent
@@ -4318,14 +4323,14 @@ Item {
 	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed && !rowBackground.rowLifted
 	                    readonly property bool addChildShown: root._showAddChildButton && !delegateItem.rowIsCollapsedFolder && !root.workspaceRowHasMenu(model.kind, model.entry)
 	                    readonly property int visibleActionCount: addChildShown ? 2 : 1
-	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
+	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root._actionButtonWidth + Math.max(0, visibleActionCount - 1) * root._actionButtonSpacing)
 	                    readonly property bool reserveActionsWidth: actionsShown
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.fillHeight: true
 	                    Layout.minimumWidth: 0
 	                    Layout.preferredWidth: reserveActionsWidth ? actionsWidth : 0
 	                    Layout.maximumWidth: reserveActionsWidth ? actionsWidth : 0
-	                    spacing: 2
+	                    spacing: root._actionButtonSpacing
 		                    visible: !collapsed && reserveActionsWidth &&
                                      (model.kind === "page" || model.kind === "notebook" || root.workspaceRowHasMenu(model.kind, model.entry)) &&
                                      !model.isIncomingSharedPage
@@ -4336,7 +4341,7 @@ Item {
 	                        objectName: "pageTreeAddChildButton_" + index
 	                        Layout.alignment: Qt.AlignVCenter
                             visible: parent.addChildShown
-	                        width: root.actionButtonSize
+	                        width: root._actionButtonWidth
 	                        height: root.actionButtonSize
 	                        radius: ThemeManager.radiusSmall
 	                        color: addChildMouse.containsMouse || addChildMouse.pressed ? ThemeManager.surfaceActive : "transparent"
@@ -4372,7 +4377,7 @@ Item {
 	                        id: menuButton
 	                        objectName: "pageTreeMenuButton_" + index
 	                        Layout.alignment: Qt.AlignVCenter
-	                        width: root.actionButtonSize
+	                        width: root._actionButtonWidth
 	                        height: root.actionButtonSize
 	                        radius: ThemeManager.radiusSmall
 	                        color: menuMouse.containsMouse || menuMouse.pressed ? ThemeManager.surfaceActive : "transparent"

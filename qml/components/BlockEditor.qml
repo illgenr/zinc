@@ -1243,7 +1243,9 @@ FocusScope {
         if (!action || !("kind" in action) || action.kind === "noop") return
 
         if (action.kind === "convertTodoToParagraph") {
-            blockModel.setProperty(blockIndex, "blockType", "paragraph")
+            // Changing blockType swaps the delegate and destroys the focused
+            // TextEdit, so convert after the key event and refocus the paragraph.
+            scheduleLater(() => root.convertTodoToParagraphAt(blockIndex, 0))
             return
         }
 
