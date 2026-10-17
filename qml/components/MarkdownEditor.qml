@@ -1040,6 +1040,7 @@ Item {
     SlashMenu {
         id: slashMenu
         z: 9999
+        excludedCommandTypes: ["pageTemplate"]
         onCommandSelected: function(command) {
             const idx = root.currentBlockIndex()
             if (idx < 0 || idx >= root.blockSpans.length) return

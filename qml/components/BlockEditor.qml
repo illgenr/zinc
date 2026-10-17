@@ -321,6 +321,7 @@ FocusScope {
     signal showPagePicker(int blockIndex)
     signal createChildPageRequested(string title, int blockIndex)
     signal createChildPageInlineRequested(string title, int blockIndex, int replaceStart, int replaceEnd)
+    signal createChildPageFromTemplateInlineRequested(string templatePageId, int blockIndex, int replaceStart, int replaceEnd)
 
     property bool showRemoteCursor: false
     property string remoteCursorPageId: ""
@@ -341,6 +342,8 @@ FocusScope {
     }
     
     property var availablePages: []  // Set by parent to provide page list for linking
+    // Set by parent: returns the template pages offered by the "Page from Template" slash command.
+    property var templatePagesProvider: null
     property bool selectionDragging: false
     property bool blockRangeSelecting: false
     property bool keyboardSelecting: false
@@ -432,6 +435,76 @@ FocusScope {
         }
         console.log("DEBUG_UI: BlockEditor copyPaste", eventName, payload)
     }
+
+    // --debug-ui: records what the editor shows for a while after each page load, to diagnose
+    // content that is loaded but not visible (e.g. scrolled out of the viewport).
+    readonly property int debugLoadTraceWindowMs: 15000
+    property double debugLoadTraceStartMs: 0
+    property bool debugLoadTraceFrameLogged: false
+
+    function startLoadTrace() {
+        if (!root.debugUi) return
+        debugLoadTraceStartMs = Date.now()
+        debugLoadTraceFrameLogged = false
+        logLoadTrace("loaded")
+    }
+
+    function loadTraceSnapshot() {
+        const first = blockRepeater.count > 0 ? blockRepeater.itemAt(0) : null
+        const firstY = first ? first.mapToItem(flickable.contentItem, 0, 0).y : -1
+        return {
+            pageId: root.pageId,
+            visible: root.visible,
+            enabled: root.enabled,
+            opacity: root.opacity,
+            width: Math.round(root.width),
+            height: Math.round(root.height),
+            blocks: blockModel.count,
+            delegates: blockRepeater.count,
+            contentY: Math.round(flickable.contentY),
+            contentHeight: Math.round(flickable.contentHeight),
+            viewportHeight: Math.round(flickable.height),
+            columnWidth: Math.round(contentColumn.width),
+            columnHeight: Math.round(contentColumn.height),
+            firstBlockY: Math.round(firstY),
+            firstBlockHeight: first ? Math.round(first.height) : -1,
+            firstBlockVisible: first ? first.visible : false,
+            activeFocus: root.activeFocus
+        }
+    }
+
+    function logLoadTrace(eventName, details) {
+        if (!root.debugUi || debugLoadTraceStartMs <= 0) return
+        const elapsedMs = Date.now() - debugLoadTraceStartMs
+        if (elapsedMs > debugLoadTraceWindowMs) return
+        const payload = Object.assign({ elapsedMs: elapsedMs }, loadTraceSnapshot(), details || {})
+        console.log("DEBUG_UI: BlockEditor loadTrace", eventName, JSON.stringify(payload))
+    }
+
+    Timer {
+        id: debugLoadTraceTimer
+        interval: 500
+        repeat: true
+        running: root.debugUi && root.debugLoadTraceStartMs > 0 && root.visible
+        onTriggered: {
+            if (Date.now() - root.debugLoadTraceStartMs > root.debugLoadTraceWindowMs) {
+                root.debugLoadTraceStartMs = 0
+                return
+            }
+            root.logLoadTrace("tick")
+        }
+    }
+
+    Connections {
+        target: root.Window.window
+        enabled: root.debugUi && root.debugLoadTraceStartMs > 0 && root.visible && !root.debugLoadTraceFrameLogged
+        function onFrameSwapped() {
+            root.debugLoadTraceFrameLogged = true
+            root.logLoadTrace("frame")
+        }
+    }
+
+    onVisibleChanged: logLoadTrace("visibleChanged")
 
     function expandAtNowShortcut(blockIndex, text, cursorPos) {
         const range = atNowShortcutRange(text, cursorPos)
@@ -1354,6 +1427,7 @@ FocusScope {
         loadedCursorKey = JSON.stringify([cursorTabId, id, "block"])
         if (visible && enabled && cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
         scheduleEditorStatsUpdate()
+        startLoadTrace()
     }
 
     function clearPage() {
@@ -2503,6 +2577,13 @@ FocusScope {
         contentWidth: width
         contentHeight: contentColumn.height + 200
         clip: true
+
+        property real debugLoadTraceLastContentY: 0
+        onContentYChanged: {
+            if (root.debugLoadTraceStartMs <= 0 || Math.abs(contentY - debugLoadTraceLastContentY) < 40) return
+            root.logLoadTrace("contentY", { previousContentY: Math.round(debugLoadTraceLastContentY) })
+            debugLoadTraceLastContentY = contentY
+        }
         interactive: !(root.selectionDragging || root.reorderDragging)
         
         ScrollBar.vertical: ScrollBar {
@@ -3252,6 +3333,21 @@ FocusScope {
                     } else {
                         inlinePagePicker.openAt(ThemeManager.spacingLarge, ThemeManager.spacingLarge, query)
                     }
+                } else if (command.type === "pageTemplate") {
+                    const item = blockRepeater.itemAt(idx)
+                    const tc = item && item.textControl ? item.textControl : null
+                    inlineTemplatePicker._blockIndex = idx
+                    inlineTemplatePicker._replaceStart = root.pendingSlashReplaceStart
+                    inlineTemplatePicker._replaceEnd = root.pendingSlashReplaceEnd
+                    inlineTemplatePicker.availablePages = typeof root.templatePagesProvider === "function"
+                        ? (root.templatePagesProvider() || []) : []
+                    if (tc && ("cursorRectangle" in tc)) {
+                        const rect = tc.cursorRectangle
+                        const p = tc.mapToItem(root, rect.x, rect.y + rect.height)
+                        inlineTemplatePicker.openAt(p.x, p.y + ThemeManager.spacingSmall, "")
+                    } else {
+                        inlineTemplatePicker.openAt(ThemeManager.spacingLarge, ThemeManager.spacingLarge, "")
+                    }
                 } else if (command.type === "workspaceFile") {
                     root.requestWorkspaceFileLink(command, idx, root.pendingSlashReplaceStart, root.pendingSlashReplaceEnd)
                 } else if (!inline && command.type === "date") {
@@ -3311,6 +3407,7 @@ FocusScope {
                                       command.type !== "datetime" &&
                                       command.type !== "image" &&
                                       command.type !== "page" &&
+                                      command.type !== "pageTemplate" &&
                                       command.type !== "workspaceFile"
                 if (shouldRefocus && (!inline || inlineBlockTransform)) {
                     scheduleLater(() => {
@@ -3349,6 +3446,28 @@ FocusScope {
         onCreatePageRequested: function(title) {
             if (_blockIndex < 0) return
             root.createChildPageInlineRequested(title, _blockIndex, _replaceStart, _replaceEnd)
+            _blockIndex = -1
+            _replaceStart = -1
+            _replaceEnd = -1
+        }
+    }
+
+    InlinePagePickerPopup {
+        id: inlineTemplatePicker
+        objectName: "inlineTemplatePicker"
+        parent: root
+        z: 20000
+        allowCreate: false
+        placeholderText: "Template…"
+        parentPageId: root.pageId || ""
+
+        property int _blockIndex: -1
+        property int _replaceStart: -1
+        property int _replaceEnd: -1
+
+        onPageSelected: function(pageId, pageTitle) {
+            if (_blockIndex < 0) return
+            root.createChildPageFromTemplateInlineRequested(pageId, _blockIndex, _replaceStart, _replaceEnd)
             _blockIndex = -1
             _replaceStart = -1
             _replaceEnd = -1
@@ -3505,6 +3624,7 @@ FocusScope {
         if (idx < 0 || idx >= blockRepeater.count) return
         const item = blockRepeater.itemAt(idx)
         if (!item) return
+        logLoadTrace("focusBlockAt", { index: idx, cursorPos: cursorPos })
         if (item.blockControl && ("focusEntry" in item.blockControl)) {
             item.blockControl.focusEntry(cursorPos < 0)
             return

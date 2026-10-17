@@ -229,3 +229,32 @@ TEST_CASE("PageTreeModel: nameless source notebooks do not create shared noteboo
             == QStringLiteral("shared-page"));
     REQUIRE(model.get(2).value(QStringLiteral("depth")).toInt() == 2);
 }
+
+TEST_CASE("PageTreeModel: numeric title sort compares whole numbers", "[qml][model][pagetree][sort]") {
+    const QVariantList pages{
+        page(QStringLiteral("p42"), QStringLiteral("Chapter 42")),
+        page(QStringLiteral("p9"), QStringLiteral("Chapter 9")),
+        page(QStringLiteral("p100"), QStringLiteral("chapter 100")),
+        page(QStringLiteral("p10"), QStringLiteral("Chapter 10")),
+        page(QStringLiteral("p09"), QStringLiteral("Chapter 09b")),
+        page(QStringLiteral("intro"), QStringLiteral("Appendix")),
+    };
+    const auto titles = [](const zinc::ui::PageTreeModel& model) {
+        QStringList result;
+        for (int i = 0; i < model.count(); ++i) result.append(model.get(i).value(QStringLiteral("title")).toString());
+        return result;
+    };
+
+    zinc::ui::PageTreeModel model;
+    REQUIRE_FALSE(model.numericTitleSort());
+    model.rebuild(pages, {}, {}, QStringLiteral("alphabetical"));
+    CHECK(titles(model) == QStringList{QStringLiteral("Appendix"), QStringLiteral("Chapter 09b"),
+                                       QStringLiteral("Chapter 10"), QStringLiteral("chapter 100"),
+                                       QStringLiteral("Chapter 42"), QStringLiteral("Chapter 9")});
+
+    model.setNumericTitleSort(true);
+    model.rebuild(pages, {}, {}, QStringLiteral("alphabetical"));
+    CHECK(titles(model) == QStringList{QStringLiteral("Appendix"), QStringLiteral("Chapter 9"),
+                                       QStringLiteral("Chapter 09b"), QStringLiteral("Chapter 10"),
+                                       QStringLiteral("Chapter 42"), QStringLiteral("chapter 100")});
+}

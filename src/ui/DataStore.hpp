@@ -86,12 +86,14 @@ public:
                                    const QString& notebookId,
                                    int depth,
                                    int sortOrder);
+    // expandMacros replaces template %macros (dates, %title, ...) in the new page's title and content.
     Q_INVOKABLE QString createPageFromTemplate(const QString& templatePageId,
                                                const QString& title,
                                                const QString& parentId,
                                                const QString& notebookId,
                                                int depth,
-                                               int sortOrder);
+                                               int sortOrder,
+                                               bool expandMacros = false);
     // Copies or moves a subtree beneath a page or into a notebook; empty on invalid input.
     // A transferred notebook becomes a parent page bearing the notebook's name.
     Q_INVOKABLE QString transferTreeNode(const QString& sourceKind,

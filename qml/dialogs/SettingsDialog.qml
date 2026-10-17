@@ -583,6 +583,7 @@ Dialog {
     // Tab model
     property var tabModel: [
         { label: "General", icon: "⚙️" },
+        { label: "Page Tree", icon: "🌲" },
         { label: "User", icon: "👤" },
         { label: "Editor", icon: "✍️" },
         { label: "Shortcuts", icon: "⌨️" },
@@ -700,6 +701,7 @@ Dialog {
                 currentIndex: 0
 
                 SettingsPages.GeneralSettingsPage {}
+                SettingsPages.PageTreeSettingsPage {}
                 SettingsPages.UserSettingsPage {
                     onPairUser: {
                         root.pairUserRequested()
@@ -831,6 +833,7 @@ Dialog {
                 currentIndex: Math.max(0, settingsTabs.currentIndex)
 
                 SettingsPages.GeneralSettingsPage {}
+                SettingsPages.PageTreeSettingsPage {}
                 SettingsPages.UserSettingsPage {
                     onPairUser: {
                         root.pairUserRequested()

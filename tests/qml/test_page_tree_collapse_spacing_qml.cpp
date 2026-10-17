@@ -1084,3 +1084,65 @@ TEST_CASE("QML: PageTree mobile rows show drag handle only when selected and pac
     REQUIRE(qml.count(QStringLiteral("width: root._actionButtonWidth")) == 2);
     REQUIRE(!qml.contains(QStringLiteral("width: root.actionButtonSize\n")));
 }
+
+TEST_CASE("QML: revealPage expands ancestors and scrolls the page into view", "[qml][pagetree][mobile][reveal]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        Window {
+            width: 400
+            height: 300
+            visible: true
+            PageTree {
+                id: tree
+                objectName: "tree"
+                anchors.fill: parent
+            }
+            function populate() {
+                const pages = []
+                for (let i = 0; i < 60; ++i)
+                    pages.push({ pageId: "child-" + i, notebookId: "nb", title: "Child " + i })
+                pages.push({ pageId: "grandchild", notebookId: "nb", parentId: "child-59", title: "Target" })
+                tree.rebuildModel(pages, [{ notebookId: "nb", name: "Notebook" }],
+                                  { "notebook:nb": false, "page:child-59": false })
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/RevealPage.qml")));
+    std::unique_ptr<QObject> root(component.create());
+    INFO(formatErrors(component.errors()).toStdString());
+    REQUIRE(root);
+    QTest::qWait(50);
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "populate"));
+    auto* tree = findOrNull(root.get(), "tree");
+    auto* list = qobject_cast<QQuickItem*>(findOrNull(tree, "tree_list"));
+    REQUIRE(list);
+    REQUIRE(waitUntil([&]() { return list->property("count").toInt() == 62; }));
+    REQUIRE(list->property("contentY").toReal() <= 1.0);
+
+    QVariant revealed;
+    REQUIRE(QMetaObject::invokeMethod(tree, "revealPage", Q_RETURN_ARG(QVariant, revealed),
+                                      Q_ARG(QVariant, QStringLiteral("grandchild"))));
+    REQUIRE(revealed.toBool());
+
+    QVariant rowIndex;
+    REQUIRE(QMetaObject::invokeMethod(tree, "indexOfPageId", Q_RETURN_ARG(QVariant, rowIndex),
+                                      Q_ARG(QVariant, QStringLiteral("grandchild"))));
+    QMetaObject::invokeMethod(list, "forceLayout");
+    QQuickItem* row = nullptr;
+    QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, rowIndex.toInt()));
+    REQUIRE(row);
+    REQUIRE(row->isVisible());
+    const qreal top = row->mapToItem(list, QPointF(0, 0)).y();
+    CHECK(top >= 0.0);
+    CHECK(top + row->height() <= list->height() + 0.5);
+    CHECK(list->property("contentY").toReal() > 0.0);
+    CHECK(tree->property("selectedPageId").toString() == QStringLiteral("grandchild"));
+
+    QVariant missing;
+    REQUIRE(QMetaObject::invokeMethod(tree, "revealPage", Q_RETURN_ARG(QVariant, missing),
+                                      Q_ARG(QVariant, QStringLiteral("does-not-exist"))));
+    CHECK_FALSE(missing.toBool());
+}

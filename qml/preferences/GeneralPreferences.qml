@@ -26,6 +26,8 @@ Item {
     property string pageTreeTitleDisplayMode: "wrap"
     // "editor" (default) or "tree"
     property string pageTreeLeftClickFocusBehavior: "editor"
+    // If enabled, page titles order numbers by value (9 before 42) instead of digit by digit.
+    property bool pageTreeNumericTitleSort: false
     // "left" (default) or "right"
     property string breadcrumbAlignment: "left"
     // If disabled, the application does not write diagnostic log messages.
@@ -58,6 +60,7 @@ Item {
             property int pageTreeTypeaheadTimeoutMs: 700
             property string pageTreeTitleDisplayMode: "wrap"
             property string pageTreeLeftClickFocusBehavior: "editor"
+            property bool pageTreeNumericTitleSort: false
             property string breadcrumbAlignment: "left"
             property bool loggingEnabled: true
             property int logSizeMb: 5
@@ -78,6 +81,7 @@ Item {
                 root.pageTreeTypeaheadTimeoutMs = Math.max(100, item.pageTreeTypeaheadTimeoutMs || 700)
                 root.pageTreeTitleDisplayMode = item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
                 root.pageTreeLeftClickFocusBehavior = item.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
+                root.pageTreeNumericTitleSort = item.pageTreeNumericTitleSort
                 root.breadcrumbAlignment = item.breadcrumbAlignment === "right" ? "right" : "left"
                 root.loggingEnabled = item.loggingEnabled
                 root.logSizeMb = item.logSizeMb
@@ -151,6 +155,12 @@ Item {
             const normalized = settingsLoader.item.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
             if (root.pageTreeLeftClickFocusBehavior !== normalized) {
                 root.pageTreeLeftClickFocusBehavior = normalized
+            }
+        }
+
+        function onPageTreeNumericTitleSortChanged() {
+            if (root.pageTreeNumericTitleSort !== settingsLoader.item.pageTreeNumericTitleSort) {
+                root.pageTreeNumericTitleSort = settingsLoader.item.pageTreeNumericTitleSort
             }
         }
 
@@ -262,6 +272,13 @@ Item {
             const normalized = root.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
             if (settingsLoader.item.pageTreeLeftClickFocusBehavior !== normalized) {
                 settingsLoader.item.pageTreeLeftClickFocusBehavior = normalized
+            }
+        }
+
+        function onPageTreeNumericTitleSortChanged() {
+            if (settingsLoader.item
+                    && settingsLoader.item.pageTreeNumericTitleSort !== root.pageTreeNumericTitleSort) {
+                settingsLoader.item.pageTreeNumericTitleSort = root.pageTreeNumericTitleSort
             }
         }
 

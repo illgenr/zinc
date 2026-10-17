@@ -31,7 +31,7 @@ bool containsRegex(const QString& text, const QRegularExpression& re) {
 TEST_CASE("QML: Page tree autohide follows sidebar focus", "[qml][sidebar][autohide]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     const auto prefs = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/GeneralPreferences.qml"));
-    const auto settings = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
+    const auto settings = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/PageTreeSettingsPage.qml"));
     REQUIRE(prefs.count(QStringLiteral("property bool autoHidePageTree: false")) == 2);
     REQUIRE(prefs.contains(QStringLiteral("root.autoHidePageTree = item.autoHidePageTree")));
     REQUIRE(prefs.count(QStringLiteral("function onAutoHidePageTreeChanged()")) == 2);
@@ -216,4 +216,34 @@ TEST_CASE("QML: date picker opens with OK focused", "[qml][date-picker]") {
             REQUIRE_FALSE(picker->property("visible").toBool());
         }
     }
+}
+
+TEST_CASE("QML: first mobile return to the tree reveals the open page once", "[qml][mobile][pagetree][reveal]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(main.contains(QStringLiteral("onBusyChanged: scheduleLater(root.revealCurrentPageInMobileTreeIfPending)")));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(
+        R"(function applyStartupPageMobile\(\) \{[\s\S]*?root\.mobilePageTreeRevealPending = true[\s\S]*?restoreEditorTabLayoutIfEnabled)"))));
+
+    const auto function = QRegularExpression(QStringLiteral(
+        R"(function revealCurrentPageInMobileTreeIfPending\(\) \{[\s\S]*?\n    \})")).match(main);
+    REQUIRE(function.hasMatch());
+    QJSEngine engine;
+    engine.evaluate(QStringLiteral(
+        "var revealed = []; var isMobile = true;"
+        "var mobileStack = { depth: 2, busy: false };"
+        "var root = { mobilePageTreeRevealPending: true, currentPage: { id: 'startup' },"
+        "  mobilePageTreeItem: { revealPage: function(id) { revealed.push(id); return true } } };"));
+    const auto result = engine.evaluate(function.captured(0) + QStringLiteral(R"(
+        revealCurrentPageInMobileTreeIfPending();          // editor still open
+        mobileStack.depth = 1; mobileStack.busy = true;
+        revealCurrentPageInMobileTreeIfPending();          // pop transition running
+        mobileStack.busy = false;
+        revealCurrentPageInMobileTreeIfPending();          // first arrival
+        root.currentPage = { id: 'other' };
+        revealCurrentPageInMobileTreeIfPending();          // later arrivals keep the user's scroll
+        JSON.stringify({ revealed: revealed, pending: root.mobilePageTreeRevealPending });
+    )"));
+    INFO(result.toString().toStdString());
+    REQUIRE_FALSE(result.isError());
+    REQUIRE(result.toString() == QStringLiteral(R"({"revealed":["startup"],"pending":false})"));
 }

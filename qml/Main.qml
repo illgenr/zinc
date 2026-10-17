@@ -99,6 +99,8 @@ ApplicationWindow {
     property bool mobilePagesListRefreshDeferred: false
     property bool startupPageAppliedDesktop: false
     property bool startupPageAppliedMobile: false
+    // The first return from the startup editor scrolls the mobile tree to the open page.
+    property bool mobilePageTreeRevealPending: false
     property var pendingStartupCursorHint: null
     property int pendingSearchBlockIndex: -1
     property string pendingSearchBlockId: ""
@@ -811,7 +813,11 @@ ApplicationWindow {
             }
         }
 
-        onDepthChanged: root.flushDeferredMobilePagesListRefreshIfPossible()
+        onDepthChanged: {
+            root.flushDeferredMobilePagesListRefreshIfPossible()
+            scheduleLater(root.revealCurrentPageInMobileTreeIfPending)
+        }
+        onBusyChanged: scheduleLater(root.revealCurrentPageInMobileTreeIfPending)
     }
     
     // Mobile notes list page
@@ -1406,6 +1412,7 @@ ApplicationWindow {
                             pageCreatedAt: tabPage ? (tabPage.createdAt || "") : ""
                             pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
                             availablePages: pageTree.getAllPages()
+                            templatePagesProvider: () => pageTree.templatePages()
                             realtimeSyncEnabled: root.bothAutoSyncEnabled
                             debugSyncUi: root.debugSyncUi
                             debugSearchUi: root.debugSearchUi
@@ -1482,6 +1489,10 @@ ApplicationWindow {
                                 if (GeneralPreferences.jumpToNewPageOnCreate) {
                                     root.navigateToPage(newId, { focusTarget: "content" })
                                 }
+                            }
+
+                            onCreateChildPageFromTemplateInlineRequested: function(templatePageId, blockIndex, replaceStart, replaceEnd) {
+                                root.createChildPageFromTemplateInline(mobileBlockEditor, templatePageId, blockIndex, replaceStart, replaceEnd)
                             }
 
                             onCreateChildPageInlineRequested: function(title, blockIndex, replaceStart, replaceEnd) {
@@ -2535,6 +2546,7 @@ ApplicationWindow {
                                     pageCreatedAt: tabPage ? (tabPage.createdAt || "") : ""
                                     pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
                                     availablePages: pageTree.getAllPages()
+                                    templatePagesProvider: () => pageTree.templatePages()
                                     realtimeSyncEnabled: root.bothAutoSyncEnabled
                                     debugSyncUi: root.debugSyncUi
                                     debugSearchUi: root.debugSearchUi
@@ -2611,6 +2623,10 @@ ApplicationWindow {
                                         if (GeneralPreferences.jumpToNewPageOnCreate) {
                                             root.navigateToPage(newId, { focusTarget: "content" })
                                         }
+                                    }
+
+                                    onCreateChildPageFromTemplateInlineRequested: function(templatePageId, blockIndex, replaceStart, replaceEnd) {
+                                        root.createChildPageFromTemplateInline(blockEditor, templatePageId, blockIndex, replaceStart, replaceEnd)
                                     }
 
                                     onCreateChildPageInlineRequested: function(title, blockIndex, replaceStart, replaceEnd) {
@@ -4746,6 +4762,18 @@ ApplicationWindow {
         return true
     }
 
+    // Creates a subpage of the editor's page from a template and links it where the slash command was typed.
+    function createChildPageFromTemplateInline(editor, templatePageId, blockIndex, replaceStart, replaceEnd) {
+        if (!editor || !editor.pageId || !templatePageId) return ""
+        const newId = pageTree.createPageFromTemplate(editor.pageId, "", templatePageId, { selectAfterCreate: false })
+        if (!newId || newId === "") return ""
+        const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
+        const actualTitle = created && created.title ? created.title : "Untitled"
+        if (editor.insertPageLinkAt) editor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
+        if (GeneralPreferences.jumpToNewPageOnCreate) root.navigateToPage(newId, { focusTarget: "content" })
+        return newId
+    }
+
     function returnToMobilePages() {
         if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
         root.persistShutdownUiState("mobile-close-pop-editor")
@@ -6047,6 +6075,7 @@ ApplicationWindow {
         if (!pages || pages.length === 0) return
         const startupId = DataStore.resolveStartupPageId(pages)
         if (!startupId || startupId === "") return
+        root.mobilePageTreeRevealPending = true
         if (root.restoreEditorTabLayoutIfEnabled()) {
             startupPageAppliedMobile = true
             return
@@ -6060,6 +6089,16 @@ ApplicationWindow {
             syncSelection: true,
             openMobileEditor: true
         })
+    }
+
+    function revealCurrentPageInMobileTreeIfPending() {
+        if (!root.mobilePageTreeRevealPending || !isMobile) return
+        if (!mobileStack || mobileStack.depth !== 1 || mobileStack.busy) return
+        const tree = root.mobilePageTreeItem
+        const pageId = root.currentPage && root.currentPage.id ? root.currentPage.id : ""
+        if (!tree || pageId === "") return
+        root.mobilePageTreeRevealPending = false
+        tree.revealPage(pageId)
     }
 
     function resolveExistingPageAfterRemoval() {

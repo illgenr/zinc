@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QDate>
+
 #include <QString>
 #include <QSignalSpy>
 #include <QVariantList>
@@ -376,6 +378,41 @@ TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml]
     REQUIRE(clonedBlocks[1].toMap().value(QStringLiteral("content")).toString() == QStringLiteral("Template body"));
     REQUIRE(clonedBlocks[0].toMap().value(QStringLiteral("blockId")).toString() != QStringLiteral("block_heading"));
     REQUIRE(clonedBlocks[1].toMap().value(QStringLiteral("blockId")).toString() != QStringLiteral("block_paragraph"));
+}
+
+TEST_CASE("DataStore: createPageFromTemplate expands macros only when instantiating", "[qml][datastore][notebooks][template][macros]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto templates = store.createNotebook(QStringLiteral("Templates"));
+    const auto journal = store.createNotebook(QStringLiteral("Journal"));
+    const auto parentId = store.createPage(QStringLiteral("Daily Logs"), QStringLiteral(""), journal, 1, 0);
+    const auto templateId = store.createPage(QStringLiteral("Daily %yyyy-%mm-%dd"), QStringLiteral(""), templates, 1, 0);
+    store.savePageContentMarkdown(templateId, QStringLiteral("# %title\nIn %parent / %notebook, 100%% sure"));
+    QVariantMap paragraph;
+    paragraph.insert(QStringLiteral("blockId"), QStringLiteral("block_paragraph"));
+    paragraph.insert(QStringLiteral("blockType"), QStringLiteral("paragraph"));
+    paragraph.insert(QStringLiteral("content"), QStringLiteral("Due %tomorrow"));
+    store.saveBlocksForPage(templateId, {paragraph});
+
+    const auto today = QDate::currentDate();
+    const auto expectedTitle = QStringLiteral("Daily ") + today.toString(Qt::ISODate);
+    const auto pageId = store.createPageFromTemplate(templateId, QString(), parentId, journal, 2, 0, true);
+    REQUIRE_FALSE(pageId.isEmpty());
+    const auto page = store.getPage(pageId);
+    CHECK(page.value(QStringLiteral("title")).toString() == expectedTitle);
+    CHECK(page.value(QStringLiteral("contentMarkdown")).toString()
+          == QStringLiteral("# ") + expectedTitle + QStringLiteral("\nIn Daily Logs / Journal, 100% sure"));
+    const auto blocks = store.getBlocksForPage(pageId);
+    REQUIRE(blocks.size() == 1);
+    CHECK(blocks[0].toMap().value(QStringLiteral("content")).toString()
+          == QStringLiteral("Due ") + today.addDays(1).toString(Qt::ISODate));
+
+    // Copying a template verbatim (e.g. "Create Template from Page") keeps the macros.
+    const auto copyId = store.createPageFromTemplate(templateId, QString(), QString(), templates, 1, 1);
+    CHECK(store.getPage(copyId).value(QStringLiteral("contentMarkdown")).toString()
+          == QStringLiteral("# %title\nIn %parent / %notebook, 100%% sure"));
 }
 
 TEST_CASE("DataStore: tree copy preserves descendants and content with fresh identities", "[qml][datastore][tree-transfer]") {

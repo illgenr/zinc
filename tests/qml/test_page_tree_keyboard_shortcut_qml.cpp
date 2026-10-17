@@ -1559,7 +1559,7 @@ ApplicationWindow {
     property color accent: ThemeManager.accent
     function searchCollapsed(enabled) { GeneralPreferences.pageTreeTypeaheadSearchCollapsed = enabled }
     TextField { id: otherFocus; visible: false }
-    GeneralSettingsPage { visible: false; width: 400; height: 600 }
+    PageTreeSettingsPage { visible: false; width: 400; height: 600 }
     function blurTree() { otherFocus.forceActiveFocus() }
     PageTree {
         id: tree
@@ -1744,7 +1744,7 @@ ApplicationWindow {
         REQUIRE(tree->property("selectedPageId").toString() == QStringLiteral("search_target"));
     }
 
-    SECTION("general settings toggle updates the tree") {
+    SECTION("page tree settings toggle updates the tree") {
         auto* toggle = findOrNull(root.get(), "pageTreeSearchCollapsedSwitch");
         REQUIRE(toggle);
         for (bool enabled : {false, true}) {

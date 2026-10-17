@@ -86,8 +86,8 @@ TEST_CASE("QML: SettingsDialog exposes editor statistics settings", "[qml][setti
     REQUIRE(markdownEditorContents.contains(QStringLiteral("editorStatsBarLocation === \"bottom\"")));
 }
 
-TEST_CASE("QML: SettingsDialog exposes jump-to-new-page setting", "[qml][settings][general]") {
-    const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
+TEST_CASE("QML: SettingsDialog exposes jump-to-new-page setting", "[qml][settings][pagetree]") {
+    const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/PageTreeSettingsPage.qml"));
     const auto preferencesContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/preferences/GeneralPreferences.qml"));
     REQUIRE(!contents.isEmpty());
     REQUIRE(!preferencesContents.isEmpty());

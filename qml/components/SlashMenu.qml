@@ -50,6 +50,7 @@ Popup {
         { type: "divider", label: "Divider", description: "Horizontal line", icon: "—" },
         { type: "toggle", label: "Toggle", description: "Collapsible content", icon: "▶" },
         { type: "page", label: "Page", description: "Link to or create a page", icon: "🔗" },
+        { type: "pageTemplate", label: "Page from Template", description: "Create a subpage from a template", icon: "📋", aliases: ["template"] },
         { type: "workspaceFile", folder: false, link: false, label: "File", description: "Copy a file into the workspace and link it", icon: "📎" },
         { type: "workspaceFile", folder: true, link: false, label: "Folder", description: "Copy a folder into the workspace and link it", icon: "📁" },
         { type: "workspaceFile", folder: false, link: true, label: "File link", description: "Link a file in place (this device only)", icon: "↗" },
@@ -57,7 +58,10 @@ Popup {
     ]
     // Workspace file commands need an open workspace folder.
     readonly property bool workspaceFilesAvailable: !!DataStore && DataStore.workspaceFolder.toString().length > 0
-    readonly property var availableCommands: commands.filter(cmd => cmd.type !== "workspaceFile" || workspaceFilesAvailable)
+    // Editors that cannot run some commands (e.g. the Markdown editor) hide them by type.
+    property var excludedCommandTypes: []
+    readonly property var availableCommands: commands.filter(cmd =>
+        (cmd.type !== "workspaceFile" || workspaceFilesAvailable) && excludedCommandTypes.indexOf(cmd.type) < 0)
     
     property var filteredCommands: availableCommands
 

@@ -398,6 +398,8 @@ target_sources(zinc_ui PRIVATE
     src/ui/PageSyncDelta.cpp
     src/ui/TextDiff.hpp
     src/ui/TextDiff.cpp
+    src/ui/TemplateMacros.hpp
+    src/ui/TemplateMacros.cpp
 )
 
 
@@ -508,6 +510,7 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/SettingsComboBox.qml
     qml/dialogs/settings/SettingsSwitch.qml
     qml/dialogs/settings/GeneralSettingsPage.qml
+    qml/dialogs/settings/PageTreeSettingsPage.qml
     qml/dialogs/settings/UserSettingsPage.qml
     qml/dialogs/settings/EditorSettingsPage.qml
     qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml
@@ -906,10 +909,12 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_block_editor_todo_checkbox_keyboard_qml.cpp
                     tests/qml/test_block_editor_mobile_margin_dismiss_qml.cpp
                     tests/qml/test_block_editor_multi_block_context_menu_qml.cpp
+                    tests/qml/test_block_editor_load_trace_qml.cpp
 			        tests/qml/test_paragraph_block_destroy_qml.cpp
 			        tests/qml/test_block_model.cpp
 		        tests/qml/test_block_model_undo.cpp
                     tests/qml/test_page_tree_model.cpp
+                    tests/qml/test_template_macros.cpp
                     tests/qml/test_page_graph.cpp
 			        tests/qml/test_markdown_blocks.cpp
                     tests/qml/test_snapshot_builder.cpp

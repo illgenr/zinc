@@ -15,6 +15,9 @@ Popup {
     property var availablePages: []
     property string queryText: ""
     property string parentPageId: ""
+    // When false the picker only selects existing entries (e.g. templates) and never offers creation.
+    property bool allowCreate: true
+    property string placeholderText: "Page…"
 
     signal pageSelected(string pageId, string pageTitle)
     signal createPageRequested(string title)
@@ -48,7 +51,7 @@ Popup {
         const q = (queryText || "").trim()
         const exactMatch = matches.length > 0 &&
             ((matches[currentIndex] && (matches[currentIndex].title || "").trim().toLowerCase()) === q.toLowerCase())
-        if (q !== "" && exactMatch) {
+        if (q !== "" && exactMatch && root.allowCreate) {
             createPageRequested(q)
             close()
             return
@@ -61,7 +64,7 @@ Popup {
                 return
             }
         }
-        if (q !== "") {
+        if (q !== "" && root.allowCreate) {
             createPageRequested(q)
             close()
         }
@@ -87,7 +90,7 @@ Popup {
         TextField {
             id: query
             Layout.fillWidth: true
-            placeholderText: "Page…"
+            placeholderText: root.placeholderText
             text: root.queryText
             color: ThemeManager.text
             placeholderTextColor: ThemeManager.textMuted
@@ -169,7 +172,7 @@ Popup {
 
         Button {
             Layout.fillWidth: true
-            visible: (root.queryText || "").trim().length > 0
+            visible: root.allowCreate && (root.queryText || "").trim().length > 0
             text: "Create \"" + ((root.queryText || "").trim()) + "\" as child page"
 
             background: Rectangle {

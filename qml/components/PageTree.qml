@@ -45,6 +45,8 @@ Item {
     property bool typeaheadSearchCollapsed: GeneralPreferences.pageTreeTypeaheadSearchCollapsed
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
     property int typeaheadTimeoutMs: GeneralPreferences.pageTreeTypeaheadTimeoutMs
+    // Order digit runs in titles by value ("9" before "42") instead of character by character.
+    property bool numericTitleSort: GeneralPreferences.pageTreeNumericTitleSort
 
     onRemoteCursorsChanged: {
         remoteCursorsRevision++
@@ -1645,13 +1647,31 @@ Item {
     }
 
     function revealTypeaheadMatch(rowIndex) {
+        expandAncestorsOfRow(rowIndex)
+        highlightIndex(rowIndex)
+        jumpToRow(rowIndex)
+    }
+
+    function expandAncestorsOfRow(rowIndex) {
         let ancestor = parentIndexForRow(rowIndex)
         while (ancestor >= 0) {
             setExpandedAtIndex(ancestor, true)
             ancestor = parentIndexForRow(ancestor)
         }
-        highlightIndex(rowIndex)
-        jumpToRow(rowIndex)
+    }
+
+    // Expands collapsed ancestors, selects the page and centers it in the list.
+    function revealPage(pageId) {
+        const rowIndex = indexOfPageId(pageId || "")
+        if (rowIndex < 0) return false
+        expandAncestorsOfRow(rowIndex)
+        if (!highlightIndex(rowIndex)) return false
+        root.selectedPageId = pageId
+        pageList.forceLayout()
+        pageList.cancelFlick()
+        pageList.positionViewAtIndex(rowIndex, ListView.Center)
+        pageList["contentY"] = clampPageListContentY(pageList.contentY)
+        return true
     }
 
     function jumpToRow(rowIndex) {
@@ -1924,6 +1944,8 @@ Item {
             resolvedOptions.initialTitle = templatePage.title
         }
         resolvedOptions.templatePageId = templatePageId
+        // Instantiating a template fills in its %macros; copying one verbatim opts out.
+        resolvedOptions.expandTemplateMacros = !("expandTemplateMacros" in baseOptions) || !!baseOptions.expandTemplateMacros
         return createPageWithNotebook(parentId, notebookId, resolvedOptions)
     }
 
@@ -1932,7 +1954,8 @@ Item {
         const templateNotebookId = ensureNotebookNamed(root.templatesNotebookName)
         if (!templateNotebookId || templateNotebookId === "") return ""
         return createPageFromTemplate("", templateNotebookId, pageId, {
-            selectAfterCreate: false
+            selectAfterCreate: false,
+            expandTemplateMacros: false
         })
     }
 
@@ -1967,9 +1990,7 @@ Item {
         }
 
         function compareAlpha(a, b) {
-            const aTitle = ((a.title || "") + "").toLowerCase()
-            const bTitle = ((b.title || "") + "").toLowerCase()
-            const byTitle = aTitle.localeCompare(bTitle)
+            const byTitle = pageModel.compareTitles((a.title || "") + "", (b.title || "") + "")
             if (byTitle !== 0) return byTitle
             const aId = (a.pageId || "") + ""
             const bId = (b.pageId || "") + ""
@@ -2063,7 +2084,8 @@ Item {
                     parentId || "",
                     resolvedNotebookId,
                     depth,
-                    insertIndex
+                    insertIndex,
+                    !!options.expandTemplateMacros
                 )
             } else {
                 id = DataStore.createPage(requestedTitle, parentId || "", resolvedNotebookId, depth, insertIndex)
@@ -3320,6 +3342,14 @@ Item {
     
     PageTreeModel {
         id: pageModel
+        numericTitleSort: root.numericTitleSort
+        // Re-sort only after the model itself has the new comparison mode.
+        onNumericTitleSortChanged: {
+            if (!root._componentReady) return
+            root._lastTreeSnapshotKey = ""
+            root.loadPagesFromStorage()
+            root.pagesChanged()
+        }
     }
 
     ColumnLayout {

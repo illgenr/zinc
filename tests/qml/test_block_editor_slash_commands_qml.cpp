@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QFile>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -726,4 +727,85 @@ TEST_CASE("QML: BlockEditor converts leading markdown task markers to todo block
         REQUIRE(row.value(QStringLiteral("checked")).toBool() == scenario.checked);
         REQUIRE(row.value(QStringLiteral("content")).toString() == scenario.content);
     }
+}
+
+TEST_CASE("QML: BlockEditor Page from Template slash command picks a template", "[qml][blockeditor][slashmenu][template]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+import QtQuick
+import QtQuick.Controls
+import zinc
+ApplicationWindow {
+    width: 900
+    height: 700
+    visible: true
+    property var requests: []
+    BlockEditor {
+        id: editor
+        objectName: "blockEditor"
+        anchors.fill: parent
+        templatePagesProvider: function() {
+            return [{ pageId: "tpl-daily", title: "Daily %date" }, { pageId: "tpl-meeting", title: "Meeting" }]
+        }
+        onCreateChildPageFromTemplateInlineRequested: function(templatePageId, blockIndex, replaceStart, replaceEnd) {
+            requests = requests.concat([[templatePageId, blockIndex, replaceStart, replaceEnd].join(",")])
+        }
+    }
+    Component.onCompleted: {
+        editor.blocksModel.clear()
+        editor.blocksModel.append({ blockId: "a", blockType: "paragraph", content: "/template",
+                                    depth: 0, checked: false, collapsed: false, language: "", headingLevel: 0 })
+    }
+}
+)QML", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorSlashPageTemplateHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    requireWindow(root.get())->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    auto* slashMenu = root->findChild<QObject*>(QStringLiteral("slashMenu"));
+    auto* picker = root->findChild<QObject*>(QStringLiteral("inlineTemplatePicker"));
+    REQUIRE(editor);
+    REQUIRE(slashMenu);
+    REQUIRE(picker);
+
+    slashMenu->setProperty("filterText", QStringLiteral("template"));
+    REQUIRE(QMetaObject::invokeMethod(slashMenu, "updateFilteredCommands"));
+    const auto filtered = slashMenu->property("filteredCommands").toList();
+    REQUIRE_FALSE(filtered.isEmpty());
+    const auto command = filtered.first().toMap();
+    REQUIRE(command.value(QStringLiteral("label")).toString() == QStringLiteral("Page from Template"));
+
+    editor->setProperty("pendingSlashInline", true);
+    editor->setProperty("pendingSlashBlockIndex", 0);
+    editor->setProperty("pendingSlashReplaceStart", 0);
+    editor->setProperty("pendingSlashReplaceEnd", 9);
+    slashMenu->setProperty("currentBlockIndex", 0);
+    REQUIRE(QMetaObject::invokeMethod(slashMenu, "commandSelected", Q_ARG(QVariant, QVariant(command))));
+    QTest::qWait(80);
+
+    REQUIRE(picker->property("visible").toBool());
+    REQUIRE_FALSE(picker->property("allowCreate").toBool());
+    REQUIRE(picker->property("availablePages").toList().size() == 2);
+
+    // Typing an exact template title selects it rather than creating a page with that name.
+    picker->setProperty("queryText", QStringLiteral("Meeting"));
+    REQUIRE(QMetaObject::invokeMethod(picker, "updateMatches"));
+    REQUIRE(QMetaObject::invokeMethod(picker, "acceptCurrent"));
+    QTest::qWait(30);
+    const auto requests = root->property("requests").toList();
+    REQUIRE(requests.size() == 1);
+    CHECK(requests.first().toString() == QStringLiteral("tpl-meeting,0,0,9"));
+}
+
+TEST_CASE("QML: Markdown editor hides block-only slash commands", "[qml][slashmenu][template]") {
+    QFile file(QStringLiteral(":/qt/qml/zinc/qml/components/MarkdownEditor.qml"));
+    REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const auto markdownEditor = QString::fromUtf8(file.readAll());
+    CHECK(markdownEditor.contains(QStringLiteral("excludedCommandTypes: [\"pageTemplate\"]")));
 }

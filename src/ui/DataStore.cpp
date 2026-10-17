@@ -35,6 +35,7 @@
 #include "network/sync_trace.hpp"
 #include "ui/Cmark.hpp"
 #include "ui/PageSyncDelta.hpp"
+#include "ui/TemplateMacros.hpp"
 #include "ui/TextDiff.hpp"
 
 namespace zinc::ui {
@@ -3084,7 +3085,8 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
                                           const QString& parentId,
                                           const QString& notebookId,
                                           int depth,
-                                          int sortOrder) {
+                                          int sortOrder,
+                                          bool expandMacros) {
     if (!m_ready || templatePageId.isEmpty() || isFilePageId(templatePageId) || isFilePageId(parentId)) {
         return {};
     }
@@ -3094,21 +3096,34 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
         return {};
     }
 
-    const auto resolvedTitle = normalize_title(
+    TemplateMacroContext macros;
+    macros.userName = current_user_name();
+    macros.parentTitle = parentId.isEmpty() ? QString() : getPage(parentId).value(QStringLiteral("title")).toString();
+    const auto expandTitle = [&](const QString& text) {
+        return expandMacros ? expandTemplateMacros(text, macros) : text;
+    };
+    const auto resolvedTitle = normalize_title(expandTitle(
         title.trimmed().isEmpty()
             ? templatePage.value(QStringLiteral("title")).toString()
-            : title);
+            : title));
     const auto pageId = createPage(resolvedTitle, parentId, notebookId, depth, sortOrder);
     if (pageId.isEmpty()) {
         return {};
     }
+    // Content macros see the final title (after de-duplication) and resolved notebook.
+    const auto createdPage = getPage(pageId);
+    macros.title = createdPage.value(QStringLiteral("title")).toString();
+    macros.notebookName = getNotebook(createdPage.value(QStringLiteral("notebookId")).toString())
+                              .value(QStringLiteral("name")).toString();
 
     const auto templateIcon = normalize_page_icon(templatePage.value(QStringLiteral("icon")));
     if (templateIcon != kDefaultPageIcon) {
         setPageIcon(pageId, templateIcon);
     }
     setPageFullWidth(pageId, templatePage.value(QStringLiteral("fullWidth")).toBool());
-    savePageContentMarkdown(pageId, getPageContentMarkdown(templatePageId));
+    const auto templateMarkdown = getPageContentMarkdown(templatePageId);
+    savePageContentMarkdown(pageId, expandMacros ? expandTemplateMacrosInMarkdown(templateMarkdown, macros)
+                                                 : templateMarkdown);
 
     const auto templateBlocks = getBlocksForPage(templatePageId);
     if (!templateBlocks.isEmpty()) {
@@ -3118,6 +3133,12 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
             auto block = entry.toMap();
             block.insert(QStringLiteral("blockId"),
                          QUuid::createUuid().toString(QUuid::WithoutBraces));
+            if (expandMacros) {
+                block.insert(QStringLiteral("content"),
+                             expandTemplateMacrosInBlock(block.value(QStringLiteral("blockType")).toString(),
+                                                         block.value(QStringLiteral("content")).toString(),
+                                                         macros));
+            }
             clonedBlocks.append(block);
         }
         saveBlocksForPage(pageId, clonedBlocks);

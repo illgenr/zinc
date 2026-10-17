@@ -10,6 +10,45 @@ namespace zinc::ui {
 
 namespace {
 
+// Splits text into alternating digit and non-digit runs, normalizing digits to ASCII.
+QStringList title_runs(const QString& text) {
+    QStringList runs;
+    for (const QChar ch : text) {
+        const bool digit = ch.isDigit();
+        const QChar normalized = digit ? QChar(u'0' + ch.digitValue()) : ch;
+        if (runs.isEmpty() || runs.last().front().isDigit() != digit) {
+            runs.append(QString(normalized));
+        } else {
+            runs.last().append(normalized);
+        }
+    }
+    return runs;
+}
+
+int compare_digit_runs(QStringView a, QStringView b) {
+    while (a.size() > 1 && a.front() == u'0') a = a.mid(1);
+    while (b.size() > 1 && b.front() == u'0') b = b.mid(1);
+    if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
+    return a.compare(b);
+}
+
+// Compares titles so digit runs order by numeric value ("9" < "42" < "100").
+int compareNumericAware(const QString& a, const QString& b) {
+    const auto a_runs = title_runs(a);
+    const auto b_runs = title_runs(b);
+    const auto shared = std::min(a_runs.size(), b_runs.size());
+    for (qsizetype i = 0; i < shared; ++i) {
+        const auto& a_run = a_runs.at(i);
+        const auto& b_run = b_runs.at(i);
+        const int by_run = a_run.front().isDigit() && b_run.front().isDigit()
+            ? compare_digit_runs(a_run, b_run)
+            : QString::localeAwareCompare(a_run, b_run);
+        if (by_run != 0) return by_run;
+    }
+    if (a_runs.size() != b_runs.size()) return a_runs.size() < b_runs.size() ? -1 : 1;
+    return QString::localeAwareCompare(a, b);
+}
+
 QString property_name_for_role(int role) {
     switch (role) {
         case PageTreeModel::KindRole:
@@ -295,12 +334,12 @@ void PageTreeModel::rebuild(const QVariantList& pages,
     const auto compare_rows_for_sort = [&](const TreeRow& a, const TreeRow& b) {
         const auto mode = normalizedSortMode(sortMode);
         if (mode == QStringLiteral("updatedAt")) {
-            return compareTimestampDesc(QStringLiteral("updatedAt"), a, b) < 0;
+            return compareTimestampDesc(QStringLiteral("updatedAt"), a, b, numeric_title_sort_) < 0;
         }
         if (mode == QStringLiteral("createdAt")) {
-            return compareTimestampDesc(QStringLiteral("createdAt"), a, b) < 0;
+            return compareTimestampDesc(QStringLiteral("createdAt"), a, b, numeric_title_sort_) < 0;
         }
-        return compareAlpha(a, b) < 0;
+        return compareAlpha(a, b, numeric_title_sort_) < 0;
     };
 
     auto children_map_for = [&](const std::vector<TreeRow>& source) {
@@ -638,22 +677,34 @@ QString PageTreeModel::nodeKeyForParts(const QString& kind, const QString& pageI
     return kind + QStringLiteral(":") + notebookId;
 }
 
-int PageTreeModel::compareAlpha(const TreeRow& a, const TreeRow& b) {
+void PageTreeModel::setNumericTitleSort(bool enabled) {
+    if (numeric_title_sort_ == enabled) return;
+    numeric_title_sort_ = enabled;
+    emit numericTitleSortChanged();
+}
+
+int PageTreeModel::compareTitles(const QString& a, const QString& b) const {
+    return numeric_title_sort_ ? compareNumericAware(a.toLower(), b.toLower())
+                               : QString::localeAwareCompare(a.toLower(), b.toLower());
+}
+
+int PageTreeModel::compareAlpha(const TreeRow& a, const TreeRow& b, bool numeric) {
     const auto a_title = a.title.toLower();
     const auto b_title = b.title.toLower();
-    const auto by_title = QString::localeAwareCompare(a_title, b_title);
+    const auto by_title = numeric ? compareNumericAware(a_title, b_title)
+                                  : QString::localeAwareCompare(a_title, b_title);
     if (by_title != 0) return by_title;
     const auto a_id = !a.page_id.isEmpty() ? a.page_id : a.notebook_id;
     const auto b_id = !b.page_id.isEmpty() ? b.page_id : b.notebook_id;
     return QString::localeAwareCompare(a_id, b_id);
 }
 
-int PageTreeModel::compareTimestampDesc(const QString& field, const TreeRow& a, const TreeRow& b) {
+int PageTreeModel::compareTimestampDesc(const QString& field, const TreeRow& a, const TreeRow& b, bool numeric) {
     const auto a_ts = field == QStringLiteral("updatedAt") ? a.updated_at : a.created_at;
     const auto b_ts = field == QStringLiteral("updatedAt") ? b.updated_at : b.created_at;
     const auto by_ts = QString::compare(b_ts, a_ts);
     if (by_ts != 0) return by_ts;
-    const auto by_alpha = compareAlpha(a, b);
+    const auto by_alpha = compareAlpha(a, b, numeric);
     if (by_alpha != 0) return by_alpha;
     return a.sort_order - b.sort_order;
 }
