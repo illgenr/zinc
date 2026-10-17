@@ -18,6 +18,7 @@
 #include <QTextDocument>
 #include <QTextLayout>
 #include <QTest>
+#include <QSignalSpy>
 #include <memory>
 #include <set>
 
@@ -76,6 +77,28 @@ TEST_CASE("Nuspell detects words and returns UTF-16 ranges and suggestions", "[q
     REQUIRE(word.value("text").toString() == "speling");
     REQUIRE(root->property("punctuation").toMap().isEmpty());
     REQUIRE(root->property("suggestions").toStringList().contains("spelling"));
+}
+
+TEST_CASE("Spellchecker loads its dictionary without blocking construction", "[qml][spellcheck]") {
+    QTemporaryDir directory;
+    REQUIRE(directory.isValid());
+    zinc::ui::SpellChecker checker(directory.path(), {});
+    QSignalSpy changed(&checker, &zinc::ui::SpellChecker::dictionaryChanged);
+    REQUIRE(checker.currentDictionary() == "en_US");
+    REQUIRE(checker.dictionaryLoading());
+    REQUIRE(checker.checkIfLoaded("hello speling").isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!checker.dictionaryLoading(), 10000);
+    REQUIRE(changed.count() >= 1);
+    REQUIRE(checker.checkIfLoaded("hello speling").size() == 1);
+}
+
+TEST_CASE("Spellchecker check waits for a dictionary that is still loading", "[qml][spellcheck]") {
+    QTemporaryDir directory;
+    REQUIRE(directory.isValid());
+    zinc::ui::SpellChecker checker(directory.path(), {});
+    REQUIRE(checker.dictionaryLoading());
+    REQUIRE(checker.check("hello speling").size() == 1);
+    REQUIRE(checker.suggestions("speling").contains("spelling"));
 }
 
 TEST_CASE("Spellcheck preserves inline formatting and clears underlines when disabled", "[qml][spellcheck]") {
@@ -472,9 +495,9 @@ TEST_CASE("Changing the active dictionary rechecks existing documents", "[qml][s
     REQUIRE(menu->property("suggestions").toList().isEmpty());
     combo->setProperty("currentIndex", 0);
     REQUIRE(QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 0)));
-    QTest::qWait(50);
     REQUIRE(spelling.currentDictionary() == "en_US");
-    REQUIRE(hasSpellingUnderline(root.get()));
+    // The dictionary loads in the background; underlines return once it is ready.
+    QTRY_VERIFY_WITH_TIMEOUT(hasSpellingUnderline(root.get()), 10000);
     REQUIRE(QFile::remove(installed + ".aff"));
     REQUIRE(QFile::remove(installed + ".dic"));
 }

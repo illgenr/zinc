@@ -454,6 +454,8 @@ set(ZINC_QML_FILES
     qml/components/MarkdownEditor.qml
     qml/components/BlockEditor.qml
     qml/components/TableDesignatorsMenu.qml
+    qml/components/DocumentIcon.qml
+    qml/components/LazyPopup.qml
     qml/components/PageHistoryView.qml
     qml/components/PageHistoryRetention.qml
     qml/components/PageHistoryMenu.qml
@@ -538,6 +540,7 @@ qt_add_qml_module(appzinc
     RESOURCES
         src/assets/icon.png
         src/assets/icon.svg
+        src/assets/document.svg
     SOURCES
         src/ui/qml_types.hpp
         src/ui/qml_types.cpp
@@ -910,6 +913,7 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_inline_formatting.cpp
 			        tests/qml/test_inline_rich_text.cpp
                 tests/qml/test_spellcheck.cpp
+                tests/qml/test_lazy_popup_qml.cpp
 			        tests/qml/test_inline_highlighter_binding_loop.cpp
 				        tests/qml/test_cmark.cpp
 				        tests/qml/test_inline_format_bar_qml.cpp
@@ -979,6 +983,8 @@ if(ZINC_BUILD_TESTS)
         OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests_qml
         QML_FILES
             ${ZINC_QML_FILES}
+        RESOURCES
+            src/assets/document.svg
     )
 
     target_link_libraries(zinc_qml_tests PRIVATE

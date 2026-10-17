@@ -106,11 +106,10 @@ Item {
                     anchors.centerIn: parent
                     spacing: ThemeManager.spacingSmall
 
-                    Text {
+                    DocumentIcon {
                         id: newPageIcon
-                        text: "🗎"
                         color: ThemeManager.text
-                        font.pixelSize: ThemeManager.fontSizeNormal
+                        pixelSize: ThemeManager.fontSizeNormal
                     }
 
                     Text {

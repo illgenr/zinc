@@ -46,10 +46,9 @@ Item {
                     anchors.centerIn: parent
                     spacing: ThemeManager.spacingSmall
 
-                    Text {
-                        text: "🗎"
+                    DocumentIcon {
                         color: "white"
-                        font.pixelSize: ThemeManager.fontSizeNormal
+                        pixelSize: ThemeManager.fontSizeNormal
                     }
 
                     Text {

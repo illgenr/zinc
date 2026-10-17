@@ -14,6 +14,7 @@
 #ifdef ZINC_DESKTOP_SPELLCHECK
 #include <nuspell/dictionary.hxx>
 #include <nuspell/finder.hxx>
+#include <future>
 #include <sstream>
 #endif
 #include <memory>
@@ -27,13 +28,13 @@ namespace zinc::ui {
 namespace {
 
 #ifdef ZINC_DESKTOP_SPELLCHECK
-std::unique_ptr<nuspell::Dictionary> loadDictionary(const QString& affPath, const QString& dicPath) {
+std::shared_ptr<nuspell::Dictionary> loadDictionary(const QString& affPath, const QString& dicPath) {
     QFile aff(affPath), dic(dicPath);
     if (!aff.open(QIODevice::ReadOnly) || !dic.open(QIODevice::ReadOnly))
         throw nuspell::Dictionary_Loading_Error("Could not read both dictionary files.");
     std::istringstream affStream(aff.readAll().toStdString());
     std::istringstream dicStream(dic.readAll().toStdString());
-    auto engine = std::make_unique<nuspell::Dictionary>();
+    auto engine = std::make_shared<nuspell::Dictionary>();
     engine->load_aff_dic(affStream, dicStream);
     return engine;
 }
@@ -80,9 +81,37 @@ QVariantList words(const QString& text) {
 
 struct SpellChecker::Impl {
 #ifdef ZINC_DESKTOP_SPELLCHECK
-    std::unique_ptr<nuspell::Dictionary> engine;
+    using Engine = std::shared_ptr<nuspell::Dictionary>;
+    Engine engine;
+    std::shared_future<Engine> pending;
+    quint64 generation = 0;
+
+    // Takes a finished (or, when wait is set, unfinished) load as the active dictionary.
+    nuspell::Dictionary* ready(bool wait) {
+        if (pending.valid() && (wait || pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+            engine = pending.get();
+            pending = {};
+        }
+        return engine.get();
+    }
 #endif
 };
+
+namespace {
+
+#ifdef ZINC_DESKTOP_SPELLCHECK
+QVariantList misspellings(nuspell::Dictionary* engine, const QStringList& personalWords, const QString& text) {
+    QVariantList result;
+    if (!engine) return result;
+    for (const auto& word : words(text)) {
+        const auto text = word.toMap().value("text").toString();
+        if (!personalWords.contains(text) && !engine->spell(text.toUtf8().toStdString())) result.append(word);
+    }
+    return result;
+}
+#endif
+
+} // namespace
 
 SpellChecker::SpellChecker(const QString& directory, QObject* parent)
     : SpellChecker(directory, systemDictionaryDirectories(), parent) {}
@@ -94,12 +123,17 @@ SpellChecker::SpellChecker(const QString& directory, const QStringList& searchDi
           : directory), m_searchDirectories(searchDirectories) {
     initializeDictionaryResources();
     refreshDictionaries();
-    setCurrentDictionary("en_US");
     const QSettings settings(m_directory + "/settings.ini", QSettings::IniFormat);
-    setCurrentDictionary(settings.value("dictionary", "en_US").toString());
+    selectDictionary(settings.value("dictionary", "en_US").toString(), false);
+    if (m_currentDictionary.isEmpty()) selectDictionary("en_US", false);
 }
 
-SpellChecker::~SpellChecker() = default;
+SpellChecker::~SpellChecker() {
+#ifdef ZINC_DESKTOP_SPELLCHECK
+    // The loader posts back to this object, so it must finish first.
+    if (m_impl->pending.valid()) m_impl->pending.wait();
+#endif
+}
 
 SpellChecker& SpellChecker::instance() {
     static SpellChecker checker;
@@ -162,6 +196,10 @@ void SpellChecker::refreshDictionaries() {
 }
 
 void SpellChecker::setCurrentDictionary(const QString& id) {
+    selectDictionary(id, !m_currentDictionary.isEmpty());
+}
+
+void SpellChecker::selectDictionary(const QString& id, bool persist) {
     if (id == m_currentDictionary) return;
     const auto selected = std::find_if(m_dictionaries.begin(), m_dictionaries.end(), [&id](const QVariant& item) {
         return item.toMap().value("id").toString() == id;
@@ -169,18 +207,23 @@ void SpellChecker::setCurrentDictionary(const QString& id) {
     if (selected == m_dictionaries.end()) return;
     const auto path = selected->toMap().value("path").toString();
 #ifdef ZINC_DESKTOP_SPELLCHECK
-    try {
-        auto engine = loadDictionary(path, path.chopped(4) + ".dic");
-        m_impl->engine = std::move(engine);
-    } catch (const nuspell::Dictionary_Loading_Error& error) {
-        qWarning() << "Could not load spelling dictionary" << id << error.what();
-        return;
-    }
+    // Parsing a dictionary takes hundreds of milliseconds, so keep it off the UI thread.
+    const auto generation = ++m_impl->generation;
+    m_impl->pending = std::async(std::launch::async, [this, id, path, generation]() -> Impl::Engine {
+        Impl::Engine engine;
+        try {
+            engine = loadDictionary(path, path.chopped(4) + ".dic");
+        } catch (const nuspell::Dictionary_Loading_Error& error) {
+            qWarning() << "Could not load spelling dictionary" << id << error.what();
+        }
+        QMetaObject::invokeMethod(this, [this, generation] { adoptLoadedDictionary(generation); },
+                                  Qt::QueuedConnection);
+        return engine;
+    }).share();
 #endif
-    const bool initial = m_currentDictionary.isEmpty();
     m_currentDictionary = id;
     m_dictionaryPath = path;
-    if (!initial) {
+    if (persist) {
         QSettings settings(m_directory + "/settings.ini", QSettings::IniFormat);
         settings.setValue("dictionary", id);
     }
@@ -188,6 +231,27 @@ void SpellChecker::setCurrentDictionary(const QString& id) {
     m_personalWords = settings.value("words/" + id).toStringList();
     emit personalWordsChanged();
     emit dictionaryChanged();
+}
+
+void SpellChecker::adoptLoadedDictionary(quint64 generation) {
+#ifdef ZINC_DESKTOP_SPELLCHECK
+    if (generation != m_impl->generation) return;
+    if (!m_impl->ready(true) && m_currentDictionary != "en_US") {
+        selectDictionary("en_US", false);
+        return;
+    }
+    emit dictionaryChanged();
+#else
+    Q_UNUSED(generation)
+#endif
+}
+
+bool SpellChecker::dictionaryLoading() const {
+#ifdef ZINC_DESKTOP_SPELLCHECK
+    return m_impl->pending.valid();
+#else
+    return false;
+#endif
 }
 
 QString SpellChecker::importDictionary(const QUrl& affFile) {
@@ -212,6 +276,8 @@ QString SpellChecker::importDictionary(const QUrl& affFile) {
             QFile::remove(affTarget);
             return tr("Could not copy the dictionary file.");
         }
+        ++m_impl->generation;
+        m_impl->pending = {};
         m_impl->engine = std::move(engine);
         m_currentDictionary = id;
         m_dictionaryPath = affTarget;
@@ -232,18 +298,21 @@ QString SpellChecker::importDictionary(const QUrl& affFile) {
 }
 
 QVariantList SpellChecker::check(const QString& text) const {
-    QVariantList result;
 #ifdef ZINC_DESKTOP_SPELLCHECK
-    auto* engine = m_impl->engine.get();
-    if (!engine) return result;
-    for (const auto& word : words(text)) {
-        const auto text = word.toMap().value("text").toString();
-        if (!m_personalWords.contains(text) && !engine->spell(text.toUtf8().toStdString())) result.append(word);
-    }
+    return misspellings(m_impl->ready(true), m_personalWords, text);
 #else
     Q_UNUSED(text)
+    return {};
 #endif
-    return result;
+}
+
+QVariantList SpellChecker::checkIfLoaded(const QString& text) const {
+#ifdef ZINC_DESKTOP_SPELLCHECK
+    return misspellings(m_impl->ready(false), m_personalWords, text);
+#else
+    Q_UNUSED(text)
+    return {};
+#endif
 }
 
 QVariantMap SpellChecker::wordAt(const QString& text, int position) const {
@@ -257,7 +326,7 @@ QVariantMap SpellChecker::wordAt(const QString& text, int position) const {
 
 QStringList SpellChecker::suggestions(const QString& word) const {
 #ifdef ZINC_DESKTOP_SPELLCHECK
-    auto* engine = m_impl->engine.get();
+    auto* engine = m_impl->ready(true);
     if (!engine || word.isEmpty() || m_personalWords.contains(word)) return {};
     const auto encoded = word.toUtf8().toStdString();
     if (engine->spell(encoded)) return {};

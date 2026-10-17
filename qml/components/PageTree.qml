@@ -3344,11 +3344,9 @@ Item {
                     anchors.margins: ThemeManager.spacingSmall
                     spacing: ThemeManager.spacingSmall
 
-                    Text {
-                        text: "🗎"
+                    DocumentIcon {
                         color: ThemeManager.accent
-                        font.pixelSize: ThemeManager.fontSizeLarge
-                        font.bold: true
+                        pixelSize: ThemeManager.fontSizeLarge
                     }
 
                     Text {

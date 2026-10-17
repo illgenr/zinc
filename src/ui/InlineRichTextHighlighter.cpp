@@ -127,7 +127,7 @@ protected:
         }
 
         auto* spelling = new SpellingData;
-        if (m_spellCheckEnabled) spelling->words = SpellChecker::instance().check(text);
+        if (m_spellCheckEnabled) spelling->words = SpellChecker::instance().checkIfLoaded(text);
         setCurrentBlockUserData(spelling);
         m_changed();
     }

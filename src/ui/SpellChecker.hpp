@@ -31,7 +31,11 @@ public:
     // Returns an error message, or an empty string on success.
     Q_INVOKABLE QString importDictionary(const QUrl& affFile);
 
+    // Waits for a dictionary that is still loading.
     Q_INVOKABLE QVariantList check(const QString& text) const;
+    // Returns no misspellings until the dictionary has loaded.
+    QVariantList checkIfLoaded(const QString& text) const;
+    bool dictionaryLoading() const;
     Q_INVOKABLE QVariantMap wordAt(const QString& text, int position) const;
     Q_INVOKABLE QStringList suggestions(const QString& word) const;
     Q_INVOKABLE bool replace(QQuickTextDocument* document, const QVariantMap& word,
@@ -41,6 +45,8 @@ signals:
     void dictionaryChanged();
     void personalWordsChanged();
 private:
+    void selectDictionary(const QString& id, bool persist);
+    void adoptLoadedDictionary(quint64 generation);
     struct Impl;
     std::unique_ptr<Impl> m_impl;
     QString m_directory;

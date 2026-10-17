@@ -109,6 +109,12 @@ struct WorkspaceEnvironment {
         if (attachmentsSet) qputenv("ZINC_ATTACHMENTS_DIR", attachments); else qunsetenv("ZINC_ATTACHMENTS_DIR");
     }
 };
+// Main creates SettingsDialog on first open; build it so tests can reach its pages.
+void createSettingsDialog(QObject* window) {
+    auto* settings = window->findChild<QObject*>("settingsDialogLoader");
+    REQUIRE(settings);
+    REQUIRE(QMetaObject::invokeMethod(settings, "ensure"));
+}
 void execute(const QString& sql) {
     QSqlQuery query(QSqlDatabase::database("zinc_datastore"));
     REQUIRE(query.exec(sql));
@@ -141,6 +147,7 @@ TEST_CASE("Legacy database transitions flush editors before replacing storage", 
     QVariant result;
     QUrl location = QUrl::fromLocalFile(destination.path());
     const auto generation = window->property("workspaceUiGeneration").toInt();
+    createSettingsDialog(window.get());
     int settingsPages = 0;
     for (auto* child : window->findChildren<QObject*>()) {
         if (!QString::fromLatin1(child->metaObject()->className()).startsWith("DataSettingsPage")) continue;
@@ -203,6 +210,7 @@ TEST_CASE("Settings reset retains failed edits and clears the workspace session 
     REQUIRE(editor);
     REQUIRE(QMetaObject::invokeMethod(editor, "loadFromMarkdown", Q_ARG(QVariant, "Reset draft")));
     REQUIRE(editor->setProperty("dirty", true));
+    createSettingsDialog(window.get());
     QObject* settings = nullptr;
     for (auto* child : window->findChildren<QObject*>()) {
         if (child->metaObject()->indexOfSignal("pairDeviceRequested()") >= 0) settings = child;
@@ -3361,6 +3369,7 @@ TEST_CASE("Workspace selection restarts only the active isolated sync session", 
     REQUIRE_FALSE(window->property("syncDisabled").toBool());
     const bool pairingOpen = GENERATE(false, true);
     if (pairingOpen) {
+        createSettingsDialog(window.get());
         QObject* settings = nullptr;
         for (auto* child : window->findChildren<QObject*>()) {
             if (child->metaObject()->indexOfSignal("pairDeviceRequested()") >= 0) settings = child;

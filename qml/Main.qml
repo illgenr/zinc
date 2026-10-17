@@ -104,10 +104,15 @@ ApplicationWindow {
     readonly property bool debugUi: developerConsoleController.debugUi
     readonly property bool debugSyncUi: developerConsoleController.debugSyncUi
     property var pendingCursorPersist: null
-    PageHistoryView {
+    LazyPopup {
         id: desktopPageHistory
-        objectName: "desktopPageHistory"
-        pageId: root.currentPage ? root.currentPage.id : ""
+        parentItem: root.contentItem
+        component: Component {
+            PageHistoryView {
+                objectName: "desktopPageHistory"
+                pageId: root.currentPage ? root.currentPage.id : ""
+            }
+        }
     }
 
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
@@ -654,12 +659,16 @@ ApplicationWindow {
         }
     }
 
-    AboutDialog {
+    LazyPopup {
         id: aboutDialog
+        parentItem: root.contentItem
+        component: Component { AboutDialog {} }
     }
 
-    ShortcutsDialog {
+    LazyPopup {
         id: shortcutsDialog
+        parentItem: root.contentItem
+        component: Component { ShortcutsDialog {} }
     }
 
     Shortcut {
@@ -3874,27 +3883,32 @@ ApplicationWindow {
         }
     }
     
-    SettingsDialog {
+    LazyPopup {
         id: settingsDialog
-        syncController: appSyncController
-        changeDatabase: root.changeLegacyDatabase
-        resetData: root.resetWorkspaceData
-        developerConsoleEnabled: root.developerConsoleVisible
+        objectName: "settingsDialogLoader"
+        parentItem: root.contentItem
+        component: Component {
+            SettingsDialog {
+                syncController: appSyncController
+                changeDatabase: root.changeLegacyDatabase
+                resetData: root.resetWorkspaceData
+                developerConsoleEnabled: root.developerConsoleVisible
 
-        onDeveloperConsoleToggleRequested: function(enabled) {
-            root.developerConsoleVisible = enabled
-        }
+                onDeveloperConsoleToggleRequested: function(enabled) {
+                    root.developerConsoleVisible = enabled
+                }
         
-        onPairDeviceRequested: {
-            if (!root.databaseActive) return
-            pairingDialog.open()
-        }
+                onPairDeviceRequested: {
+                    if (!root.databaseActive) return
+                    pairingDialog.open()
+                }
 
-        onPairUserRequested: {
-            if (!root.databaseActive) return
-            sharedUserPairingDialog.open()
+                onPairUserRequested: {
+                    if (!root.databaseActive) return
+                    sharedUserPairingDialog.open()
+                }
+            }
         }
-
     }
 
     Dialog {
@@ -4065,7 +4079,7 @@ ApplicationWindow {
                             clearRepairRejection(repairRequiredDialog.pairedDeviceId)
                             if (settingsDialog) {
                                 settingsDialog.open()
-                                if (settingsDialog.openDevicesTab) settingsDialog.openDevicesTab()
+                                if (settingsDialog.item.openDevicesTab) settingsDialog.item.openDevicesTab()
                             }
                             repairRequiredDialog.close()
                         }

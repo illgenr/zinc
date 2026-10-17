@@ -5,7 +5,11 @@ import zinc
 import ".."
 
 SettingsPage {
-    property AboutDialog aboutDialog: AboutDialog { parent: Overlay.overlay }
+    id: page
+    property LazyPopup aboutDialog: LazyPopup {
+        parentItem: page
+        component: Component { AboutDialog { parent: Overlay.overlay } }
+    }
 
     function focusFirstControl() {
         updateButton.forceActiveFocus()
