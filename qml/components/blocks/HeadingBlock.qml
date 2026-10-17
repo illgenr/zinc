@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import zinc
 import "BlockRenderStyle.js" as BlockRenderStyle
+import "LinkInteraction.js" as LinkInteraction
 
 Item {
     id: root
@@ -27,6 +28,8 @@ Item {
     property var inlineRuns: []
     property var typingAttrs: ({})
     property string currentLinkHref: ""
+    property int _expandedLinkStart: -1
+    property int _expandedLinkSuffix: -1
     readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     property string _lastAppliedMarkup: ""
@@ -46,6 +49,10 @@ Item {
         const wasAtEnd = cursorPos === textEdit.text.length
         const textChanged = textEdit.text !== plain
         root._lastPlainText = plain
+        if (textChanged) {
+            root._expandedLinkStart = -1
+            root._expandedLinkSuffix = -1
+        }
         if (textEdit.text !== plain) textEdit.text = plain
         if (textChanged) textEdit.cursorPosition = wasAtEnd ? plain.length : Math.min(cursorPos, plain.length)
         root._syncingFromModel = false
@@ -69,6 +76,33 @@ Item {
 
     function linkInfoAt(pos) {
         return InlineRichText.linkAt(root.inlineRuns || [], pos)
+    }
+
+    function liveLinkAtPoint(x, y) {
+        const index = LinkInteraction.charIndexAt(textEdit, x, y)
+        const link = index >= 0 ? root.linkInfoAt(index) : null
+        return LinkInteraction.containsIndex(link, index) ? link : null
+    }
+
+    function renderedLinkAtPoint(x, y) {
+        const href = rendered.linkAt(x, y) || ""
+        if (href === "") return null
+        const run = LinkInteraction.nearestLinkRun(root.inlineRuns, href, rendered.positionAt(x, y))
+        return run || { start: -1, end: -1, href: href }
+    }
+
+    function trackLinkHover(link, point) {
+        if (root._mobilePlatform || !link || link.start < 0) {
+            linkToolTip.clear()
+            return
+        }
+        linkToolTip.track(link.href + "@" + link.start, Qt.point(point.x, point.y))
+    }
+
+    function editLinkFromPointer(link) {
+        linkToolTip.clear()
+        textEdit.forceActiveFocus()
+        if (link && link.start >= 0) root.editLinkAt(link.start)
     }
 
     function isExternalHttpLink(link) {
@@ -113,7 +147,45 @@ Item {
     }
 
     function editLinkAt(pos) {
-        return applyEditorState(InlineRichText.replaceLinkWithMarkdown(textEdit.text || "", root.inlineRuns || [], pos))
+        const result = InlineRichText.replaceLinkWithMarkdown(textEdit.text || "", root.inlineRuns || [], pos)
+        if (!applyEditorState(result)) return false
+        if (result.selectionEnd > result.selectionStart) {
+            root._expandedLinkStart = result.selectionStart
+            root._expandedLinkSuffix = result.text.length - result.selectionEnd
+        }
+        return true
+    }
+
+    function _expandedLinkEnd() {
+        return textEdit.text.length - root._expandedLinkSuffix
+    }
+
+    // Turns link markdown expanded by editLinkAt back into a link; leaves plain text if it no longer parses.
+    function collapseExpandedLink(cursorPos) {
+        if (root._expandedLinkStart < 0) return false
+        const start = root._expandedLinkStart
+        const end = root._expandedLinkEnd()
+        root._expandedLinkStart = -1
+        root._expandedLinkSuffix = -1
+        const text = textEdit.text || ""
+        const found = end > start ? LinkInteraction.findMarkdownLink(text.substring(start, end)) : null
+        if (!found) return false
+        const linkStart = start + found.start
+        const linkEnd = start + found.end
+        const removed = (linkEnd - linkStart) - found.label.length
+        const result = InlineRichText.insertLink(text, root.inlineRuns || [], linkStart, linkEnd, found.label, found.href)
+        root._syncingFromModel = true
+        textEdit.text = result.text
+        root.inlineRuns = result.runs || []
+        root._lastPlainText = result.text
+        const markup = InlineRichText.serialize(result.text, root.inlineRuns)
+        root._lastAppliedMarkup = markup
+        textEdit.cursorPosition = cursorPos <= linkStart ? cursorPos
+                                : cursorPos >= linkEnd ? cursorPos - removed
+                                : linkStart + found.label.length
+        root._syncingFromModel = false
+        root.contentEdited(markup)
+        return true
     }
 
     function openContextMenuAt(localX, localY) {
@@ -169,63 +241,29 @@ Item {
             id: renderedMouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.IBeamCursor
+            cursorShape: overLink ? Qt.PointingHandCursor : Qt.IBeamCursor
 
-            property string hoveredLink: ""
-            property point hoveredPoint: Qt.point(0, 0)
-
-            Timer {
-                id: linkTooltipTimer
-                interval: 1500
-                repeat: false
-                onTriggered: {
-                    if (!renderedMouse.containsMouse) return
-                    if (!renderedMouse.hoveredLink || renderedMouse.hoveredLink === "") return
-                    linkToolTip.visible = true
-                }
-            }
-
-            ToolTip {
-                id: linkToolTip
-                parent: root
-                visible: false
-                text: renderedMouse.hoveredLink
-                x: Math.max(0, Math.min(root.width - implicitWidth, renderedMouse.hoveredPoint.x + 8))
-                y: Math.max(0, Math.min(root.height - implicitHeight, renderedMouse.hoveredPoint.y + 18))
-            }
+            property bool overLink: false
 
             function updateHover(mouse) {
-                const link = rendered.linkAt(mouse.x, mouse.y) || ""
-                const localPoint = rendered.mapToItem(root, mouse.x, mouse.y)
-                renderedMouse.hoveredPoint = Qt.point(localPoint.x, localPoint.y)
-                if (link === renderedMouse.hoveredLink) return
-                renderedMouse.hoveredLink = link
-                linkToolTip.visible = false
-                linkTooltipTimer.stop()
-                if (link && link !== "") {
-                    linkTooltipTimer.restart()
-                }
+                const link = root.renderedLinkAtPoint(mouse.x, mouse.y)
+                renderedMouse.overLink = !root._mobilePlatform && !!link
+                root.trackLinkHover(link, rendered.mapToItem(root, mouse.x, mouse.y))
             }
 
             onClicked: function(mouse) {
                 if (!root.editor) return
-                const link = rendered.linkAt(mouse.x, mouse.y)
-                linkToolTip.visible = false
-                linkTooltipTimer.stop()
-                if (link && link.indexOf("zinc://date/") === 0 && "openDateEditor" in root.editor) {
-                    root.editor.openDateEditor(root.blockIndex, link.substring("zinc://date/".length))
+                linkToolTip.clear()
+                const href = rendered.linkAt(mouse.x, mouse.y) || ""
+                if (href.indexOf("zinc://date/") === 0 && "openDateEditor" in root.editor) {
+                    root.editor.openDateEditor(root.blockIndex, href.substring("zinc://date/".length))
                     return
                 }
-                if (root._mobilePlatform || (mouse.modifiers & Qt.ControlModifier)) {
-                    if (link && link.indexOf("zinc://page/") === 0) {
-                        root.editor.navigateToPage(link.substring("zinc://page/".length))
-                        return
-                    }
-                    if (root.isExternalHttpLink(link) && "externalLinkRequested" in root.editor) {
-                        root.editor.externalLinkRequested(link)
-                        return
-                    }
+                if (!root._mobilePlatform && href !== "" && (mouse.modifiers & Qt.ControlModifier)) {
+                    root.editLinkFromPointer(root.renderedLinkAtPoint(mouse.x, mouse.y))
+                    return
                 }
+                if (root.activateLink({ href: href })) return
                 textEdit.forceActiveFocus()
             }
 
@@ -245,10 +283,10 @@ Item {
                 updateHover(mouse)
             }
 
+
             onExited: {
-                renderedMouse.hoveredLink = ""
-                linkToolTip.visible = false
-                linkTooltipTimer.stop()
+                renderedMouse.overLink = false
+                linkToolTip.clear()
             }
         }
     }
@@ -283,6 +321,47 @@ Item {
             acceptedButtons: Qt.RightButton
             onTapped: function(eventPoint) {
                 root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+            }
+        }
+
+        HoverHandler {
+            id: liveLinkHover
+            enabled: !root._mobilePlatform
+            property bool overLink: false
+            cursorShape: overLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+            onPointChanged: {
+                if (!hovered) return
+                const link = root.liveLinkAtPoint(point.position.x, point.position.y)
+                overLink = !!link
+                root.trackLinkHover(link, textEdit.mapToItem(root, point.position.x, point.position.y))
+            }
+            onHoveredChanged: {
+                if (hovered) return
+                overLink = false
+                linkToolTip.clear()
+            }
+        }
+
+        // Desktop: click follows a link, Ctrl/Cmd+click swaps it for its raw markdown.
+        TapHandler {
+            enabled: !root._mobilePlatform
+            acceptedButtons: Qt.LeftButton
+            acceptedModifiers: Qt.NoModifier
+            onTapped: function(eventPoint) {
+                const link = root.liveLinkAtPoint(eventPoint.position.x, eventPoint.position.y)
+                if (!link) return
+                linkToolTip.clear()
+                root.activateLink(link)
+            }
+        }
+
+        TapHandler {
+            enabled: !root._mobilePlatform
+            acceptedButtons: Qt.LeftButton
+            acceptedModifiers: Qt.ControlModifier
+            onTapped: function(eventPoint) {
+                const link = root.liveLinkAtPoint(eventPoint.position.x, eventPoint.position.y)
+                if (link) root.editLinkFromPointer(link)
             }
         }
 
@@ -338,10 +417,16 @@ Item {
         onActiveFocusChanged: {
             if (activeFocus) {
                 root.blockFocused()
+            } else {
+                root.collapseExpandedLink(cursorPosition)
             }
         }
 
         onCursorPositionChanged: {
+            if (root._expandedLinkStart >= 0 && !root._syncingFromModel &&
+                (cursorPosition < root._expandedLinkStart || cursorPosition > root._expandedLinkEnd())) {
+                root.collapseExpandedLink(cursorPosition)
+            }
             if (root._syncingFromModel) return
             root.typingAttrs = InlineRichText.attrsAt(root.inlineRuns || [], cursorPosition)
         }
@@ -355,6 +440,11 @@ Item {
         }
         
         Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Escape && root._expandedLinkStart >= 0) {
+                root.collapseExpandedLink(root._expandedLinkEnd())
+                event.accepted = true
+                return
+            }
             if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
                 if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
                     event.accepted = true
@@ -403,6 +493,12 @@ Item {
     property int taskMarkerStartPos: -1
     property int taskMarkerKeystrokes: 0
     property bool taskMarkerConverting: false
+
+    LinkHoverToolTip {
+        id: linkToolTip
+        objectName: "linkHoverToolTip"
+        parent: root
+    }
 
     Menu {
         id: linkContextMenu

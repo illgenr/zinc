@@ -56,6 +56,38 @@ TEST_CASE("InlineRichText: newline exits page link formatting", "[qml][formattin
             QStringLiteral("<a href='zinc://page/child'>Child</a>\nPlain"));
 }
 
+TEST_CASE("InlineRichText: two spaces after a link exit link formatting", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+    const auto parsed = rt.parse(QStringLiteral("See <a href='zinc://page/child'>Child</a>"));
+    const auto reconcile = [&](const QString& before, const QString& after, const QVariantMap& state) {
+        return rt.reconcileTextChange(before, after, runsFrom(state), state.value("typingAttrs").toMap(), after.size());
+    };
+    QVariantMap start = parsed;
+    start.insert(QStringLiteral("typingAttrs"), rt.attrsAt(runsFrom(parsed), 9));
+
+    // One space still belongs to the title, since page titles can contain spaces.
+    const auto oneSpace = reconcile(QStringLiteral("See Child"), QStringLiteral("See Child "), start);
+    REQUIRE(rt.serialize(QStringLiteral("See Child "), runsFrom(oneSpace)) ==
+            QStringLiteral("See <a href='zinc://page/child'>Child </a>"));
+
+    // The second space ends the link: both spaces and everything typed after are plain text.
+    const auto twoSpaces = reconcile(QStringLiteral("See Child "), QStringLiteral("See Child  "), oneSpace);
+    const auto typed = reconcile(QStringLiteral("See Child  "), QStringLiteral("See Child  more"), twoSpaces);
+    REQUIRE(rt.serialize(QStringLiteral("See Child  more"), runsFrom(typed)) ==
+            QStringLiteral("See <a href='zinc://page/child'>Child</a>  more"));
+    REQUIRE(twoSpaces.value("typingAttrs").toMap().value("href").toString().isEmpty());
+}
+
+TEST_CASE("InlineRichText: two spaces inside a link title keep the link", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+    const auto parsed = rt.parse(QStringLiteral("<a href='zinc://page/child'>Ab cd</a>"));
+    // Typing a second space next to the existing one in the middle of the title.
+    const auto midTitle = rt.reconcileTextChange(QStringLiteral("Ab cd"), QStringLiteral("Ab  cd"),
+                                                 runsFrom(parsed), rt.attrsAt(runsFrom(parsed), 3), 4);
+    REQUIRE(rt.serialize(QStringLiteral("Ab  cd"), runsFrom(midTitle)) ==
+            QStringLiteral("<a href='zinc://page/child'>Ab  cd</a>"));
+}
+
 TEST_CASE("InlineRichText: parse strips supported tags and returns runs", "[qml][formatting]") {
     zinc::ui::InlineRichText rt;
 

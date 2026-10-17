@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "LinkInteraction.js" as LinkInteraction
 
 Item {
     id: root
@@ -1437,6 +1438,7 @@ Item {
 
                                                 TextEdit {
                                                     id: cardRendered
+                                                    objectName: "kanbanCardRendered"
                                                     anchors.left: todoToggle.visible ? todoToggle.right : parent.left
                                                     anchors.right: parent.right
                                                     anchors.top: dragBar.bottom
@@ -1450,27 +1452,58 @@ Item {
                                                     selectByMouse: false
 
                                                     MouseArea {
+                                                        id: cardRenderedMouse
                                                         anchors.fill: parent
-                                                        onClicked: function(mouse) {
-                                                            const link = cardRendered.linkAt(mouse.x, mouse.y)
-                                                            const ctrl = !!(mouse.modifiers & Qt.ControlModifier) || !!(mouse.modifiers & Qt.MetaModifier)
-                                                            if (ctrl && link && link.indexOf("zinc://page/") === 0 &&
-                                                                root.editor && ("navigateToPage" in root.editor)) {
-                                                                root.editor.navigateToPage(link.substring("zinc://page/".length))
+                                                        hoverEnabled: !root._mobilePlatform
+                                                        cursorShape: overLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+
+                                                        property bool overLink: false
+
+                                                        function rawLinkSpan(href) {
+                                                            return LinkInteraction.markdownLinkSpan(cardEditor.text, href)
+                                                        }
+
+                                                        onPositionChanged: function(mouse) {
+                                                            const href = cardRendered.linkAt(mouse.x, mouse.y) || ""
+                                                            const span = href !== "" ? rawLinkSpan(href) : null
+                                                            cardRenderedMouse.overLink = href !== ""
+                                                            if (!span) {
+                                                                cardLinkToolTip.clear()
                                                                 return
                                                             }
-                                                            if (ctrl && link && root.isExternalHttpLink(link) &&
+                                                            cardLinkToolTip.track(columnPanel.index + ":" + cardFrame.cardIndex + ":" + span.start,
+                                                                                  cardRendered.mapToItem(root, mouse.x, mouse.y))
+                                                        }
+
+                                                        onExited: {
+                                                            cardRenderedMouse.overLink = false
+                                                            cardLinkToolTip.clear()
+                                                        }
+
+                                                        onClicked: function(mouse) {
+                                                            cardLinkToolTip.clear()
+                                                            const href = cardRendered.linkAt(mouse.x, mouse.y) || ""
+                                                            const ctrl = !!(mouse.modifiers & Qt.ControlModifier) || !!(mouse.modifiers & Qt.MetaModifier)
+                                                            const span = ctrl && href !== "" ? rawLinkSpan(href) : null
+                                                            if (!ctrl && !root._mobilePlatform && LinkInteraction.isPageLink(href) &&
+                                                                root.editor && ("navigateToPage" in root.editor)) {
+                                                                root.editor.navigateToPage(href.substring("zinc://page/".length))
+                                                                return
+                                                            }
+                                                            if (!ctrl && !root._mobilePlatform && LinkInteraction.isExternalHttpLink(href) &&
                                                                 root.editor && ("externalLinkRequested" in root.editor)) {
-                                                                root.editor.externalLinkRequested(link)
+                                                                root.editor.externalLinkRequested(href)
                                                                 return
                                                             }
                                                             cardEditor.forceActiveFocus()
+                                                            if (span) cardEditor.select(span.start, span.end)
                                                         }
                                                     }
                                                 }
 
                                                 TextEdit {
                                                     id: cardEditor
+                                                    objectName: "kanbanCardEditor"
                                                     anchors.left: todoToggle.visible ? todoToggle.right : parent.left
                                                     anchors.right: parent.right
                                                     anchors.top: dragBar.bottom
@@ -1698,6 +1731,12 @@ Item {
             }
 
         }
+    }
+
+    LinkHoverToolTip {
+        id: cardLinkToolTip
+        objectName: "cardLinkHoverToolTip"
+        parent: root
     }
 
     SlashMenu {

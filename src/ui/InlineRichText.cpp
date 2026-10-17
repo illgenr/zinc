@@ -838,9 +838,23 @@ QVariantMap InlineRichText::reconcileTextChange(const QString& beforeText,
         insertAttrs = attrsAtPos(runs, inheritPos);
     }
 
-    const bool exitsLink = diff.insertedLen > 0 && !insertAttrs.href.isEmpty() &&
-                          afterText.mid(diff.start, diff.insertedLen).contains(QLatin1Char('\n'));
+    const auto inserted = afterText.mid(diff.start, diff.insertedLen);
+    const bool insertsIntoLink = diff.insertedLen > 0 && !insertAttrs.href.isEmpty();
+    // A second space typed at the end of a link ends it (a single space may be part of a title).
+    const bool atLinkEnd = diff.start >= static_cast<int>(beforeText.size()) ||
+                           attrsAtPos(runs, diff.start).href != insertAttrs.href;
+    const bool doubleSpaceExit = insertsIntoLink && diff.removedLen == 0 && diff.start > 0 && atLinkEnd &&
+                                 inserted.startsWith(QLatin1Char(' ')) &&
+                                 beforeText.at(diff.start - 1) == QLatin1Char(' ') &&
+                                 attrsAtPos(runs, diff.start - 1).href == insertAttrs.href;
+    const bool exitsLink = insertsIntoLink && (doubleSpaceExit || inserted.contains(QLatin1Char('\n')));
     if (exitsLink) insertAttrs.href.clear();
+    if (doubleSpaceExit) {
+        // The first space moves out of the link too, so the title doesn't end in a space.
+        auto spaceAttrs = attrsAtPos(runs, diff.start - 1);
+        spaceAttrs.href.clear();
+        runs = applyDelta(std::move(runs), diff.start - 1, 1, 1, spaceAttrs, beforeText.size());
+    }
     runs = applyDelta(std::move(runs), diff.start, diff.removedLen, diff.insertedLen, insertAttrs, afterText.size());
 
     QVariantMap out;

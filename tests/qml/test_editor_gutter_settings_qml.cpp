@@ -444,7 +444,7 @@ TEST_CASE("QML: editor line numbers follow logical lines and the settings toggle
     CHECK_FALSE(gutter->isVisible());
 }
 
-TEST_CASE("QML: block line numbers match Markdown source after edits", "[qml][editor][line-numbers]") {
+TEST_CASE("QML: block line numbers count blocks after edits", "[qml][editor][line-numbers]") {
     zinc::ui::registerQmlTypes();
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -470,7 +470,7 @@ TEST_CASE("QML: block line numbers match Markdown source after edits", "[qml][ed
     QTest::qWait(30);
     auto* editor = host->findChild<QObject*>("editor");
     REQUIRE(editor);
-    CHECK(editor->property("blockLineNumbers").toList() == QVariantList{1, 3});
+    CHECK(editor->property("blockLineNumbers").toList() == QVariantList{1, 2});
     QVariant blockResult;
     REQUIRE(QMetaObject::invokeMethod(editor, "blockItemAt", Q_RETURN_ARG(QVariant, blockResult), Q_ARG(QVariant, 1)));
     auto* block = blockResult.value<QObject*>();
@@ -478,7 +478,7 @@ TEST_CASE("QML: block line numbers match Markdown source after edits", "[qml][ed
     auto* number = block->findChild<QQuickItem*>("blockLineNumber");
     REQUIRE(number);
     CHECK(number->isVisible());
-    CHECK(number->property("text").toString() == "3");
+    CHECK(number->property("text").toString() == "2");
     auto* window = qobject_cast<QQuickWindow*>(host.get());
     for (int width : {360, 800}) {
         window->setWidth(width);
@@ -487,7 +487,7 @@ TEST_CASE("QML: block line numbers match Markdown source after edits", "[qml][ed
     }
     REQUIRE(QMetaObject::invokeMethod(host.get(), "edit"));
     QTest::qWait(30);
-    CHECK(number->property("text").toString() == "4");
+    CHECK(number->property("text").toString() == "2");
     REQUIRE(QMetaObject::invokeMethod(host.get(), "reset"));
     CHECK_FALSE(number->isVisible());
 }

@@ -292,7 +292,7 @@ Item {
                 height: 18
                 radius: ThemeManager.radiusSmall
                 color: dragHandle.containsMouse ? ThemeManager.surfaceHover : "transparent"
-                visible: blockHover.containsMouse || dragHandle.containsMouse
+                visible: blockHover.hovered || dragHandle.containsMouse
 
                 Text {
                     anchors.centerIn: parent
@@ -329,12 +329,9 @@ Item {
         }
     }
 
-    MouseArea {
+    // Passive, so hover still reaches the block content (link cursors and tooltips).
+    HoverHandler {
         id: blockHover
-        cursorShape: undefined
-        anchors.fill: parent
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
     }
 
     MouseArea {

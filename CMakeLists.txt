@@ -462,6 +462,7 @@ set(ZINC_QML_FILES
     qml/components/BreadcrumbTrail.qml
     qml/components/InlineFormatBar.qml
     qml/components/InlinePagePickerPopup.qml
+    qml/components/MouseHistoryButtons.qml
     qml/components/BlockEditorEnterLogic.js
     qml/components/ScrollMath.js
     qml/components/PagePaths.js
@@ -472,6 +473,8 @@ set(ZINC_QML_FILES
 	    qml/components/MobileSidebarActions.qml
 	    qml/components/blocks/ParagraphBlock.qml
 	    qml/components/blocks/BlockRenderStyle.js
+	    qml/components/blocks/LinkInteraction.js
+	    qml/components/blocks/LinkHoverToolTip.qml
 	    qml/components/blocks/HeadingBlock.qml
 	    qml/components/blocks/TodoBlock.qml
 	    qml/components/blocks/ImageBlock.qml

@@ -702,6 +702,16 @@ ApplicationWindow {
         onActivated: root.navigateForwardInHistory()
     }
 
+    // Covers the header too; it only takes the side buttons, so everything else passes through.
+    MouseHistoryButtons {
+        parent: root.contentItem.parent
+        anchors.fill: parent
+        z: 10000
+        enabled: !isMobile
+        onBackRequested: root.navigateBackInHistory()
+        onForwardRequested: root.navigateForwardInHistory()
+    }
+
     Shortcut {
         enabled: root.databaseActive && root.currentPage !== null
         context: Qt.ApplicationShortcut

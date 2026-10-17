@@ -228,15 +228,16 @@ TEST_CASE("QML: mobile link taps follow and holds edit at the pressed position",
     REQUIRE(QMetaObject::invokeMethod(target, "positionToRectangle", Q_RETURN_ARG(QRectF, rect), Q_ARG(int, 10)));
     const auto point = target->mapToScene(QPointF(rect.x() + 1, rect.center().y())).toPoint();
     if (!mobile) {
+        // Desktop: plain click follows, Ctrl+click swaps the link for its raw markdown.
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
-        REQUIRE(host->property("followed").toString().isEmpty());
-        REQUIRE(edit->hasActiveFocus());
-        edit->setFocus(false);
-        window->contentItem()->forceActiveFocus();
-        QTest::qWait(500);
+        REQUIRE(host->property("followed").toString() == href);
+        host->setProperty("followed", QString());
         REQUIRE(rendered->isVisible());
         QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, point);
-        REQUIRE(host->property("followed").toString() == href);
+        QTest::qWait(50);
+        REQUIRE(host->property("followed").toString().isEmpty());
+        REQUIRE(edit->hasActiveFocus());
+        REQUIRE(edit->property("text").toString() == QStringLiteral("Before [Imported](%1) after").arg(href));
         return;
     }
     static auto* touch = QTest::createTouchDevice(QInputDevice::DeviceType::TouchScreen);

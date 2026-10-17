@@ -16,14 +16,7 @@ FocusScope {
         interval: 0
         onTriggered: {
             if (!EditorPreferences.showLineNumbers) { root.blockLineNumbers = []; return }
-            const markdown = blockModel.serializeContentToMarkdown()
-            const spans = MarkdownBlocks.parseWithSpans(markdown)
-            let offset = 0, line = 1
-            root.blockLineNumbers = spans.map(span => {
-                const start = span.start || 0
-                while (offset < start) if (markdown[offset++] === "\n") ++line
-                return line
-            })
+            root.blockLineNumbers = Array.from({ length: blockModel.count }, (_, i) => i + 1)
         }
     }
     Connections {
