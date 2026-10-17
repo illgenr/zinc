@@ -69,7 +69,6 @@ constexpr const char* kSettingsStartupMode = "ui/startup_mode";
 constexpr const char* kSettingsStartupFixedPageId = "ui/startup_fixed_page_id";
 constexpr const char* kSettingsLastViewedPageId = "ui/last_viewed_page_id";
 constexpr const char* kSettingsEditorMode = "ui/editor_mode";
-constexpr const char* kSettingsEditorFullWidth = "ui/editor_full_width";
 constexpr const char* kSettingsLastViewedCursorPageId = "ui/last_viewed_cursor_page_id";
 constexpr const char* kSettingsLastViewedCursorBlockIndex = "ui/last_viewed_cursor_block_index";
 constexpr const char* kSettingsLastViewedCursorPos = "ui/last_viewed_cursor_pos";
@@ -1091,11 +1090,6 @@ int editor_mode() {
     return normalize_editor_mode(settings.value(QString::fromLatin1(kSettingsEditorMode), 0).toInt());
 }
 
-bool editor_full_width() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsEditorFullWidth), false).toBool();
-}
-
 QString export_last_folder_path() {
     QSettings settings;
     return settings.value(QString::fromLatin1(kSettingsExportLastFolder), QString{}).toString();
@@ -1549,6 +1543,7 @@ void DataStore::createTables() {
             icon TEXT NOT NULL DEFAULT '📄',
             parent_id TEXT,
             content_markdown TEXT NOT NULL DEFAULT '',
+            full_width INTEGER NOT NULL DEFAULT 0,
             depth INTEGER DEFAULT 0,
             sort_order INTEGER DEFAULT 0,
             last_synced_at TEXT DEFAULT '',
@@ -1997,7 +1992,7 @@ QVariantList DataStore::getPagesForSync() {
     }
 
     QSqlQuery query(m_db);
-    query.exec("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at FROM pages ORDER BY sort_order, created_at");
+    query.exec("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
         QVariantMap page;
@@ -2012,6 +2007,7 @@ QVariantList DataStore::getPagesForSync() {
         page["createdBy"] = query.value(8).toString();
         page["lastUpdatedBy"] = query.value(9).toString();
         page["updatedAt"] = query.value(10).toString();
+        page["fullWidth"] = query.value(11).toBool();
         pages.append(page);
     }
 
@@ -2042,7 +2038,7 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at
+        SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at, full_width
         FROM pages
         WHERE updated_at > ?
            OR (updated_at = ? AND id > ?)
@@ -2070,6 +2066,7 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
         page["createdBy"] = query.value(8).toString();
         page["lastUpdatedBy"] = query.value(9).toString();
         page["updatedAt"] = query.value(10).toString();
+        page["fullWidth"] = query.value(11).toBool();
         pages.append(page);
     }
 
@@ -2095,7 +2092,7 @@ QVariantList DataStore::getPendingPagesForSync() {
         SELECT p.id, p.notebook_id, p.title, p.icon, p.parent_id, p.depth, p.sort_order,
                p.created_by, p.last_updated_by, p.updated_at,
                s.base_updated_at, s.content_patch, s.content_markdown, s.force_full,
-               s.base_content_markdown, p.content_markdown
+               s.base_content_markdown, p.content_markdown, p.full_width
         FROM pending_page_sync s
         JOIN pages p ON p.id = s.page_id
         ORDER BY s.updated_at, s.page_id
@@ -2117,6 +2114,7 @@ QVariantList DataStore::getPendingPagesForSync() {
         page["createdBy"] = query.value(7).toString();
         page["lastUpdatedBy"] = query.value(8).toString();
         page["updatedAt"] = query.value(9).toString();
+        page["fullWidth"] = query.value(16).toBool();
 
         const auto patch = query.value(11).toString();
         const bool forceFull = query.value(13).toInt() != 0;
@@ -2170,13 +2168,15 @@ void DataStore::markPendingPagesSynced(const QVariantList& pages) {
 
 namespace {
 // Hash page display metadata + content with MD5; collision resistance is not required here.
-QString page_content_hash(const QString& title, const QString& icon, const QString& content) {
+// Full width only contributes when set, so narrow pages hash like peers that predate the field.
+QString page_content_hash(const QString& title, const QString& icon, const QString& content, bool fullWidth) {
     QCryptographicHash h(QCryptographicHash::Md5);
     h.addData(title.toUtf8());
     h.addData("\n");
     h.addData(icon.toUtf8());
     h.addData("\n");
     h.addData(content.toUtf8());
+    if (fullWidth) h.addData("\nfull-width");
     return QString::fromLatin1(h.result().toHex());
 }
 
@@ -2275,7 +2275,7 @@ QVariantList DataStore::getPageManifest() const {
     if (sync_profile_enabled()) timer.start();
 
     QSqlQuery query(m_db);
-    query.exec("SELECT id, updated_at, title, icon, content_markdown FROM pages ORDER BY sort_order, created_at");
+    query.exec("SELECT id, updated_at, title, icon, content_markdown, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
         QVariantMap entry;
@@ -2283,7 +2283,8 @@ QVariantList DataStore::getPageManifest() const {
         entry["updatedAt"]   = query.value(1).toString();
         entry["contentHash"] = page_content_hash(query.value(2).toString(),
                                                  normalize_page_icon(query.value(3)),
-                                                 query.value(4).toString());
+                                                 query.value(4).toString(),
+                                                 query.value(5).toBool());
         manifest.append(entry);
     }
 
@@ -2314,7 +2315,7 @@ QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest
     QVariantList pages;
     QSqlQuery query(m_db);
     query.exec("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, "
-               "created_by, last_updated_by, updated_at FROM pages ORDER BY sort_order, created_at");
+               "created_by, last_updated_by, updated_at, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
         const QString id      = query.value(0).toString();
@@ -2322,7 +2323,8 @@ QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest
         const QString icon    = normalize_page_icon(query.value(3));
         const QString content = query.value(5).toString();
 
-        const QString localHash = page_content_hash(title, icon, content);
+        const bool fullWidth  = query.value(11).toBool();
+        const QString localHash = page_content_hash(title, icon, content, fullWidth);
         const auto it = peerHashes.constFind(id);
         if (it != peerHashes.constEnd() && it.value() == localHash) {
             continue; // peer already has this exact page
@@ -2340,6 +2342,7 @@ QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest
         page["createdBy"]       = query.value(8).toString();
         page["lastUpdatedBy"]   = query.value(9).toString();
         page["updatedAt"]       = query.value(10).toString();
+        page["fullWidth"]       = fullWidth;
         pages.append(page);
     }
 
@@ -2998,7 +3001,7 @@ QVariantMap DataStore::getPage(const QString& pageId) {
     if (isFilePageId(pageId)) return filePage(pageId);
     
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, created_at, updated_at FROM pages WHERE id = ?");
+    query.prepare("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, created_at, updated_at, full_width FROM pages WHERE id = ?");
     query.addBindValue(pageId);
     
     if (query.exec() && query.next()) {
@@ -3017,6 +3020,7 @@ QVariantMap DataStore::getPage(const QString& pageId) {
         page["isShared"] = page_authors_are_shared(createdBy, lastUpdatedBy, local_author_names());
         page["createdAt"] = query.value(10).toString();
         page["updatedAt"] = query.value(11).toString();
+        page["fullWidth"] = query.value(12).toBool();
         const auto shareState = pageShareState(pageId);
         for (auto it = shareState.cbegin(); it != shareState.cend(); ++it) {
             page.insert(it.key(), it.value());
@@ -3103,6 +3107,7 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
     if (templateIcon != kDefaultPageIcon) {
         setPageIcon(pageId, templateIcon);
     }
+    setPageFullWidth(pageId, templatePage.value(QStringLiteral("fullWidth")).toBool());
     savePageContentMarkdown(pageId, getPageContentMarkdown(templatePageId));
 
     const auto templateBlocks = getBlocksForPage(templatePageId);
@@ -3307,6 +3312,49 @@ void DataStore::setPageIcon(const QString& pageId, const QString& icon) {
     emit pagesChanged();
 }
 
+void DataStore::setPageFullWidth(const QString& pageId, bool fullWidth) {
+    if (!m_ready) return;
+    if (pageId.isEmpty() || isFilePageId(pageId)) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
+
+    QString oldUpdatedAt;
+    QString oldMarkdown;
+    {
+        QSqlQuery existing(m_db);
+        existing.prepare(QStringLiteral("SELECT updated_at, content_markdown, full_width FROM pages WHERE id = ?"));
+        existing.addBindValue(pageId);
+        if (!existing.exec() || !existing.next()) return;
+        if (existing.value(2).toBool() == fullWidth) return;
+        oldUpdatedAt = existing.value(0).toString();
+        oldMarkdown = existing.value(1).toString();
+    }
+
+    const auto updatedAt = timestamp_after(oldUpdatedAt);
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE pages SET full_width = ?, last_updated_by = ?, updated_at = ? WHERE id = ?");
+    query.addBindValue(fullWidth ? 1 : 0);
+    query.addBindValue(current_user_name());
+    query.addBindValue(updatedAt);
+    query.addBindValue(pageId);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to set page full width:" << query.lastError().text();
+        emit error("Failed to set page full width: " + query.lastError().text());
+        return;
+    }
+    if (query.numRowsAffected() <= 0) return;
+    mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, std::nullopt);
+    emit pagesChanged();
+}
+
+QStringList DataStore::fullWidthPageIds() const {
+    QStringList ids;
+    if (!m_ready) return ids;
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT id FROM pages WHERE full_width != 0 ORDER BY id"))) return ids;
+    while (query.next()) ids.append(query.value(0).toString());
+    return ids;
+}
+
 void DataStore::savePage(const QVariantMap& page) {
     if (!m_ready) return;
     
@@ -3318,13 +3366,15 @@ void DataStore::savePage(const QVariantMap& page) {
 
     QString oldUpdatedAt;
     QString oldMarkdown;
+    bool oldFullWidth = false;
     {
         QSqlQuery existing(m_db);
-        existing.prepare(QStringLiteral("SELECT updated_at, content_markdown FROM pages WHERE id = ?"));
+        existing.prepare(QStringLiteral("SELECT updated_at, content_markdown, full_width FROM pages WHERE id = ?"));
         existing.addBindValue(pageId);
         if (existing.exec() && existing.next()) {
             oldUpdatedAt = existing.value(0).toString();
             oldMarkdown = existing.value(1).toString();
+            oldFullWidth = existing.value(2).toBool();
         }
     }
 
@@ -3337,15 +3387,16 @@ void DataStore::savePage(const QVariantMap& page) {
     query.prepare(R"SQL(
         INSERT INTO pages (
             id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order,
-            created_by, last_updated_by, updated_at
+            created_by, last_updated_by, updated_at, full_width
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             notebook_id = excluded.notebook_id,
             title = excluded.title,
             icon = excluded.icon,
             parent_id = excluded.parent_id,
             content_markdown = excluded.content_markdown,
+            full_width = excluded.full_width,
             depth = excluded.depth,
             sort_order = excluded.sort_order,
             created_by = COALESCE(NULLIF(excluded.created_by, ''), pages.created_by),
@@ -3370,6 +3421,9 @@ void DataStore::savePage(const QVariantMap& page) {
                            ? authorName
                            : page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed());
     query.addBindValue(updatedAt);
+    query.addBindValue(page.contains(QStringLiteral("fullWidth"))
+                           ? page.value(QStringLiteral("fullWidth")).toBool()
+                           : oldFullWidth);
     
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save page:" << query.lastError().text();
@@ -3910,13 +3964,14 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order,
             created_by, last_updated_by,
             last_synced_at, last_synced_title, last_synced_content_markdown,
-            updated_at
+            updated_at, full_width
         )
-        VALUES (?, ?, ?, ?, ?, COALESCE(?, ''), ?, ?, ?, ?, ?, ?, COALESCE(?, ''), ?)
+        VALUES (?, ?, ?, ?, ?, COALESCE(?, ''), ?, ?, ?, ?, ?, ?, COALESCE(?, ''), ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             notebook_id = excluded.notebook_id,
             title = excluded.title,
             icon = excluded.icon,
+            full_width = excluded.full_width,
             parent_id = excluded.parent_id,
             content_markdown = COALESCE(excluded.content_markdown, pages.content_markdown),
             depth = excluded.depth,
@@ -3947,6 +4002,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         QString localUpdated;
         QString localTitle;
         QString localIcon;
+        bool localFullWidth = false;
         QString localMd;
         QString localCreatedBy;
         QString localLastUpdatedBy;
@@ -3986,7 +4042,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             "SELECT id, updated_at, title, icon, content_markdown, "
             "COALESCE(created_by, ''), COALESCE(last_updated_by, ''), "
             "COALESCE(last_synced_at, ''), COALESCE(last_synced_title, ''), "
-            "COALESCE(last_synced_content_markdown, '') "
+            "COALESCE(last_synced_content_markdown, ''), full_width "
             "FROM pages WHERE id IN (%1)").arg(placeholders));
         for (int i = 0; i < batch.size(); ++i) {
             batchPages.addBindValue(batch[i]);
@@ -4004,6 +4060,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                 row.baseUpdated = batchPages.value(7).toString();
                 row.baseTitle = batchPages.value(8).toString();
                 row.baseMd = batchPages.value(9).toString();
+                row.localFullWidth = batchPages.value(10).toBool();
                 localPageMap.insert(id, row);
             }
         }
@@ -4150,6 +4207,11 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString localUpdated = localRow.localUpdated;
         const QString localTitle = localRow.localTitle;
         const QString localIcon = localRow.localIcon;
+        const bool localFullWidth = localRow.localFullWidth;
+        // Peers that predate per-page width omit the field; keep the local value for them.
+        const bool remoteFullWidth = page.contains(QStringLiteral("fullWidth"))
+            ? page.value(QStringLiteral("fullWidth")).toBool()
+            : localFullWidth;
         const QString localMd = localRow.localMd;
         const QString localCreatedBy = localRow.localCreatedBy;
         const QString localLastUpdatedBy = localRow.localLastUpdatedBy;
@@ -4268,7 +4330,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             const bool sameIcon = normalize_page_icon(localIcon) == remoteIcon;
             const bool sameContent = localMd == remoteMd;
             if (sameTitle && sameIcon && sameContent) {
-                // Both changed timestamps but converged to same content; treat as synced.
+                // Both changed timestamps but converged to same content; a width-only
+                // difference falls through to last-writer-wins below.
                 if (sync_conflict_debug_enabled()) {
                     qInfo() << "DataStore: conflict skipped (content converged)"
                             << "pageId=" << pageId
@@ -4312,7 +4375,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             const bool sameTitle = normalize_title(localTitle) == remoteTitle;
             const bool sameIcon = normalize_page_icon(localIcon) == remoteIcon;
             const bool sameContent = localMd == remoteMd;
-            if (sameTitle && sameIcon && sameContent) {
+            if (sameTitle && sameIcon && sameContent && localFullWidth == remoteFullWidth) {
                 markSynced.bindValue(0, pageId);
                 markSynced.bindValue(1, pageId);
                 markSynced.exec();
@@ -4353,6 +4416,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             upsertQuery.bindValue(12, QVariant());
         }
         upsertQuery.bindValue(13, remoteUpdated);
+        upsertQuery.bindValue(14, remoteFullWidth);
         if (!upsertQuery.exec()) {
             qWarning() << "DataStore: Failed to apply page update:" << upsertQuery.lastError().text();
         } else {
@@ -4361,6 +4425,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             updatedRow.localUpdated = remoteUpdated;
             updatedRow.localTitle = remoteTitle;
             updatedRow.localIcon = remoteIcon;
+            updatedRow.localFullWidth = remoteFullWidth;
             if (hasRemoteContent) {
                 updatedRow.localMd = remoteMd;
                 updatedRow.baseMd = remoteMd;
@@ -4778,15 +4843,6 @@ int DataStore::editorMode() const {
 void DataStore::setEditorMode(int mode) {
     QSettings settings;
     settings.setValue(QString::fromLatin1(kSettingsEditorMode), normalize_editor_mode(mode));
-}
-
-bool DataStore::editorFullWidth() const {
-    return editor_full_width();
-}
-
-void DataStore::setEditorFullWidth(bool enabled) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsEditorFullWidth), enabled);
 }
 
 QVariantMap DataStore::lastViewedCursor() const {
@@ -6115,6 +6171,7 @@ QString DataStore::duplicateIncomingSharedPage(const QString& pageId) {
                                    QString(), 0, 0);
     if (copyId.isEmpty()) return {};
     setPageIcon(copyId, source.value("icon").toString());
+    setPageFullWidth(copyId, source.value("fullWidth").toBool());
     savePageContentMarkdown(copyId, source.value("contentMarkdown").toString());
     return copyId;
 }
@@ -7950,6 +8007,28 @@ bool DataStore::runMigrations() {
         }
         if (!m_db.commit()) { m_db.rollback(); return false; }
         currentVersion = 27;
+    }
+
+    // Migration 28: synced per-page full-width editor layout.
+    if (currentVersion < 28) {
+        if (!m_db.transaction()) return false;
+        QSet<QString> columns;
+        QSqlQuery info(m_db);
+        if (info.exec(QStringLiteral("PRAGMA table_info(pages)"))) {
+            while (info.next()) columns.insert(info.value(1).toString());
+        }
+        info.finish();
+        QSqlQuery migration(m_db);
+        const bool ok = (columns.contains(QStringLiteral("full_width"))
+                         || migration.exec(QStringLiteral("ALTER TABLE pages ADD COLUMN full_width INTEGER NOT NULL DEFAULT 0")))
+            && migration.exec(QStringLiteral("PRAGMA user_version = 28"));
+        if (!ok) {
+            qWarning() << "DataStore: migration 28 failed:" << migration.lastError().text();
+            m_db.rollback();
+            return false;
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 28;
     }
 
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;

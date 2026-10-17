@@ -350,6 +350,126 @@ TEST_CASE("Main shell switches and closes workspaces without retaining old tabs"
     REQUIRE(recovery->isVisible());
 }
 
+TEST_CASE("Mobile Zinc menu keeps Settings enabled without desktop shortcut hints", "[workspace][workspace-shell][mobile-zinc-menu]") {
+    zinc::ui::registerQmlTypes();
+    LocalStateEnvironment stateEnvironment;
+    WorkspaceEnvironment environment;
+    QTemporaryDir workspace;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("gammaRaySafeMode", true);
+    auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    REQUIRE(store);
+    REQUIRE(store->openAndRememberWorkspace(QUrl::fromLocalFile(workspace.path())));
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport zinc\nMain { width: 480; height: 800 }", QUrl());
+    INFO(component.errorString().toStdString());
+    REQUIRE(component.isReady());
+    std::unique_ptr<QObject> window(component.create());
+    REQUIRE(window);
+    REQUIRE(window->property("isMobile").toBool());
+    auto* logo = window->findChild<QObject*>("mobileZincMenuButton");
+    REQUIRE(logo);
+    REQUIRE(QMetaObject::invokeMethod(logo, "clicked"));
+    auto* menu = window->findChild<QObject*>("zincMenu");
+    REQUIRE(menu);
+    REQUIRE(menu->property("visible").toBool());
+    auto* settings = qobject_cast<QQuickItem*>(window->findChild<QObject*>("zincSettingsMenuItem"));
+    REQUIRE(settings);
+    CHECK(settings->isEnabled());
+    auto* label = settings->property("contentItem").value<QObject*>();
+    REQUIRE(label);
+    auto* theme = engine.singletonInstance<QObject*>("zinc", "ThemeManager");
+    INFO(label->property("text").toString().toStdString());
+    if (theme) CHECK(label->property("color").value<QColor>() == theme->property("text").value<QColor>());
+    CHECK_FALSE(label->property("text").toString().contains(QStringLiteral("Ctrl")));
+    // View only holds editor/page-tree toggles that mobile exposes elsewhere.
+    auto* viewMenu = window->findChild<QObject*>("zincViewMenu");
+    REQUIRE(viewMenu);
+    bool viewEntryHidden = false;
+    for (int i = 0; i < menu->property("count").toInt(); ++i) {
+        QQuickItem* entry = nullptr;
+        REQUIRE(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, entry), Q_ARG(int, i)));
+        if (entry && entry->property("subMenu").value<QObject*>() == viewMenu)
+            viewEntryHidden = !entry->isVisible() && entry->height() == 0;
+    }
+    CHECK(viewEntryHidden);
+    // The page tree is hidden behind the mobile editor, so its toggle is desktop-only.
+    auto* pageTree = qobject_cast<QQuickItem*>(window->findChild<QObject*>("zincPageTreeMenuItem"));
+    REQUIRE(pageTree);
+    CHECK(pageTree->height() == 0);
+    // Link entries are hidden on mobile when the platform cannot create links.
+    auto* filesPane = window->property("activeFilesPane").value<QObject*>();
+    REQUIRE(filesPane);
+    for (const auto* name : {"zincAddFileLinkMenuItem", "zincAddFolderLinkMenuItem"}) {
+        auto* linkItem = qobject_cast<QQuickItem*>(window->findChild<QObject*>(name));
+        REQUIRE(linkItem);
+        REQUIRE(filesPane->setProperty("linkCapabilityError", QStringLiteral("unsupported")));
+        CHECK(linkItem->height() == 0);
+        REQUIRE(filesPane->setProperty("linkCapabilityError", QString()));
+        CHECK(linkItem->height() > 0);
+    }
+    REQUIRE(QMetaObject::invokeMethod(menu, "close"));
+}
+
+TEST_CASE("Main applies full-width view per page", "[workspace][workspace-shell][full-width]") {
+    zinc::ui::registerQmlTypes();
+    LocalStateEnvironment stateEnvironment;
+    WorkspaceEnvironment environment;
+    QTemporaryDir workspace;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("gammaRaySafeMode", true);
+    auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    REQUIRE(store);
+    REQUIRE(store->openAndRememberWorkspace(QUrl::fromLocalFile(workspace.path())));
+    const auto wide = store->createPage("Wide", "", "", 0, 0);
+    const auto narrow = store->createPage("Narrow", "", "", 0, 1);
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport zinc\nMain { width: 1100; height: 800 }", QUrl());
+    INFO(component.errorString().toStdString());
+    REQUIRE(component.isReady());
+    std::unique_ptr<QObject> window(component.create());
+    REQUIRE(window);
+    auto rootObject = engine.newQObject(window.get());
+    const auto navigate = [&](const QString& pageId) {
+        QVariant result;
+        REQUIRE(QMetaObject::invokeMethod(window.get(), "navigateToPage", Q_RETURN_ARG(QVariant, result),
+            Q_ARG(QVariant, pageId), Q_ARG(QVariant, QVariantMap{})));
+        REQUIRE(result.toBool());
+        QCoreApplication::processEvents();
+    };
+    const auto editorFullWidth = [&] {
+        auto* editor = rootObject.property("blockEditor").toQObject();
+        REQUIRE(editor);
+        return editor->property("fullWidth").toBool();
+    };
+    auto* item = window->findChild<QObject*>("desktopEditorFullWidthMenuItem");
+    REQUIRE(item);
+
+    navigate(wide);
+    REQUIRE(item->property("enabled").toBool());
+    REQUIRE_FALSE(item->property("checked").toBool());
+    REQUIRE_FALSE(editorFullWidth());
+    REQUIRE(QMetaObject::invokeMethod(item, "triggered"));
+    CHECK(store->getPage(wide).value("fullWidth").toBool());
+    CHECK(item->property("checked").toBool());
+    CHECK(editorFullWidth());
+
+    navigate(narrow);
+    CHECK_FALSE(item->property("checked").toBool());
+    CHECK_FALSE(editorFullWidth());
+
+    // A change arriving from another device updates the open editor.
+    store->setPageFullWidth(narrow, true);
+    CHECK(item->property("checked").toBool());
+    CHECK(editorFullWidth());
+
+    navigate(wide);
+    CHECK(editorFullWidth());
+    REQUIRE(QMetaObject::invokeMethod(item, "triggered"));
+    CHECK_FALSE(store->getPage(wide).value("fullWidth").toBool());
+    CHECK_FALSE(editorFullWidth());
+}
+
 TEST_CASE("Main asynchronously imports files and retains its workspace until cancellation completes", "[workspace][workspace-documents-ui]") {
     zinc::ui::registerQmlTypes();
     LocalStateEnvironment stateEnvironment;
@@ -1430,6 +1550,18 @@ TEST_CASE("Data settings edit the workspace trash retention period", "[workspace
     REQUIRE(mode->property("currentIndex").toInt() == 0);
     REQUIRE(days->property("visible").toBool());
     REQUIRE(days->property("text").toString() == "7");
+    auto* explanation = settings->findChild<QQuickItem*>("trashRetentionExplanation");
+    REQUIRE(explanation);
+    QQuickWindow layoutWindow;
+    layoutWindow.resize(isMobile ? 360 : 600, 800);
+    qobject_cast<QQuickItem*>(settings.get())->setParentItem(layoutWindow.contentItem());
+    layoutWindow.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&layoutWindow));
+    QTest::qWait(50);
+    for (auto* control : {qobject_cast<QQuickItem*>(mode), qobject_cast<QQuickItem*>(days)}) {
+        const auto controlBottom = control->mapToItem(nullptr, QPointF(0, control->height())).y();
+        CHECK(explanation->mapToItem(nullptr, QPointF(0, 0)).y() >= controlBottom);
+    }
 
     days->setProperty("text", "14");
     REQUIRE(QMetaObject::invokeMethod(days, "editingFinished"));

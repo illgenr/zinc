@@ -1924,3 +1924,75 @@ TEST_CASE("DataStore: page sync preserves remote authorship", "[qml][datastore]"
     }
     REQUIRE(found);
 }
+
+TEST_CASE("DataStore: page full width persists per page and syncs", "[qml][datastore][sync][full-width]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_wide");
+    store.applyPageUpdates({makePage(pageId, QStringLiteral("Wide"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"), QStringLiteral("Body"))});
+    store.applyPageUpdates({makePage(QStringLiteral("p_narrow"), QStringLiteral("Narrow"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"), QStringLiteral("Body"))});
+    REQUIRE_FALSE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+    REQUIRE(store.fullWidthPageIds().isEmpty());
+
+    const auto manifestHash = [&](const QString& id) {
+        for (const auto& entry : store.getPageManifest()) {
+            const auto row = entry.toMap();
+            if (row.value(QStringLiteral("pageId")).toString() == id) return row.value(QStringLiteral("contentHash")).toString();
+        }
+        return QString();
+    };
+    // Narrow pages keep the legacy manifest hash so older peers do not resend every page.
+    const auto legacyHash = QString::fromLatin1(QCryptographicHash::hash(
+        QStringLiteral("Wide\n📄\nBody").toUtf8(), QCryptographicHash::Md5).toHex());
+    REQUIRE(manifestHash(pageId) == legacyHash);
+
+    // Setting the same value is a no-op.
+    store.setPageFullWidth(pageId, false);
+    REQUIRE(store.getPendingPagesForSync().isEmpty());
+
+    const auto before = updatedAtForPage(store, pageId);
+    store.setPageFullWidth(pageId, true);
+    REQUIRE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+    REQUIRE(store.fullWidthPageIds() == QStringList{pageId});
+    REQUIRE(updatedAtForPage(store, pageId) > before);
+    REQUIRE(manifestHash(pageId) != legacyHash);
+
+    const auto pending = store.getPendingPagesForSync();
+    REQUIRE(pending.size() == 1);
+    REQUIRE(pending.constFirst().toMap().value(QStringLiteral("fullWidth")).toBool());
+    bool sentInFullSync = false;
+    for (const auto& entry : store.getPagesForSyncFiltered({})) {
+        const auto row = entry.toMap();
+        if (row.value(QStringLiteral("pageId")).toString() == pageId) sentInFullSync = row.value(QStringLiteral("fullWidth")).toBool();
+    }
+    REQUIRE(sentInFullSync);
+    store.markPagesAsSynced({pageId});
+
+    // A remote device turning it off applies even though title and content are unchanged.
+    auto remoteNarrow = makePage(pageId, QStringLiteral("Wide"), QStringLiteral("2027-01-01 00:00:01.000"), QStringLiteral("Body"));
+    remoteNarrow.insert(QStringLiteral("fullWidth"), false);
+    store.applyPageUpdates({remoteNarrow});
+    REQUIRE_FALSE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+
+    auto remoteWide = makePage(pageId, QStringLiteral("Wide"), QStringLiteral("2027-01-01 00:00:02.000"), QStringLiteral("Body"));
+    remoteWide.insert(QStringLiteral("fullWidth"), true);
+    store.applyPageUpdates({remoteWide});
+    REQUIRE(store.fullWidthPageIds() == QStringList{pageId});
+
+    // Peers that predate the field omit it; that must not reset the page.
+    store.applyPageUpdates({makePage(pageId, QStringLiteral("Wide"),
+                                     QStringLiteral("2027-01-01 00:00:03.000"), QStringLiteral("Edited"))});
+    REQUIRE(store.getPageContentMarkdown(pageId) == QStringLiteral("Edited"));
+    REQUIRE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+
+    // Saving the page from the editor without the field keeps it too.
+    auto saved = store.getPage(pageId);
+    saved.remove(QStringLiteral("fullWidth"));
+    saved.insert(QStringLiteral("contentMarkdown"), QStringLiteral("Saved"));
+    store.savePage(saved);
+    REQUIRE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+}

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import zinc
@@ -117,7 +118,7 @@ ApplicationWindow {
     }
 
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
-    property bool editorFullWidth: false
+    property var fullWidthPageIds: ({})
     readonly property var blockEditor: desktopBlockEditorCache.activeEditor
     readonly property var markdownEditor: desktopMarkdownEditorCache.activeEditor
     property var editorCursorStates: ({})
@@ -1244,8 +1245,9 @@ ApplicationWindow {
                                 objectName: "mobileEditorFullWidthMenuItem"
                                 text: "Full-width view"
                                 checkable: true
-                                checked: root.editorFullWidth
-                                onTriggered: root.persistEditorFullWidth(!root.editorFullWidth)
+                                enabled: root.canSetPageFullWidth(root.currentPage ? root.currentPage.id : "")
+                                checked: root.pageFullWidth(root.currentPage ? root.currentPage.id : "")
+                                onTriggered: root.togglePageFullWidth(root.currentPage ? root.currentPage.id : "")
                             }
 
                             MenuItem {
@@ -1414,7 +1416,7 @@ ApplicationWindow {
                             remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
                             remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
                             remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                            fullWidth: root.editorFullWidth
+                            fullWidth: root.pageFullWidth(tabPage ? tabPage.id : "")
 
                             onTitleEdited: function(newTitle) {
                                 if (tabPage) {
@@ -1613,6 +1615,11 @@ ApplicationWindow {
                     objectName: "zincMenu"
                     implicitWidth: Math.max(200, zincSettingsMenuItem.implicitWidth + leftPadding + rightPadding)
                     popupType: Popup.Item
+                    // Android uses the Material style, which ignores the palette below.
+                    Material.theme: ThemeManager.isDark ? Material.Dark : Material.Light
+                    Material.background: ThemeManager.surface
+                    Material.foreground: ThemeManager.text
+                    Material.accent: ThemeManager.accent
                     palette.window: ThemeManager.surface
                     palette.base: ThemeManager.surface
                     palette.button: ThemeManager.surface
@@ -1622,8 +1629,22 @@ ApplicationWindow {
                     palette.highlight: ThemeManager.surfaceHover
                     palette.highlightedText: ThemeManager.text
 
+                    // View only toggles the formatting bar and page tree, which mobile controls elsewhere.
+                    onAboutToShow: {
+                        for (let i = 0; i < count; i++) {
+                            const entry = itemAt(i)
+                            if (!entry || entry.subMenu !== zincViewMenu) continue
+                            entry.visible = !root.isMobile
+                            entry.height = root.isMobile ? 0 : entry.implicitHeight
+                        }
+                    }
+
                     Menu {
                         title: "Workspace"
+                        Material.theme: zincMenu.Material.theme
+                        Material.background: zincMenu.Material.background
+                        Material.foreground: zincMenu.Material.foreground
+                        Material.accent: zincMenu.Material.accent
                         MenuItem { text: "Open Workspace…"; onTriggered: workspacePicker.open() }
                         MenuItem {
                             text: "Close Workspace"
@@ -1636,6 +1657,10 @@ ApplicationWindow {
                         id: zincFileMenu
                         objectName: "zincFileMenu"
                         title: "File"
+                        Material.theme: zincMenu.Material.theme
+                        Material.background: zincMenu.Material.background
+                        Material.foreground: zincMenu.Material.foreground
+                        Material.accent: zincMenu.Material.accent
                         enabled: DataStore.workspaceFolder.toString().length > 0 && !!root.activeFilesPane
                         implicitWidth: Math.max(240, zincAddFolderLinkMenuItem.implicitWidth) + leftPadding + rightPadding
                         MenuItem {
@@ -1652,6 +1677,9 @@ ApplicationWindow {
                         }
                         MenuItem {
                             objectName: "zincAddFileLinkMenuItem"
+                            readonly property bool available: !root.isMobile || root.activeFilesPane?.linkCapabilityError === ""
+                            visible: available
+                            height: available ? implicitHeight : 0
                             text: "Add File Symbolic Link to Workspace…"
                             enabled: root.activeFilesPane?.linkCapabilityError === ""
                             onTriggered: root.activeFilesPane.showPicker(false, true)
@@ -1659,6 +1687,9 @@ ApplicationWindow {
                         MenuItem {
                             id: zincAddFolderLinkMenuItem
                             objectName: "zincAddFolderLinkMenuItem"
+                            readonly property bool available: !root.isMobile || root.activeFilesPane?.linkCapabilityError === ""
+                            visible: available
+                            height: available ? implicitHeight : 0
                             text: "Add Folder Symbolic Link to Workspace…"
                             enabled: root.activeFilesPane?.linkCapabilityError === ""
                             onTriggered: root.activeFilesPane.showPicker(true, true)
@@ -1679,8 +1710,13 @@ ApplicationWindow {
                     }
 
                     Menu {
+                        id: zincViewMenu
                         objectName: "zincViewMenu"
                         title: "View"
+                        Material.theme: zincMenu.Material.theme
+                        Material.background: zincMenu.Material.background
+                        Material.foreground: zincMenu.Material.foreground
+                        Material.accent: zincMenu.Material.accent
                         implicitWidth: Math.max(zincFormattingBarMenuItem.implicitWidth, zincPageTreeMenuItem.implicitWidth)
                             + leftPadding + rightPadding
                         MenuItem {
@@ -1690,7 +1726,7 @@ ApplicationWindow {
                                 ? "Show formatting bar" : "Hide formatting bar"
                             enabled: root.editorMode === 0 && !root.pageGraphVisible && !!root.blockEditor
                             contentItem: Text {
-                                text: parent.text + "    " + ShortcutPreferences.toggleFormatBarShortcut
+                                text: root.menuShortcutLabel(parent.text, ShortcutPreferences.toggleFormatBarShortcut)
                                 font: parent.font
                                 color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
                             }
@@ -1699,9 +1735,11 @@ ApplicationWindow {
                         MenuItem {
                             id: zincPageTreeMenuItem
                             objectName: "zincPageTreeMenuItem"
+                            visible: !root.isMobile
+                            height: root.isMobile ? 0 : implicitHeight
                             text: root.sidebarCollapsed ? "Show page tree" : "Hide page tree"
                             contentItem: Text {
-                                text: parent.text + "    " + ShortcutPreferences.toggleSidebarShortcut
+                                text: root.menuShortcutLabel(parent.text, ShortcutPreferences.toggleSidebarShortcut)
                                 font: parent.font
                                 color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
                             }
@@ -1716,7 +1754,7 @@ ApplicationWindow {
                         objectName: "zincSettingsMenuItem"
                         text: "Settings"
                         contentItem: Text {
-                            text: parent.text + "    " + ShortcutPreferences.openSettingsShortcut
+                            text: root.menuShortcutLabel(parent.text, ShortcutPreferences.openSettingsShortcut)
                             font: parent.font
                             color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
                         }
@@ -1725,13 +1763,17 @@ ApplicationWindow {
                     Menu {
                         objectName: "zincHelpMenu"
                         title: "Help"
+                        Material.theme: zincMenu.Material.theme
+                        Material.background: zincMenu.Material.background
+                        Material.foreground: zincMenu.Material.foreground
+                        Material.accent: zincMenu.Material.accent
                         implicitWidth: zincKeyboardShortcutsMenuItem.implicitWidth + leftPadding + rightPadding
                         MenuItem {
                             id: zincKeyboardShortcutsMenuItem
                             objectName: "zincKeyboardShortcutsMenuItem"
                             text: "Show keyboard shortcuts"
                             contentItem: Text {
-                                text: parent.text + "    " + ShortcutPreferences.showShortcutHelpShortcut
+                                text: root.menuShortcutLabel(parent.text, ShortcutPreferences.showShortcutHelpShortcut)
                                 font: parent.font
                                 color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
                             }
@@ -2135,8 +2177,9 @@ ApplicationWindow {
                             objectName: "desktopEditorFullWidthMenuItem"
                             text: "Full-width view"
                             checkable: true
-                            checked: root.editorFullWidth
-                            onTriggered: root.persistEditorFullWidth(!root.editorFullWidth)
+                            enabled: root.canSetPageFullWidth(root.currentPage ? root.currentPage.id : "")
+                            checked: root.pageFullWidth(root.currentPage ? root.currentPage.id : "")
+                            onTriggered: root.togglePageFullWidth(root.currentPage ? root.currentPage.id : "")
                         }
 
                         MenuItem {
@@ -2502,7 +2545,7 @@ ApplicationWindow {
                                     remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
                                     remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
                                     remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                                    fullWidth: root.editorFullWidth
+                                    fullWidth: root.pageFullWidth(tabPage ? tabPage.id : "")
 
                                     onTitleEdited: function(newTitle) {
                                         if (tabPage) {
@@ -2639,7 +2682,7 @@ ApplicationWindow {
                                 debugSyncUi: root.debugSyncUi
                                 showRemoteCursor: root.bothAutoSyncEnabled
                                 remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                                fullWidth: root.editorFullWidth
+                                fullWidth: root.pageFullWidth(tabPage ? tabPage.id : "")
 
                                 onTitleEdited: function(newTitle) {
                                     if (tabPage) {
@@ -3169,8 +3212,9 @@ ApplicationWindow {
                                         objectName: "poppedEditorFullWidthMenuItem"
                                         text: "Full-width view"
                                         checkable: true
-                                        checked: root.editorFullWidth
-                                        onTriggered: root.persistEditorFullWidth(!root.editorFullWidth)
+                                        enabled: root.canSetPageFullWidth(poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : "")
+                                        checked: root.pageFullWidth(poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : "")
+                                        onTriggered: root.togglePageFullWidth(poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : "")
                                     }
 
                                     MenuItem {
@@ -3260,7 +3304,7 @@ ApplicationWindow {
                                     remoteCursorBlockIndex: appSyncController ? appSyncController.remoteCursorBlockIndex : -1
                                     remoteCursorPos: appSyncController ? appSyncController.remoteCursorPos : -1
                                     remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                                    fullWidth: root.editorFullWidth
+                                    fullWidth: root.pageFullWidth(tabPage ? tabPage.id : "")
 
                                     onTitleEdited: function(newTitle) {
                                         if (tabPage) root.previewPageTitleInTrees(tabPage.id, newTitle)
@@ -3310,7 +3354,7 @@ ApplicationWindow {
                                     debugSyncUi: root.debugSyncUi
                                     showRemoteCursor: root.bothAutoSyncEnabled
                                     remoteCursors: appSyncController ? appSyncController.remoteCursors : []
-                                    fullWidth: root.editorFullWidth
+                                    fullWidth: root.pageFullWidth(tabPage ? tabPage.id : "")
 
                                     onTitleEdited: function(newTitle) {
                                         if (tabPage) root.previewPageTitleInTrees(tabPage.id, newTitle)
@@ -4557,9 +4601,7 @@ ApplicationWindow {
         if (DataStore && DataStore.editorMode) {
             root.editorMode = DataStore.editorMode()
         }
-        if (DataStore && DataStore.editorFullWidth) {
-            root.editorFullWidth = DataStore.editorFullWidth()
-        }
+        root.refreshFullWidthPages()
         if (!syncDisabled) {
             tryStartSync()
         }
@@ -4643,11 +4685,31 @@ ApplicationWindow {
         }
     }
 
-    function persistEditorFullWidth(enabled) {
-        root.editorFullWidth = !!enabled
-        if (DataStore && DataStore.setEditorFullWidth) {
-            DataStore.setEditorFullWidth(root.editorFullWidth)
-        }
+    function menuShortcutLabel(text, shortcut) {
+        return root.isMobile || !shortcut ? text : text + "    " + shortcut
+    }
+
+    function refreshFullWidthPages() {
+        const ids = DataStore && DataStore.isReady() ? DataStore.fullWidthPageIds() : []
+        const next = {}
+        for (let i = 0; i < ids.length; i++) next[ids[i]] = true
+        root.fullWidthPageIds = next
+    }
+
+    function pageFullWidth(pageId) {
+        return !!pageId && !!root.fullWidthPageIds[pageId]
+    }
+
+    function canSetPageFullWidth(pageId) {
+        if (!pageId || !DataStore || DataStore.isFilePageId(pageId)) return false
+        const page = root.pageById(pageId)
+        return !!page && !!page.pageId && !page.isReadOnly
+    }
+
+    function togglePageFullWidth(pageId) {
+        if (!root.canSetPageFullWidth(pageId)) return
+        DataStore.setPageFullWidth(pageId, !root.pageFullWidth(pageId))
+        root.refreshFullWidthPages()
     }
 
     function editorModeToggleLabel() {
@@ -4757,6 +4819,7 @@ ApplicationWindow {
             while (mobileStack.depth > 1) mobileStack.pop()
             root.mobilePagesList = DataStore.getAllPages()
             root.mobilePagesListRefreshDeferred = false
+            root.refreshFullWidthPages()
             root.startupPageAppliedDesktop = false
             root.startupPageAppliedMobile = false
             root.editorTabLayoutRestored = false
@@ -6033,6 +6096,7 @@ ApplicationWindow {
             const t0 = root.debugSyncUi ? Date.now() : 0
             root.pruneViewHistoryStacks()
             root.refreshEditorTabsFromStorage()
+            root.refreshFullWidthPages()
             if (root.currentPage && root.currentPage.id && root.currentPage.id !== "") {
                 const refreshed = DataStore ? DataStore.getPage(root.currentPage.id) : null
                 if (refreshed && refreshed.title !== undefined &&

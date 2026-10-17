@@ -44,7 +44,7 @@ public:
     ~DataStore() override;
     
     static DataStore* create(QQmlEngine* engine, QJSEngine*);
-    static constexpr int kCurrentSchemaVersion = 27;
+    static constexpr int kCurrentSchemaVersion = 28;
     
     // Page operations
     Q_INVOKABLE QVariantList getAllPages();
@@ -101,6 +101,8 @@ public:
                                          bool copy);
     Q_INVOKABLE bool renamePage(const QString& pageId, const QString& title);
     Q_INVOKABLE void setPageIcon(const QString& pageId, const QString& icon);
+    Q_INVOKABLE void setPageFullWidth(const QString& pageId, bool fullWidth);
+    Q_INVOKABLE QStringList fullWidthPageIds() const;
     Q_INVOKABLE void savePage(const QVariantMap& page);
     Q_INVOKABLE void deletePage(const QString& pageId);
     Q_INVOKABLE void saveAllPages(const QVariantList& pages);
@@ -131,8 +133,6 @@ public:
     // - mode=1: plaintext markdown editor
     Q_INVOKABLE int editorMode() const;
     Q_INVOKABLE void setEditorMode(int mode);
-    Q_INVOKABLE bool editorFullWidth() const;
-    Q_INVOKABLE void setEditorFullWidth(bool enabled);
 
     // Cursor position to restore when opening the last viewed page.
     // Stored in settings so app startup can restore it.

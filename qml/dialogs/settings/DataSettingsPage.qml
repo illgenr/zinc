@@ -245,6 +245,7 @@ SettingsPage {
         visible: !page.isMobile
         SettingsRow {
             label: "Default retention"
+            controlWidth: Math.min(330, width * 0.65)
             PageHistoryRetention { globalDefault: true; width: parent.width }
         }
         Text {
@@ -262,6 +263,7 @@ SettingsPage {
         visible: DataStore && DataStore.workspaceMode
         SettingsRow {
             label: "Retention"
+            controlWidth: Math.min(330, width * 0.65)
             Flow {
                 width: parent.width
                 spacing: ThemeManager.spacingSmall
@@ -304,6 +306,7 @@ SettingsPage {
             }
         }
         Text {
+            objectName: "trashRetentionExplanation"
             Layout.fillWidth: true
             text: "Deleted files and replaced file versions stay in this workspace's trash so they can be restored. Items older than the retention period are permanently deleted when Zinc opens."
             color: ThemeManager.textMuted

@@ -142,6 +142,7 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
     component.setData((QStringLiteral(R"(
         import QtQuick
         import QtQuick.Controls
+        import QtQuick.Controls.Material
         import QtQuick.Layouts
         import zinc
         ApplicationWindow {
@@ -159,7 +160,9 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
             ]
             property string draggingEditorTabId: ""
             property string activeEditorTabId: ""
-            property bool editorFullWidth: false
+            function canSetPageFullWidth(pageId) { return false }
+            function pageFullWidth(pageId) { return false }
+            function togglePageFullWidth(pageId) {}
             property int editorMode: 0
             property bool pageGraphVisible: false
             property var blockEditor: testEditor
@@ -167,6 +170,7 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
             QtObject { id: shortcutsDialog; objectName: "shortcutsDialog"; property bool opened: false; function open() { opened = true } }
             function editorModeToggleLabel() { return "Markdown" }
             function displayPageTitle(pageId, title) { return title }
+            function menuShortcutLabel(text, shortcut) { return isMobile || !shortcut ? text : text + "    " + shortcut }
             QtObject { id: settingsDialog; objectName: "settingsDialog"; property bool opened: false; function open() { opened = true } }
     )") + header + QStringLiteral("}" )).toUtf8(), QUrl("qrc:/qt/qml/zinc/HeaderTest.qml"));
     INFO(component.errorString().toStdString());
