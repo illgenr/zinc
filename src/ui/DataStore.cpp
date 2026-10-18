@@ -38,6 +38,7 @@
 #include "ui/PageSyncDelta.hpp"
 #include "ui/TemplateMacros.hpp"
 #include "ui/TextDiff.hpp"
+#include "ui/UserProfile.hpp"
 
 namespace zinc::ui {
 
@@ -80,6 +81,8 @@ constexpr const char* kSettingsDatabasePath = "storage/database_path";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
 constexpr const char* kSettingsUserDisplayName = "user/display_name";
 constexpr const char* kSettingsUserDisplayNameAliases = "user/display_name_aliases";
+constexpr const char* kSettingsUserProfileColor = "user/profile_color";
+constexpr const char* kSettingsUserAvatar = "user/avatar";
 constexpr int kDefaultDeletedPagesRetention = 100;
 constexpr int kMaxDeletedPagesRetention = 10000;
 constexpr qint64 kDeleteConflictSkewToleranceMs = 1000;
@@ -1666,6 +1669,15 @@ void DataStore::createTables() {
             host TEXT NOT NULL DEFAULT '',
             port INTEGER NOT NULL DEFAULT 0,
             paired_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    )SQL");
+
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS shared_user_profiles (
+            contact_id TEXT PRIMARY KEY,
+            color TEXT NOT NULL DEFAULT '',
+            avatar TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL
         )
     )SQL");
@@ -5099,6 +5111,50 @@ void DataStore::setCurrentUserName(const QString& userName) {
     }
 }
 
+QVariantMap DataStore::currentUserProfile() const {
+    QSettings settings;
+    auto color = user_profile::sanitized_profile_color(
+        settings.value(QString::fromLatin1(kSettingsUserProfileColor)).toString());
+    if (color.isEmpty()) {
+        color = user_profile::random_profile_color();
+        settings.setValue(QString::fromLatin1(kSettingsUserProfileColor), color);
+    }
+    const auto avatar = user_profile::sanitized_avatar_data_url(
+        settings.value(QString::fromLatin1(kSettingsUserAvatar)).toString());
+    return {
+        {QStringLiteral("color"), color},
+        {QStringLiteral("avatar"), avatar},
+        {QStringLiteral("avatarHash"), user_profile::avatar_hash(avatar)},
+    };
+}
+
+QStringList DataStore::profileColorPalette() const {
+    return user_profile::color_palette();
+}
+
+bool DataStore::setCurrentUserColor(const QString& color) {
+    const auto sanitized = user_profile::sanitized_profile_color(color);
+    if (sanitized.isEmpty()) return false;
+    QSettings settings;
+    if (settings.value(QString::fromLatin1(kSettingsUserProfileColor)).toString() != sanitized) {
+        settings.setValue(QString::fromLatin1(kSettingsUserProfileColor), sanitized);
+        emit currentUserProfileChanged();
+    }
+    return true;
+}
+
+bool DataStore::setCurrentUserAvatar(const QString& avatarDataUrl) {
+    const auto sanitized = user_profile::sanitized_avatar_data_url(avatarDataUrl);
+    if (sanitized.isEmpty() && !avatarDataUrl.isEmpty()) return false;
+    QSettings settings;
+    if (settings.value(QString::fromLatin1(kSettingsUserAvatar)).toString() != sanitized) {
+        if (sanitized.isEmpty()) settings.remove(QString::fromLatin1(kSettingsUserAvatar));
+        else settings.setValue(QString::fromLatin1(kSettingsUserAvatar), sanitized);
+        emit currentUserProfileChanged();
+    }
+    return true;
+}
+
 QVariantList DataStore::getBlocksForSync() {
     QVariantList blocks;
     if (!m_ready) {
@@ -5608,7 +5664,78 @@ void DataStore::removeSharedContact(const QString& contactId) {
         qWarning() << "SHARE: failed to remove shared contact" << "contact_id=" << id;
         return;
     }
+    execute(QStringLiteral("DELETE FROM shared_user_profiles WHERE contact_id = ?"));
     emit sharedUsersChanged();
+}
+
+void DataStore::applySharedUserProfile(const QString& contactId, const QVariantMap& profile) {
+    const auto id = contactId.trimmed();
+    if (!m_ready || id.isEmpty()) return;
+    const auto color = user_profile::sanitized_profile_color(profile.value(QStringLiteral("color")).toString());
+
+    QString storedColor;
+    QString storedAvatar;
+    bool hasStored = false;
+    QSqlQuery existing(m_db);
+    existing.prepare(QStringLiteral("SELECT color, avatar FROM shared_user_profiles WHERE contact_id = ?"));
+    existing.addBindValue(id);
+    if (existing.exec() && existing.next()) {
+        hasStored = true;
+        storedColor = existing.value(0).toString();
+        storedAvatar = existing.value(1).toString();
+    }
+    existing.finish();
+
+    // Senders include the picture only when it changed; otherwise just its hash. An empty hash
+    // means the picture was removed, and an unknown hash keeps the last picture until it arrives.
+    QString avatar;
+    if (profile.contains(QStringLiteral("avatar"))) {
+        avatar = user_profile::sanitized_avatar_data_url(profile.value(QStringLiteral("avatar")).toString());
+    } else if (!profile.value(QStringLiteral("avatarHash")).toString().isEmpty()) {
+        avatar = storedAvatar;
+    }
+
+    if (hasStored && storedColor == color && storedAvatar == avatar) return;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO shared_user_profiles (contact_id, color, avatar, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(contact_id) DO UPDATE SET
+            color = excluded.color,
+            avatar = excluded.avatar,
+            updated_at = excluded.updated_at
+    )SQL");
+    // Sanitizers return null strings for rejected input; bind empty text, not SQL NULL.
+    query.addBindValue(id);
+    query.addBindValue(color.isNull() ? QStringLiteral("") : color);
+    query.addBindValue(avatar.isNull() ? QStringLiteral("") : avatar);
+    query.addBindValue(now_timestamp_utc());
+    if (!query.exec()) {
+        qWarning() << "SHARE: failed to save shared user profile" << "contact_id=" << id
+                   << "error=" << query.lastError().text();
+        return;
+    }
+    emit sharedUsersChanged();
+}
+
+QVariantMap DataStore::sharedUserProfile(const QString& contactId) const {
+    const auto id = contactId.trimmed();
+    QString color;
+    QString avatar;
+    if (m_ready && !id.isEmpty()) {
+        QSqlQuery query(m_db);
+        query.prepare(QStringLiteral("SELECT color, avatar FROM shared_user_profiles WHERE contact_id = ?"));
+        query.addBindValue(id);
+        if (query.exec() && query.next()) {
+            color = query.value(0).toString();
+            avatar = query.value(1).toString();
+        }
+    }
+    return {
+        {QStringLiteral("color"), color.isEmpty() ? user_profile::fallback_profile_color(id) : color},
+        {QStringLiteral("avatar"), avatar},
+    };
 }
 
 void DataStore::setPageShareAccess(const QString& pageId,

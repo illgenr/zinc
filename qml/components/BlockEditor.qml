@@ -305,6 +305,7 @@ FocusScope {
     property int topLeftReservedWidth: 0
     property int topRightReservedWidth: 0
     property alias formattingBarCollapsed: formatBar.collapsed
+    property alias formattingBarHidden: formatBar.mobileHidden
     readonly property int topOverlayReservedHeight: formatBarWrap.height
     property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || Qt.platform.os === "ios"
     property double lastLocalEditMs: 0

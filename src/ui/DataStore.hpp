@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -161,6 +162,13 @@ public:
     // Human-facing author name used for page createdBy/lastUpdatedBy metadata.
     Q_INVOKABLE QString currentUserName() const;
     Q_INVOKABLE void setCurrentUserName(const QString& userName);
+    // Local profile shown to share peers: { color: "#rrggbb", avatar: PNG data URL or "" }.
+    // A random palette color is chosen and persisted the first time it is read.
+    Q_INVOKABLE QVariantMap currentUserProfile() const;
+    Q_INVOKABLE QStringList profileColorPalette() const;
+    Q_INVOKABLE bool setCurrentUserColor(const QString& color);
+    // Empty clears the picture; otherwise it must be a PNG data URL (see Clipboard.importAvatarImage).
+    Q_INVOKABLE bool setCurrentUserAvatar(const QString& avatarDataUrl);
     
     // Block operations  
     Q_INVOKABLE QVariantList getBlocksForPage(const QString& pageId);
@@ -221,6 +229,9 @@ public:
                                        const QString& host,
                                        int port);
     Q_INVOKABLE void removeSharedContact(const QString& contactId);
+    // Profile received from a share peer; invalid fields are dropped. Emits sharedUsersChanged on change.
+    Q_INVOKABLE void applySharedUserProfile(const QString& contactId, const QVariantMap& profile);
+    Q_INVOKABLE QVariantMap sharedUserProfile(const QString& contactId) const;
     Q_INVOKABLE void setPageShareAccess(const QString& pageId,
                                         const QString& contactId,
                                         const QString& accessMode);
@@ -432,6 +443,7 @@ signals:
     void pageConflictsChanged();
     void pageConflictDetected(const QVariantMap& conflict);
     void currentUserNameChanged();
+    void currentUserProfileChanged();
     // Emitted when incoming content patches could not be applied because the
     // local content matched neither the patch base nor its expected result.
     void pageContentPatchRejected(const QStringList& pageIds);

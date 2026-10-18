@@ -109,6 +109,8 @@ Item {
     readonly property int _inlineRowHeight: root._isMobile ? 44 : 36
     readonly property int _treeIndentWidth: 12
     readonly property int _treeIconSlotWidth: 18
+    // Bumped when share peers send new profiles so shared-user rows re-read their avatar.
+    property int _sharedUserProfileRevision: 0
     // Mobile action buttons keep their full-height touch target but sit closer together.
     readonly property int _actionButtonWidth: _isMobile ? Math.round(actionButtonSize * 0.75) : actionButtonSize
     readonly property int _actionButtonSpacing: _isMobile ? 0 : 2
@@ -1833,8 +1835,17 @@ Item {
         root._componentReady = true
     }
 
+    function sharedUserProfileForNode(nodeId) {
+        void root._sharedUserProfileRevision
+        return DataStore.sharedUserProfile((nodeId || "").replace(/^shared-user:/, ""))
+    }
+
     Connections {
         target: DataStore
+
+        function onSharedUsersChanged() {
+            root._sharedUserProfileRevision++
+        }
 
         function onDatabasePathChanged() {
             if (!root._componentReady) return
@@ -4210,10 +4221,22 @@ Item {
                             id: treeRowIcon
                             objectName: "pageTreeNodeIcon_" + index
                             anchors.centerIn: parent
-                            visible: !treeRowIconSlot.showExpandGlyph
+                            visible: !treeRowIconSlot.showExpandGlyph && model.kind !== "shared-user"
                             text: model.kind === "notebook" ? "📁" : (model.icon || "📄")
                             color: ThemeManager.text
                             font.pixelSize: collapsed ? 14 : 12
+                        }
+
+                        UserAvatar {
+                            readonly property var profile: model.kind === "shared-user"
+                                ? root.sharedUserProfileForNode(model.notebookId) : null
+                            objectName: "pageTreeUserAvatar_" + index
+                            anchors.centerIn: parent
+                            visible: !!profile && !treeRowIconSlot.showExpandGlyph
+                            size: collapsed ? 18 : 16
+                            name: model.title || ""
+                            avatar: profile ? profile.avatar : ""
+                            userColor: profile ? profile.color : ThemeManager.accent
                         }
 
                         Text {

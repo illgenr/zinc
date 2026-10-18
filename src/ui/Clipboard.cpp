@@ -1,4 +1,5 @@
 #include "ui/Clipboard.hpp"
+#include "ui/UserProfile.hpp"
 
 #include <QClipboard>
 #include <QGuiApplication>
@@ -194,6 +195,15 @@ QString Clipboard::importImageFile(const QUrl& fileUrl) {
         return {};
     }
     return image_to_data_url(*image);
+}
+
+QString Clipboard::importAvatarImage(const QUrl& fileUrl) {
+    const auto image = read_image_from_url(fileUrl);
+    if (!image) {
+        qWarning() << "Clipboard: Failed to import avatar url=" << fileUrl;
+        return {};
+    }
+    return user_profile::avatar_data_url(*image);
 }
 
 } // namespace zinc::ui

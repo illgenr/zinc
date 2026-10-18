@@ -349,3 +349,37 @@ TEST_CASE("QML: desktop page title aligns with content and icon sits in the gutt
     QTest::qWait(50);
     check();
 }
+
+TEST_CASE("QML: mobile formatting bar can be hidden from the editor menu", "[qml][formatting][format-bar-state]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData("import zinc; InlineFormatBar {}", QUrl("qrc:/qt/qml/zinc/MobileHiddenTest.qml"));
+    std::unique_ptr<QObject> first(component.create());
+    REQUIRE(first);
+    CHECK_FALSE(first->property("mobileHidden").toBool());
+    REQUIRE(first->setProperty("mobileHidden", true));
+    // Mobile hiding is independent from the desktop collapse state.
+    CHECK_FALSE(first->property("collapsed").toBool());
+    first.reset();
+    std::unique_ptr<QObject> second(component.create());
+    REQUIRE(second);
+    CHECK(second->property("mobileHidden").toBool());
+    second->setProperty("mobileHidden", false);
+
+    const auto bar = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/InlineFormatBar.qml"));
+    REQUIRE(bar.contains(QStringLiteral("visible: root._isMobile ? !root.mobileHidden : !root.collapsed")));
+
+    const auto blockEditor = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/BlockEditor.qml"));
+    REQUIRE(blockEditor.contains(QStringLiteral("property alias formattingBarHidden: formatBar.mobileHidden")));
+
+    const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto menuStart = mainQml.indexOf(QStringLiteral("id: mobileEditorOptionsMenu"));
+    const auto itemStart = mainQml.indexOf(QStringLiteral("objectName: \"mobileEditorFormattingBarMenuItem\""));
+    REQUIRE(menuStart >= 0);
+    REQUIRE(itemStart > menuStart);
+    const auto item = mainQml.mid(itemStart, 600);
+    REQUIRE(item.contains(QStringLiteral("\"Show formatting bar\" : \"Hide formatting bar\"")));
+    // The mobile editor isn't root.blockEditor (that is the desktop cache), so toggle the shared setting.
+    REQUIRE(item.contains(QStringLiteral("ThemeManager.mobileFormattingBarHidden = !ThemeManager.mobileFormattingBarHidden")));
+}

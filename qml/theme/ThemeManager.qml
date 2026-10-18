@@ -18,6 +18,7 @@ Item {
             property int themeMode: ThemeManager.Mode.Dark
             property int fontScale: ThemeManager.FontScale.Medium
             property bool formattingBarCollapsed: false
+            property bool mobileFormattingBarHidden: false
             property int layoutPadding: ThemeManager.LayoutPadding.Normal
         }
 
@@ -26,6 +27,7 @@ Item {
                 root.currentMode = item.themeMode
                 root.fontSizeScale = item.fontScale
                 root.formattingBarCollapsed = item.formattingBarCollapsed
+                root.mobileFormattingBarHidden = item.mobileFormattingBarHidden
                 root.layoutPadding = item.layoutPadding
             }
         }
@@ -43,6 +45,10 @@ Item {
 
         function onFormattingBarCollapsedChanged() {
             root.formattingBarCollapsed = settingsLoader.item.formattingBarCollapsed
+        }
+
+        function onMobileFormattingBarHiddenChanged() {
+            root.mobileFormattingBarHidden = settingsLoader.item.mobileFormattingBarHidden
         }
 
         function onFontScaleChanged() {
@@ -70,6 +76,10 @@ Item {
 
         function onFormattingBarCollapsedChanged() {
             if (settingsLoader.item) settingsLoader.item.formattingBarCollapsed = root.formattingBarCollapsed
+        }
+
+        function onMobileFormattingBarHiddenChanged() {
+            if (settingsLoader.item) settingsLoader.item.mobileFormattingBarHidden = root.mobileFormattingBarHidden
         }
 
         function onFontSizeScaleChanged() {
@@ -109,6 +119,8 @@ Item {
     }
 
     property bool formattingBarCollapsed: false
+    // Mobile always shows the (collapsible) bar unless hidden from the editor ⋯ menu.
+    property bool mobileFormattingBarHidden: false
     property int layoutPadding: ThemeManager.LayoutPadding.Normal
 
     property int currentMode: ThemeManager.Mode.Dark

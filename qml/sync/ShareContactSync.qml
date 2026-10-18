@@ -11,6 +11,8 @@ Item {
     property var syncController: null
     property bool applyingIncoming: false
     property bool debugSyncUi: false
+    // Hash of the picture already sent on this connection; null forces the next payload to include it.
+    property var sentAvatarHash: null
 
     readonly property string contactId: contact && contact.contactId ? contact.contactId : ""
     readonly property string channelId: contact && contact.shareChannelId ? contact.shareChannelId : ""
@@ -20,6 +22,13 @@ Item {
         if (!contact || !contact.host || !contact.port) return
         syncController.connectDirectSharePeer(contactId, contact.host, contact.port)
         if (syncController.isPeerConnected(contactId)) sendPages()
+    }
+
+    function senderProfile() {
+        const profile = DataStore.currentUserProfile()
+        const result = { color: profile.color, avatarHash: profile.avatarHash }
+        if (profile.avatarHash !== sentAvatarHash) result.avatar = profile.avatar
+        return result
     }
 
     function sendPages() {
@@ -39,14 +48,17 @@ Item {
             console.log("SHARESYNC: sending revocations contactId=", contactId,
                         "sourcePageIds=", JSON.stringify(revocations))
         }
+        const profile = senderProfile()
         const sent = syncController.sendDirectSharePayload(
             contactId,
             channelId,
             JSON.stringify({
                 kind: "directSharePages",
                 sharedPages: pages,
-                revokedSourcePageIds: revocations
+                revokedSourcePageIds: revocations,
+                senderProfile: profile
             }))
+        if (sent) sentAvatarHash = profile.avatarHash
         if (debugSyncUi) console.log("SHARESYNC: send result contactId=", contactId, "sent=", sent)
     }
 
@@ -64,6 +76,7 @@ Item {
                     "revocations=", payload.revokedSourcePageIds
                         ? payload.revokedSourcePageIds.length : 0)
         applyingIncoming = true
+        if (payload.senderProfile) DataStore.applySharedUserProfile(contactId, payload.senderProfile)
         DataStore.applyIncomingSharedPages(contactId, payload.sharedPages || [])
         const revocations = payload.revokedSourcePageIds || []
         if (revocations.length > 0) {
@@ -93,7 +106,13 @@ Item {
         }
 
         function onPeerConnected(deviceId) {
-            if (deviceId === root.contactId) root.sendPages()
+            if (deviceId !== root.contactId) return
+            root.sentAvatarHash = null
+            root.sendPages()
+        }
+
+        function onPeerDisconnected(deviceId) {
+            if (deviceId === root.contactId) root.sentAvatarHash = null
         }
 
         function onDirectSharePayloadReceived(deviceId, shareChannelId, jsonPayload) {
@@ -120,11 +139,18 @@ Item {
             if (!root.applyingIncoming) sendTimer.restart()
         }
 
+        function onCurrentUserProfileChanged() {
+            sendTimer.restart()
+        }
+
         function onSharedContactRevocationReady(removedContactId) {
             if (removedContactId === root.contactId) root.sendPages()
         }
     }
 
     Component.onCompleted: connectToStoredEndpoint()
-    onContactChanged: connectToStoredEndpoint()
+    onContactChanged: {
+        sentAvatarHash = null
+        connectToStoredEndpoint()
+    }
 }

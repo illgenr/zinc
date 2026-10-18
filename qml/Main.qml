@@ -1310,6 +1310,14 @@ ApplicationWindow {
                             }
 
                             MenuItem {
+                                objectName: "mobileEditorFormattingBarMenuItem"
+                                text: ThemeManager.mobileFormattingBarHidden
+                                    ? "Show formatting bar" : "Hide formatting bar"
+                                enabled: root.editorMode === 0 && !root.pageGraphVisible
+                                onTriggered: ThemeManager.mobileFormattingBarHidden = !ThemeManager.mobileFormattingBarHidden
+                            }
+
+                            MenuItem {
                                 objectName: "mobileEditorFullWidthMenuItem"
                                 text: "Full-width view"
                                 checkable: true

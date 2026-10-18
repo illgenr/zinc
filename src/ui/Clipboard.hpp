@@ -30,6 +30,8 @@ public:
     Q_INVOKABLE bool hasImage() const;
     Q_INVOKABLE QString saveClipboardImage();
     Q_INVOKABLE QString importImageFile(const QUrl& fileUrl);
+    // Reads an image and returns a small circular PNG data URL for the user's profile picture.
+    Q_INVOKABLE QString importAvatarImage(const QUrl& fileUrl);
 };
 
 } // namespace zinc::ui

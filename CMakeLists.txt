@@ -400,6 +400,8 @@ target_sources(zinc_ui PRIVATE
     src/ui/TextDiff.cpp
     src/ui/TemplateMacros.hpp
     src/ui/TemplateMacros.cpp
+    src/ui/UserProfile.hpp
+    src/ui/UserProfile.cpp
 )
 
 
@@ -459,6 +461,7 @@ set(ZINC_QML_FILES
     qml/components/TableDesignatorsMenu.qml
     qml/components/DocumentIcon.qml
     qml/components/ChevronIcon.qml
+    qml/components/UserAvatar.qml
     qml/components/LazyPopup.qml
     qml/components/PageHistoryView.qml
     qml/components/PageHistoryRetention.qml
@@ -970,6 +973,7 @@ if(ZINC_BUILD_TESTS)
                         tests/qml/test_page_tree_expansion_state_persistence_qml.cpp
                         tests/qml/test_page_tree_shared_only_qml.cpp
                         tests/qml/test_layout_padding_qml.cpp
+                        tests/qml/test_user_profile.cpp
                         tests/qml/test_page_tree_hover_stability_qml.cpp
                         tests/qml/test_page_tree_sync_scroll_stability_qml.cpp
                         tests/qml/test_page_tree_remote_cursor_scroll_stability_qml.cpp

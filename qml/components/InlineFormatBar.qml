@@ -15,8 +15,10 @@ Item {
     property var applyState: null // (result) => void; result from InlineFormatting.wrapSelection
     property bool collapsed: ThemeManager.formattingBarCollapsed
     onCollapsedChanged: ThemeManager.formattingBarCollapsed = collapsed
+    property bool mobileHidden: ThemeManager.mobileFormattingBarHidden
+    onMobileHiddenChanged: ThemeManager.mobileFormattingBarHidden = mobileHidden
     readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
-    visible: root._isMobile || !root.collapsed
+    visible: root._isMobile ? !root.mobileHidden : !root.collapsed
 
     readonly property int _mobileRowHeight: Math.round(44 * ThemeManager.fontMultiplier)
     readonly property int _mobilePadding: ThemeManager.spacingTiny
