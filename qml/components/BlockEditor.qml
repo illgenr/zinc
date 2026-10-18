@@ -21,10 +21,30 @@ FocusScope {
     }
     Connections {
         target: blockModel
-        function onDataChanged() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
-        function onCountChanged() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
+        function onDataChanged() {
+            if (EditorPreferences.showLineNumbers) lineNumberTimer.restart()
+            root.refreshBodyEmpty()
+        }
+        function onCountChanged() {
+            if (EditorPreferences.showLineNumbers) lineNumberTimer.restart()
+            root.refreshBodyEmpty()
+        }
         function onRowsMoved() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
-        function onBlocksLoaded() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
+        function onBlocksLoaded() {
+            if (EditorPreferences.showLineNumbers) lineNumberTimer.restart()
+            root.refreshBodyEmpty()
+        }
+    }
+
+    // Set by the parent while this page's content may still be arriving from sync.
+    property bool contentLoadingHint: false
+    property bool bodyEmpty: true
+    readonly property bool showContentLoading: contentLoadingHint && bodyEmpty && pageId !== ""
+
+    function refreshBodyEmpty() {
+        const first = blockModel.count === 1 ? blockModel.get(0) : null
+        bodyEmpty = blockModel.count === 0
+            || (!!first && first.blockType === "paragraph" && (first.content || "") === "")
     }
     Connections {
         target: EditorPreferences
@@ -3450,6 +3470,17 @@ FocusScope {
             _replaceStart = -1
             _replaceEnd = -1
         }
+    }
+
+    PageLoadingIndicator {
+        id: pageSyncLoadingIndicator
+        objectName: "pageSyncLoadingIndicator"
+        active: root.showContentLoading
+        text: "Checking your other devices…"
+        anchors.horizontalCenter: flickable.horizontalCenter
+        anchors.verticalCenter: flickable.verticalCenter
+        anchors.verticalCenterOffset: -flickable.height * 0.1
+        z: 10
     }
 
     InlinePagePickerPopup {

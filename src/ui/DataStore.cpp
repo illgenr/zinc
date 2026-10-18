@@ -1403,6 +1403,15 @@ bool sync_conflict_debug_enabled() {
            qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC_CONFLICTS");
 }
 
+// Two peers holding different bodies under the same updated_at must pick the same winner,
+// otherwise each adopts the other's version on every sync. Real content beats an empty body.
+bool remote_wins_equal_timestamp_tie(const QString& localMd, const QString& remoteMd) {
+    if (localMd.isEmpty() != remoteMd.isEmpty()) {
+        return localMd.isEmpty();
+    }
+    return remoteMd > localMd;
+}
+
 bool sync_profile_enabled() {
     return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
            qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
@@ -4306,6 +4315,19 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                         << "remoteUpdatedAt=" << remoteUpdated
                         << "localBytes=" << localMd.toUtf8().size()
                         << "remoteBytes=" << (hasRemoteContent ? remoteMd.toUtf8().size() : -1);
+            }
+            continue;
+        }
+
+        if (!resolvedExistingConflict && hasRemoteContent &&
+            localTime.isValid() && remoteTime.isValid() && localTime == remoteTime &&
+            localMd != remoteMd && !remote_wins_equal_timestamp_tie(localMd, remoteMd)) {
+            if (sync_conflict_debug_enabled()) {
+                qInfo() << "DataStore: skip incoming page (local wins equal-timestamp tie)"
+                        << "pageId=" << pageId
+                        << "updatedAt=" << remoteUpdated
+                        << "localBytes=" << localMd.toUtf8().size()
+                        << "remoteBytes=" << remoteMd.toUtf8().size();
             }
             continue;
         }

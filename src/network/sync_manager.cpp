@@ -785,10 +785,14 @@ void SyncManager::onConnectionConnected() {
     for (auto& [id, peer] : peers_) {
         if (peer->connection.get() == conn) {
             peer->sync_state = SyncState::Streaming;
+            const QString peerId = QString::fromStdString(id.to_string());
+            const QString peerName = debug_peer_name(peer.get());
+            // A failed write can disconnect synchronously and erase this peer from peers_,
+            // so neither `peer` nor `id` may be used after sendHello. `conn` is deleted later.
             sendHello(*conn);
             qInfo() << "SYNC: connection established"
-                    << "peer_id=" << QString::fromStdString(id.to_string())
-                    << "peer_name=" << debug_peer_name(peer.get())
+                    << "peer_id=" << peerId
+                    << "peer_name=" << peerName
                     << "endpoint=" << conn->peerAddress().toString()
                     << "port=" << conn->peerPort();
             break;

@@ -439,7 +439,46 @@ TEST_CASE("DataStore: applyPageUpdates allows equal updatedAt to overwrite conte
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p5")) == QStringLiteral("World"));
 }
 
-TEST_CASE("DataStore: equal updatedAt divergence follows overwrite policy without conflict", "[qml][datastore]") {
+namespace {
+
+QVariantMap makePageWithExplicitContent(const QString& pageId, const QString& updatedAt, const QString& content) {
+    QVariantMap page = makePage(pageId, QStringLiteral("Page"), updatedAt);
+    page.insert("contentMarkdown", content);
+    return page;
+}
+
+// Content left in a store that holds `local` and then receives `remote` under the same timestamp.
+QString equalTimestampOutcome(const QString& local, const QString& remote) {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto ts = QStringLiteral("2026-10-17 11:35:39.938");
+    const auto pageId = QStringLiteral("p_tie");
+    store.applyPageUpdates({makePageWithExplicitContent(pageId, ts, local)});
+    REQUIRE(store.getPageContentMarkdown(pageId) == local);
+    store.applyPageUpdates({makePageWithExplicitContent(pageId, ts, remote)});
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    return store.getPageContentMarkdown(pageId);
+}
+
+} // namespace
+
+TEST_CASE("DataStore: equal updatedAt never replaces content with an empty body", "[qml][datastore][sync]") {
+    REQUIRE(equalTimestampOutcome(QStringLiteral("# Daily\n\nNotes"), QString()) == QStringLiteral("# Daily\n\nNotes"));
+}
+
+TEST_CASE("DataStore: equal updatedAt fills an empty body from the remote", "[qml][datastore][sync]") {
+    REQUIRE(equalTimestampOutcome(QString(), QStringLiteral("# Daily\n\nNotes")) == QStringLiteral("# Daily\n\nNotes"));
+}
+
+TEST_CASE("DataStore: equal updatedAt divergence converges to the same body on both peers", "[qml][datastore][sync]") {
+    const auto a = QStringLiteral("Alpha edit");
+    const auto b = QStringLiteral("Beta edit");
+    // Each peer receives the other's version; both must keep the same one instead of swapping.
+    REQUIRE(equalTimestampOutcome(a, b) == equalTimestampOutcome(b, a));
+}
+
+TEST_CASE("DataStore: equal updatedAt divergence resolves by tie-break without conflict", "[qml][datastore]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
     REQUIRE(store.resetDatabase());

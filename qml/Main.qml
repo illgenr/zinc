@@ -377,8 +377,28 @@ ApplicationWindow {
         onError: function(message) {
             console.log("SYNC: error", message)
         }
+        onApplyingIncomingSnapshotsChanged: if (!applyingIncomingSnapshots) root.startupSyncPending = false
+        onSyncingChanged: {
+            console.log("SYNC: syncing=", appSyncController.syncing, "peerCount=", appSyncController.peerCount)
+            if (!syncing) root.startupSyncPending = false
+        }
+    }
 
-        onSyncingChanged: console.log("SYNC: syncing=", appSyncController.syncing, "peerCount=", appSyncController.peerCount)
+    // From launch until the first incoming sync batch is applied (capped), an empty page may
+    // still be filling in from another device, so editors show a loading hint over it.
+    property bool startupSyncPending: false
+
+    Timer {
+        id: startupSyncPendingTimer
+        interval: 15000
+        onTriggered: root.startupSyncPending = false
+    }
+
+    function beginStartupSyncPendingIfPaired() {
+        const paired = DataStore && DataStore.getPairedDevices ? DataStore.getPairedDevices() : []
+        if (!appSyncController.syncing || !paired || paired.length === 0) return
+        root.startupSyncPending = true
+        startupSyncPendingTimer.restart()
     }
 
     DeveloperConsoleController {
@@ -1414,6 +1434,7 @@ ApplicationWindow {
                             availablePages: pageTree.getAllPages()
                             templatePagesProvider: () => pageTree.templatePages()
                             realtimeSyncEnabled: root.bothAutoSyncEnabled
+                            contentLoadingHint: root.startupSyncPending
                             debugSyncUi: root.debugSyncUi
                             debugSearchUi: root.debugSearchUi
                             debugUi: root.debugUi
@@ -2548,6 +2569,7 @@ ApplicationWindow {
                                     availablePages: pageTree.getAllPages()
                                     templatePagesProvider: () => pageTree.templatePages()
                                     realtimeSyncEnabled: root.bothAutoSyncEnabled
+                                    contentLoadingHint: root.startupSyncPending
                                     debugSyncUi: root.debugSyncUi
                                     debugSearchUi: root.debugSearchUi
                                     debugUi: root.debugUi
@@ -3311,6 +3333,7 @@ ApplicationWindow {
                                     pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
                                     availablePages: pageTree.getAllPages()
                                     realtimeSyncEnabled: root.bothAutoSyncEnabled
+                                    contentLoadingHint: root.startupSyncPending
                                     debugSyncUi: root.debugSyncUi
                                     debugSearchUi: root.debugSearchUi
                                     debugUi: root.debugUi
@@ -4620,6 +4643,7 @@ ApplicationWindow {
         root.refreshFullWidthPages()
         if (!syncDisabled) {
             tryStartSync()
+            root.beginStartupSyncPendingIfPaired()
         }
         if (isMobile && DataStore) {
             root.mobilePagesList = DataStore.getAllPages()

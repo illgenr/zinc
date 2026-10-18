@@ -464,6 +464,7 @@ set(ZINC_QML_FILES
     qml/components/PageHistoryMenu.qml
     qml/components/ScrollableTabStrip.qml
     qml/components/EditorTabCache.qml
+    qml/components/PageLoadingIndicator.qml
     qml/components/BreadcrumbTrail.qml
     qml/components/InlineFormatBar.qml
     qml/components/InlinePagePickerPopup.qml
@@ -910,6 +911,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_block_editor_mobile_margin_dismiss_qml.cpp
                     tests/qml/test_block_editor_multi_block_context_menu_qml.cpp
                     tests/qml/test_block_editor_load_trace_qml.cpp
+                    tests/qml/test_block_editor_sync_loading_qml.cpp
 			        tests/qml/test_paragraph_block_destroy_qml.cpp
 			        tests/qml/test_block_model.cpp
 		        tests/qml/test_block_model_undo.cpp
