@@ -1421,6 +1421,20 @@ bool sync_profile_enabled() {
            qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
 }
 
+// True when applying remote would lose nothing local: every local change since base already
+// appears in remote. The sync base only advances on receive, so a peer echoing our edits back
+// with its own on top otherwise looks like both sides diverged.
+bool remote_contains_local_edits(const QString& baseMd, const QString& localMd, const QString& remoteMd) {
+    const auto base = baseMd.toUtf8();
+    const auto ours = localMd.toUtf8();
+    const auto theirs = remoteMd.toUtf8();
+    const auto result = zinc::three_way_merge_text(
+        std::string_view(base.constData(), static_cast<size_t>(base.size())),
+        std::string_view(ours.constData(), static_cast<size_t>(ours.size())),
+        std::string_view(theirs.constData(), static_cast<size_t>(theirs.size())));
+    return result.clean() && result.merged == std::string_view(theirs.constData(), static_cast<size_t>(theirs.size()));
+}
+
 QString monotonic_conflict_resolution_timestamp(const QVariantMap& conflict) {
     auto candidate = parse_timestamp(now_timestamp_utc());
     if (!candidate.isValid()) {
@@ -4186,6 +4200,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString remoteIcon = normalize_page_icon(page.value(QStringLiteral("icon")));
         bool hasRemoteContent = page.contains(QStringLiteral("contentMarkdown"));
         QString remoteMd = hasRemoteContent ? page.value("contentMarkdown").toString() : QString();
+        // A patch verified against our current content was made with all our edits in view.
+        bool patchBuiltOnLocal = false;
 
         if (!hasRemoteContent && page.contains(QStringLiteral("contentPatch"))) {
             const QString patchJson = page.value(QStringLiteral("contentPatch")).toString();
@@ -4231,6 +4247,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                 if (!applied.isEmpty()) {
                     remoteMd = applied;
                     hasRemoteContent = true;
+                    patchBuiltOnLocal = !expectedBaseHash.isEmpty()
+                        || (!expectedBaseUpdated.isEmpty() && localRowForPatch.localUpdated == expectedBaseUpdated);
                 }
             }
         }
@@ -4398,6 +4416,20 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             }
 
             if (!hasRemoteContent) return false;
+
+            const bool localTitleKept = normalize_title(localTitle) == normalize_title(baseTitle) ||
+                                        normalize_title(localTitle) == remoteTitle;
+            if (localTitleKept && (patchBuiltOnLocal || remote_contains_local_edits(baseMd, localMd, remoteMd))) {
+                if (sync_conflict_debug_enabled()) {
+                    qInfo() << "DataStore: conflict skipped (remote already includes local edits)"
+                            << "pageId=" << pageId
+                            << "patchBuiltOnLocal=" << patchBuiltOnLocal
+                            << "baseUpdatedAt=" << baseUpdated
+                            << "localUpdatedAt=" << localUpdated
+                            << "remoteUpdatedAt=" << remoteUpdated;
+                }
+                return false;
+            }
 
             if (localTime == remoteTime) {
                 if (sync_conflict_debug_enabled()) {

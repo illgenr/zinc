@@ -858,6 +858,72 @@ TEST_CASE("DataStore: applyPageUpdates records a conflict when both sides change
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_conflict")) == QStringLiteral("Remote edit"));
 }
 
+TEST_CASE("DataStore: a patch built on the current local content is not a conflict", "[qml][datastore][sync]") {
+    // Live co-editing: our edits went out but the sync base only advances on receive, so the
+    // peer's next patch (built on top of our edits) looks like "both changed since base".
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_patch_on_local");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\nB\n"))});
+
+    const auto localMd = QStringLiteral("A local\nB\n");
+    store.savePageContentMarkdown(pageId, localMd);
+    const auto localTime = QDateTime::fromString(updatedAtForPage(store, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    REQUIRE(localTime.isValid());
+
+    // Same line the local edit touched, so a three-way merge against the stale base would conflict.
+    const auto remoteMd = QStringLiteral("A local!\nB remote\n");
+    zinc::ui::TextDiff diff;
+    const auto patch = diff.computeContentPatch(localMd, remoteMd);
+    REQUIRE_FALSE(patch.isEmpty());
+
+    QVariantMap update = makePage(pageId,
+                                  QStringLiteral("Page"),
+                                  localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"));
+    update.insert(QStringLiteral("contentPatch"), patch);
+    update.insert(QStringLiteral("baseHash"), contentMarkdownHash(localMd));
+    update.insert(QStringLiteral("resultHash"), contentMarkdownHash(remoteMd));
+
+    QSignalSpy conflictSpy(&store, &zinc::ui::DataStore::pageConflictDetected);
+    REQUIRE(conflictSpy.isValid());
+
+    store.applyPageUpdates({update});
+
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    REQUIRE(conflictSpy.count() == 0);
+    REQUIRE(store.getPageContentMarkdown(pageId) == remoteMd);
+}
+
+TEST_CASE("DataStore: a full update that already contains local edits is not a conflict", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_full_contains_local");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\nB\nC\n"))});
+
+    store.savePageContentMarkdown(pageId, QStringLiteral("A local\nB\nC\n"));
+    const auto localTime = QDateTime::fromString(updatedAtForPage(store, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    REQUIRE(localTime.isValid());
+
+    const auto remoteMd = QStringLiteral("A local\nB\nC remote\n");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"),
+                                     remoteMd)});
+
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    REQUIRE(store.getPageContentMarkdown(pageId) == remoteMd);
+}
+
 TEST_CASE("DataStore: conflict payload includes local and remote device names", "[qml][datastore]") {
     QSettings settings;
     const auto key = QStringLiteral("sync/device_name");
