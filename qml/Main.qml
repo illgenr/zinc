@@ -4431,7 +4431,10 @@ ApplicationWindow {
                             verticalAlignment: Text.AlignVCenter
                         }
                         onClicked: {
+                            const session = DataStore.attachmentSessionId
                             const id = incomingPairDialog.deviceId
+                            const host = incomingPairDialog.host
+                            const port = incomingPairDialog.port
                             if (DataStore && id !== "") {
                                 const name = incomingPairDialog.deviceName && incomingPairDialog.deviceName !== ""
                                     ? incomingPairDialog.deviceName
@@ -4440,10 +4443,12 @@ ApplicationWindow {
                                 if (ws && ws !== "") {
                                     DataStore.savePairedDevice(id, name, ws)
                                 }
-                                if (incomingPairDialog.host && incomingPairDialog.host !== "" && incomingPairDialog.port > 0) {
-                                    DataStore.updatePairedDeviceEndpoint(id, incomingPairDialog.host, incomingPairDialog.port)
+                                if (DataStore.attachmentSessionId !== session) return
+                                if (host && host !== "" && port > 0) {
+                                    DataStore.updatePairedDeviceEndpoint(id, host, port)
                                 }
                             }
+                            if (DataStore.attachmentSessionId !== session) return
                             if (appSyncController && id !== "") {
                                 appSyncController.approvePeer(id, true)
                             }
@@ -4829,6 +4834,14 @@ ApplicationWindow {
         return root.changeWorkspace(null, false, function() { return DataStore.resetDatabase() })
     }
 
+    // Closes without the exit transition so a stale prompt cannot be acted on mid-animation.
+    function dismissPopupImmediately(popup) {
+        const transition = popup.exit
+        popup.exit = null
+        popup.close()
+        popup.exit = transition
+    }
+
     function changeWorkspace(folder, closing, storageChange) {
         if (DataStore.documentImportBusy) {
             root.workspaceError = "Cancel or finish the current file operation before changing workspaces."
@@ -4847,7 +4860,7 @@ ApplicationWindow {
         // Shutdown cancels these requests even if the selection commit rolls back.
         // A surviving pairing dialog would also suppress restarting the old session.
         for (const dialog of [pairingDialog, sharedUserPairingDialog, incomingPairDialog,
-                              incomingHostnamePairDialog, incomingDirectShareDialog]) dialog.close()
+                              incomingHostnamePairDialog, incomingDirectShareDialog]) root.dismissPopupImmediately(dialog)
         const changed = storageChange ? storageChange()
                                     : closing ? DataStore.closeAndRememberWorkspace() : DataStore.openAndRememberWorkspace(folder)
         if (changed) {
