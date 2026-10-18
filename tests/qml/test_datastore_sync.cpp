@@ -2035,3 +2035,92 @@ TEST_CASE("DataStore: page full width persists per page and syncs", "[qml][datas
     store.savePage(saved);
     REQUIRE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
 }
+
+TEST_CASE("DataStore: re-applying the same deleted pages is a no-op", "[qml][datastore][perf]") {
+    QSettings settings;
+    settings.remove(QStringLiteral("sync/deleted_pages_retention"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantList pages;
+    pages.append(makePage("redel_a", QStringLiteral("A"), QStringLiteral("2026-01-11 00:00:00.000")));
+    store.applyPageUpdates(pages);
+
+    QVariantList deletedPages;
+    for (const auto& id : {QStringLiteral("redel_a"), QStringLiteral("redel_missing")}) {
+        QVariantMap deleted;
+        deleted.insert(QStringLiteral("pageId"), id);
+        deleted.insert(QStringLiteral("deletedAt"), QStringLiteral("2026-01-11 00:00:20.000"));
+        deletedPages.append(deleted);
+    }
+
+    QSignalSpy firstSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyDeletedPageUpdates(deletedPages);
+    REQUIRE(firstSpy.count() == 1);
+    REQUIRE(titleForPage(store, "redel_a").isEmpty());
+    REQUIRE(deletedPagePresent(store, "redel_a"));
+    REQUIRE(deletedPagePresent(store, "redel_missing"));
+
+    QSignalSpy repeatSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyDeletedPageUpdates(deletedPages);
+    REQUIRE(repeatSpy.count() == 0);
+}
+
+TEST_CASE("DataStore: deletion records for pages that never existed do not emit pagesChanged", "[qml][datastore][perf]") {
+    QSettings settings;
+    settings.remove(QStringLiteral("sync/deleted_pages_retention"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantList deletedPages;
+    QVariantMap deleted;
+    deleted.insert(QStringLiteral("pageId"), QStringLiteral("never_here"));
+    deleted.insert(QStringLiteral("deletedAt"), QStringLiteral("2026-01-11 00:00:20.000"));
+    deletedPages.append(deleted);
+
+    QSignalSpy spy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyDeletedPageUpdates(deletedPages);
+    REQUIRE(spy.count() == 0);
+    // The record is still kept so the deletion keeps propagating and blocks resurrection.
+    REQUIRE(deletedPagePresent(store, "never_here"));
+}
+
+TEST_CASE("DataStore: incoming content-only edits do not emit pagesChanged", "[qml][datastore][perf]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QSignalSpy newPageSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({makePage("typing", QStringLiteral("Typing"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("a"))});
+    REQUIRE(newPageSpy.count() == 1);
+
+    QSignalSpy pagesSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    QSignalSpy contentSpy(&store, &zinc::ui::DataStore::pageContentChanged);
+    store.applyPageUpdates({makePage("typing", QStringLiteral("Typing"),
+                                     QStringLiteral("2026-01-11 00:00:01.000"),
+                                     QStringLiteral("ab"))});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("typing")) == QStringLiteral("ab"));
+    REQUIRE(contentSpy.count() == 1);
+    REQUIRE(pagesSpy.count() == 0);
+
+    QSignalSpy renameSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({makePage("typing", QStringLiteral("Renamed"),
+                                     QStringLiteral("2026-01-11 00:00:02.000"),
+                                     QStringLiteral("ab"))});
+    REQUIRE(renameSpy.count() == 1);
+
+    // Includes a content edit: identical content currently takes a no-op shortcut (see P9).
+    auto moved = makePage("typing", QStringLiteral("Renamed"),
+                          QStringLiteral("2026-01-11 00:00:03.000"),
+                          QStringLiteral("abc"));
+    moved.insert("sortOrder", 5);
+    QSignalSpy moveSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({moved});
+    REQUIRE(moveSpy.count() == 1);
+}

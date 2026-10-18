@@ -64,8 +64,7 @@ CMakeCache.txt
 .plan*
 
 # Implementation plans
-workspace-refactor-log.md
-workspace-refactor-spec.md
+/docs
 
 # MCP configs
 /.serena

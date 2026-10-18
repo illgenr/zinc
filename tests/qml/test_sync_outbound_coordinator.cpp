@@ -480,4 +480,51 @@ TEST_CASE("SyncOutboundCoordinator: rate-limited manual send survives remote ech
     REQUIRE(sendSpy.count() == 1);
 }
 
+TEST_CASE("SyncOutboundCoordinator: local edit inside the echo window is sent when the window ends", "[qml][sync][perf]") {
+    FakeSyncStore store;
+    store.pending_pages_for_sync = {
+        page(QStringLiteral("page-1"),
+             QStringLiteral("2026-01-01 00:00:01.000"),
+             QStringLiteral("Hello"))
+    };
+
+    TestSyncOutboundCoordinator coordinator;
+    configureCoordinator(coordinator, store);
+    QSignalSpy sendSpy(&coordinator, &zinc::ui::SyncOutboundCoordinator::sendPageSnapshotRequested);
+
+    coordinator.setNowMs(1000);
+    coordinator.noteIncomingSnapshotsApplied();
+    coordinator.notifyLocalContentChanged();
+    coordinator.flushPendingSend();
+    REQUIRE(sendSpy.count() == 0);
+
+    // No further local edit: the deferred send must still go out once the window has passed.
+    coordinator.setNowMs(1901);
+    coordinator.flushPendingSend();
+    REQUIRE(sendSpy.count() == 1);
+}
+
+TEST_CASE("SyncOutboundCoordinator: queued send interrupted by a remote apply is deferred, not dropped", "[qml][sync][perf]") {
+    FakeSyncStore store;
+    store.pending_pages_for_sync = {
+        page(QStringLiteral("page-1"),
+             QStringLiteral("2026-01-01 00:00:01.000"),
+             QStringLiteral("Hello"))
+    };
+
+    TestSyncOutboundCoordinator coordinator;
+    configureCoordinator(coordinator, store);
+    QSignalSpy sendSpy(&coordinator, &zinc::ui::SyncOutboundCoordinator::sendPageSnapshotRequested);
+
+    coordinator.setNowMs(1000);
+    coordinator.notifyLocalContentChanged();
+    coordinator.noteIncomingSnapshotsApplied();
+    coordinator.flushPendingSend();
+    REQUIRE(sendSpy.count() == 0);
+
+    coordinator.setNowMs(1901);
+    coordinator.flushPendingSend();
+    REQUIRE(sendSpy.count() == 1);
+}
+
 #include "test_sync_outbound_coordinator.moc"

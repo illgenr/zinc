@@ -8,6 +8,8 @@
 #include <QJsonDocument>
 #include <QMetaObject>
 
+#include <algorithm>
+
 namespace zinc::ui {
 
 namespace {
@@ -194,6 +196,13 @@ void SyncOutboundCoordinator::handleContentPatchRejected() {
 
 void SyncOutboundCoordinator::noteIncomingSnapshotsApplied(const QString&) {
     remote_echo_suppress_until_ms_ = currentTimeMs() + remote_echo_suppress_ms_;
+    // Local edits queued before or during the apply are deferred to the end of the echo
+    // window rather than dropped; an echo finds no pending pages and sends nothing.
+    const bool localSendQueued =
+        echo_deferred_send_ ||
+        debounce_timer_.isActive() ||
+        (outgoing_snapshot_pending_ && !outgoing_snapshot_pending_reason_.contains(QStringLiteral("manual")));
+    echo_deferred_send_ = false;
     debounce_timer_.stop();
     if (rate_limit_timer_.isActive() && !outgoing_snapshot_pending_reason_.contains(QStringLiteral("manual"))) {
         rate_limit_timer_.stop();
@@ -202,6 +211,9 @@ void SyncOutboundCoordinator::noteIncomingSnapshotsApplied(const QString&) {
         outgoing_snapshot_pending_ = false;
         outgoing_snapshot_pending_full_ = false;
         outgoing_snapshot_pending_reason_.clear();
+    }
+    if (localSendQueued) {
+        deferUntilEchoWindowEnds();
     }
 }
 
@@ -237,12 +249,34 @@ void SyncOutboundCoordinator::resetSessionState() {
     remote_echo_suppress_until_ms_ = 0;
     last_outgoing_snapshot_sent_at_ms_ = 0;
     resend_after_pairing_ = false;
+    echo_deferred_send_ = false;
 }
 
 bool SyncOutboundCoordinator::shouldScheduleLiveSnapshot() const {
     return !pairing_flow_active_ &&
            !applying_incoming_snapshots_ &&
            currentTimeMs() >= remote_echo_suppress_until_ms_;
+}
+
+bool SyncOutboundCoordinator::deferForEchoWindow() {
+    if (pairing_flow_active_) {
+        return false;
+    }
+    if (applying_incoming_snapshots_) {
+        // noteIncomingSnapshotsApplied() arms the deferred send once the apply finishes.
+        echo_deferred_send_ = true;
+        return true;
+    }
+    if (currentTimeMs() < remote_echo_suppress_until_ms_) {
+        deferUntilEchoWindowEnds();
+        return true;
+    }
+    return false;
+}
+
+void SyncOutboundCoordinator::deferUntilEchoWindowEnds() {
+    const auto remainingMs = remote_echo_suppress_until_ms_ - currentTimeMs();
+    debounce_timer_.start(static_cast<int>(std::max<qint64>(1, remainingMs)));
 }
 
 bool SyncOutboundCoordinator::canAttemptSend() const {
@@ -270,6 +304,7 @@ qint64 SyncOutboundCoordinator::currentTimeMs() const {
 
 void SyncOutboundCoordinator::scheduleSend(bool full, const QString& reason) {
     if (!shouldScheduleLiveSnapshot()) {
+        deferForEchoWindow();
         return;
     }
 
@@ -291,6 +326,7 @@ void SyncOutboundCoordinator::sendLocalSnapshotCoalesced(bool full, const QStrin
     const auto manualRequest = why.contains(QStringLiteral("manual"));
 
     if (!manualRequest && !wantFull && !shouldScheduleLiveSnapshot()) {
+        deferForEchoWindow();
         return;
     }
 

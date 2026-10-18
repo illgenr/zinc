@@ -4015,6 +4015,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     )SQL");
 
     QSet<QString> contentChangedPages;
+    // Content-only edits (the per-keystroke case) skip pagesChanged, which reloads the page
+    // tree, tabs and title bindings; local saves already signal only pageContentChanged.
+    bool treeChanged = false;
     QSet<QString> resolvedConflictPageIds;
     QStringList rejectedPatchPageIds;
 
@@ -4039,6 +4042,11 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         QString baseUpdated;
         QString baseTitle;
         QString baseMd;
+        QString localNotebook;
+        QString localParent;
+        int localDepth = 0;
+        int localSortOrder = 0;
+        bool exists = false;
     };
     QHash<QString, PageRow> localPageMap;
     QHash<QString, QString> tombstoneMap;
@@ -4072,7 +4080,8 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             "SELECT id, updated_at, title, icon, content_markdown, "
             "COALESCE(created_by, ''), COALESCE(last_updated_by, ''), "
             "COALESCE(last_synced_at, ''), COALESCE(last_synced_title, ''), "
-            "COALESCE(last_synced_content_markdown, ''), full_width "
+            "COALESCE(last_synced_content_markdown, ''), full_width, "
+            "COALESCE(notebook_id, ''), parent_id, depth, sort_order "
             "FROM pages WHERE id IN (%1)").arg(placeholders));
         for (int i = 0; i < batch.size(); ++i) {
             batchPages.addBindValue(batch[i]);
@@ -4091,6 +4100,11 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                 row.baseTitle = batchPages.value(8).toString();
                 row.baseMd = batchPages.value(9).toString();
                 row.localFullWidth = batchPages.value(10).toBool();
+                row.localNotebook = batchPages.value(11).toString();
+                row.localParent = normalize_parent_id(batchPages.value(12));
+                row.localDepth = batchPages.value(13).toInt();
+                row.localSortOrder = batchPages.value(14).toInt();
+                row.exists = true;
                 localPageMap.insert(id, row);
             }
         }
@@ -4434,15 +4448,18 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         upsertQuery.bindValue(1, remoteNotebook);
         upsertQuery.bindValue(2, remoteTitle);
         upsertQuery.bindValue(3, remoteIcon);
-        upsertQuery.bindValue(4, normalize_parent_id(page.value("parentId")));
+        const QString remoteParent = normalize_parent_id(page.value("parentId"));
+        const int remoteDepth = page.value("depth").toInt();
+        const int remoteSortOrder = page.value("sortOrder").toInt();
+        upsertQuery.bindValue(4, remoteParent);
         if (hasRemoteContent) {
             upsertQuery.bindValue(5, remoteMd);
             contentChangedPages.insert(pageId);
         } else {
             upsertQuery.bindValue(5, QVariant());
         }
-        upsertQuery.bindValue(6, page.value("depth").toInt());
-        upsertQuery.bindValue(7, page.value("sortOrder").toInt());
+        upsertQuery.bindValue(6, remoteDepth);
+        upsertQuery.bindValue(7, remoteSortOrder);
         upsertQuery.bindValue(8,
                               remoteCreatedBy.isEmpty()
                                   ? (localCreatedBy.isEmpty() ? fallbackAuthorName : localCreatedBy)
@@ -4465,6 +4482,24 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         } else {
             changed = true;
             PageRow updatedRow = localPageMap.value(pageId);
+            const bool contentOnlyEdit =
+                updatedRow.exists &&
+                hasRemoteContent &&
+                normalize_title(updatedRow.localTitle) == remoteTitle &&
+                updatedRow.localIcon == remoteIcon &&
+                updatedRow.localFullWidth == remoteFullWidth &&
+                updatedRow.localNotebook == remoteNotebook &&
+                updatedRow.localParent == remoteParent &&
+                updatedRow.localDepth == remoteDepth &&
+                updatedRow.localSortOrder == remoteSortOrder;
+            if (!contentOnlyEdit) {
+                treeChanged = true;
+            }
+            updatedRow.exists = true;
+            updatedRow.localNotebook = remoteNotebook;
+            updatedRow.localParent = remoteParent;
+            updatedRow.localDepth = remoteDepth;
+            updatedRow.localSortOrder = remoteSortOrder;
             updatedRow.localUpdated = remoteUpdated;
             updatedRow.localTitle = remoteTitle;
             updatedRow.localIcon = remoteIcon;
@@ -4517,7 +4552,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             });
             emit pageContentChanged(pageId);
         }
-        emit pagesChanged();
+        if (treeChanged) {
+            emit pagesChanged();
+        }
     }
     if (!conflictPageIds.isEmpty()) {
         emit pageConflictsChanged();
@@ -4677,6 +4714,9 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
     QSqlQuery pageDelete(m_db);
     pageDelete.prepare("DELETE FROM pages WHERE id = ?");
 
+    QSqlQuery pageExists(m_db);
+    pageExists.prepare("SELECT 1 FROM pages WHERE id = ? LIMIT 1");
+
     for (const auto& entry : deletedPages) {
         const auto deleted = entry.toMap();
         const QString pageId = deleted.value("pageId").toString();
@@ -4705,6 +4745,15 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
             if (localDeletedTime.isValid() && remoteDeletedTime.isValid() &&
                 localDeletedTime > remoteDeletedTime) {
                 continue;
+            }
+            // Peers re-send every tombstone on connect; one already applied is a no-op.
+            if (localDeletedTime.isValid() && localDeletedTime == remoteDeletedTime) {
+                pageExists.bindValue(0, pageId);
+                const bool stillPresent = pageExists.exec() && pageExists.next();
+                pageExists.finish();
+                if (!stillPresent) {
+                    continue;
+                }
             }
         }
 
@@ -4753,10 +4802,11 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
         for (const auto& id : ids) {
             deleteBlocksForPage(id);
             pageDelete.bindValue(0, id);
-            pageDelete.exec();
+            if (pageDelete.exec() && pageDelete.numRowsAffected() > 0) {
+                changed = true;
+            }
             pageDelete.finish();
             upsert_deleted_page(m_db, id, remoteDeletedAt);
-            changed = true;
         }
     }
 
@@ -6725,7 +6775,7 @@ void DataStore::applyNotebookUpdates(const QVariantList& notebooks) {
     m_db.transaction();
 
     QSqlQuery select(m_db);
-    select.prepare("SELECT updated_at FROM notebooks WHERE id = ?");
+    select.prepare("SELECT updated_at, name, sort_order FROM notebooks WHERE id = ?");
 
     QSqlQuery upsert(m_db);
     upsert.prepare(R"SQL(
@@ -6745,10 +6795,17 @@ void DataStore::applyNotebookUpdates(const QVariantList& notebooks) {
         const auto remoteUpdated = normalize_timestamp(nb.value(QStringLiteral("updatedAt")));
         const auto remoteTime = parse_timestamp(remoteUpdated);
 
+        const auto remoteName = normalize_notebook_name(nb.value(QStringLiteral("name")));
+        const auto remoteSortOrder = nb.value(QStringLiteral("sortOrder")).toInt();
+
         select.bindValue(0, id);
         QString localUpdated;
+        QString localName;
+        int localSortOrder = 0;
         if (select.exec() && select.next()) {
             localUpdated = select.value(0).toString();
+            localName = select.value(1).toString();
+            localSortOrder = select.value(2).toInt();
         }
         select.finish();
 
@@ -6757,11 +6814,16 @@ void DataStore::applyNotebookUpdates(const QVariantList& notebooks) {
             if (localTime.isValid() && remoteTime.isValid() && localTime > remoteTime) {
                 continue;
             }
+            // Peers re-send every notebook on connect; skip ones we already hold unchanged.
+            if (localTime.isValid() && localTime == remoteTime &&
+                localName == remoteName && localSortOrder == remoteSortOrder) {
+                continue;
+            }
         }
 
         upsert.bindValue(0, id);
-        upsert.bindValue(1, normalize_notebook_name(nb.value(QStringLiteral("name"))));
-        upsert.bindValue(2, nb.value(QStringLiteral("sortOrder")).toInt());
+        upsert.bindValue(1, remoteName);
+        upsert.bindValue(2, remoteSortOrder);
         upsert.bindValue(3, remoteUpdated);
         if (upsert.exec()) {
             changed = true;
@@ -6840,6 +6902,9 @@ void DataStore::applyDeletedNotebookUpdates(const QVariantList& deletedNotebooks
     QSqlQuery del(m_db);
     del.prepare("DELETE FROM notebooks WHERE id = ?");
 
+    QSqlQuery tombstoneSelect(m_db);
+    tombstoneSelect.prepare("SELECT deleted_at FROM deleted_notebooks WHERE notebook_id = ?");
+
     QSqlQuery tombstone(m_db);
     tombstone.prepare(R"SQL(
         INSERT INTO deleted_notebooks (notebook_id, deleted_at)
@@ -6869,16 +6934,28 @@ void DataStore::applyDeletedNotebookUpdates(const QVariantList& deletedNotebooks
             if (localTime.isValid() && remoteTime.isValid() && localTime > remoteTime) {
                 continue;
             }
+        } else {
+            // Peers re-send every tombstone on connect; one already recorded is a no-op.
+            tombstoneSelect.bindValue(0, id);
+            QString localDeleted;
+            if (tombstoneSelect.exec() && tombstoneSelect.next()) {
+                localDeleted = tombstoneSelect.value(0).toString();
+            }
+            tombstoneSelect.finish();
+            const auto localDeletedTime = parse_timestamp(localDeleted);
+            if (localDeletedTime.isValid() && remoteTime.isValid() && localDeletedTime >= remoteTime) {
+                continue;
+            }
         }
 
         move.bindValue(0, id);
-        if (move.exec()) {
+        if (move.exec() && move.numRowsAffected() > 0) {
             pagesChangedAny = true;
         }
         move.finish();
 
         del.bindValue(0, id);
-        if (del.exec()) {
+        if (del.exec() && del.numRowsAffected() > 0) {
             notebooksChangedAny = true;
         }
         del.finish();

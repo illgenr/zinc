@@ -517,3 +517,63 @@ TEST_CASE("DataStore: tree destinations derive depth from hierarchy", "[qml][dat
     REQUIRE_FALSE(copy.isEmpty());
     REQUIRE(store.getPage(copy).value("depth").toInt() == 2);
 }
+
+TEST_CASE("DataStore: re-applying unchanged notebooks emits no notebooksChanged", "[qml][datastore][notebooks][perf]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantMap nb;
+    nb.insert("notebookId", "nb-same");
+    nb.insert("name", "Same");
+    nb.insert("sortOrder", 3);
+    nb.insert("updatedAt", "2026-01-11 00:00:00.000");
+    const QVariantList notebooks{nb};
+
+    QSignalSpy firstSpy(&store, &zinc::ui::DataStore::notebooksChanged);
+    store.applyNotebookUpdates(notebooks);
+    REQUIRE(firstSpy.count() == 1);
+    REQUIRE(notebookNameById(store.getNotebooksForSync(), "nb-same") == QStringLiteral("Same"));
+
+    QSignalSpy repeatSpy(&store, &zinc::ui::DataStore::notebooksChanged);
+    store.applyNotebookUpdates(notebooks);
+    REQUIRE(repeatSpy.count() == 0);
+}
+
+TEST_CASE("DataStore: re-applying the same deleted notebooks is a no-op", "[qml][datastore][notebooks][perf]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantMap nb;
+    nb.insert("notebookId", "nb-gone");
+    nb.insert("name", "Gone");
+    nb.insert("sortOrder", 1);
+    nb.insert("updatedAt", "2026-01-11 00:00:00.000");
+    store.applyNotebookUpdates(QVariantList{nb});
+
+    QVariantMap deleted;
+    deleted.insert("notebookId", "nb-gone");
+    deleted.insert("deletedAt", "2026-01-11 00:00:20.000");
+    QVariantMap deletedMissing;
+    deletedMissing.insert("notebookId", "nb-never");
+    deletedMissing.insert("deletedAt", "2026-01-11 00:00:20.000");
+    const QVariantList deletedNotebooks{deleted, deletedMissing};
+
+    QSignalSpy firstNotebooks(&store, &zinc::ui::DataStore::notebooksChanged);
+    store.applyDeletedNotebookUpdates(deletedNotebooks);
+    REQUIRE(firstNotebooks.count() == 1);
+    REQUIRE(notebookNameById(store.getNotebooksForSync(), "nb-gone").isEmpty());
+    QStringList recorded;
+    for (const auto& entry : store.getDeletedNotebooksForSync()) {
+        recorded.append(entry.toMap().value("notebookId").toString());
+    }
+    REQUIRE(recorded.contains(QStringLiteral("nb-gone")));
+    REQUIRE(recorded.contains(QStringLiteral("nb-never")));
+
+    QSignalSpy repeatNotebooks(&store, &zinc::ui::DataStore::notebooksChanged);
+    QSignalSpy repeatPages(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyDeletedNotebookUpdates(deletedNotebooks);
+    REQUIRE(repeatNotebooks.count() == 0);
+    REQUIRE(repeatPages.count() == 0);
+}

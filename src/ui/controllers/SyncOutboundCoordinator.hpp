@@ -63,6 +63,10 @@ private:
     };
 
     [[nodiscard]] bool shouldScheduleLiveSnapshot() const;
+    // Re-arms a live send blocked only by an incoming apply or the echo window; returns
+    // false when the block is something else (pairing) and the send should stay dropped.
+    bool deferForEchoWindow();
+    void deferUntilEchoWindowEnds();
     [[nodiscard]] bool canAttemptSend() const;
     [[nodiscard]] int debounceIntervalMs() const;
     [[nodiscard]] int minIntervalMs() const;
@@ -99,6 +103,7 @@ protected:
     bool pairing_flow_active_ = false;
     bool applying_incoming_snapshots_ = false;
     bool resend_after_pairing_ = false;
+    bool echo_deferred_send_ = false;
 
     CursorState pages_cursor_;
     CursorState deleted_pages_cursor_;

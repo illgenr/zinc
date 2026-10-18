@@ -47,10 +47,21 @@ const char* level_tag(QtMsgType type) {
     return "?";
 }
 
+constexpr qint64 kSettingsCacheMs = 1000;
+
+struct LoggerSettings {
+    bool enabled = true;
+    qint64 max_bytes = kDefaultMaxLogBytes;
+};
+
 struct LoggerState {
     QMutex mu;
     QFile file;
     QElapsedTimer flush_timer;
+    // Constructing QSettings on every message is too slow for the UI thread; settings
+    // edits made through the preferences UI take effect within kSettingsCacheMs.
+    LoggerSettings settings;
+    QElapsedTimer settings_age;
 };
 
 LoggerState& state() {
@@ -67,6 +78,21 @@ qint64 read_max_log_file_size_bytes(QSettings& settings) {
     return static_cast<qint64>(sizeMb) * kOneMegabyte;
 }
 
+LoggerSettings read_logger_settings() {
+    QSettings settings;
+    return {read_logging_enabled(settings), read_max_log_file_size_bytes(settings)};
+}
+
+const LoggerSettings& cached_logger_settings(LoggerState& s) {
+    if (!s.settings_age.isValid() || s.settings_age.elapsed() >= kSettingsCacheMs) {
+        s.settings = read_logger_settings();
+        s.settings_age.start();
+    }
+    return s.settings;
+}
+
+// Trims to the newest half of the cap (starting at a line boundary) so the file can grow
+// again before the next trim, instead of rewriting the whole file on every line.
 QByteArray bounded_log_bytes(const QByteArray& existing,
                              const QByteArray& appended,
                              const qint64 maxBytes) {
@@ -75,8 +101,10 @@ QByteArray bounded_log_bytes(const QByteArray& existing,
         return combined;
     }
 
-    const auto keepBytes = static_cast<int>(qMin(maxBytes, static_cast<qint64>(std::numeric_limits<int>::max())));
-    return combined.right(keepBytes);
+    const auto keepBytes = static_cast<qsizetype>(qMin(maxBytes / 2, static_cast<qint64>(std::numeric_limits<int>::max())));
+    const auto kept = combined.right(keepBytes);
+    const auto lineStart = kept.indexOf('\n');
+    return lineStart >= 0 && lineStart + 1 < kept.size() ? kept.mid(lineStart + 1) : kept;
 }
 
 void ensure_open(LoggerState& s, const QString& path) {
@@ -173,12 +201,12 @@ void message_handler(QtMsgType type,
     } reset{&inHandler};
 
     auto& s = state();
-    QSettings settings;
-    if (!read_logging_enabled(settings)) {
+    QMutexLocker lock(&s.mu);
+    const auto settings = cached_logger_settings(s);
+    if (!settings.enabled) {
         return;
     }
 
-    QMutexLocker lock(&s.mu);
     ensure_open(s, compute_log_file_path());
 
     const auto ts = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
@@ -194,7 +222,7 @@ void message_handler(QtMsgType type,
             type == QtFatalMsg ||
             !s.flush_timer.isValid() ||
             s.flush_timer.elapsed() >= kBufferedLogFlushIntervalMs;
-        write_bounded_log(s.file, line.toUtf8(), read_max_log_file_size_bytes(settings), shouldFlush);
+        write_bounded_log(s.file, line.toUtf8(), settings.max_bytes, shouldFlush);
         if (shouldFlush && s.flush_timer.isValid()) {
             s.flush_timer.restart();
         }
