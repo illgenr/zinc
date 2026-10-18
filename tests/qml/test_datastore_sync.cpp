@@ -924,6 +924,123 @@ TEST_CASE("DataStore: a full update that already contains local edits is not a c
     REQUIRE(store.getPageContentMarkdown(pageId) == remoteMd);
 }
 
+namespace {
+
+// Pages long enough that a one-line edit is sent as a patch rather than full content.
+QString linesDoc(const QString& first, const QString& last) {
+    QStringList lines{first};
+    for (int i = 0; i < 20; ++i) lines.append(QStringLiteral("Unchanged paragraph line %1").arg(i));
+    lines.append(last);
+    return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
+}
+
+} // namespace
+
+TEST_CASE("DataStore: concurrent edits on different lines merge without a conflict", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_auto_merge");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     linesDoc(QStringLiteral("A"), QStringLiteral("C")))});
+
+    store.savePageContentMarkdown(pageId, linesDoc(QStringLiteral("A local"), QStringLiteral("C")));
+    const auto localTime = QDateTime::fromString(updatedAtForPage(store, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    REQUIRE(localTime.isValid());
+
+    const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
+    const auto remoteMd = linesDoc(QStringLiteral("A"), QStringLiteral("C remote"));
+    const auto mergedMd = linesDoc(QStringLiteral("A local"), QStringLiteral("C remote"));
+
+    QSignalSpy conflictSpy(&store, &zinc::ui::DataStore::pageConflictDetected);
+    QSignalSpy mergedSpy(&store, &zinc::ui::DataStore::pagesAutoMerged);
+    REQUIRE(conflictSpy.isValid());
+    REQUIRE(mergedSpy.isValid());
+
+    store.applyPageUpdates({makePage(pageId, QStringLiteral("Page"), remoteUpdated, remoteMd)});
+
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    REQUIRE(conflictSpy.count() == 0);
+    REQUIRE(store.getPageContentMarkdown(pageId) == mergedMd);
+    // Newer than both sides so peers adopt the merge instead of skipping it as stale.
+    REQUIRE(updatedAtForPage(store, pageId) > remoteUpdated);
+    REQUIRE(mergedSpy.count() == 1);
+    REQUIRE(mergedSpy.takeFirst().at(0).toStringList() == QStringList{pageId});
+
+    // The merge goes out as a patch on top of the remote version the peer holds.
+    QVariantMap pending;
+    for (const auto& entry : store.getPendingPagesForSync()) {
+        if (entry.toMap().value(QStringLiteral("pageId")).toString() == pageId) pending = entry.toMap();
+    }
+    REQUIRE_FALSE(pending.isEmpty());
+    REQUIRE(pending.value(QStringLiteral("baseHash")).toString() == contentMarkdownHash(remoteMd));
+    REQUIRE(pending.value(QStringLiteral("resultHash")).toString() == contentMarkdownHash(mergedMd));
+}
+
+TEST_CASE("DataStore: an auto-merged update applies on the peer without a conflict", "[qml][datastore][sync]") {
+    zinc::ui::DataStore local;
+    REQUIRE(local.initialize());
+    REQUIRE(local.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_auto_merge_echo");
+    const auto baseMd = linesDoc(QStringLiteral("A"), QStringLiteral("C"));
+    local.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     baseMd)});
+    local.savePageContentMarkdown(pageId, linesDoc(QStringLiteral("A local"), QStringLiteral("C")));
+    const auto localTime = QDateTime::fromString(updatedAtForPage(local, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    const auto remoteMd = linesDoc(QStringLiteral("A"), QStringLiteral("C remote"));
+    local.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"),
+                                     remoteMd)});
+
+    QVariantMap pending;
+    for (const auto& entry : local.getPendingPagesForSync()) {
+        if (entry.toMap().value(QStringLiteral("pageId")).toString() == pageId) pending = entry.toMap();
+    }
+    REQUIRE(pending.contains(QStringLiteral("contentPatch")));
+
+    // Peer view: it holds remoteMd from its own edit and has never synced our local edit.
+    local.resetDatabase();
+    local.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     baseMd)});
+    local.savePageContentMarkdown(pageId, remoteMd);
+    local.applyPageUpdates({pending});
+
+    REQUIRE_FALSE(local.hasPageConflict(pageId));
+    REQUIRE(local.getPageContentMarkdown(pageId) == linesDoc(QStringLiteral("A local"), QStringLiteral("C remote")));
+}
+
+TEST_CASE("DataStore: auto-merge keeps a one-sided title change", "[qml][datastore][sync][title]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_auto_merge_title");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\nB\nC\n"))});
+    store.savePageContentMarkdown(pageId, QStringLiteral("A local\nB\nC\n"));
+    const auto localTime = QDateTime::fromString(updatedAtForPage(store, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Renamed"),
+                                     localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"),
+                                     QStringLiteral("A\nB\nC remote\n"))});
+
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    REQUIRE(titleForPage(store, pageId) == QStringLiteral("Renamed"));
+    REQUIRE(store.getPageContentMarkdown(pageId) == QStringLiteral("A local\nB\nC remote\n"));
+}
+
 TEST_CASE("DataStore: conflict payload includes local and remote device names", "[qml][datastore]") {
     QSettings settings;
     const auto key = QStringLiteral("sync/device_name");
@@ -1029,6 +1146,8 @@ TEST_CASE("DataStore: resolvePageConflict merge applies merged markdown", "[qml]
     base.append(makePage("p_merge", QStringLiteral("Page"), baseTs, QStringLiteral("a\nb\nc")));
     store.applyPageUpdates(base);
 
+    // Both sides renamed the page, so the clean content merge still needs the dialog.
+    store.saveAllPages({makePage("p_merge", QStringLiteral("Local title"))});
     store.savePageContentMarkdown(QStringLiteral("p_merge"), QStringLiteral("a\nb\nc\nours"));
     const auto localUpdated = updatedAtForPage(store, QStringLiteral("p_merge"));
     auto localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss.zzz");
@@ -1039,7 +1158,7 @@ TEST_CASE("DataStore: resolvePageConflict merge applies merged markdown", "[qml]
     const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
 
     QVariantList incoming;
-    incoming.append(makePage("p_merge", QStringLiteral("Page"), remoteUpdated, QStringLiteral("theirs\na\nb\nc")));
+    incoming.append(makePage("p_merge", QStringLiteral("Remote title"), remoteUpdated, QStringLiteral("theirs\na\nb\nc")));
     store.applyPageUpdates(incoming);
     REQUIRE(store.hasPageConflict(QStringLiteral("p_merge")));
 

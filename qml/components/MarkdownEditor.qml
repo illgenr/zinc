@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "TextPosition.js" as TextPosition
 
 Item {
     id: root
@@ -583,8 +584,8 @@ Item {
                     color: ThemeManager.remoteCursor
                     width: 2
                     height: Math.max(20, titleInput.cursorRectangle.height)
-                    x: titleInput.positionToRectangle(remotePos).x
-                    y: titleInput.positionToRectangle(remotePos).y
+                    x: TextPosition.rectangleAt(titleInput, remotePos).x
+                    y: TextPosition.rectangleAt(titleInput, remotePos).y
                 }
 
                 onTextChanged: {

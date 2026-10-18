@@ -447,6 +447,8 @@ signals:
     // Emitted when incoming content patches could not be applied because the
     // local content matched neither the patch base nor its expected result.
     void pageContentPatchRejected(const QStringList& pageIds);
+    // Emitted when concurrent edits merged cleanly; the merged pages are queued to send back.
+    void pagesAutoMerged(const QStringList& pageIds);
     void notebooksChanged();
     void importProgress(const QString& message);
     void error(const QString& message);

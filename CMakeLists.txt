@@ -485,6 +485,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/ParagraphBlock.qml
 	    qml/components/blocks/BlockRenderStyle.js
 	    qml/components/blocks/LinkInteraction.js
+	    qml/components/TextPosition.js
 	    qml/components/blocks/LinkHoverToolTip.qml
 	    qml/components/blocks/HeadingBlock.qml
 	    qml/components/blocks/TodoBlock.qml
@@ -909,6 +910,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp
 			        tests/qml/test_block_editor_enter_logic_qml.cpp
                     tests/qml/test_sync_conflict_queue_qml.cpp
+                    tests/qml/test_text_position_qml.cpp
                     tests/qml/test_block_editor_slash_commands_qml.cpp
                     tests/qml/test_block_editor_backspace_delete_empty_block_qml.cpp
                     tests/qml/test_block_editor_home_end_shortcuts_qml.cpp

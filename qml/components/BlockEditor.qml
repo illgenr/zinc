@@ -5,6 +5,7 @@ import zinc
 import Zinc 1.0
 import "ScrollMath.js" as ScrollMath
 import "BlockEditorEnterLogic.js" as EnterLogic
+import "TextPosition.js" as TextPosition
 
 FocusScope {
     id: root
@@ -2778,8 +2779,8 @@ FocusScope {
                         color: ThemeManager.remoteCursor
                         width: 2
                         height: Math.max(20, titleInput.cursorRectangle.height)
-                        x: titleInput.positionToRectangle(remotePos).x
-                        y: titleInput.positionToRectangle(remotePos).y
+                        x: TextPosition.rectangleAt(titleInput, remotePos).x
+                        y: TextPosition.rectangleAt(titleInput, remotePos).y
                     }
 
                     onTextChanged: {

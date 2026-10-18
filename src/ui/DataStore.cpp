@@ -1421,20 +1421,6 @@ bool sync_profile_enabled() {
            qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
 }
 
-// True when applying remote would lose nothing local: every local change since base already
-// appears in remote. The sync base only advances on receive, so a peer echoing our edits back
-// with its own on top otherwise looks like both sides diverged.
-bool remote_contains_local_edits(const QString& baseMd, const QString& localMd, const QString& remoteMd) {
-    const auto base = baseMd.toUtf8();
-    const auto ours = localMd.toUtf8();
-    const auto theirs = remoteMd.toUtf8();
-    const auto result = zinc::three_way_merge_text(
-        std::string_view(base.constData(), static_cast<size_t>(base.size())),
-        std::string_view(ours.constData(), static_cast<size_t>(ours.size())),
-        std::string_view(theirs.constData(), static_cast<size_t>(theirs.size())));
-    return result.clean() && result.merged == std::string_view(theirs.constData(), static_cast<size_t>(theirs.size()));
-}
-
 QString monotonic_conflict_resolution_timestamp(const QVariantMap& conflict) {
     auto candidate = parse_timestamp(now_timestamp_utc());
     if (!candidate.isValid()) {
@@ -1469,6 +1455,28 @@ QString merge_conflict_title(const QString& baseTitle,
         return local;
     }
     return QStringLiteral("%1 | %2").arg(local, remote);
+}
+
+// The merged text when local and remote edits since base do not overlap.
+std::optional<QString> clean_three_way_merge(const QString& baseMd, const QString& localMd, const QString& remoteMd) {
+    const auto base = baseMd.toUtf8();
+    const auto ours = localMd.toUtf8();
+    const auto theirs = remoteMd.toUtf8();
+    const auto result = zinc::three_way_merge_text(
+        std::string_view(base.constData(), static_cast<size_t>(base.size())),
+        std::string_view(ours.constData(), static_cast<size_t>(ours.size())),
+        std::string_view(theirs.constData(), static_cast<size_t>(theirs.size())));
+    if (!result.clean()) return std::nullopt;
+    return QString::fromUtf8(result.merged);
+}
+
+// The merged title unless both sides renamed the page differently.
+std::optional<QString> clean_title_merge(const QString& baseTitle, const QString& localTitle, const QString& remoteTitle) {
+    const auto base = normalize_title(baseTitle);
+    const auto local = normalize_title(localTitle);
+    const auto remote = normalize_title(remoteTitle);
+    if (local != remote && local != base && remote != base) return std::nullopt;
+    return merge_conflict_title(base, local, remote);
 }
 
 } // namespace
@@ -4044,6 +4052,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     bool treeChanged = false;
     QSet<QString> resolvedConflictPageIds;
     QStringList rejectedPatchPageIds;
+    QStringList autoMergedPageIds;
 
     // Batch pre-fetch: collect page IDs and load pages, tombstones, conflicts in bulk.
     QStringList pageIds;
@@ -4391,6 +4400,13 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             continue;
         }
 
+        struct AutoMerge {
+            QString title;
+            QString md;
+            QString updatedAt;
+        };
+        std::optional<AutoMerge> autoMerge;
+
         const auto maybeStoreConflict = [&]() -> bool {
             if (resolvedExistingConflict) return false;
             if (localUpdated.isEmpty()) return false;
@@ -4417,9 +4433,16 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
 
             if (!hasRemoteContent) return false;
 
-            const bool localTitleKept = normalize_title(localTitle) == normalize_title(baseTitle) ||
-                                        normalize_title(localTitle) == remoteTitle;
-            if (localTitleKept && (patchBuiltOnLocal || remote_contains_local_edits(baseMd, localMd, remoteMd))) {
+            // nullopt when both sides changed the same title or lines.
+            const auto mergedTitle = clean_title_merge(baseTitle, localTitle, remoteTitle);
+            const bool localTitleKept = mergedTitle && *mergedTitle == remoteTitle;
+            const auto mergedMd = (mergedTitle && !(localTitleKept && patchBuiltOnLocal))
+                ? clean_three_way_merge(baseMd, localMd, remoteMd)
+                : std::nullopt;
+
+            // The sync base only advances on receive, so a peer sending our edits back with its
+            // own on top looks like both sides diverged even though applying it loses nothing.
+            if (localTitleKept && (patchBuiltOnLocal || mergedMd == remoteMd)) {
                 if (sync_conflict_debug_enabled()) {
                     qInfo() << "DataStore: conflict skipped (remote already includes local edits)"
                             << "pageId=" << pageId
@@ -4455,6 +4478,20 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                             << "localUpdatedAt=" << localUpdated
                             << "remoteUpdatedAt=" << remoteUpdated;
                 }
+                return false;
+            }
+
+            // Non-overlapping edits merge silently; the merge is newer than both sides so the
+            // peer adopts it when it is sent back.
+            if (mergedMd) {
+                autoMerge = AutoMerge{*mergedTitle, *mergedMd,
+                                      timestamp_after(localTime > remoteTime ? localUpdated : remoteUpdated)};
+                qInfo() << "DataStore: conflict auto-merged"
+                        << "pageId=" << pageId
+                        << "baseUpdatedAt=" << baseUpdated
+                        << "localUpdatedAt=" << localUpdated
+                        << "remoteUpdatedAt=" << remoteUpdated
+                        << "mergedUpdatedAt=" << autoMerge->updatedAt;
                 return false;
             }
 
@@ -4509,13 +4546,18 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             }
         }
 
+        // An auto-merge stores the merged page while the sync base stays at the remote version.
+        const QString appliedTitle = autoMerge ? autoMerge->title : remoteTitle;
+        const QString appliedMd = autoMerge ? autoMerge->md : remoteMd;
+        const QString appliedUpdated = autoMerge ? autoMerge->updatedAt : remoteUpdated;
+
         upsertQuery.bindValue(0, pageId);
         upsertQuery.bindValue(1, remoteNotebook);
-        upsertQuery.bindValue(2, remoteTitle);
+        upsertQuery.bindValue(2, appliedTitle);
         upsertQuery.bindValue(3, remoteIcon);
         upsertQuery.bindValue(4, remoteParent);
         if (hasRemoteContent) {
-            upsertQuery.bindValue(5, remoteMd);
+            upsertQuery.bindValue(5, appliedMd);
             contentChangedPages.insert(pageId);
         } else {
             upsertQuery.bindValue(5, QVariant());
@@ -4537,7 +4579,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         } else {
             upsertQuery.bindValue(12, QVariant());
         }
-        upsertQuery.bindValue(13, remoteUpdated);
+        upsertQuery.bindValue(13, appliedUpdated);
         upsertQuery.bindValue(14, remoteFullWidth);
         if (!upsertQuery.exec()) {
             qWarning() << "DataStore: Failed to apply page update:" << upsertQuery.lastError().text();
@@ -4547,7 +4589,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             const bool contentOnlyEdit =
                 updatedRow.exists &&
                 hasRemoteContent &&
-                normalize_title(updatedRow.localTitle) == remoteTitle &&
+                normalize_title(updatedRow.localTitle) == appliedTitle &&
                 updatedRow.localIcon == remoteIcon &&
                 updatedRow.localFullWidth == remoteFullWidth &&
                 updatedRow.localNotebook == remoteNotebook &&
@@ -4562,12 +4604,12 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             updatedRow.localParent = remoteParent;
             updatedRow.localDepth = remoteDepth;
             updatedRow.localSortOrder = remoteSortOrder;
-            updatedRow.localUpdated = remoteUpdated;
-            updatedRow.localTitle = remoteTitle;
+            updatedRow.localUpdated = appliedUpdated;
+            updatedRow.localTitle = appliedTitle;
             updatedRow.localIcon = remoteIcon;
             updatedRow.localFullWidth = remoteFullWidth;
             if (hasRemoteContent) {
-                updatedRow.localMd = remoteMd;
+                updatedRow.localMd = appliedMd;
                 updatedRow.baseMd = remoteMd;
             }
             updatedRow.localCreatedBy = remoteCreatedBy.isEmpty()
@@ -4582,6 +4624,10 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             pendingDelete.bindValue(0, pageId);
             pendingDelete.exec();
             pendingDelete.finish();
+            if (autoMerge) {
+                mark_page_pending_for_sync(m_db, pageId, remoteUpdated, remoteMd, appliedUpdated, appliedMd);
+                autoMergedPageIds.append(pageId);
+            }
         }
         upsertQuery.finish();
     }
@@ -4632,6 +4678,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     }
     if (!rejectedPatchPageIds.isEmpty()) {
         emit pageContentPatchRejected(rejectedPatchPageIds);
+    }
+    if (!autoMergedPageIds.isEmpty()) {
+        emit pagesAutoMerged(autoMergedPageIds);
     }
 }
 

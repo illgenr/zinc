@@ -1072,6 +1072,11 @@ void SyncController::setDataStore(QObject* store) {
                 if (datastore_binding_generation_ != generation) return;
                 if (outbound_coordinator_) outbound_coordinator_->handleContentPatchRejected();
             }));
+        datastore_connections_.append(connect(typedStore, &DataStore::pagesAutoMerged,
+            this, [this, generation](const QStringList&) {
+                if (datastore_binding_generation_ != generation) return;
+                if (outbound_coordinator_) outbound_coordinator_->notifyLocalContentChanged();
+            }));
     }
     emit dataStoreChanged();
 }

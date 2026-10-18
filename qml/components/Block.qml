@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "blocks"
+import "TextPosition.js" as TextPosition
 
 Item {
     id: root
@@ -119,13 +120,11 @@ Item {
             return
         }
 
-        const textLen = (cursorControl.text || "").length
         const entries = []
 
         const addEntry = function(cursorPos, slotIndex) {
             if (cursorPos < 0) return
-            const pos = Math.max(0, Math.min(cursorPos, textLen))
-            const rect = cursorControl.positionToRectangle(pos)
+            const rect = TextPosition.rectangleAt(cursorControl, cursorPos)
             const p = cursorControl.mapToItem(root, rect.x, rect.y)
             const controlOrigin = cursorControl.mapToItem(root, 0, 0)
             const h = rect.height > 0 ? rect.height : cursorControl.cursorRectangle.height
