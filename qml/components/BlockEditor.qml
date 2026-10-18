@@ -315,6 +315,11 @@ FocusScope {
     property bool renderBlocksWhenNotFocused: true
     property int blockSelectDelayMs: AndroidUtils.isAndroid() ? 250 : 0
     property bool realtimeSyncEnabled: false
+    // A peer is connected but realtime sync is unconfirmed (no presence yet, or its autosync is
+    // off). Saves feed outgoing sync, so flush sooner than offline without per-keystroke writes.
+    property bool peerSyncConnected: false
+    readonly property int autosaveDebounceMs: realtimeSyncEnabled ? 1 : peerSyncConnected ? 250 : 1000
+    readonly property int autosaveMaxFlushMs: realtimeSyncEnabled ? 50 : peerSyncConnected ? 500 : 2000
     property bool dirty: false
     property bool debugSyncUi: false
     property string lastSavedMarkdown: ""
@@ -1521,14 +1526,14 @@ FocusScope {
     // Auto-save timer
     Timer {
         id: saveTimer
-        interval: root.realtimeSyncEnabled ? 1 : 1000
+        interval: root.autosaveDebounceMs
         onTriggered: root.flushIfDirty()
     }
 
     // Ensure we still flush periodically even during continuous typing (debounce-only can starve).
     Timer {
         id: maxFlushTimer
-        interval: root.realtimeSyncEnabled ? 50 : 2000
+        interval: root.autosaveMaxFlushMs
         repeat: true
         running: root.dirty
         onTriggered: root.flushIfDirty()

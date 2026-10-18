@@ -29,6 +29,7 @@
 #include <QTextStream>
 #include <QUuid>
 #include <algorithm>
+#include <tuple>
 #include <optional>
 
 #include "core/three_way_merge.hpp"
@@ -2141,7 +2142,9 @@ QVariantList DataStore::getPendingPagesForSync() {
         pages.append(page);
     }
 
-    qDebug() << "DataStore: getPendingPagesForSync count=" << pages.size();
+    if (sync_profile_enabled()) {
+        qDebug() << "DataStore: getPendingPagesForSync count=" << pages.size();
+    }
     return pages;
 }
 
@@ -2302,7 +2305,6 @@ QVariantList DataStore::getPageManifest() const {
         qInfo() << "[SYNC_PROFILE] DataStore::getPageManifest count=" << manifest.size()
                 << "elapsed_ms=" << timer.elapsed();
     }
-    qDebug() << "DataStore: getPageManifest count=" << manifest.size();
     return manifest;
 }
 
@@ -2364,8 +2366,6 @@ QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest
                 << "sending=" << pages.size()
                 << "elapsed_ms=" << timer.elapsed();
     }
-    qDebug() << "DataStore: getPagesForSyncFiltered peer_manifest=" << peerManifest.size()
-             << "sending=" << pages.size();
     return pages;
 }
 
@@ -2823,8 +2823,6 @@ QVariantList DataStore::getAttachmentsForSyncFiltered(const QVariantList& peerMa
                 << "sending=" << out.size()
                 << "elapsed_ms=" << timer.elapsed();
     }
-    qDebug() << "DataStore: getAttachmentsForSyncFiltered peer_manifest=" << peerManifest.size()
-             << "sending=" << out.size();
     return out;
 }
 
@@ -4333,9 +4331,26 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             continue;
         }
 
-        if (!resolvedExistingConflict && hasRemoteContent &&
-            localTime.isValid() && remoteTime.isValid() && localTime == remoteTime &&
-            localMd != remoteMd && !remote_wins_equal_timestamp_tie(localMd, remoteMd)) {
+        const QString remoteParent = normalize_parent_id(page.value("parentId"));
+        const int remoteDepth = page.value("depth").toInt();
+        const int remoteSortOrder = page.value("sortOrder").toInt();
+        // Peers that omit notebookId cannot move a page between notebooks.
+        const QString comparedRemoteNotebook = hasNotebookId ? remoteNotebook : localRow.localNotebook;
+
+        const bool equalTimestampTie = !resolvedExistingConflict &&
+            localTime.isValid() && remoteTime.isValid() && localTime == remoteTime;
+        // Both peers must pick the same side of a tie, or each adopts the other's version and they
+        // swap on every exchange. Content decides first; otherwise the metadata tuple decides.
+        const bool localWinsTie = equalTimestampTie &&
+            ((hasRemoteContent && localMd != remoteMd)
+                 ? !remote_wins_equal_timestamp_tie(localMd, remoteMd)
+                 : std::make_tuple(normalize_title(localTitle), localIcon, localFullWidth,
+                                   localRow.localNotebook, localRow.localParent,
+                                   localRow.localDepth, localRow.localSortOrder) >
+                       std::make_tuple(remoteTitle, remoteIcon, remoteFullWidth,
+                                       comparedRemoteNotebook, remoteParent,
+                                       remoteDepth, remoteSortOrder));
+        if (localWinsTie) {
             if (sync_conflict_debug_enabled()) {
                 qInfo() << "DataStore: skip incoming page (local wins equal-timestamp tie)"
                         << "pageId=" << pageId
@@ -4432,7 +4447,13 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             const bool sameTitle = normalize_title(localTitle) == remoteTitle;
             const bool sameIcon = normalize_page_icon(localIcon) == remoteIcon;
             const bool sameContent = localMd == remoteMd;
-            if (sameTitle && sameIcon && sameContent && localFullWidth == remoteFullWidth) {
+            // A move or reorder leaves title and content unchanged, so position must match too.
+            const bool samePosition =
+                localRow.localNotebook == comparedRemoteNotebook &&
+                localRow.localParent == remoteParent &&
+                localRow.localDepth == remoteDepth &&
+                localRow.localSortOrder == remoteSortOrder;
+            if (sameTitle && sameIcon && sameContent && localFullWidth == remoteFullWidth && samePosition) {
                 markSynced.bindValue(0, pageId);
                 markSynced.bindValue(1, pageId);
                 markSynced.exec();
@@ -4448,9 +4469,6 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         upsertQuery.bindValue(1, remoteNotebook);
         upsertQuery.bindValue(2, remoteTitle);
         upsertQuery.bindValue(3, remoteIcon);
-        const QString remoteParent = normalize_parent_id(page.value("parentId"));
-        const int remoteDepth = page.value("depth").toInt();
-        const int remoteSortOrder = page.value("sortOrder").toInt();
         upsertQuery.bindValue(4, remoteParent);
         if (hasRemoteContent) {
             upsertQuery.bindValue(5, remoteMd);
@@ -6034,6 +6052,7 @@ void DataStore::applyIncomingSharedPages(const QString& contactId,
         QString localPageId;
         QString state;
         bool incomingMirror = false;
+        bool existingMirror = false;
         QString newMirrorUpdatedAt;
 
         if (collaboratorEdit) {
@@ -6092,6 +6111,7 @@ void DataStore::applyIncomingSharedPages(const QString& contactId,
             if (state == QStringLiteral("frozen")) continue;
             const auto reactivating = state == QStringLiteral("revoked");
             incomingMirror = true;
+            existingMirror = true;
             QSqlQuery updateMapping(m_db);
             updateMapping.prepare(R"SQL(
                 UPDATE incoming_page_shares
@@ -6152,10 +6172,19 @@ void DataStore::applyIncomingSharedPages(const QString& contactId,
 
         incoming["pageId"] = localPageId;
         if (incomingMirror) {
-            incoming["parentId"] = QString();
-            incoming["notebookId"] = ensureDefaultNotebook();
-            incoming["depth"] = 0;
-            incoming["sortOrder"] = 0;
+            // The owner's tree position is meaningless here; keep where the mirror sits locally.
+            const auto localMirror = existingMirror ? getPage(localPageId) : QVariantMap();
+            if (!localMirror.isEmpty()) {
+                incoming["parentId"] = localMirror.value(QStringLiteral("parentId"));
+                incoming["notebookId"] = localMirror.value(QStringLiteral("notebookId"));
+                incoming["depth"] = localMirror.value(QStringLiteral("depth"));
+                incoming["sortOrder"] = localMirror.value(QStringLiteral("sortOrder"));
+            } else {
+                incoming["parentId"] = QString();
+                incoming["notebookId"] = ensureDefaultNotebook();
+                incoming["depth"] = 0;
+                incoming["sortOrder"] = 0;
+            }
             const auto remoteTime = parse_timestamp(normalize_timestamp(incoming.value(QStringLiteral("updatedAt"))));
             const auto mirrorTime = parse_timestamp(newMirrorUpdatedAt);
             if (!newMirrorUpdatedAt.isEmpty() &&

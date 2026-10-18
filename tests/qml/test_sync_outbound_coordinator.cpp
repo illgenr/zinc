@@ -75,6 +75,7 @@ public:
     QString last_pages_cursor_at;
     QString last_pages_cursor_id;
     int get_pages_for_sync_since_calls = 0;
+    QString last_deleted_pages_cursor_at;
 
     Q_INVOKABLE QVariantList getPagesForSync() { return pages_for_sync; }
     Q_INVOKABLE QVariantList getPendingPagesForSync() { return pending_pages_for_sync; }
@@ -106,7 +107,8 @@ public:
         return {};
     }
 
-    Q_INVOKABLE QVariantList getDeletedPagesForSyncSince(const QString&, const QString&) {
+    Q_INVOKABLE QVariantList getDeletedPagesForSyncSince(const QString& cursorAt, const QString&) {
+        last_deleted_pages_cursor_at = cursorAt;
         return deleted_pages_for_sync_since;
     }
 
@@ -144,6 +146,15 @@ private:
 
 QVariantMap parsePayload(const QString& json) {
     return QJsonDocument::fromJson(json.toUtf8()).object().toVariantMap();
+}
+
+// Total entries in `field` across every payload the spy captured (sends may be chunked).
+int sentCount(const QSignalSpy& spy, const QString& field) {
+    int total = 0;
+    for (const auto& args : spy) {
+        total += parsePayload(args.at(0).toString()).value(field).toList().size();
+    }
+    return total;
 }
 
 void configureCoordinator(TestSyncOutboundCoordinator& coordinator, FakeSyncStore& store) {
@@ -525,6 +536,90 @@ TEST_CASE("SyncOutboundCoordinator: queued send interrupted by a remote apply is
     coordinator.setNowMs(1901);
     coordinator.flushPendingSend();
     REQUIRE(sendSpy.count() == 1);
+}
+
+TEST_CASE("SyncOutboundCoordinator: deletions the peer already has are not re-sent on connect", "[qml][sync][perf]") {
+    const QVariantList deletions{
+        deletedPage(QStringLiteral("gone-1"), QStringLiteral("2026-01-01 00:00:01.000")),
+        deletedPage(QStringLiteral("gone-2"), QStringLiteral("2026-01-01 00:00:02.000")),
+    };
+    const QVariantList deletedNotebooks{
+        QVariantMap{{QStringLiteral("notebookId"), QStringLiteral("nb-gone")},
+                    {QStringLiteral("deletedAt"), QStringLiteral("2026-01-01 00:00:03.000")}},
+    };
+
+    // The peer advertises its deletion sets in the manifest it sends on connect.
+    const auto peerManifestFor = [&](const QVariantList& peerDeletions) {
+        FakeSyncStore peerStore;
+        peerStore.deleted_pages_for_sync = peerDeletions;
+        peerStore.deleted_notebooks_for_sync = deletedNotebooks;
+        TestSyncOutboundCoordinator peer;
+        configureCoordinator(peer, peerStore);
+        QSignalSpy peerSpy(&peer, &zinc::ui::SyncOutboundCoordinator::sendPageSnapshotRequested);
+        peer.handlePeerConnected(QStringLiteral("local"));
+        REQUIRE(peerSpy.count() == 1);
+        return parsePayload(peerSpy.at(0).at(0).toString());
+    };
+
+    FakeSyncStore store;
+    store.deleted_pages_for_sync = deletions;
+    store.deleted_notebooks_for_sync = deletedNotebooks;
+    TestSyncOutboundCoordinator coordinator;
+    coordinator.setNowMs(1000);
+    configureCoordinator(coordinator, store);
+    QSignalSpy sendSpy(&coordinator, &zinc::ui::SyncOutboundCoordinator::sendPageSnapshotRequested);
+
+    coordinator.handlePeerConnected(QStringLiteral("peer-1"));
+    sendSpy.clear();
+    coordinator.handlePeerManifestReceived(peerManifestFor(deletions));
+    REQUIRE(sentCount(sendSpy, QStringLiteral("deletedPages")) == 0);
+    REQUIRE(sentCount(sendSpy, QStringLiteral("deletedNotebooks")) == 0);
+
+    // The delta cursor still advances, so the next live send does not re-send every deletion.
+    coordinator.notifyLocalContentChanged();
+    coordinator.flushPendingSend();
+    REQUIRE(store.last_deleted_pages_cursor_at == QStringLiteral("2026-01-01 00:00:02.000"));
+
+    // A peer missing a deletion gets the full list.
+    coordinator.handlePeerConnected(QStringLiteral("peer-2"));
+    sendSpy.clear();
+    coordinator.handlePeerManifestReceived(peerManifestFor(QVariantList{deletions.first()}));
+    REQUIRE(sentCount(sendSpy, QStringLiteral("deletedPages")) == 2);
+    REQUIRE(sentCount(sendSpy, QStringLiteral("deletedNotebooks")) == 0);
+
+    // A peer that predates deletion digests also gets the full lists.
+    coordinator.handlePeerConnected(QStringLiteral("peer-3"));
+    sendSpy.clear();
+    coordinator.handlePeerManifestReceived({
+        {QStringLiteral("pageManifest"), QVariantList{}},
+        {QStringLiteral("attachmentManifest"), QVariantList{}},
+    });
+    REQUIRE(sentCount(sendSpy, QStringLiteral("deletedPages")) == 2);
+    REQUIRE(sentCount(sendSpy, QStringLiteral("deletedNotebooks")) == 1);
+}
+
+TEST_CASE("SyncOutboundCoordinator: fallback mode sends continuous edits at least every 250 ms", "[qml][sync][perf]") {
+    FakeSyncStore store;
+    store.pending_pages_for_sync = {
+        page(QStringLiteral("page-1"),
+             QStringLiteral("2026-01-01 00:00:01.000"),
+             QStringLiteral("Hello"))
+    };
+
+    TestSyncOutboundCoordinator coordinator;
+    configureCoordinator(coordinator, store);
+    coordinator.setRemoteAutoSyncEnabled(false);
+    QSignalSpy sendSpy(&coordinator, &zinc::ui::SyncOutboundCoordinator::sendPageSnapshotRequested);
+
+    coordinator.setNowMs(1000);
+    coordinator.notifyLocalContentChanged();
+    coordinator.flushPendingSend();
+    REQUIRE(sendSpy.count() == 1);
+
+    coordinator.setNowMs(1250);
+    coordinator.notifyLocalContentChanged();
+    coordinator.flushPendingSend();
+    REQUIRE(sendSpy.count() == 2);
 }
 
 #include "test_sync_outbound_coordinator.moc"

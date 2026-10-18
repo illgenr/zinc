@@ -2115,12 +2115,114 @@ TEST_CASE("DataStore: incoming content-only edits do not emit pagesChanged", "[q
                                      QStringLiteral("ab"))});
     REQUIRE(renameSpy.count() == 1);
 
-    // Includes a content edit: identical content currently takes a no-op shortcut (see P9).
     auto moved = makePage("typing", QStringLiteral("Renamed"),
                           QStringLiteral("2026-01-11 00:00:03.000"),
-                          QStringLiteral("abc"));
+                          QStringLiteral("ab"));
     moved.insert("sortOrder", 5);
     QSignalSpy moveSpy(&store, &zinc::ui::DataStore::pagesChanged);
     store.applyPageUpdates({moved});
     REQUIRE(moveSpy.count() == 1);
+}
+
+TEST_CASE("DataStore: incoming move or reorder with unchanged content is applied", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage("parent", QStringLiteral("Parent"),
+                                     QStringLiteral("2026-01-12 00:00:00.000"),
+                                     QStringLiteral("p"))});
+    store.applyPageUpdates({makePage("child", QStringLiteral("Child"),
+                                     QStringLiteral("2026-01-12 00:00:00.000"),
+                                     QStringLiteral("c"))});
+
+    auto reordered = makePage("child", QStringLiteral("Child"),
+                              QStringLiteral("2026-01-12 00:00:01.000"),
+                              QStringLiteral("c"));
+    reordered.insert("sortOrder", 3);
+    QSignalSpy reorderSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({reordered});
+    REQUIRE(store.getPage(QStringLiteral("child")).value("sortOrder").toInt() == 3);
+    REQUIRE(reorderSpy.count() == 1);
+
+    auto moved = reordered;
+    moved.insert("updatedAt", QStringLiteral("2026-01-12 00:00:02.000"));
+    moved.insert("parentId", QStringLiteral("parent"));
+    moved.insert("depth", 1);
+    QSignalSpy moveSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({moved});
+    const auto child = store.getPage(QStringLiteral("child"));
+    REQUIRE(child.value("parentId").toString() == QStringLiteral("parent"));
+    REQUIRE(child.value("depth").toInt() == 1);
+    REQUIRE(moveSpy.count() == 1);
+
+    // Re-delivering the same update stays a no-op.
+    QSignalSpy repeatSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({moved});
+    REQUIRE(repeatSpy.count() == 0);
+}
+
+namespace {
+
+// Page left in a store that holds `local` and then receives `remote` under the same timestamp.
+QVariantMap equalTimestampPageOutcome(QVariantMap local, QVariantMap remote) {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto ts = QStringLiteral("2026-10-17 11:35:39.938");
+    local.insert("updatedAt", ts);
+    remote.insert("updatedAt", ts);
+    store.applyPageUpdates({local});
+    store.applyPageUpdates({remote});
+    REQUIRE_FALSE(store.hasPageConflict(local.value("pageId").toString()));
+    return store.getPage(local.value("pageId").toString());
+}
+
+} // namespace
+
+TEST_CASE("DataStore: equal updatedAt metadata divergence converges on both peers", "[qml][datastore][sync]") {
+    const auto body = QStringLiteral("Same body");
+
+    const auto titleA = makePage("p_meta", QStringLiteral("Alpha"), QString(), body);
+    const auto titleB = makePage("p_meta", QStringLiteral("Beta"), QString(), body);
+    REQUIRE(equalTimestampPageOutcome(titleA, titleB).value("title")
+            == equalTimestampPageOutcome(titleB, titleA).value("title"));
+
+    auto movedA = makePage("p_meta", QStringLiteral("Page"), QString(), body);
+    auto movedB = movedA;
+    movedA.insert("sortOrder", 1);
+    movedB.insert("sortOrder", 2);
+    REQUIRE(equalTimestampPageOutcome(movedA, movedB).value("sortOrder")
+            == equalTimestampPageOutcome(movedB, movedA).value("sortOrder"));
+}
+
+namespace {
+
+QStringList g_capturedLogLines;
+
+void captureLogLine(QtMsgType, const QMessageLogContext&, const QString& message) {
+    g_capturedLogLines.append(message);
+}
+
+} // namespace
+
+TEST_CASE("DataStore: routine sync reads do not log without sync debugging", "[qml][datastore][sync][perf]") {
+    REQUIRE_FALSE(qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC"));
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.applyPageUpdates({makePage("p_log", QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-12 00:00:00.000"),
+                                     QStringLiteral("Body"))});
+
+    g_capturedLogLines.clear();
+    const auto previous = qInstallMessageHandler(captureLogLine);
+    store.getPendingPagesForSync();
+    const auto manifest = store.getPageManifest();
+    store.getPagesForSyncFiltered(manifest);
+    store.getAttachmentsForSyncFiltered({});
+    qInstallMessageHandler(previous);
+
+    INFO(g_capturedLogLines.join(QLatin1Char('\n')).toStdString());
+    REQUIRE(g_capturedLogLines.isEmpty());
 }

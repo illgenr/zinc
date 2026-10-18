@@ -193,18 +193,23 @@ void log_page_snapshot_deltas(const char* label, const QJsonObject& obj) {
     }
 }
 
+QVariantMap manifest_from_object(const QJsonObject& obj) {
+    return {
+        {QStringLiteral("pageManifest"), obj.value(QStringLiteral("pageManifest")).toArray().toVariantList()},
+        {QStringLiteral("attachmentManifest"),
+         obj.value(QStringLiteral("attachmentManifest")).toArray().toVariantList()},
+        {QStringLiteral("deletedPagesDigest"), obj.value(QStringLiteral("deletedPagesDigest")).toString()},
+        {QStringLiteral("deletedNotebooksDigest"), obj.value(QStringLiteral("deletedNotebooksDigest")).toString()},
+    };
+}
+
 ParsedPageSnapshot parse_page_snapshot_from_object(const QJsonObject& obj, const QString& rawPayload) {
     ParsedPageSnapshot result;
     result.raw_payload = rawPayload;
     if (obj.value(QStringLiteral("manifestOnly")).toBool(false)) {
         result.valid = true;
         result.manifest_only = true;
-        result.manifest.insert(
-            QStringLiteral("pageManifest"),
-            obj.value(QStringLiteral("pageManifest")).toArray().toVariantList());
-        result.manifest.insert(
-            QStringLiteral("attachmentManifest"),
-            obj.value(QStringLiteral("attachmentManifest")).toArray().toVariantList());
+        result.manifest = manifest_from_object(obj);
         return result;
     }
     const auto pagesValue = obj.value(QStringLiteral("pages"));
@@ -254,12 +259,7 @@ ParsedPageSnapshot parse_page_snapshot_payload(const QByteArray& payload) {
     if (obj.value(QStringLiteral("manifestOnly")).toBool(false)) {
         result.valid = true;
         result.manifest_only = true;
-        result.manifest.insert(
-            QStringLiteral("pageManifest"),
-            obj.value(QStringLiteral("pageManifest")).toArray().toVariantList());
-        result.manifest.insert(
-            QStringLiteral("attachmentManifest"),
-            obj.value(QStringLiteral("attachmentManifest")).toArray().toVariantList());
+        result.manifest = manifest_from_object(obj);
         return result;
     }
     const auto pagesValue = obj.value(QStringLiteral("pages"));
@@ -854,14 +854,12 @@ void SyncController::handleIncomingPageSnapshot(const QByteArray& payload,
     // Manifest-only snapshot: lightweight metadata exchange (no file I/O, no content).
     // We respond by sending only the items the peer is missing or has stale.
     if (parsed.value(QStringLiteral("manifestOnly")).toBool(false)) {
-        QVariantMap manifestMap;
-        manifestMap[QStringLiteral("pageManifest")] =
-            parsed.value(QStringLiteral("pageManifest")).toArray().toVariantList();
-        manifestMap[QStringLiteral("attachmentManifest")] =
-            parsed.value(QStringLiteral("attachmentManifest")).toArray().toVariantList();
-        qInfo() << "SYNC: received peer manifest"
-                << "pages=" << manifestMap[QStringLiteral("pageManifest")].toList().size()
-                << "attachments=" << manifestMap[QStringLiteral("attachmentManifest")].toList().size();
+        const auto manifestMap = manifest_from_object(parsed);
+        if (sync_snapshot_log_enabled()) {
+            qInfo() << "SYNC: received peer manifest"
+                    << "pages=" << manifestMap[QStringLiteral("pageManifest")].toList().size()
+                    << "attachments=" << manifestMap[QStringLiteral("attachmentManifest")].toList().size();
+        }
         if (outbound_coordinator_) {
             outbound_coordinator_->handlePeerManifestReceived(manifestMap);
         }
@@ -1532,7 +1530,9 @@ void SyncController::connectToPeer(const QString& deviceId,
         emit error("Invalid peer host");
         return;
     }
-    qInfo() << "SYNC: connectToPeer deviceId=" << deviceId << "host=" << trimmedHost << "port=" << port;
+    if (sync_snapshot_log_enabled()) {
+        qInfo() << "SYNC: connectToPeer deviceId=" << deviceId << "host=" << trimmedHost << "port=" << port;
+    }
     sync_manager_->connectToEndpoint(*parsed, trimmedHost,
                                      static_cast<uint16_t>(port),
                                      false);

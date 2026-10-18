@@ -140,3 +140,25 @@ TEST_CASE("QML: BlockEditor never shows the sync loading indicator over existing
     QTest::qWait(800);
     REQUIRE_FALSE(host.indicator->isVisible());
 }
+
+TEST_CASE("QML: BlockEditor saves sooner while a sync peer is connected", "[qml][blockeditor][sync][perf]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine, QStringLiteral("Body"));
+
+    const auto debounce = [&]() { return host.editor->property("autosaveDebounceMs").toInt(); };
+    const auto maxFlush = [&]() { return host.editor->property("autosaveMaxFlushMs").toInt(); };
+
+    // Offline: no peer to deliver to, so keep disk writes infrequent.
+    REQUIRE(debounce() == 1000);
+    REQUIRE(maxFlush() == 2000);
+
+    // A peer is connected but has not confirmed realtime sync (or has it off).
+    host.editor->setProperty("peerSyncConnected", true);
+    REQUIRE(debounce() <= 250);
+    REQUIRE(maxFlush() <= 500);
+
+    host.editor->setProperty("realtimeSyncEnabled", true);
+    REQUIRE(debounce() == 1);
+    REQUIRE(maxFlush() == 50);
+}

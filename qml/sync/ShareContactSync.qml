@@ -10,6 +10,7 @@ Item {
     property var contact: ({})
     property var syncController: null
     property bool applyingIncoming: false
+    property bool debugSyncUi: false
 
     readonly property string contactId: contact && contact.contactId ? contact.contactId : ""
     readonly property string channelId: contact && contact.shareChannelId ? contact.shareChannelId : ""
@@ -27,10 +28,12 @@ Item {
         const revocations = DataStore.getPendingShareRevocations(contactId)
         const connected = syncController.isPeerConnected
             ? syncController.isPeerConnected(contactId) : false
-        console.log("SHARESYNC: send evaluation contactId=", contactId,
-                    "pages=", pages ? pages.length : 0,
-                    "revocations=", revocations ? revocations.length : 0,
-                    "connected=", connected)
+        if (debugSyncUi) {
+            console.log("SHARESYNC: send evaluation contactId=", contactId,
+                        "pages=", pages ? pages.length : 0,
+                        "revocations=", revocations ? revocations.length : 0,
+                        "connected=", connected)
+        }
         if ((!pages || pages.length === 0) && (!revocations || revocations.length === 0)) return
         if (revocations && revocations.length > 0) {
             console.log("SHARESYNC: sending revocations contactId=", contactId,
@@ -44,7 +47,7 @@ Item {
                 sharedPages: pages,
                 revokedSourcePageIds: revocations
             }))
-        console.log("SHARESYNC: send result contactId=", contactId, "sent=", sent)
+        if (debugSyncUi) console.log("SHARESYNC: send result contactId=", contactId, "sent=", sent)
     }
 
     function applyPayload(jsonPayload) {

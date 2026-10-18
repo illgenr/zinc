@@ -375,7 +375,8 @@ ApplicationWindow {
         pairingFlowActive: root.pairingFlowActive
 
         onError: function(message) {
-            console.log("SYNC: error", message)
+            // Includes a line per failed retry of every unreachable peer; the UI surfaces errors itself.
+            if (root.debugSyncUi) console.log("SYNC: error", message)
         }
         onApplyingIncomingSnapshotsChanged: if (!applyingIncomingSnapshots) root.startupSyncPending = false
         onSyncingChanged: {
@@ -1434,6 +1435,7 @@ ApplicationWindow {
                             availablePages: pageTree.getAllPages()
                             templatePagesProvider: () => pageTree.templatePages()
                             realtimeSyncEnabled: root.bothAutoSyncEnabled
+                            peerSyncConnected: root.peerSyncConnected
                             contentLoadingHint: root.startupSyncPending
                             debugSyncUi: root.debugSyncUi
                             debugSearchUi: root.debugSearchUi
@@ -2569,6 +2571,7 @@ ApplicationWindow {
                                     availablePages: pageTree.getAllPages()
                                     templatePagesProvider: () => pageTree.templatePages()
                                     realtimeSyncEnabled: root.bothAutoSyncEnabled
+                                    peerSyncConnected: root.peerSyncConnected
                                     contentLoadingHint: root.startupSyncPending
                                     debugSyncUi: root.debugSyncUi
                                     debugSearchUi: root.debugSearchUi
@@ -3333,6 +3336,7 @@ ApplicationWindow {
                                     pageUpdatedAt: tabPage ? (tabPage.updatedAt || "") : ""
                                     availablePages: pageTree.getAllPages()
                                     realtimeSyncEnabled: root.bothAutoSyncEnabled
+                                    peerSyncConnected: root.peerSyncConnected
                                     contentLoadingHint: root.startupSyncPending
                                     debugSyncUi: root.debugSyncUi
                                     debugSearchUi: root.debugSearchUi
@@ -3626,12 +3630,16 @@ ApplicationWindow {
         delegate: Sync.ShareContactSync {
             contact: modelData
             syncController: appSyncController
+            debugSyncUi: root.debugSyncUi
         }
     }
 
     readonly property bool bothAutoSyncEnabled: SyncPreferences.autoSyncEnabled &&
                                                appSyncController &&
                                                appSyncController.remoteAutoSyncEnabled
+    readonly property bool peerSyncConnected: SyncPreferences.autoSyncEnabled &&
+                                             !!appSyncController &&
+                                             appSyncController.peerCount > 0
 
     SyncConflictDialog {
         id: syncConflictDialog

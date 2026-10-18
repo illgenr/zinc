@@ -849,10 +849,13 @@ void SyncManager::onConnectionStateChanged(Connection::State state) {
             const auto id = it->first;
             const auto endpoint = conn->peerAddress().toString();
             const auto port = conn->peerPort();
-            qWarning() << "SYNC: connection failed"
-                       << "peer_id=" << QString::fromStdString(id.to_string())
-                       << "endpoint=" << endpoint
-                       << "port=" << port;
+            // Unreachable paired peers are retried every few seconds; that is routine, not a fault.
+            if (sync_debug_enabled()) {
+                qInfo() << "SYNC: connection failed"
+                        << "peer_id=" << QString::fromStdString(id.to_string())
+                        << "endpoint=" << endpoint
+                        << "port=" << port;
+            }
             emit error(QStringLiteral("Failed to connect to %1:%2")
                            .arg(endpoint)
                            .arg(port));
@@ -1564,10 +1567,10 @@ void SyncManager::sendPageSnapshot(const std::vector<uint8_t>& payload) {
         loopback_transport_->send(device_id_, MessageType::PagesSnapshot, payload);
         return;
     }
-    qInfo() << "SYNC: Sending PagesSnapshot bytes=" << payload.size()
-             << "peers=" << peers_.size();
     if (sync_debug_enabled()) {
-        qInfo() << "SYNC: sendPageSnapshot connectedPeers=" << connectedPeerCount();
+        qInfo() << "SYNC: Sending PagesSnapshot bytes=" << payload.size()
+                 << "peers=" << peers_.size()
+                 << "connectedPeers=" << connectedPeerCount();
     }
     std::vector<QPointer<Connection>> targets;
     targets.reserve(peers_.size());

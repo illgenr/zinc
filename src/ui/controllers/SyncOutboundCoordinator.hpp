@@ -74,8 +74,7 @@ private:
     void scheduleSend(bool full, const QString& reason);
     void sendLocalSnapshotCoalesced(bool full, const QString& reason);
     void sendManifest();
-    void sendLocalSnapshotFiltered(const QVariantList& peerPageManifest,
-                                   const QVariantList& peerAttachmentManifest);
+    void sendLocalSnapshotFiltered(const QVariantMap& peerManifest);
     void sendLocalSnapshot(bool full);
     void drainPendingSend();
     void stopTimers();
@@ -113,9 +112,9 @@ protected:
 
     int max_snapshot_payload_bytes_ = 512 * 1024;
     int realtime_snapshot_debounce_ms_ = 1;
-    int fallback_snapshot_debounce_ms_ = 200;
+    int fallback_snapshot_debounce_ms_ = 100;
     int realtime_snapshot_min_interval_ms_ = 5;
-    int fallback_snapshot_min_interval_ms_ = 400;
+    int fallback_snapshot_min_interval_ms_ = 250;
     int full_snapshot_reconnect_interval_ms_ = 15000;
     int remote_echo_suppress_ms_ = 900;
     qint64 remote_echo_suppress_until_ms_ = 0;

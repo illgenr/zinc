@@ -4,6 +4,7 @@
 #include "ui/TextDiff.hpp"
 #include "network/sync_trace.hpp"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QMetaObject>
@@ -16,6 +17,33 @@ namespace {
 
 QString json_string(const QVariantMap& payload) {
     return QString::fromUtf8(QJsonDocument::fromVariant(payload).toJson(QJsonDocument::Compact));
+}
+
+// Order-independent fingerprint of a deletion list, advertised in the manifest so a peer
+// holding the same deletions can skip re-sending them on every connection.
+QString deletion_digest(const QVariantList& deletions, const QString& idField) {
+    QStringList entries;
+    entries.reserve(deletions.size());
+    for (const auto& value : deletions) {
+        const auto entry = value.toMap();
+        entries.append(entry.value(idField).toString() + QLatin1Char('\t') +
+                       entry.value(QStringLiteral("deletedAt")).toString());
+    }
+    entries.sort();
+    return QString::fromLatin1(
+        QCryptographicHash::hash(entries.join(QLatin1Char('\n')).toUtf8(), QCryptographicHash::Sha1).toHex());
+}
+
+// Deletions to send a peer: none when its advertised digest matches ours. Peers that predate
+// digests send none, so they keep receiving the full list.
+QVariantList deletions_missing_from_peer(const QVariantList& local,
+                                         const QString& idField,
+                                         const QVariantMap& peerManifest,
+                                         const QString& digestField) {
+    const auto peerDigest = peerManifest.value(digestField).toString();
+    return !peerDigest.isEmpty() && peerDigest == deletion_digest(local, idField)
+        ? QVariantList{}
+        : local;
 }
 
 } // namespace
@@ -180,9 +208,7 @@ void SyncOutboundCoordinator::handlePeerManifestReceived(const QVariantMap& mani
     if (pairing_flow_active_) {
         return;
     }
-    sendLocalSnapshotFiltered(
-        manifest.value(QStringLiteral("pageManifest")).toList(),
-        manifest.value(QStringLiteral("attachmentManifest")).toList());
+    sendLocalSnapshotFiltered(manifest);
 }
 
 void SyncOutboundCoordinator::handleContentPatchRejected() {
@@ -376,22 +402,28 @@ void SyncOutboundCoordinator::sendManifest() {
         {QStringLiteral("manifestOnly"), true},
         {QStringLiteral("pageManifest"), last_local_manifest_},
         {QStringLiteral("attachmentManifest"), last_local_attachment_manifest_},
+        {QStringLiteral("deletedPagesDigest"),
+         deletion_digest(invokeList("getDeletedPagesForSync"), QStringLiteral("pageId"))},
+        {QStringLiteral("deletedNotebooksDigest"),
+         deletion_digest(invokeList("getDeletedNotebooksForSync"), QStringLiteral("notebookId"))},
         {QStringLiteral("pages"), QVariantList{}},
     };
     emit sendPageSnapshotRequested(json_string(payload));
 }
 
-void SyncOutboundCoordinator::sendLocalSnapshotFiltered(const QVariantList& peerPageManifest,
-                                                        const QVariantList& peerAttachmentManifest) {
+void SyncOutboundCoordinator::sendLocalSnapshotFiltered(const QVariantMap& peerManifest) {
     if (!canAttemptSend() || applying_incoming_snapshots_) {
         return;
     }
 
-    const auto pages = invokeList("getPagesForSyncFiltered", peerPageManifest);
+    const auto pages = invokeList("getPagesForSyncFiltered",
+                                  peerManifest.value(QStringLiteral("pageManifest")).toList());
+    // The full deletion lists still advance the delta cursors below even when not sent.
     const auto deletedPages = invokeList("getDeletedPagesForSync");
     const auto notebooks = invokeList("getNotebooksForSync");
     const auto deletedNotebooks = invokeList("getDeletedNotebooksForSync");
-    const auto attachments = invokeList("getAttachmentsForSyncFiltered", peerAttachmentManifest);
+    const auto attachments = invokeList("getAttachmentsForSyncFiltered",
+                                        peerManifest.value(QStringLiteral("attachmentManifest")).toList());
 
     last_sent_by_page_id_.clear();
 
@@ -413,9 +445,13 @@ void SyncOutboundCoordinator::sendLocalSnapshotFiltered(const QVariantList& peer
         buildPayloadBase(true),
         {
             {QStringLiteral("pages"), pages},
-            {QStringLiteral("deletedPages"), deletedPages},
+            {QStringLiteral("deletedPages"),
+             deletions_missing_from_peer(deletedPages, QStringLiteral("pageId"),
+                                         peerManifest, QStringLiteral("deletedPagesDigest"))},
             {QStringLiteral("notebooks"), notebooks},
-            {QStringLiteral("deletedNotebooks"), deletedNotebooks},
+            {QStringLiteral("deletedNotebooks"),
+             deletions_missing_from_peer(deletedNotebooks, QStringLiteral("notebookId"),
+                                         peerManifest, QStringLiteral("deletedNotebooksDigest"))},
             {QStringLiteral("attachments"), attachments},
         },
         true,
