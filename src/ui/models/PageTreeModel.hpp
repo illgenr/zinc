@@ -15,6 +15,8 @@ class PageTreeModel : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     // Compare digit runs in titles by value so "Page 9" sorts before "Page 42".
     Q_PROPERTY(bool numericTitleSort READ numericTitleSort WRITE setNumericTitleSort NOTIFY numericTitleSortChanged)
+    // Limit rebuilds to incoming shared pages, dropping local pages, notebooks and workspace files.
+    Q_PROPERTY(bool sharedOnly READ sharedOnly WRITE setSharedOnly NOTIFY sharedOnlyChanged)
 
 public:
     enum Roles {
@@ -47,6 +49,8 @@ public:
     [[nodiscard]] int count() const { return static_cast<int>(rows_.size()); }
     [[nodiscard]] bool numericTitleSort() const { return numeric_title_sort_; }
     void setNumericTitleSort(bool enabled);
+    [[nodiscard]] bool sharedOnly() const { return shared_only_; }
+    void setSharedOnly(bool enabled);
 
     Q_INVOKABLE QVariantMap get(int index) const;
     Q_INVOKABLE void setProperty(int index, const QString& property, const QVariant& value);
@@ -67,6 +71,7 @@ public:
 signals:
     void countChanged();
     void numericTitleSortChanged();
+    void sharedOnlyChanged();
 
 private:
     bool updateDerivedState();
@@ -101,6 +106,7 @@ private:
 
     std::vector<TreeRow> rows_;
     bool numeric_title_sort_ = false;
+    bool shared_only_ = false;
 
     static TreeRow normalize(TreeRow row);
     static TreeRow fromVariantMap(const QVariantMap& map);

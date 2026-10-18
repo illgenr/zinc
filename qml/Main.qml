@@ -95,6 +95,7 @@ ApplicationWindow {
     property bool pageGraphVisible: false
     property bool debugSidebarResizeLogging: false
     property bool mobileSidebarActionsCollapsed: false
+    property bool mobileSharedOnly: false
     property var mobilePagesList: []  // Reactive list for mobile
     property bool mobilePagesListRefreshDeferred: false
     property bool startupPageAppliedDesktop: false
@@ -895,11 +896,42 @@ ApplicationWindow {
                     
                     Text {
                         Layout.fillWidth: true
-                        text: "My Notes"
+                        text: mobileSharedOnly ? "Shared" : "My Notes"
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeXLarge
                         font.weight: Font.Medium
+                        elide: Text.ElideRight
                         Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    ToolButton {
+                        id: mobileSidebarActionsToggleButton
+                        objectName: "mobileSidebarActionsToggleButton"
+                        Layout.alignment: Qt.AlignVCenter
+
+                        contentItem: Item {
+                            implicitWidth: ThemeManager.fontSizeLarge
+                            implicitHeight: ThemeManager.fontSizeLarge
+
+                            ChevronIcon {
+                                anchors.centerIn: parent
+                                direction: mobileSidebarActionsCollapsed ? "down" : "up"
+                                pixelSize: ThemeManager.fontSizeLarge
+                                color: ThemeManager.text
+                            }
+                        }
+
+                        background: Rectangle {
+                            radius: ThemeManager.radiusSmall
+                            color: parent.pressed ? ThemeManager.surfaceActive : "transparent"
+                        }
+
+                        ToolTip.visible: pressed
+                        ToolTip.text: mobileSidebarActionsCollapsed ? "Expand actions" : "Collapse actions"
+
+                        Accessible.name: mobileSidebarActionsCollapsed ? "Expand actions" : "Collapse actions"
+
+                        onClicked: mobileSidebarActionsCollapsed = !mobileSidebarActionsCollapsed
                     }
 
                     SyncButtons {
@@ -958,22 +990,29 @@ ApplicationWindow {
             
             ColumnLayout {
                 anchors.fill: parent                                
-                spacing: ThemeManager.spacingSmall
+                spacing: ThemeManager.scaledPadding(4)
 
                 MobileSidebarActions {
                     Layout.fillWidth: true
-                    Layout.margins: ThemeManager.spacingSmall
-                    Layout.topMargin: 20
+                    Layout.margins: ThemeManager.scaledPadding(6)
+                    visible: !mobileSidebarActionsCollapsed
 
-                    collapsed: mobileSidebarActionsCollapsed
                     sortMode: mobilePageTree.sortMode
                     canCreate: root.databaseActive
+                    sharedOnly: mobileSharedOnly
 
-                    onNewPageRequested: mobilePageTree.createPage("")
+                    // New items are local, so leave the shared-only view to show them.
+                    onNewPageRequested: {
+                        mobileSharedOnly = false
+                        mobilePageTree.createPage("")
+                    }
                     onFindRequested: searchDialog.open()
-                    onNewNotebookRequested: pageTree.beginNewNotebook()
+                    onNewNotebookRequested: {
+                        mobileSharedOnly = false
+                        pageTree.beginNewNotebook()
+                    }
                     onSortModeRequested: function(mode) { mobilePageTree.sortMode = mode }
-                    onCollapseRequested: mobileSidebarActionsCollapsed = !mobileSidebarActionsCollapsed
+                    onSharedOnlyToggled: mobileSharedOnly = !mobileSharedOnly
                 }
 
                 WorkspaceFilesPane {
@@ -1001,8 +1040,9 @@ ApplicationWindow {
                     showNewNotebookButton: false
                     showSortButton: false
                     showExpandArrowsAlways: true
+                    sharedOnly: mobileSharedOnly
                     actionsAlwaysVisible: true
-                    actionButtonSize: 44
+                    actionButtonSize: ThemeManager.mobileControlHeight
                     activateOnSingleTap: false
                     deferStorageReloads: root.isMobile && mobileStack.depth > 1
 
@@ -1094,6 +1134,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     onClicked: {
                         // Create new page using pageTree and navigate to it
+                        mobileSharedOnly = false
                         mobilePageTree.createPage("")
                         // pageTree will emit pageSelected which we handle
                     }

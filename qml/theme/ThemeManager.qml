@@ -18,6 +18,7 @@ Item {
             property int themeMode: ThemeManager.Mode.Dark
             property int fontScale: ThemeManager.FontScale.Medium
             property bool formattingBarCollapsed: false
+            property int layoutPadding: ThemeManager.LayoutPadding.Normal
         }
 
         onLoaded: {
@@ -25,6 +26,7 @@ Item {
                 root.currentMode = item.themeMode
                 root.fontSizeScale = item.fontScale
                 root.formattingBarCollapsed = item.formattingBarCollapsed
+                root.layoutPadding = item.layoutPadding
             }
         }
     }
@@ -48,6 +50,12 @@ Item {
                 root.fontSizeScale = settingsLoader.item.fontScale
             }
         }
+
+        function onLayoutPaddingChanged() {
+            if (root.layoutPadding !== settingsLoader.item.layoutPadding) {
+                root.layoutPadding = settingsLoader.item.layoutPadding
+            }
+        }
     }
 
     Connections {
@@ -69,6 +77,12 @@ Item {
                 settingsLoader.item.fontScale = root.fontSizeScale
             }
         }
+
+        function onLayoutPaddingChanged() {
+            if (settingsLoader.item && settingsLoader.item.layoutPadding !== root.layoutPadding) {
+                settingsLoader.item.layoutPadding = root.layoutPadding
+            }
+        }
     }
     
     // Theme modes
@@ -87,7 +101,15 @@ Item {
         ExtraLarge
     }
     
+    // Padding density for list rows and action buttons
+    enum LayoutPadding {
+        Compact,
+        Normal,
+        Wide
+    }
+
     property bool formattingBarCollapsed: false
+    property int layoutPadding: ThemeManager.LayoutPadding.Normal
 
     property int currentMode: ThemeManager.Mode.Dark
     property int fontSizeScale: ThemeManager.FontScale.Medium
@@ -107,6 +129,10 @@ Item {
         fontSizeScale = scale
     }
     
+    function setLayoutPadding(padding) {
+        layoutPadding = padding
+    }
+
     function adjustLayoutSize(delta) {
         const levels = [ThemeManager.FontScale.ExtraSmall, ThemeManager.FontScale.Small,
                         ThemeManager.FontScale.Medium, ThemeManager.FontScale.Large,
@@ -126,6 +152,24 @@ Item {
         }
     }
     
+    readonly property real layoutPaddingMultiplier: {
+        switch (layoutPadding) {
+            case ThemeManager.LayoutPadding.Compact: return 0.5
+            case ThemeManager.LayoutPadding.Wide: return 1.5
+            default: return 1.0
+        }
+    }
+
+    // Padding that follows both the layout size and the layout padding settings.
+    function scaledPadding(base) {
+        return Math.round(base * fontMultiplier * layoutPaddingMultiplier)
+    }
+
+    // Row and button heights: one line of normal text plus vertical padding.
+    readonly property int controlLineHeight: Math.round(fontSizeNormal * 1.45)
+    readonly property int treeRowHeight: controlLineHeight + 2 * scaledPadding(4)
+    readonly property int mobileControlHeight: controlLineHeight + 2 * scaledPadding(8)
+
     // Color palette - switches based on isDark
     readonly property color background: isDark ? "#191919" : "#ffffff"
     readonly property color surface: isDark ? "#202020" : "#f7f7f7"

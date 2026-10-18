@@ -258,3 +258,30 @@ TEST_CASE("PageTreeModel: numeric title sort compares whole numbers", "[qml][mod
                                        QStringLiteral("Chapter 09b"), QStringLiteral("Chapter 10"),
                                        QStringLiteral("Chapter 42"), QStringLiteral("chapter 100")});
 }
+
+TEST_CASE("PageTreeModel: shared-only mode hides local pages, notebooks and files", "[qml][model][pagetree][share]") {
+    QVariantList pages;
+    pages.append(page(QStringLiteral("local-page"), QStringLiteral("Local Page")));
+    pages.append(page(QStringLiteral("nb-page"), QStringLiteral("Notebook Page"), QStringLiteral("nb")));
+    pages.append(incomingSharedPage(QStringLiteral("alice-page"), QStringLiteral("Alice Page"),
+                                    QStringLiteral("alice-id"), QStringLiteral("Alice"),
+                                    QStringLiteral("alice-source")));
+    const QVariantList notebooks{notebook(QStringLiteral("nb"), QStringLiteral("Notebook"))};
+    QVariantMap filesRoot;
+    filesRoot.insert(QStringLiteral("kind"), QStringLiteral("files-root"));
+    filesRoot.insert(QStringLiteral("notebookId"), QStringLiteral("files-root"));
+    filesRoot.insert(QStringLiteral("title"), QStringLiteral("Files"));
+    const QVariantList workspaceRows{filesRoot};
+
+    zinc::ui::PageTreeModel model;
+    REQUIRE_FALSE(model.sharedOnly());
+    model.rebuild(pages, notebooks, QVariantMap{}, QStringLiteral("alphabetical"), workspaceRows);
+    REQUIRE(model.count() == 7);
+
+    model.setSharedOnly(true);
+    model.rebuild(pages, notebooks, QVariantMap{}, QStringLiteral("alphabetical"), workspaceRows);
+    REQUIRE(model.count() == 3);
+    REQUIRE(model.get(0).value(QStringLiteral("kind")).toString() == QStringLiteral("shared-root"));
+    REQUIRE(model.get(1).value(QStringLiteral("kind")).toString() == QStringLiteral("shared-user"));
+    REQUIRE(model.get(2).value(QStringLiteral("pageId")).toString() == QStringLiteral("alice-page"));
+}

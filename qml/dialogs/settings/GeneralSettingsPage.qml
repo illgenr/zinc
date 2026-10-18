@@ -93,6 +93,19 @@ SettingsPage {
                 onActivated: ThemeManager.setFontScale(scales[currentIndex])
             }
         }
+
+        SettingsRow {
+            label: "Layout Padding"
+            SettingsComboBox {
+                objectName: "layoutPaddingCombo"
+                width: parent.width
+                model: ["Compact", "Normal", "Wide"]
+                readonly property var paddings: [ThemeManager.LayoutPadding.Compact, ThemeManager.LayoutPadding.Normal, ThemeManager.LayoutPadding.Wide]
+                currentIndex: paddings.indexOf(ThemeManager.layoutPadding)
+
+                onActivated: ThemeManager.setLayoutPadding(paddings[currentIndex])
+            }
+        }
     }
 
     SettingsSection {

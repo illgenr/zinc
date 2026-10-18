@@ -47,6 +47,8 @@ Item {
     property int typeaheadTimeoutMs: GeneralPreferences.pageTreeTypeaheadTimeoutMs
     // Order digit runs in titles by value ("9" before "42") instead of character by character.
     property bool numericTitleSort: GeneralPreferences.pageTreeNumericTitleSort
+    // Show only incoming shared pages; local pages, notebooks and files are hidden, not removed.
+    property bool sharedOnly: false
 
     onRemoteCursorsChanged: {
         remoteCursorsRevision++
@@ -931,7 +933,7 @@ Item {
         if (!row || (row.pageId || "") === root._draggedPageId) return 0
         const rowItem = pageList && pageList.itemAtIndex ? pageList.itemAtIndex(rowIndex) : null
         if (rowItem && rowItem.dragPlaceholderGap !== undefined) return rowItem.dragPlaceholderGap
-        const baseHeight = root._isMobile ? Math.max(44, root.actionButtonSize) : 28
+        const baseHeight = root._isMobile ? root.actionButtonSize : ThemeManager.treeRowHeight
         return Math.max(18, Math.min(baseHeight, root._inlineRowHeight))
     }
 
@@ -1705,7 +1707,7 @@ Item {
     function estimatedVisibleRowStepCount() {
         const rowHeight = collapsed
             ? 32
-            : (root._isMobile ? Math.max(44, root.actionButtonSize) : 28)
+            : (root._isMobile ? root.actionButtonSize : ThemeManager.treeRowHeight)
         const approxGap = 2
         const perRow = Math.max(1, rowHeight + approxGap)
         const viewHeight = Math.max(1, pageList.height)
@@ -2176,7 +2178,24 @@ Item {
                 sortOrder: p.sortOrder || 0
             })
         }
-        return pages
+        return pages.concat(storagePagesHiddenBySharedOnly())
+    }
+
+    // Shared-only mode drops local pages from the model, but storage writes (saveAllPages deletes
+    // any page it is not given) and tree moves still need them, so read them back from storage.
+    function storagePagesHiddenBySharedOnly() {
+        if (!pageModel.sharedOnly || !DataStore || DataStore.schemaVersion < 0) return []
+        return DataStore.getAllPages().concat(DataStore.filePages())
+            .filter(p => !p.isIncomingSharedPage)
+            .map(p => ({
+                pageId: p.pageId,
+                notebookId: p.notebookId || "",
+                title: p.title,
+                icon: p.icon || "📄",
+                depth: p.depth || 0,
+                parentId: p.parentId || "",
+                sortOrder: p.sortOrder || 0
+            }))
     }
     
     // Update page title
@@ -3343,6 +3362,13 @@ Item {
     PageTreeModel {
         id: pageModel
         numericTitleSort: root.numericTitleSort
+        sharedOnly: root.sharedOnly
+        onSharedOnlyChanged: {
+            if (!root._componentReady) return
+            root._lastTreeSnapshotKey = ""
+            root.loadPagesFromStorage()
+            root.pagesChanged()
+        }
         // Re-sort only after the model itself has the new comparison mode.
         onNumericTitleSortChanged: {
             if (!root._componentReady) return
@@ -3842,7 +3868,7 @@ Item {
                 property bool rowPressHeld: false
                 readonly property int baseRowHeight: collapsed
                     ? 32
-                    : (root._isMobile ? Math.max(44, root.actionButtonSize) : 28)
+                    : (root._isMobile ? root.actionButtonSize : ThemeManager.treeRowHeight)
                 readonly property int rowHeight: Math.max(baseRowHeight,
                                                          (!collapsed && titleText && titleText.visible)
                                                             ? Math.ceil(titleText.paintedHeight) + 8

@@ -288,10 +288,11 @@ void PageTreeModel::rebuild(const QVariantList& pages,
     page_rows.reserve(static_cast<size_t>(pages.size()));
     for (const auto& value : pages) {
         const auto map = value.toMap();
-        if (map.value(QStringLiteral("isIncomingSharedPage")).toBool()
-            && map.value(QStringLiteral("shareState")).toString() == QStringLiteral("revoked")) {
+        const bool incoming = map.value(QStringLiteral("isIncomingSharedPage")).toBool();
+        if (incoming && map.value(QStringLiteral("shareState")).toString() == QStringLiteral("revoked")) {
             continue;
         }
+        if (shared_only_ && !incoming) continue;
         auto row = fromVariantMap(map);
         row.kind = QStringLiteral("page");
         page_rows.push_back(normalize(std::move(row)));
@@ -299,7 +300,7 @@ void PageTreeModel::rebuild(const QVariantList& pages,
 
     std::vector<TreeRow> notebook_rows;
     notebook_rows.reserve(static_cast<size_t>(notebooks.size()));
-    for (const auto& value : notebooks) {
+    for (const auto& value : shared_only_ ? QVariantList{} : notebooks) {
         auto row = fromVariantMap(value.toMap());
         row.kind = QStringLiteral("notebook");
         row.page_id.clear();
@@ -505,7 +506,7 @@ void PageTreeModel::rebuild(const QVariantList& pages,
     }
 
     // Workspace file and trash rows arrive already ordered; only expansion is restored here.
-    for (const auto& value : workspaceRows) {
+    for (const auto& value : shared_only_ ? QVariantList{} : workspaceRows) {
         auto row = fromVariantMap(value.toMap());
         const auto key = nodeKeyForParts(row.kind, QString(), row.notebook_id);
         const auto it = expandedStateByNodeKey.constFind(key);
@@ -681,6 +682,12 @@ void PageTreeModel::setNumericTitleSort(bool enabled) {
     if (numeric_title_sort_ == enabled) return;
     numeric_title_sort_ = enabled;
     emit numericTitleSortChanged();
+}
+
+void PageTreeModel::setSharedOnly(bool enabled) {
+    if (shared_only_ == enabled) return;
+    shared_only_ = enabled;
+    emit sharedOnlyChanged();
 }
 
 int PageTreeModel::compareTitles(const QString& a, const QString& b) const {

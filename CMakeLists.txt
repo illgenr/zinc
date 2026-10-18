@@ -458,6 +458,7 @@ set(ZINC_QML_FILES
     qml/components/BlockEditor.qml
     qml/components/TableDesignatorsMenu.qml
     qml/components/DocumentIcon.qml
+    qml/components/ChevronIcon.qml
     qml/components/LazyPopup.qml
     qml/components/PageHistoryView.qml
     qml/components/PageHistoryRetention.qml
@@ -547,6 +548,7 @@ qt_add_qml_module(appzinc
         src/assets/icon.png
         src/assets/icon.svg
         src/assets/document.svg
+        src/assets/chevron-up.svg
     SOURCES
         src/ui/qml_types.hpp
         src/ui/qml_types.cpp
@@ -966,6 +968,8 @@ if(ZINC_BUILD_TESTS)
 				        tests/qml/test_page_tree_keyboard_shortcut_qml.cpp
 	                    tests/qml/test_page_tree_collapse_spacing_qml.cpp
                         tests/qml/test_page_tree_expansion_state_persistence_qml.cpp
+                        tests/qml/test_page_tree_shared_only_qml.cpp
+                        tests/qml/test_layout_padding_qml.cpp
                         tests/qml/test_page_tree_hover_stability_qml.cpp
                         tests/qml/test_page_tree_sync_scroll_stability_qml.cpp
                         tests/qml/test_page_tree_remote_cursor_scroll_stability_qml.cpp
@@ -996,6 +1000,7 @@ if(ZINC_BUILD_TESTS)
             ${ZINC_QML_FILES}
         RESOURCES
             src/assets/document.svg
+            src/assets/chevron-up.svg
     )
 
     target_link_libraries(zinc_qml_tests PRIVATE
