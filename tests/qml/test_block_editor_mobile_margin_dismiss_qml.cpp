@@ -4,6 +4,8 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QPoint>
+#include <QPointingDevice>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QStringList>
 #include <QTest>
@@ -68,6 +70,54 @@ QObject* blockItemAt(QObject* editor, int index) {
                                                    Q_ARG(QVariant, index));
     REQUIRE(invoked);
     return qvariant_cast<QObject*>(result);
+}
+
+QPointingDevice* touchScreen() {
+    static auto* device = QTest::createTouchDevice(QInputDevice::DeviceType::TouchScreen);
+    return device;
+}
+
+void touchSwipe(QQuickWindow* window, QPoint start, QPoint delta) {
+    QTest::touchEvent(window, touchScreen()).press(0, start, window).commit();
+    constexpr int steps = 12;
+    for (int i = 1; i <= steps; ++i) {
+        QTest::touchEvent(window, touchScreen()).move(0, start + delta * i / steps, window).commit();
+        QTest::qWait(8);
+    }
+    QTest::touchEvent(window, touchScreen()).release(0, start + delta, window).commit();
+    QTest::qWait(50);
+}
+
+std::unique_ptr<QObject> createLongMobilePageHost(QQmlEngine& engine) {
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 480\n"
+        "    height: 720\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "        mobileKeyboardDismissEnabled: true\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        for (let i = 0; i < 80; i++) {\n"
+        "            editor.blocksModel.append({ blockId: \"b\" + i, blockType: \"paragraph\", content: \"Line \" + i,\n"
+        "                depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorMobileGutterScrollHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    return std::unique_ptr<QObject>(component.create());
 }
 
 } // namespace
@@ -152,4 +202,69 @@ TEST_CASE("QML: Mobile right margin tap dismisses editor focus without moving th
     REQUIRE(editor->property("currentBlockIndex").toInt() == 0);
     REQUIRE(textControl->property("cursorPosition").toInt() == 2);
     REQUIRE(!textControl->property("activeFocus").toBool());
+}
+
+TEST_CASE("QML: Mobile touch swipes in the side gutters scroll the page", "[qml][blockeditor][mobile][touch]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createLongMobilePageHost(engine);
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(200);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* flickable = root->findChild<QQuickItem*>(QStringLiteral("blockEditorFlickable"));
+    REQUIRE(flickable);
+    auto* column = root->findChild<QQuickItem*>(QStringLiteral("blockEditorContentColumn"));
+    REQUIRE(column);
+    REQUIRE(flickable->property("contentHeight").toReal() > flickable->height() * 2);
+
+    const auto columnRight = column->mapToScene(QPointF(column->width(), 0)).x();
+    REQUIRE(window->width() - columnRight > 8.0);
+
+    const auto contentY = [&]() { return flickable->property("contentY").toReal(); };
+    const auto resetScroll = [&]() {
+        flickable->setProperty("contentY", 0.0);
+        QTest::qWait(30);
+    };
+    const int y = qRound(flickable->mapToScene(QPointF(0, flickable->height() * 0.7)).y());
+
+    SECTION("right gutter") {
+        resetScroll();
+        touchSwipe(window, QPoint(qRound((columnRight + window->width()) * 0.5), y), QPoint(0, -240));
+        CHECK(waitUntil([&]() { return contentY() > 50.0; }, 1000));
+    }
+
+    SECTION("left gutter drag handle") {
+        for (int i = 0; i < 80; ++i) {
+            auto* block = blockItemAt(editor, i);
+            REQUIRE(block);
+            block->setProperty("touchPlatform", true);
+        }
+        resetScroll();
+
+        // Hover the block under the swipe so its drag handle is showing, the worst case for a swipe in the margin.
+        const auto columnLeft = column->mapToScene(QPointF(0, 0)).x();
+        QTest::mouseMove(window, QPoint(qRound(columnLeft + 30), y));
+        QTest::qWait(30);
+        QTest::mouseMove(window, QPoint(qRound(columnLeft + 40), y));
+        QTest::qWait(100);
+        QQuickItem* handle = nullptr;
+        for (int i = 0; i < 80 && !handle; ++i) {
+            auto* candidate = blockItemAt(editor, i)->findChild<QQuickItem*>(QStringLiteral("blockDragHandleVisual"));
+            REQUIRE(candidate);
+            const auto topLeft = candidate->mapToScene(QPointF(0, 0));
+            if (candidate->isVisible() && y >= topLeft.y() && y <= topLeft.y() + candidate->height()) handle = candidate;
+        }
+        REQUIRE(handle);
+        const auto handleCenter = handle->mapToScene(QPointF(handle->width() * 0.5, handle->height() * 0.5));
+        REQUIRE(handleCenter.x() < columnLeft);
+
+        touchSwipe(window, QPoint(qRound(handleCenter.x()), y), QPoint(0, -240));
+        CHECK(waitUntil([&]() { return contentY() > 50.0; }, 1000));
+        CHECK_FALSE(editor->property("reorderDragging").toBool());
+    }
 }

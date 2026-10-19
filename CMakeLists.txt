@@ -976,6 +976,7 @@ if(ZINC_BUILD_TESTS)
                         tests/qml/test_page_tree_shared_only_qml.cpp
                         tests/qml/test_layout_padding_qml.cpp
                         tests/qml/test_user_profile.cpp
+                        tests/qml/test_clipboard_image_urls.cpp
                         tests/qml/test_page_tree_hover_stability_qml.cpp
                         tests/qml/test_page_tree_sync_scroll_stability_qml.cpp
                         tests/qml/test_page_tree_remote_cursor_scroll_stability_qml.cpp

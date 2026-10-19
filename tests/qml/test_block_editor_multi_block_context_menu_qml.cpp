@@ -4,6 +4,7 @@
 #include <QClipboard>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -301,7 +302,8 @@ TEST_CASE("QML: block gutter selection stays desktop-only so mobile touch can sc
     REQUIRE(!qml.isEmpty());
 
     REQUIRE(qml.contains(QStringLiteral("id: selectionGutter")));
-    REQUIRE(qml.contains(QStringLiteral("enabled: Qt.platform.os !== \"android\" && Qt.platform.os !== \"ios\"")));
+    REQUIRE(qml.contains(QStringLiteral("property bool touchPlatform: Qt.platform.os === \"android\" || Qt.platform.os === \"ios\"")));
+    REQUIRE(qml.contains(QStringLiteral("enabled: !root.touchPlatform")));
     REQUIRE(qml.contains(QStringLiteral("id: multiSelectContextMenuMouse")));
     REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.RightButton")));
 }
@@ -998,4 +1000,53 @@ TEST_CASE("QML: hybrid disabled clipboard actions use muted theme text", "[qml][
         REQUIRE(label->property("color").value<QColor>() == mutedColor);
     }
     QTest::keyClick(window, Qt::Key_Escape);
+}
+
+TEST_CASE("QML: text context menu Paste inserts a clipboard image", "[qml][blockeditor][contextmenu][clipboard]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createHost(engine);
+    REQUIRE(root);
+
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    REQUIRE(blockModel->property("count").toInt() == 3);
+
+    QQmlExpression initStore(qmlContext(root.get()), root.get(), QStringLiteral("DataStore.initialize()"));
+    initStore.evaluate();
+
+    QImage image(8, 8, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QGuiApplication::clipboard()->setImage(image);
+
+    QMetaObject::invokeMethod(editor, "clearCrossBlockSelection");
+    QVariant textControl;
+    REQUIRE(QMetaObject::invokeMethod(root.get(),
+                                      "blockTextControl",
+                                      Q_RETURN_ARG(QVariant, textControl),
+                                      Q_ARG(QVariant, 0)));
+    QVariant opened;
+    REQUIRE(QMetaObject::invokeMethod(editor,
+                                      "openTextContextMenuForBlock",
+                                      Q_RETURN_ARG(QVariant, opened),
+                                      Q_ARG(QVariant, 0),
+                                      Q_ARG(QVariant, textControl),
+                                      Q_ARG(QVariant, 4),
+                                      Q_ARG(QVariant, 4)));
+    REQUIRE(opened.toBool());
+
+    const bool pasteInvoked = QMetaObject::invokeMethod(editor, "pasteIntoTextContextTarget");
+    REQUIRE(pasteInvoked);
+    QTest::qWait(50);
+
+    REQUIRE(blockModel->property("count").toInt() == 4);
+    QQmlExpression typeAt1(qmlContext(root.get()), root.get(), QStringLiteral("editor.blocksModel.get(1).blockType"));
+    CHECK(typeAt1.evaluate().toString() == QStringLiteral("image"));
 }

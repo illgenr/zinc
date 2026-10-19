@@ -30,6 +30,8 @@ Item {
         blockIndex >= editor.selectionStartBlockIndex &&
         blockIndex <= editor.selectionEndBlockIndex
     readonly property bool searchHighlighted: editor && editor.searchHighlightBlockIndex === blockIndex
+    // Touch platforms keep the gutters free for scrolling: no range-select gutter, and reordering needs a press-and-hold.
+    property bool touchPlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     signal contentEdited(string newContent)
     signal blockEnterPressed()
@@ -232,7 +234,7 @@ Item {
             anchors.fill: parent
             z: 2
             objectName: "tableMarginContextArea"
-            enabled: root.blockType === "table" && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+            enabled: root.blockType === "table" && !root.touchPlatform
             acceptedButtons: Qt.RightButton
             onClicked: function(mouse) {
                 if (!blockLoader.item) return
@@ -249,7 +251,7 @@ Item {
             MouseArea {
                 id: selectionGutter
                 anchors.fill: parent
-                enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                enabled: !root.touchPlatform
                 hoverEnabled: true
                 cursorShape: Qt.IBeamCursor
                 preventStealing: true
@@ -286,12 +288,14 @@ Item {
             height: parent.height
 
             Rectangle {
+                id: dragHandleVisual
+                objectName: "blockDragHandleVisual"
                 anchors.centerIn: parent
                 width: 18
                 height: 18
                 radius: ThemeManager.radiusSmall
                 color: dragHandle.containsMouse ? ThemeManager.surfaceHover : "transparent"
-                visible: blockHover.hovered || dragHandle.containsMouse
+                visible: blockHover.hovered || dragHandle.containsMouse || dragHandle.reordering
 
                 Text {
                     anchors.centerIn: parent
@@ -299,31 +303,50 @@ Item {
                     color: ThemeManager.textMuted
                     font.pixelSize: 10
                 }
+            }
 
-                MouseArea {
-                    id: dragHandle
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.SizeAllCursor
-                    preventStealing: true
+            // Kept outside the visual so a touch that starts here survives the hover-driven visibility change.
+            MouseArea {
+                id: dragHandle
+                objectName: "blockDragHandle"
+                anchors.fill: dragHandleVisual
+                hoverEnabled: true
+                cursorShape: Qt.SizeAllCursor
+                preventStealing: reordering
+                pressAndHoldInterval: 400
 
-                    onPressed: function(mouse) {
-                        if (!root.editor) return
-                        root.editor.startReorderBlock(root.blockIndex)
-                        var p = dragHandle.mapToItem(root.editor, mouse.x, mouse.y)
-                        root.editor.updateReorderBlockByEditorY(p.y)
-                    }
+                property bool reordering: false
 
-                    onPositionChanged: function(mouse) {
-                        if (!pressed || !root.editor) return
-                        var p = dragHandle.mapToItem(root.editor, mouse.x, mouse.y)
-                        root.editor.updateReorderBlockByEditorY(p.y)
-                    }
-
-                    onReleased: {
-                        if (root.editor) root.editor.endReorderBlock()
-                    }
+                function startReorder(mouse) {
+                    if (!root.editor) return
+                    reordering = true
+                    root.editor.startReorderBlock(root.blockIndex)
+                    var p = dragHandle.mapToItem(root.editor, mouse.x, mouse.y)
+                    root.editor.updateReorderBlockByEditorY(p.y)
                 }
+
+                function endReorder() {
+                    if (!reordering) return
+                    reordering = false
+                    if (root.editor) root.editor.endReorderBlock()
+                }
+
+                onPressed: function(mouse) {
+                    if (!root.touchPlatform) startReorder(mouse)
+                }
+
+                onPressAndHold: function(mouse) {
+                    if (root.touchPlatform && !reordering) startReorder(mouse)
+                }
+
+                onPositionChanged: function(mouse) {
+                    if (!pressed || !reordering || !root.editor) return
+                    var p = dragHandle.mapToItem(root.editor, mouse.x, mouse.y)
+                    root.editor.updateReorderBlockByEditorY(p.y)
+                }
+
+                onReleased: endReorder()
+                onCanceled: endReorder()
             }
         }
     }
@@ -337,7 +360,7 @@ Item {
         id: multiSelectContextMenuMouse
         cursorShape: undefined
         anchors.fill: parent
-        enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+        enabled: !root.touchPlatform
         acceptedButtons: Qt.RightButton
         z: 10
 

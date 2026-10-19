@@ -131,6 +131,66 @@ Item {
                     }
                 }
 
+                // Pointer input only over the painted picture, so the letterbox space beside it scrolls the page.
+                Item {
+                    id: imageHitArea
+                    objectName: "imageHitArea"
+                    anchors.centerIn: parent
+                    width: image.paintedWidth > 0 ? image.paintedWidth : parent.width
+                    height: image.paintedHeight > 0 ? image.paintedHeight : parent.height
+
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        onTapped: {
+                            root.selected = true
+                            keyCatcher.forceActiveFocus()
+                        }
+                    }
+
+                    TapHandler {
+                        enabled: !root._mobilePlatform
+                        acceptedButtons: Qt.RightButton
+                        onTapped: contextMenu.popup()
+                    }
+
+                    TapHandler {
+                        enabled: root._mobilePlatform
+                        acceptedButtons: Qt.LeftButton
+                        longPressThreshold: 900
+                        onLongPressed: contextMenu.popup()
+                    }
+
+                    DragHandler {
+                        target: null
+                        acceptedButtons: Qt.LeftButton
+                        enabled: !root.resizing && root.editor
+                        // Touch swipes scroll the page unless the image was tapped to select it first.
+                        acceptedDevices: root.selected
+                                         ? PointerDevice.AllDevices
+                                         : PointerDevice.AllDevices & ~PointerDevice.TouchScreen
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
+                        dragThreshold: 2
+
+                        onActiveChanged: {
+                            if (!root.editor) return
+                            if (active) {
+                                root.selected = true
+                                root.editor.startReorderBlock(root.blockIndex)
+                                const p = imageHitArea.mapToItem(root.editor, centroid.position.x, centroid.position.y)
+                                root.editor.updateReorderBlockByEditorY(p.y)
+                            } else {
+                                root.editor.endReorderBlock()
+                            }
+                        }
+
+                        onTranslationChanged: {
+                            if (!active || !root.editor) return
+                            const p = imageHitArea.mapToItem(root.editor, centroid.position.x, centroid.position.y)
+                            root.editor.updateReorderBlockByEditorY(p.y)
+                        }
+                    }
+                }
+
                 Item {
                     id: paintedBox
                     objectName: "paintedBox"
@@ -229,52 +289,6 @@ Item {
                 Handle { key: "s"; label: "↕"; cursorShape: Qt.SizeVerCursor; dirX: 0; dirY: 1; anchors.horizontalCenter: paintedBox.horizontalCenter; anchors.bottom: paintedBox.bottom; anchors.bottomMargin: -9 }
                 Handle { key: "se"; label: "↖↘"; cursorShape: Qt.SizeFDiagCursor; dirX: 1; dirY: 1; anchors.right: paintedBox.right; anchors.bottom: paintedBox.bottom; anchors.rightMargin: -9; anchors.bottomMargin: -9 }
 
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    onTapped: {
-                        root.selected = true
-                        keyCatcher.forceActiveFocus()
-                    }
-                }
-
-                TapHandler {
-                    enabled: !root._mobilePlatform
-                    acceptedButtons: Qt.RightButton
-                    onTapped: contextMenu.popup()
-                }
-
-                TapHandler {
-                    enabled: root._mobilePlatform
-                    acceptedButtons: Qt.LeftButton
-                    longPressThreshold: 900
-                    onLongPressed: contextMenu.popup()
-                }
-
-                DragHandler {
-                    target: null
-                    acceptedButtons: Qt.LeftButton
-                    enabled: !root.resizing && root.editor
-                    grabPermissions: PointerHandler.CanTakeOverFromAnything
-                    dragThreshold: 2
-
-                    onActiveChanged: {
-                        if (!root.editor) return
-                        if (active) {
-                            root.selected = true
-                            root.editor.startReorderBlock(root.blockIndex)
-                            const p = imageFrame.mapToItem(root.editor, centroid.position.x, centroid.position.y)
-                            root.editor.updateReorderBlockByEditorY(p.y)
-                        } else {
-                            root.editor.endReorderBlock()
-                        }
-                    }
-
-                    onTranslationChanged: {
-                        if (!active || !root.editor) return
-                        const p = imageFrame.mapToItem(root.editor, centroid.position.x, centroid.position.y)
-                        root.editor.updateReorderBlockByEditorY(p.y)
-                    }
-                }
             }
         }
 

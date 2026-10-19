@@ -10,6 +10,9 @@
 #include <QBuffer>
 #include <QDebug>
 
+#include <algorithm>
+#include <optional>
+
 #ifdef Q_OS_ANDROID
 #include <QJniEnvironment>
 #include <QJniObject>
@@ -33,14 +36,6 @@ void Clipboard::setText(const QString& text) {
     if (auto* clipboard = QGuiApplication::clipboard()) {
         clipboard->setText(text);
     }
-}
-
-bool Clipboard::hasImage() const {
-    auto* clipboard = QGuiApplication::clipboard();
-    if (!clipboard) return false;
-    const auto* mime = clipboard->mimeData();
-    if (!mime) return false;
-    return mime->hasImage();
 }
 
 namespace {
@@ -78,16 +73,6 @@ QString image_to_data_url(const QImage& image) {
 }
 
 } // namespace
-
-QString Clipboard::saveClipboardImage() {
-    auto* clipboard = QGuiApplication::clipboard();
-    if (!clipboard) return {};
-    const auto* mime = clipboard->mimeData();
-    if (!mime || !mime->hasImage()) return {};
-
-    const QImage image = clipboard->image();
-    return image_to_data_url(image);
-}
 
 namespace {
 
@@ -148,6 +133,55 @@ std::optional<QByteArray> read_content_uri_bytes_android(const QString& uriStrin
     if (out.isEmpty()) return std::nullopt;
     return out;
 }
+
+QString content_uri_mime_type_android(const QString& uriString) {
+    QJniObject context(QNativeInterface::QAndroidApplication::context());
+    if (!context.isValid()) return {};
+
+    auto uri = QJniObject::callStaticObjectMethod(
+        "android/net/Uri",
+        "parse",
+        "(Ljava/lang/String;)Landroid/net/Uri;",
+        QJniObject::fromString(uriString).object<jstring>());
+    if (!uri.isValid()) return {};
+
+    auto resolver = context.callObjectMethod(
+        "getContentResolver",
+        "()Landroid/content/ContentResolver;");
+    if (!resolver.isValid()) return {};
+
+    const auto type = resolver.callObjectMethod(
+        "getType",
+        "(Landroid/net/Uri;)Ljava/lang/String;",
+        uri.object<jobject>());
+    return type.isValid() ? type.toString() : QString();
+}
+
+// Qt only reports clipboard URIs when the clip is described as text/uri-list, so an image
+// copied from another app (described as image/*) never reaches QMimeData; read the clip directly.
+QList<QUrl> primary_clip_uris_android() {
+    QJniObject context(QNativeInterface::QAndroidApplication::context());
+    if (!context.isValid()) return {};
+
+    auto manager = context.callObjectMethod(
+        "getSystemService",
+        "(Ljava/lang/String;)Ljava/lang/Object;",
+        QJniObject::fromString(QStringLiteral("clipboard")).object<jstring>());
+    if (!manager.isValid()) return {};
+
+    auto clip = manager.callObjectMethod("getPrimaryClip", "()Landroid/content/ClipData;");
+    if (!clip.isValid()) return {};
+
+    QList<QUrl> urls;
+    const jint count = clip.callMethod<jint>("getItemCount", "()I");
+    for (jint i = 0; i < count; ++i) {
+        auto item = clip.callObjectMethod("getItemAt", "(I)Landroid/content/ClipData$Item;", i);
+        if (!item.isValid()) continue;
+        const auto uri = item.callObjectMethod("getUri", "()Landroid/net/Uri;");
+        if (uri.isValid()) urls.append(QUrl(uri.toString()));
+    }
+    return urls;
+}
 #endif
 
 std::optional<QImage> read_image_from_url(const QUrl& url) {
@@ -186,7 +220,64 @@ std::optional<QImage> read_image_from_url(const QUrl& url) {
     return std::nullopt;
 }
 
+bool is_image_url(const QUrl& url) {
+    if (url.isLocalFile()) {
+        return !QImageReader::imageFormat(url.toLocalFile()).isEmpty();
+    }
+#ifdef Q_OS_ANDROID
+    if (url.scheme() == QStringLiteral("content")) {
+        return content_uri_mime_type_android(url.toString()).startsWith(QStringLiteral("image/"));
+    }
+#endif
+    return false;
+}
+
+QList<QUrl> clipboard_urls(const QMimeData& mime) {
+    auto urls = mime.hasUrls() ? mime.urls() : QList<QUrl>{};
+#ifdef Q_OS_ANDROID
+    urls.append(primary_clip_uris_android());
+#endif
+    return urls;
+}
+
+// Some platforms (notably Android) never expose clipboard images as image data;
+// a copied image arrives as a URL (content:// on Android) instead.
+std::optional<QUrl> first_image_url(const QMimeData& mime) {
+    const auto urls = clipboard_urls(mime);
+    const auto it = std::find_if(urls.cbegin(), urls.cend(), is_image_url);
+    if (it == urls.cend()) return std::nullopt;
+    return *it;
+}
+
 } // namespace
+
+bool Clipboard::hasImage() const {
+    auto* clipboard = QGuiApplication::clipboard();
+    if (!clipboard) return false;
+    const auto* mime = clipboard->mimeData();
+    if (!mime) return false;
+    return mime->hasImage() || first_image_url(*mime).has_value();
+}
+
+QString Clipboard::saveClipboardImage() {
+    auto* clipboard = QGuiApplication::clipboard();
+    if (!clipboard) return {};
+    const auto* mime = clipboard->mimeData();
+    if (!mime) return {};
+
+    if (mime->hasImage()) {
+        return image_to_data_url(clipboard->image());
+    }
+
+    const auto url = first_image_url(*mime);
+    if (!url) return {};
+    const auto image = read_image_from_url(*url);
+    if (!image) {
+        qWarning() << "Clipboard: failed to read clipboard image url=" << *url;
+        return {};
+    }
+    return image_to_data_url(*image);
+}
 
 QString Clipboard::importImageFile(const QUrl& fileUrl) {
     const auto image = read_image_from_url(fileUrl);

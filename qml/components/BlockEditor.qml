@@ -1082,6 +1082,26 @@ FocusScope {
         return false
     }
 
+    // The context menu must take the same path as Ctrl+V so images and block payloads
+    // are handled; TextEdit.paste() alone only inserts text.
+    function pasteIntoTextContextTarget() {
+        const tc = root.textEditContextTarget
+        logCopyPaste("paste:contextMenu", {
+            hasTarget: !!tc,
+            blockIndex: root.textEditContextBlockIndex,
+            targetFocused: !!tc && tc.activeFocus,
+            clipboardTextLength: Clipboard.text().length,
+            clipboardHasImage: !!(Clipboard.hasImage && Clipboard.hasImage())
+        })
+        if (!tc) return false
+        if (pasteFromClipboard(root.textEditContextBlockIndex)) return true
+        if ("paste" in tc) {
+            tc.paste()
+            return true
+        }
+        return false
+    }
+
     function pasteBlocksFromClipboard(atIndex) {
         const markdown = Clipboard.text()
         logCopyPaste("paste:clipboardRead", {
@@ -2647,6 +2667,7 @@ FocusScope {
         
         ColumnLayout {
             id: contentColumn
+            objectName: "blockEditorContentColumn"
             
             readonly property real lineNumberMargin: EditorPreferences.showLineNumbers
                 ? Math.max(32, String(root.blockLineNumbers[root.blockLineNumbers.length - 1] || 1).length * ThemeManager.fontSizeSmall * 0.7) + ThemeManager.spacingSmall : 0
@@ -3185,9 +3206,9 @@ FocusScope {
         z: flickable.z + 1
         visible: mobileKeyboardDismissEnabled && width > 0
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.dismissMobileKeyboardPreservingCursor()
+        // A TapHandler, unlike a MouseArea, lets swipes that start in the margin reach the Flickable below.
+        TapHandler {
+            onTapped: root.dismissMobileKeyboardPreservingCursor()
         }
     }
 
@@ -3292,9 +3313,7 @@ FocusScope {
             text: "Paste"
             enabled: textEditContextMenu.hasTarget
             onTriggered: {
-                if (root.textEditContextTarget && "paste" in root.textEditContextTarget) {
-                    root.textEditContextTarget.paste()
-                }
+                root.pasteIntoTextContextTarget()
             }
         }
 
