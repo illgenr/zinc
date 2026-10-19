@@ -26,6 +26,11 @@ public:
 
     Q_INVOKABLE QString text() const;
     Q_INVOKABLE void setText(const QString& text);
+    // Copies a block selection: plain markdown for other apps, plus a private
+    // MIME entry so a paste back into Zinc can restore the blocks.
+    Q_INVOKABLE void setBlocksMarkdown(const QString& markdown);
+    // The block markdown from setBlocksMarkdown, or empty if the clipboard holds something else.
+    Q_INVOKABLE QString blocksMarkdown() const;
 
     Q_INVOKABLE bool hasImage() const;
     Q_INVOKABLE QString saveClipboardImage();

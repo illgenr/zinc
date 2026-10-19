@@ -1050,3 +1050,229 @@ TEST_CASE("QML: text context menu Paste inserts a clipboard image", "[qml][block
     QQmlExpression typeAt1(qmlContext(root.get()), root.get(), QStringLiteral("editor.blocksModel.get(1).blockType"));
     CHECK(typeAt1.evaluate().toString() == QStringLiteral("image"));
 }
+
+namespace {
+
+std::unique_ptr<QObject> createImageHost(QQmlEngine& engine) {
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 900\n"
+        "    height: 700\n"
+        "    visible: true\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "    }\n"
+        "    function blockTypeAt(index) { return editor.blocksModel.get(index).blockType }\n"
+        "    function blockContentAt(index) { return editor.blocksModel.get(index).content }\n"
+        "    function blockTextControl(index) {\n"
+        "        const block = editor.blockItemAt(index)\n"
+        "        return block && block.textControl ? block.textControl : null\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.renderBlocksWhenNotFocused = false\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"alpha\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"b\", blockType: \"image\", content: '{\"src\":\"file:///nonexistent/zinc-test.png\",\"w\":0,\"h\":0}', depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "        editor.blocksModel.append({ blockId: \"c\", blockType: \"paragraph\", content: \"omega\", depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorImageHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    return std::unique_ptr<QObject>(component.create());
+}
+
+QString blockTypeAt(QObject* root, int index) {
+    QVariant type;
+    REQUIRE(QMetaObject::invokeMethod(root, "blockTypeAt", Q_RETURN_ARG(QVariant, type), Q_ARG(QVariant, index)));
+    return type.toString();
+}
+
+void selectBlockRange(QObject* editor, int anchor, int focus) {
+    editor->setProperty("selectionAnchorBlockIndex", anchor);
+    editor->setProperty("selectionFocusBlockIndex", focus);
+    editor->setProperty("selectionAnchorPos", 0);
+    editor->setProperty("selectionFocusPos", 1000000000);
+    REQUIRE(QMetaObject::invokeMethod(editor, "applyCrossBlockSelection"));
+}
+
+} // namespace
+
+TEST_CASE("QML: Shift+Down from a focused image block extends a block selection", "[qml][blockeditor][selection][image]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createImageHost(engine);
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 1), Q_ARG(QVariant, 0)));
+    QTest::qWait(50);
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 1);
+
+    QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+    QTest::qWait(80);
+
+    REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+    REQUIRE(editor->property("selectionStartBlockIndex").toInt() == 1);
+    REQUIRE(editor->property("selectionEndBlockIndex").toInt() == 2);
+
+    QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+    QTest::qWait(80);
+
+    REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+    REQUIRE(editor->property("selectionStartBlockIndex").toInt() == 0);
+    REQUIRE(editor->property("selectionEndBlockIndex").toInt() == 1);
+}
+
+TEST_CASE("QML: Ctrl+Shift+A selects every block", "[qml][blockeditor][selection][shortcuts]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createImageHost(engine);
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 0), Q_ARG(QVariant, 2)));
+    QTest::qWait(50);
+
+    QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::qWait(80);
+
+    REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+    REQUIRE(editor->property("selectionStartBlockIndex").toInt() == 0);
+    REQUIRE(editor->property("selectionEndBlockIndex").toInt() == 2);
+}
+
+TEST_CASE("QML: Ctrl+A selects the block text first and every block on the second press",
+          "[qml][blockeditor][selection][shortcuts]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createImageHost(engine);
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 2), Q_ARG(QVariant, 2)));
+    QTest::qWait(50);
+
+    QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+    QTest::qWait(80);
+
+    REQUIRE_FALSE(editor->property("hasCrossBlockSelection").toBool());
+    QVariant textControl;
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "blockTextControl", Q_RETURN_ARG(QVariant, textControl), Q_ARG(QVariant, 2)));
+    auto* tc = textControl.value<QObject*>();
+    REQUIRE(tc);
+    REQUIRE(tc->property("selectionStart").toInt() == 0);
+    REQUIRE(tc->property("selectionEnd").toInt() == 5);
+
+    QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+    QTest::qWait(80);
+
+    REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+    REQUIRE(editor->property("selectionStartBlockIndex").toInt() == 0);
+    REQUIRE(editor->property("selectionEndBlockIndex").toInt() == 2);
+}
+
+TEST_CASE("QML: copied blocks paste back as blocks with Ctrl+V and the context menu",
+          "[qml][blockeditor][clipboard][image]") {
+    registerTypesOnce();
+
+    const bool viaContextMenu = GENERATE(false, true);
+    INFO("viaContextMenu=" << viaContextMenu);
+
+    QQmlEngine engine;
+    auto root = createImageHost(engine);
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+
+    selectBlockRange(editor, 0, 1);
+    REQUIRE(QMetaObject::invokeMethod(editor, "copyCrossBlockSelectionToClipboard"));
+    // External apps still receive clean markdown.
+    REQUIRE_FALSE(QGuiApplication::clipboard()->text().contains(QStringLiteral("<!-- zinc-blocks v1 -->")));
+
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 2), Q_ARG(QVariant, -1)));
+    QTest::qWait(50);
+
+    if (viaContextMenu) {
+        QVariant textControl;
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "blockTextControl", Q_RETURN_ARG(QVariant, textControl), Q_ARG(QVariant, 2)));
+        QVariant opened;
+        REQUIRE(QMetaObject::invokeMethod(editor, "openTextContextMenuForBlock", Q_RETURN_ARG(QVariant, opened),
+                                          Q_ARG(QVariant, 2), Q_ARG(QVariant, textControl),
+                                          Q_ARG(QVariant, 4), Q_ARG(QVariant, 4)));
+        REQUIRE(opened.toBool());
+        REQUIRE(QMetaObject::invokeMethod(editor, "pasteIntoTextContextTarget"));
+    } else {
+        QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+    }
+    QTest::qWait(80);
+
+    REQUIRE(blockModel->property("count").toInt() == 5);
+    REQUIRE(blockContent(blockModel, 2) == QStringLiteral("omega"));
+    REQUIRE(blockTypeAt(root.get(), 3) == QStringLiteral("paragraph"));
+    REQUIRE(blockContent(blockModel, 3) == QStringLiteral("alpha"));
+    REQUIRE(blockTypeAt(root.get(), 4) == QStringLiteral("image"));
+}
+
+TEST_CASE("QML: Ctrl+C copies a block selection while an image block has focus",
+          "[qml][blockeditor][clipboard][image]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createImageHost(engine);
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(150);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    QGuiApplication::clipboard()->setText(QStringLiteral("stale"));
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0)));
+    QTest::qWait(50);
+    QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+    QTest::qWait(80);
+    REQUIRE(editor->property("hasCrossBlockSelection").toBool());
+    REQUIRE(editor->property("currentBlockIndex").toInt() == 1);
+
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    QTest::qWait(50);
+
+    const auto text = QGuiApplication::clipboard()->text();
+    REQUIRE(text.contains(QStringLiteral("alpha")));
+    REQUIRE(text.contains(QStringLiteral("zinc-test.png")));
+}

@@ -934,7 +934,7 @@ FocusScope {
             lineCount: markdown.length === 0 ? 0 : markdown.split("\n").length,
             markdown: markdown
         })
-        Clipboard.setText(markdown)
+        Clipboard.setBlocksMarkdown(markdown)
         logCopyPaste("copy:clipboardWritten", {
             length: markdown.length
         })
@@ -992,6 +992,32 @@ FocusScope {
         focusTimer.attemptsRemaining = 10
         focusTimer.start()
         return true
+    }
+
+    function selectAllBlocks() {
+        const count = blockRepeater.count
+        if (count <= 0) return false
+        finalizeTypingMacro()
+        keyboardSelecting = true
+        keyboardSelectionGuardTimer.restart()
+        selectionAnchorBlockIndex = 0
+        selectionAnchorPos = 0
+        selectionFocusBlockIndex = count - 1
+        selectionFocusPos = 1e9
+        applyCrossBlockSelection()
+        return true
+    }
+
+    // Ctrl+A selects the focused block's text first; once that text is fully
+    // selected (or the block has none, like an image) it selects every block.
+    function shouldSelectAllBlocksOnCtrlA() {
+        if (hasCrossBlockSelection) return true
+        const tc = activeCursorTargetState().target
+        if (!tc || tc === titleInput || !("text" in tc) || !("selectionStart" in tc) || !("selectionEnd" in tc)) return false
+        const textLen = (tc.text || "").length
+        const a = Math.min(tc.selectionStart, tc.selectionEnd)
+        const b = Math.max(tc.selectionStart, tc.selectionEnd)
+        return textLen === 0 || (a <= 0 && b >= textLen)
     }
 
     function cutCrossBlockSelectionToClipboard() {
@@ -1102,11 +1128,18 @@ FocusScope {
         return false
     }
 
+    // Raw markdown for these block types is never useful inside a text block.
+    function parsedBlocksNeedBlockPaste(parsed) {
+        return parsed.some(block => block.blockType === "code" || block.blockType === "image")
+    }
+
     function pasteBlocksFromClipboard(atIndex) {
-        const markdown = Clipboard.text()
+        const zincBlocks = Clipboard.blocksMarkdown()
+        const markdown = zincBlocks.length > 0 ? zincBlocks : Clipboard.text()
         logCopyPaste("paste:clipboardRead", {
             atIndex: atIndex,
             currentBlockIndex: currentBlockIndex,
+            fromZincBlocksMime: zincBlocks.length > 0,
             length: markdown.length,
             lineCount: markdown.length === 0 ? 0 : markdown.split("\n").length,
             isZincBlocksPayload: MarkdownBlocks.isZincBlocksPayload(markdown),
@@ -1114,7 +1147,9 @@ FocusScope {
             markdown: markdown
         })
         const parsed = MarkdownBlocks.parse(markdown)
-        if (!MarkdownBlocks.isZincBlocksPayload(markdown) && !parsed.some(block => block.blockType === "code")) {
+        if (zincBlocks.length === 0 &&
+            !MarkdownBlocks.isZincBlocksPayload(markdown) &&
+            !parsedBlocksNeedBlockPaste(parsed)) {
             logCopyPaste("paste:skipNotZincPayload", {
                 length: markdown.length,
                 preview: debugTextPreview(markdown)
@@ -2115,6 +2150,18 @@ FocusScope {
             return true
         }
 
+        if (ctrl && event.key === Qt.Key_C && hasCrossBlockSelection) {
+            event.accepted = true
+            copyCrossBlockSelectionToClipboard()
+            return true
+        }
+
+        if (ctrl && event.key === Qt.Key_A && !(mod & Qt.AltModifier) &&
+            ((mod & Qt.ShiftModifier) || shouldSelectAllBlocksOnCtrlA())) {
+            event.accepted = selectAllBlocks()
+            return event.accepted
+        }
+
         if ((mod & Qt.AltModifier) &&
             !(mod & (Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier)) &&
             (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
@@ -2301,6 +2348,8 @@ FocusScope {
         }
 
         const textLen = ("text" in tc) ? (tc.text || "").length : 0
+        // Nothing to select within an empty or non-text block (e.g. an image), so extend across blocks.
+        if (textLen === 0) return true
         const a = Math.max(0, Math.min(tc.selectionStart, tc.selectionEnd))
         const b = Math.max(0, Math.max(tc.selectionStart, tc.selectionEnd))
         if (a === b) return false
@@ -2390,7 +2439,7 @@ FocusScope {
 
         let nextIndex = caretIndex
         let nextPos = caretPos
-        const extendFromExistingTextSelection = hasTextSelection
+        const extendFromExistingTextSelection = hasTextSelection || textLen === 0
 
         if (direction < 0) {
             if (selectionEmpty && !extendFromExistingTextSelection) {

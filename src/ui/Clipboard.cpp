@@ -40,6 +40,28 @@ void Clipboard::setText(const QString& text) {
 
 namespace {
 
+constexpr auto kBlocksMimeType = "application/x-zinc-blocks";
+
+} // namespace
+
+void Clipboard::setBlocksMarkdown(const QString& markdown) {
+    auto* clipboard = QGuiApplication::clipboard();
+    if (!clipboard) return;
+    auto* mime = new QMimeData;
+    mime->setText(markdown);
+    mime->setData(QString::fromLatin1(kBlocksMimeType), markdown.toUtf8());
+    clipboard->setMimeData(mime);
+}
+
+QString Clipboard::blocksMarkdown() const {
+    const auto* clipboard = QGuiApplication::clipboard();
+    const auto* mime = clipboard ? clipboard->mimeData() : nullptr;
+    if (!mime || !mime->hasFormat(QString::fromLatin1(kBlocksMimeType))) return {};
+    return QString::fromUtf8(mime->data(QString::fromLatin1(kBlocksMimeType)));
+}
+
+namespace {
+
 QImage downscale_image(QImage image, int maxDim) {
     if (image.isNull()) return image;
     if (maxDim <= 0) return image;
