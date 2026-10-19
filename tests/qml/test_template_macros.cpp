@@ -81,4 +81,9 @@ TEST_CASE("TemplateMacros: structured payloads stay valid JSON", "[template][mac
           == QStringLiteral(R"({"c":"Quote \"and\" | pipe"})"));
     CHECK(zinc::ui::expandTemplateMacrosInJson(QStringLiteral("not json %dd"), context)
           == QStringLiteral("not json %dd"));
+    CHECK(zinc::ui::expandTemplateMacrosInBlock(QStringLiteral("recurring"), QStringLiteral("{\"title\":\"%title\"}"), context)
+          == QStringLiteral(R"({"title":"Quote \"and\" | pipe"})"));
+    // Macro values cannot split a table cell, so recurring lists keep their shape.
+    CHECK(zinc::ui::expandTemplateMacrosInMarkdown(QStringLiteral("| [ ] | %title | a\\|b |"), context)
+          == QStringLiteral(R"(| [ ] | Quote "and" \| pipe | a\|b |)"));
 }

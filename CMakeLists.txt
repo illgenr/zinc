@@ -494,6 +494,8 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/TableFormula.js
 	    qml/components/blocks/TableBlock.qml
 	    qml/components/blocks/KanbanBlock.qml
+	    qml/components/blocks/RecurringList.js
+	    qml/components/blocks/RecurringListBlock.qml
 	    qml/components/blocks/ChatBlock.qml
 	    qml/components/blocks/CodeBlock.qml
 	    qml/components/blocks/QuoteBlock.qml
@@ -968,6 +970,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_columns_block_qml.cpp
                     tests/qml/test_table_block_qml.cpp
                     tests/qml/test_kanban_block_qml.cpp
+                    tests/qml/test_recurring_list_block_qml.cpp
 		        tests/qml/test_slash_menu_qml.cpp
 				        tests/qml/test_image_block_interactions.cpp
 				        tests/qml/test_page_tree_keyboard_shortcut_qml.cpp

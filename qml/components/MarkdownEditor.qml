@@ -1100,6 +1100,8 @@ Item {
                     rows.push(values)
                 }
                 replaceWith("<!-- zinc-table v1 " + JSON.stringify({ rows: rows }) + " -->")
+            } else if (command.type === "recurring") {
+                replaceWith("<!-- zinc-recurring v1 {} -->\n|   | Item | Qty |\n| :-: | --- | --- |\n| [ ] | " + content + " |  |")
             } else if (command.type === "quote") {
                 const lines = content.split("\n")
                 replaceWith(lines.map(l => "> " + l).join("\n"))

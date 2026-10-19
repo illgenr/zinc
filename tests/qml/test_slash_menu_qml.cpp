@@ -161,3 +161,37 @@ TEST_CASE("QML: SlashMenu h1/h2/h3 filters select the matching heading first", "
         }
     }
 }
+
+TEST_CASE("QML: SlashMenu finds Recurring List by name and by its Reusable List alias", "[qml][slashmenu][recurring]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: false\n"
+        "    SlashMenu { id: menu; objectName: \"slashMenu\" }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/SlashMenuRecurringAliasHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* menu = root->findChild<QObject*>(QStringLiteral("slashMenu"));
+    REQUIRE(menu);
+
+    for (const auto& filter : {QStringLiteral("recurring"), QStringLiteral("Reusable"),
+                               QStringLiteral("reusable list"), QStringLiteral("shopping")}) {
+        REQUIRE(menu->setProperty("filterText", filter));
+        QMetaObject::invokeMethod(menu, "updateFilteredCommands");
+        const auto filtered = menu->property("filteredCommands").toList();
+        REQUIRE(!filtered.isEmpty());
+        REQUIRE(filtered.first().toMap().value(QStringLiteral("type")).toString() == QStringLiteral("recurring"));
+    }
+}

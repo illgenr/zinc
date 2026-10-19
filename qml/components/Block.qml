@@ -193,6 +193,7 @@ Item {
                     case "columns": return columnsComponent
                     case "table": return tableComponent
                     case "kanban": return kanbanComponent
+                    case "recurring": return recurringComponent
                     case "chat": return chatComponent
                     case "code": return codeComponent
                     case "quote": return quoteComponent
@@ -536,6 +537,19 @@ Item {
             editor: root.editor
             blockIndex: root.blockIndex
             debugKanban: root.debugKanban
+            onContentEdited: (newContent) => root.contentEdited(newContent)
+            onEnterPressed: root.blockEnterPressed()
+            onBackspaceOnEmpty: root.blockBackspaceOnEmpty()
+            onBlockFocused: root.blockFocused()
+        }
+    }
+
+    Component {
+        id: recurringComponent
+        RecurringListBlock {
+            content: root.content
+            editor: root.editor
+            blockIndex: root.blockIndex
             onContentEdited: (newContent) => root.contentEdited(newContent)
             onEnterPressed: root.blockEnterPressed()
             onBackspaceOnEmpty: root.blockBackspaceOnEmpty()

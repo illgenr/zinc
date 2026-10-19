@@ -4,6 +4,7 @@
 #include <QVariantMap>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 
 #include "ui/MarkdownBlocks.hpp"
 
@@ -205,4 +206,72 @@ TEST_CASE("MarkdownBlocks: source-preserving merge keeps untouched external Mark
     // The merged text always parses to the edited blocks.
     REQUIRE(codec.parse(merged) == codec.parse(edited));
     REQUIRE(codec.mergePreservingSource(QString(), QStringLiteral("Fresh\n")) == QStringLiteral("Fresh\n"));
+}
+
+TEST_CASE("MarkdownBlocks: recurring lists serialize as GFM task tables", "[qml][markdown][recurring]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    QVariantList blocks;
+    blocks.append(block("recurring",
+                        R"({"title":"Groceries","columns":["Item","Qty"],"items":[)"
+                        R"({"done":false,"cells":["Milk","2"]},)"
+                        R"({"done":true,"cells":["Eggs | large","12"]}]})"));
+    blocks.append(block("paragraph", "After"));
+
+    const auto md = codec.serializeContent(blocks);
+    REQUIRE(md == QStringLiteral(
+        "<!-- zinc-recurring v1 {\"title\":\"Groceries\"} -->\n"
+        "|   | Item | Qty |\n"
+        "| :-: | --- | --- |\n"
+        "| [ ] | Milk | 2 |\n"
+        "| [x] | Eggs \\| large | 12 |\n"
+        "\n"
+        "After\n"));
+
+    const auto parsed = codec.parse(md);
+    REQUIRE(parsed.size() == 2);
+    REQUIRE(parsed[0].toMap().value("blockType").toString() == QStringLiteral("recurring"));
+    const auto a = QJsonDocument::fromJson(blocks[0].toMap().value("content").toString().toUtf8()).object();
+    const auto b = QJsonDocument::fromJson(parsed[0].toMap().value("content").toString().toUtf8()).object();
+    REQUIRE(a == b);
+    REQUIRE(parsed[1].toMap().value("content").toString() == QStringLiteral("After"));
+
+    const auto spans = codec.parseWithSpans(md);
+    REQUIRE(spans.size() == 2);
+    REQUIRE(spans[0].toMap().value("blockType").toString() == QStringLiteral("recurring"));
+    REQUIRE(spans[0].toMap().value("raw").toString().endsWith(QStringLiteral("| 12 |\n")));
+    REQUIRE(spans[0].toMap().value("content") == parsed[0].toMap().value("content"));
+    REQUIRE(spans[1].toMap().value("blockType").toString() == QStringLiteral("paragraph"));
+}
+
+TEST_CASE("MarkdownBlocks: recurring list parsing tolerates hand-edited tables", "[qml][markdown][recurring]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    const auto md = QStringLiteral(
+        "<!-- zinc-recurring v1 {} -->\n"
+        "| Done | Item |\n"
+        "|---|---|\n"
+        "|[X]|Bread|extra\n"
+        "| | Butter |\n"
+        "|[ ]|\n");
+    const auto parsed = codec.parse(md);
+    REQUIRE(parsed.size() == 1);
+    const auto obj = QJsonDocument::fromJson(parsed[0].toMap().value("content").toString().toUtf8()).object();
+    REQUIRE(obj.value("columns").toArray() == QJsonArray{QStringLiteral("Item")});
+    const auto items = obj.value("items").toArray();
+    REQUIRE(items.size() == 3);
+    REQUIRE(items[0].toObject().value("done").toBool());
+    REQUIRE(items[0].toObject().value("cells").toArray() == QJsonArray{QStringLiteral("Bread")});
+    REQUIRE_FALSE(items[1].toObject().value("done").toBool());
+    REQUIRE(items[1].toObject().value("cells").toArray() == QJsonArray{QStringLiteral("Butter")});
+    REQUIRE(items[2].toObject().value("cells").toArray() == QJsonArray{QString()});
+
+    // A bare marker (table deleted by hand) still yields an empty list block.
+    const auto bare = codec.parse(QStringLiteral("<!-- zinc-recurring v1 {\"title\":\"Hardware\"} -->\n"));
+    REQUIRE(bare.size() == 1);
+    REQUIRE(bare[0].toMap().value("blockType").toString() == QStringLiteral("recurring"));
+    const auto bareObj = QJsonDocument::fromJson(bare[0].toMap().value("content").toString().toUtf8()).object();
+    REQUIRE(bareObj.value("title").toString() == QStringLiteral("Hardware"));
+    REQUIRE(bareObj.value("columns").toArray() == QJsonArray{QStringLiteral("Item")});
+    REQUIRE(bareObj.value("items").toArray().isEmpty());
 }

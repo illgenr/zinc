@@ -79,7 +79,7 @@ QJsonValue expand_json_value(const QJsonValue& value, const TemplateMacroContext
 }
 
 bool is_json_block_type(const QString& blockType) {
-    static const QStringList types{QStringLiteral("table"), QStringLiteral("kanban"),
+    static const QStringList types{QStringLiteral("table"), QStringLiteral("kanban"), QStringLiteral("recurring"),
                                    QStringLiteral("columns"), QStringLiteral("chat")};
     return types.contains(blockType);
 }
@@ -92,7 +92,10 @@ QStringList templateMacroNames() {
     return names;
 }
 
-QString expandTemplateMacros(const QString& text, const TemplateMacroContext& context) {
+namespace {
+
+QString expand_macros(const QString& text, const TemplateMacroContext& context,
+                      const std::function<QString(QString)>& transform) {
     if (!text.contains(QLatin1Char('%'))) return text;
     const auto& macros = macro_table();
     QString result;
@@ -111,10 +114,16 @@ QString expandTemplateMacros(const QString& text, const TemplateMacroContext& co
             result.append(text.at(i++));
             continue;
         }
-        result.append(match->second(context));
+        result.append(transform(match->second(context)));
         i += 1 + match->first.size();
     }
     return result;
+}
+
+} // namespace
+
+QString expandTemplateMacros(const QString& text, const TemplateMacroContext& context) {
+    return expand_macros(text, context, [](QString value) { return value; });
 }
 
 QString expandTemplateMacrosInJson(const QString& json, const TemplateMacroContext& context) {
@@ -135,9 +144,12 @@ QString expandTemplateMacrosInMarkdown(const QString& markdown, const TemplateMa
     auto lines = markdown.split(QLatin1Char('\n'));
     for (auto& line : lines) {
         const auto match = payload_line.match(line);
+        // In table rows (e.g. recurring lists) a macro value must not split the cell it lands in.
         line = match.hasMatch()
             ? match.captured(1) + expandTemplateMacrosInJson(match.captured(2), context) + match.captured(3)
-            : expandTemplateMacros(line, context);
+            : line.trimmed().startsWith(QLatin1Char('|'))
+                ? expand_macros(line, context, [](QString value) { return value.replace(QLatin1Char('|'), QStringLiteral("\\|")); })
+                : expandTemplateMacros(line, context);
     }
     return lines.join(QLatin1Char('\n'));
 }

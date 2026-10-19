@@ -49,7 +49,7 @@ function enterAction(params) {
         return { kind: "convertNumberedToParagraph" }
     }
 
-    if (blockType === "kanban" || blockType === "code") {
+    if (blockType === "kanban" || blockType === "recurring" || blockType === "code") {
         return {
             kind: "insert",
             insertIndex: blockIndex + 1,

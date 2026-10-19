@@ -180,6 +180,10 @@ FocusScope {
         })
     }
 
+    function defaultRecurringListContent() {
+        return JSON.stringify({ columns: ["Item", "Qty"], items: [] })
+    }
+
     function defaultTableContent(rowCount, columnCount) {
         const rows = []
         for (let row = 0; row < Math.max(1, rowCount || 3); ++row) {
@@ -3483,6 +3487,11 @@ FocusScope {
                         blockModel.setProperty(idx, "blockType", "kanban")
                         blockModel.setProperty(idx, "content", defaultKanbanContent())
                     }
+                } else if (command.type === "recurring") {
+                    if (!inline) {
+                        blockModel.setProperty(idx, "blockType", "recurring")
+                        blockModel.setProperty(idx, "content", defaultRecurringListContent())
+                    }
                 } else if (command.type === "chat") {
                     if (!inline) {
                         blockModel.setProperty(idx, "blockType", "chat")
@@ -3507,7 +3516,7 @@ FocusScope {
                 if (shouldRefocus && (!inline || inlineBlockTransform)) {
                     scheduleLater(() => {
                         const item = blockRepeater.itemAt(idx)
-                        if ((command.type === "columns" || command.type === "table") &&
+                        if ((command.type === "columns" || command.type === "table" || command.type === "recurring") &&
                             item && item.blockControl && ("focusEntry" in item.blockControl)) {
                             item.blockControl.focusEntry(false)
                         } else {

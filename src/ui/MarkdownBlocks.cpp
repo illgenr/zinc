@@ -203,6 +203,121 @@ std::optional<QString> parse_kanban(const QString& line) {
     return QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
 }
 
+// Recurring lists are stored as JSON ({title, columns, items: [{done, cells}]}) but written to
+// Markdown as a marker comment carrying the non-tabular fields followed by a GFM table whose first
+// column holds task checkboxes, so other Markdown renderers still show a readable list.
+QString default_recurring_json() {
+    const QJsonObject list{{QStringLiteral("columns"), QJsonArray{QStringLiteral("Item"), QStringLiteral("Qty")}},
+                           {QStringLiteral("items"), QJsonArray{}}};
+    return QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact));
+}
+
+QString escape_table_cell(QString text) {
+    return text.replace(QLatin1Char('|'), QStringLiteral("\\|")).replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+}
+
+QString unescape_table_cell(QString text) {
+    return text.trimmed().replace(QStringLiteral("\\|"), QStringLiteral("|")).replace(QStringLiteral("<br>"), QStringLiteral("\n"));
+}
+
+QString table_row(const QStringList& cells) {
+    return QStringLiteral("| ") + cells.join(QStringLiteral(" | ")) + QStringLiteral(" |");
+}
+
+QString recurring_to_markdown(const QString& content) {
+    auto object = QJsonDocument::fromJson(content.trimmed().toUtf8()).object();
+    if (object.isEmpty()) object = QJsonDocument::fromJson(default_recurring_json().toUtf8()).object();
+    QStringList columns;
+    for (const auto& column : object.value(QStringLiteral("columns")).toArray()) {
+        columns << escape_table_cell(column.toString());
+    }
+    if (columns.isEmpty()) columns << QStringLiteral("Item");
+
+    QStringList lines;
+    lines << table_row(QStringList{QStringLiteral(" ")} + columns);
+    QStringList delimiter{QStringLiteral(":-:")};
+    for (qsizetype c = 0; c < columns.size(); ++c) delimiter << QStringLiteral("---");
+    lines << table_row(delimiter);
+    for (const auto& entry : object.value(QStringLiteral("items")).toArray()) {
+        const auto item = entry.toObject();
+        const auto cells = item.value(QStringLiteral("cells")).toArray();
+        QStringList row{item.value(QStringLiteral("done")).toBool() ? QStringLiteral("[x]") : QStringLiteral("[ ]")};
+        for (qsizetype c = 0; c < columns.size(); ++c) row << escape_table_cell(cells.at(c).toString());
+        lines << table_row(row);
+    }
+
+    object.remove(QStringLiteral("columns"));
+    object.remove(QStringLiteral("items"));
+    const auto meta = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    lines.prepend(QStringLiteral("<!-- zinc-recurring v1 %1 -->").arg(meta));
+    return lines.join('\n');
+}
+
+std::optional<QJsonObject> parse_recurring_marker(const QString& line) {
+    static const QRegularExpression re(
+        R"(^<!--\s*zinc-recurring\s+v1\s+(.+?)\s*-->\s*$)");
+    const auto m = re.match(line);
+    if (!m.hasMatch()) return std::nullopt;
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(m.captured(1).trimmed().toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return std::nullopt;
+    return doc.object();
+}
+
+bool is_table_row(const QString& line) {
+    return line.trimmed().startsWith(QLatin1Char('|'));
+}
+
+// Splits a GFM table row on unescaped pipes, dropping the optional outer pipes.
+QStringList split_table_row(const QString& line) {
+    QString row = line.trimmed();
+    if (row.startsWith(QLatin1Char('|'))) row.remove(0, 1);
+    if (row.endsWith(QLatin1Char('|')) && !row.endsWith(QStringLiteral("\\|"))) row.chop(1);
+    QStringList cells;
+    QString cell;
+    for (qsizetype k = 0; k < row.size(); ++k) {
+        if (row.at(k) == QLatin1Char('\\') && k + 1 < row.size() && row.at(k + 1) == QLatin1Char('|')) {
+            cell += QStringLiteral("\\|");
+            ++k;
+        } else if (row.at(k) == QLatin1Char('|')) {
+            cells << unescape_table_cell(cell);
+            cell.clear();
+        } else {
+            cell += row.at(k);
+        }
+    }
+    cells << unescape_table_cell(cell);
+    return cells;
+}
+
+bool is_table_delimiter_row(const QString& line) {
+    static const QRegularExpression re(R"(^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$)");
+    return re.match(line.trimmed()).hasMatch();
+}
+
+QString parse_recurring(QJsonObject meta, const QStringList& rows) {
+    QJsonArray columns;
+    qsizetype first = 0;
+    if (!rows.isEmpty()) {
+        const auto header = split_table_row(rows.first());
+        for (qsizetype c = 1; c < header.size(); ++c) columns.append(header.at(c));
+        first = rows.size() > 1 && is_table_delimiter_row(rows.at(1)) ? 2 : 1;
+    }
+    if (columns.isEmpty()) columns.append(QStringLiteral("Item"));
+
+    QJsonArray items;
+    for (qsizetype r = first; r < rows.size(); ++r) {
+        const auto row = split_table_row(rows.at(r));
+        QJsonArray cells;
+        for (qsizetype c = 0; c < columns.size(); ++c) cells.append(row.value(c + 1));
+        items.append(QJsonObject{{QStringLiteral("done"), row.value(0).compare(QStringLiteral("[x]"), Qt::CaseInsensitive) == 0},
+                                 {QStringLiteral("cells"), cells}});
+    }
+    meta.insert(QStringLiteral("columns"), columns);
+    meta.insert(QStringLiteral("items"), items);
+    return QString::fromUtf8(QJsonDocument(meta).toJson(QJsonDocument::Compact));
+}
+
 std::optional<QString> parse_chat(const QString& line) {
     static const QRegularExpression re(
         R"(^<!--\s*zinc-chat\s+v1\s+(.+?)\s*-->\s*$)");
@@ -280,6 +395,8 @@ QString MarkdownBlocks::serialize(const QVariantList& blocks) const {
         } else if (type == "kanban") {
             const auto json = content.trimmed().isEmpty() ? default_kanban_json() : content.trimmed();
             emit_block(QStringLiteral("<!-- zinc-kanban v1 %1 -->").arg(json));
+        } else if (type == "recurring") {
+            emit_block(recurring_to_markdown(content));
         } else if (type == "chat") {
             const auto json = content.trimmed().isEmpty()
                                   ? QStringLiteral(R"({"prompt":"","response":"","status":""})")
@@ -358,6 +475,8 @@ QString MarkdownBlocks::serializeContent(const QVariantList& blocks) const {
         } else if (type == "kanban") {
             const auto json = content.trimmed().isEmpty() ? default_kanban_json() : content.trimmed();
             emit_block(QStringLiteral("<!-- zinc-kanban v1 %1 -->").arg(json));
+        } else if (type == "recurring") {
+            emit_block(recurring_to_markdown(content));
         } else if (type == "chat") {
             const auto json = content.trimmed().isEmpty()
                                   ? QStringLiteral(R"({"prompt":"","response":"","status":""})")
@@ -470,6 +589,14 @@ QVariantList MarkdownBlocks::parse(const QString& markdown) const {
         if (auto kanban = parse_kanban(line)) {
             emit_paragraph(paragraph);
             blocks.append(make_block("kanban", *kanban));
+            continue;
+        }
+
+        if (auto meta = parse_recurring_marker(line)) {
+            emit_paragraph(paragraph);
+            QStringList rows;
+            while (i + 1 < lines.size() && is_table_row(lines[i + 1])) rows << lines[++i];
+            blocks.append(make_block("recurring", parse_recurring(*meta, rows)));
             continue;
         }
 
@@ -650,6 +777,15 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
             continue;
         }
 
+        if (auto meta = parse_recurring_marker(lines[i].view)) {
+            QStringList rows;
+            int j = i + 1;
+            for (; j < lines.size() && is_table_row(lines[j].view); ++j) rows << lines[j].view;
+            addBlock(make_block("recurring", parse_recurring(*meta, rows)), blockStartOffset, lines[j - 1].end);
+            i = j;
+            continue;
+        }
+
         if (auto chat = parse_chat(lines[i].view)) {
             addBlock(make_block("chat", *chat), blockStartOffset, lines[i].end);
             i = i + 1;
@@ -763,7 +899,7 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
             static const QRegularExpression headingStart(R"(^(#{1,3})\s+(.*)$)");
             static const QRegularExpression todoStart(R"(^(\s*)-\s+\[([ xX])\]\s+(.*)$)");
             return is_bulleted_list_item(line.view) || parse_columns(line.view) || parse_table(line.view)
-                || parse_kanban(line.view) || parse_chat(line.view) || parse_image(line.view)
+                || parse_kanban(line.view) || parse_recurring_marker(line.view) || parse_chat(line.view) || parse_image(line.view)
                 || line.trimmed.startsWith("```") || line.trimmed.startsWith("<details") || line.trimmed == "---"
                 || headingStart.match(line.trimmed).hasMatch() || todoStart.match(line.view).hasMatch()
                 || line.trimmed.startsWith(">");
