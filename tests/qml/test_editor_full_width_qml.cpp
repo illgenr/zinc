@@ -78,6 +78,12 @@ TEST_CASE("QML: editor full-width layout responds to viewport and line numbers",
                 CHECK(column->x() >= 0);
                 CHECK(column->x() + column->width() <= editor->width());
                 if (width == 1600) CHECK(column->width() > normalWidth);
+                CHECK(column->width() >= normalWidth);
+                if (type == "BlockEditor") {
+                    auto* icon = editor->findChild<QQuickItem*>("pageIconButton");
+                    REQUIRE(icon);
+                    CHECK(icon->mapToItem(editor, QPointF(0, 0)).x() >= 0);
+                }
                 REQUIRE(editor->setProperty("fullWidth", false));
                 QTest::qWait(30);
                 CHECK(qAbs(column->width() - normalWidth) < 1);

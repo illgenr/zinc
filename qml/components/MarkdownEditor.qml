@@ -40,7 +40,8 @@ Item {
     readonly property bool isFilePage: !!DataStore && pageId !== "" && DataStore.isFilePageId(pageId)
     property bool readOnly: false
     property bool fullWidth: false
-    readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
+    // Line numbers and the drag gutter live inside the text area, so full width needs no side gutter.
+    readonly property int fullWidthHorizontalGutter: 0
     property var availablePages: []
     property bool showRemoteCursor: false
     property var remoteCursors: []
@@ -526,7 +527,8 @@ Item {
                 Layout.preferredHeight: Math.max(titleInput.height, 40)
                 Layout.topMargin: breadcrumbTrail.visible ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingSmall
-                Layout.leftMargin: ThemeManager.spacingSmall
+                // Full width lets the text run under the page icon, so indent the title to keep the icon on screen.
+                Layout.leftMargin: ThemeManager.spacingSmall + (root.fullWidth ? pageIconButton.width : 0)
                 Layout.rightMargin: ThemeManager.spacingSmall
 
                 Item {

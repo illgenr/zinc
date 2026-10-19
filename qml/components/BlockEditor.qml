@@ -304,9 +304,13 @@ FocusScope {
     readonly property bool isFilePage: !!DataStore && pageId !== "" && DataStore.isFilePageId(pageId)
     property bool readOnly: false
     property bool fullWidth: false
-    readonly property int fullWidthHorizontalGutter: 36 + ThemeManager.spacingLarge
     // Desktop keeps the page icon in the left gutter so the title lines up with block text.
     readonly property int pageIconGutterWidth: 36 + ThemeManager.spacingSmall
+    // How far Block.qml's drag/select gutter (and the line numbers beside it) reaches left of a block.
+    readonly property int blockGutterReach: 38 - ThemeManager.spacingSmall
+    // Full width only reserves the block gutter: none on touch, which has no drag gutter, unless numbers show.
+    readonly property int fullWidthHorizontalGutter: formatBar._isMobile && !EditorPreferences.showLineNumbers
+        ? 0 : blockGutterReach
     property int topLeftReservedWidth: 0
     property int topRightReservedWidth: 0
     property alias formattingBarCollapsed: formatBar.collapsed
@@ -2743,7 +2747,11 @@ FocusScope {
                 Layout.minimumHeight: compact ? pageIconButton.height : 0
                 Layout.topMargin: compact ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingLarge
-                Layout.leftMargin: ThemeManager.spacingSmall
+                // Full width lets blocks run under the page icon, so indent the header to keep the icon on screen.
+                Layout.leftMargin: ThemeManager.spacingSmall + (root.fullWidth
+                    ? Math.max(0, root.pageIconGutterWidth - ThemeManager.spacingSmall
+                               - root.fullWidthHorizontalGutter - contentColumn.lineNumberMargin)
+                    : 0)
                 Layout.rightMargin: 0
 
                 BreadcrumbTrail {

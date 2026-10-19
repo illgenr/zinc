@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import zinc
 import "RecurringList.js" as RecurringList
@@ -223,7 +224,8 @@ Item {
     implicitHeight: card.implicitHeight
 
     // Shared item editor look: no chrome until focused, so rows read as a clean list.
-    component CellField: TextField {
+    // Fields use the Basic style: Material (Android) floats the placeholder above filled fields.
+    component CellField: Basic.TextField {
         id: cell
         color: ThemeManager.text
         placeholderTextColor: ThemeManager.textPlaceholder
@@ -322,7 +324,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: ThemeManager.spacingSmall
 
-                TextField {
+                Basic.TextField {
                     id: titleField
                     objectName: "recurringListTitle"
                     Layout.fillWidth: true
@@ -400,7 +402,7 @@ Item {
                             headerField.selectAll()
                         }
 
-                        TextField {
+                        Basic.TextField {
                             id: headerField
                             objectName: "recurringListHeader_" + headerCell.index
                             anchors.fill: parent

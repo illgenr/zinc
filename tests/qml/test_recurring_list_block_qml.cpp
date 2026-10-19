@@ -10,6 +10,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QFile>
+#include <QRegularExpression>
 #include <QtTest/QTest>
 #include <functional>
 #include <memory>
@@ -256,6 +258,17 @@ TEST_CASE("QML: RecurringListBlock keyboard entry adds items and keeps focus for
 }
 
 // TEMP-SCREENSHOT
+TEST_CASE("QML: RecurringListBlock fields keep placeholders inline on every style", "[qml][recurring]") {
+    // Material (Android) floats placeholderText above filled TextFields; the Basic style hides it instead.
+    QFile file(QStringLiteral(":/qt/qml/zinc/qml/components/blocks/RecurringListBlock.qml"));
+    REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const auto source = QString::fromUtf8(file.readAll());
+    REQUIRE(source.contains(QStringLiteral("import QtQuick.Controls.Basic as Basic")));
+    REQUIRE(source.count(QStringLiteral("Basic.TextField {")) == 3);
+    const QRegularExpression bareTextField(QStringLiteral(R"((^|[^.\w])TextField \{)"));
+    REQUIRE_FALSE(source.contains(bareTextField));
+}
+
 TEST_CASE("TEMP recurring screenshot", "[.screenshot]") {
     registerTypesOnce();
     QQmlEngine engine;

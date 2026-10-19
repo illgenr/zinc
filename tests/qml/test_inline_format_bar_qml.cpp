@@ -331,23 +331,25 @@ TEST_CASE("QML: desktop page title aligns with content and icon sits in the gutt
     REQUIRE(icon);
     REQUIRE(block);
 
-    const auto check = [&]() {
+    // Full width lets blocks run under the page icon; otherwise body text lines up with the title.
+    const auto check = [&](bool fullWidth) {
         const qreal titleX = title->mapToItem(editor, QPointF()).x();
         const qreal blockX = block->mapToItem(editor, QPointF()).x();
         const qreal iconLeft = icon->mapToItem(editor, QPointF()).x();
         const qreal iconRight = icon->mapToItem(editor, QPointF(icon->width(), 0)).x();
         INFO("title x " << titleX << " body text x " << blockX << " icon " << iconLeft << ".." << iconRight);
-        CHECK(std::abs(titleX - blockX) <= 1);
+        if (fullWidth) CHECK(blockX < titleX);
+        else CHECK(std::abs(titleX - blockX) <= 1);
         CHECK(iconRight <= titleX);
         CHECK(iconLeft >= 0);
     };
-    check();
+    check(false);
     qobject_cast<QQuickWindow*>(host.get())->setWidth(420);
     QTest::qWait(50);
-    check();
+    check(false);
     REQUIRE(editor->setProperty("fullWidth", true));
     QTest::qWait(50);
-    check();
+    check(true);
 }
 
 TEST_CASE("QML: mobile formatting bar can be hidden from the editor menu", "[qml][formatting][format-bar-state]") {
