@@ -71,6 +71,14 @@ Build the `.qm` files only:
 ninja -C ./build/build-debug release_translations
 ```
 
+Untranslated-string lint (needs `bash` and `perl`; registered as ctest `zinc_i18n_lint`, with `zinc_i18n_lint_selftest` for the script itself):
+```bash
+scripts/check_untranslated_qml.sh            # fails if any QML file has more or fewer bare literals than scripts/i18n_untranslated_baseline.txt allows
+scripts/check_untranslated_qml.sh --report   # list every finding as path:line: "literal"
+scripts/check_untranslated_qml.sh --update-baseline   # after wrapping strings; commit the shrunken baseline
+```
+Mark a deliberate literal (product name, test-only text) with `// i18n-ignore` on its line.
+
 To add a language: add its code to `I18N_TRANSLATED_LANGUAGES` in `CMakeLists.txt`, run `update_translations`, translate the new `.ts`, and add its native name in `LocaleManager.cpp` (`nativeLanguageName`).
 
 ## Linux AppImage

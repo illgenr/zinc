@@ -1054,6 +1054,18 @@ if(ZINC_BUILD_TESTS)
         COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests.db $<TARGET_FILE:zinc_qml_tests>
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
+    find_program(ZINC_BASH_EXECUTABLE bash)
+    find_program(ZINC_PERL_EXECUTABLE perl)
+    if(ZINC_BASH_EXECUTABLE AND ZINC_PERL_EXECUTABLE)
+        add_test(NAME zinc_i18n_lint
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_untranslated_qml.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        add_test(NAME zinc_i18n_lint_selftest
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_check_untranslated_qml.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+    endif()
     add_test(NAME zinc_sync_scenario_realtime_two_client_typing
         COMMAND $<TARGET_FILE:zinc_sync_scenario_runner>
             --scenario ${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/realtime_two_client_typing.json
