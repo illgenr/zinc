@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import QtCore
+import zinc
 
 Item {
     id: root
@@ -208,8 +209,12 @@ Item {
     readonly property color codeBorder: isDark ? "#303030" : "#ddd"
     
     // Typography
-    readonly property string fontFamily: "Inter, SF Pro Text, -apple-system, BlinkMacSystemFont, sans-serif"
-    readonly property string monoFontFamily: "JetBrains Mono, SF Mono, Menlo, Consolas, monospace"
+    // font.family takes a single name; a "Inter, SF Pro Text" string would be read as one missing family.
+    // The first installed family is used, else the system font.
+    readonly property var fontFamilies: ["Inter", "SF Pro Text"]
+    readonly property var monoFontFamilies: ["JetBrains Mono", "SF Mono", "Menlo", "Consolas"]
+    readonly property string fontFamily: FontUtils.resolveFamily(fontFamilies)
+    readonly property string monoFontFamily: FontUtils.resolveFamily(monoFontFamilies, true)
     
     readonly property int fontSizeSmall: Math.round(12 * fontMultiplier)
     readonly property int fontSizeNormal: Math.round(14 * fontMultiplier)

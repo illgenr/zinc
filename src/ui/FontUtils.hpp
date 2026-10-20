@@ -8,6 +8,11 @@
 
 namespace zinc::ui {
 
+// The first family in `preferred` that is in `installed` (ignoring case, returned as installed), else
+// `fallback`. QML's font.family takes one name: a CSS-style "Inter, SF Pro Text" list is read as a
+// single family that does not exist, so a preference list is resolved here first.
+QString firstInstalledFamily(const QStringList& preferred, const QStringList& installed, const QString& fallback);
+
 // Japanese fonts for kanji and kana, most preferred first: Noto, then macOS, then Windows.
 QStringList japaneseFallbackFamilies();
 
@@ -38,6 +43,9 @@ public:
     }
 
     Q_INVOKABLE QStringList systemFontFamilies() const;
+    // firstInstalledFamily() against the installed fonts, falling back to the system UI font, or to
+    // the system fixed-pitch font for a `monospace` list.
+    Q_INVOKABLE QString resolveFamily(const QStringList& preferred, bool monospace = false) const;
 };
 
 } // namespace zinc::ui

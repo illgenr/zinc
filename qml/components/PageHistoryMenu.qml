@@ -11,6 +11,7 @@ Menu {
     title: qsTr("Page history")
     enabled: pageId !== ""
     palette.window: ThemeManager.surface
+    palette.base: ThemeManager.surface
     palette.text: ThemeManager.text
     palette.buttonText: ThemeManager.text
     palette.highlight: ThemeManager.accent

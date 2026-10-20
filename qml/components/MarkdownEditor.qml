@@ -152,6 +152,18 @@ Item {
         if (EditorPreferences.showWordCount) bodyWordCount = countWords(text)
     }
 
+    // A block's text without its leading markdown markers, for converting it to another block type.
+    // A slash command still being typed leaves nothing.
+    function stripBlockMarkers(raw) {
+        const content = (raw || "").trim()
+        if (InputTriggers.normalize(content).startsWith("/")) return ""
+        if (content.startsWith("#")) return content.replace(/^#{1,3}\s+/, "")
+        if (content.startsWith("- [ ] ") || content.startsWith("- [x] ")) return content.substring(6)
+        if (content.startsWith("- ")) return content.substring(2)
+        if (content.startsWith("> ")) return content.split("\n").map(l => l.startsWith("> ") ? l.substring(2) : l).join("\n")
+        return content
+    }
+
     function atNowShortcutRange(text, cursorPos) {
         // Full-width ＠ｎｏｗ and the ideographic space count; positions match the original text.
         const s = InputTriggers.normalize(text || "")
@@ -751,7 +763,9 @@ Item {
 
                     Menu {
                         id: markdownContextMenu
+                        objectName: "markdownContextMenu"
                         palette.window: ThemeManager.surface
+                        palette.base: ThemeManager.surface
                         palette.windowText: ThemeManager.text
                         palette.text: ThemeManager.text
                         palette.buttonText: ThemeManager.text
@@ -1062,16 +1076,7 @@ Item {
             const idx = root.currentBlockIndex()
             if (idx < 0 || idx >= root.blockSpans.length) return
             const b = root.blockSpans[idx]
-            const raw = (b.raw || "").trim()
-
-            let content = raw
-            if (InputTriggers.normalize(content).startsWith("/")) content = ""
-            // Remove leading markdown markers when transforming between block types.
-            if (content.startsWith("#")) content = content.replace(/^#{1,3}\\s+/, "")
-            if (content.startsWith("- [ ] ")) content = content.substring(6)
-            if (content.startsWith("- [x] ")) content = content.substring(6)
-            if (content.startsWith("- ")) content = content.substring(2)
-            if (content.startsWith("> ")) content = content.split("\\n").map(l => l.startsWith("> ") ? l.substring(2) : l).join("\\n")
+            const content = root.stripBlockMarkers(b.raw)
 
             function replaceWith(text) {
                 root.replaceRange(b.start, b.end, text + "\n")

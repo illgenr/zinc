@@ -10,6 +10,7 @@ Menu {
     title: qsTr("Table designators")
     enabled: pageId !== ""
     palette.window: ThemeManager.surface
+    palette.base: ThemeManager.surface
     palette.text: ThemeManager.text
     palette.buttonText: ThemeManager.text
     palette.highlight: ThemeManager.accent

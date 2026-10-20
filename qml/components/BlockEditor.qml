@@ -3323,6 +3323,7 @@ FocusScope {
         id: textEditContextMenu
         objectName: "textEditContextMenu"
         palette.window: ThemeManager.surface
+        palette.base: ThemeManager.surface
         palette.windowText: ThemeManager.text
         palette.text: ThemeManager.text
         palette.buttonText: ThemeManager.text

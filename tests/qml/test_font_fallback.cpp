@@ -9,6 +9,7 @@
 
 #include "ui/FontUtils.hpp"
 
+using zinc::ui::firstInstalledFamily;
 using zinc::ui::installJapaneseFallbackFonts;
 using zinc::ui::japaneseFallbackFamilies;
 using zinc::ui::prefersJapaneseHan;
@@ -56,8 +57,8 @@ TEST_CASE("Kanji and kana use an installed Japanese font, Latin keeps the UI fon
                                         [](const QString& family) { return QFontDatabase::hasFamily(family); });
     if (installed == fallbacks.end()) SKIP("No Japanese fallback font is installed");
 
-    // ThemeManager.fontFamily: Qt 6 reads a comma-separated list as one (missing) family name.
-    const QFont font(QStringLiteral("Inter, SF Pro Text, -apple-system, BlinkMacSystemFont, sans-serif"));
+    // ThemeManager.fontFamily resolves its list to one installed family; the result may be any family.
+    const QFont font(zinc::ui::FontUtils().resolveFamily({QStringLiteral("Inter"), QStringLiteral("SF Pro Text")}));
     const auto latin = runFamilies(QStringLiteral("abc"), font);
     REQUIRE(latin.size() == 1);
     CHECK(latin.first() == QFontInfo(font).family());
@@ -66,4 +67,30 @@ TEST_CASE("Kanji and kana use an installed Japanese font, Latin keeps the UI fon
         CAPTURE(text.toStdString());
         CHECK(runFamilies(text, font) == QStringList{*installed});
     }
+}
+
+TEST_CASE("Font preference lists resolve to the first installed family", "[fonts]") {
+    const QStringList installed{QStringLiteral("DejaVu Sans"), QStringLiteral("Inter"), QStringLiteral("Noto Sans")};
+    const auto fallback = QStringLiteral("System UI");
+
+    CHECK(firstInstalledFamily({QStringLiteral("Inter"), QStringLiteral("Noto Sans")}, installed, fallback) == QStringLiteral("Inter"));
+    CHECK(firstInstalledFamily({QStringLiteral("SF Pro Text"), QStringLiteral("Noto Sans")}, installed, fallback) == QStringLiteral("Noto Sans"));
+    // fontconfig and CoreText family names are matched without regard to case; the installed spelling is returned.
+    CHECK(firstInstalledFamily({QStringLiteral("inter")}, installed, fallback) == QStringLiteral("Inter"));
+    CHECK(firstInstalledFamily({QStringLiteral("SF Pro Text")}, installed, fallback) == fallback);
+    CHECK(firstInstalledFamily({}, installed, fallback) == fallback);
+}
+
+TEST_CASE("FontUtils.resolveFamily returns a real family, never the list", "[fonts]") {
+    const zinc::ui::FontUtils fonts;
+    const auto resolved = fonts.resolveFamily({QStringLiteral("No Such Font"), QStringLiteral("Also Missing")});
+    CHECK_FALSE(resolved.isEmpty());
+    CHECK_FALSE(resolved.contains(QLatin1Char(',')));
+    CHECK(resolved == QFontDatabase::systemFont(QFontDatabase::GeneralFont).family());
+    CHECK(fonts.resolveFamily({QStringLiteral("No Such Font")}, true) ==
+          QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+
+    const auto anyInstalled = QFontDatabase::families().value(0);
+    if (anyInstalled.isEmpty()) SKIP("No fonts are installed");
+    CHECK(fonts.resolveFamily({QStringLiteral("No Such Font"), anyInstalled}) == anyInstalled);
 }

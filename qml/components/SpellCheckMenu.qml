@@ -22,6 +22,7 @@ Menu {
     enabled: spellCheckEnabled && textControl && !textControl.readOnly && misspelled
 
     palette.window: ThemeManager.surface
+    palette.base: ThemeManager.surface
     palette.windowText: ThemeManager.text
     palette.text: ThemeManager.text
     palette.buttonText: ThemeManager.text

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <QFont>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -324,4 +325,92 @@ TEST_CASE("QML: Markdown context menu keeps selection and mutes disabled clipboa
         REQUIRE(text->property("selectedText").toString() == "selected text");
     }
     QTest::keyClick(window, Qt::Key_Escape);
+}
+
+TEST_CASE("QML: MarkdownEditor slash conversion strips the old block markers", "[qml][markdowneditor][slash]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: false\n"
+        "    MarkdownEditor { id: editor; objectName: \"markdownEditor\"; anchors.fill: parent }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/MarkdownEditorStripMarkersHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* editor = root->findChild<QObject*>(QStringLiteral("markdownEditor"));
+    REQUIRE(editor);
+
+    const auto strip = [editor](const QString& raw) {
+        QVariant result;
+        REQUIRE(QMetaObject::invokeMethod(editor, "stripBlockMarkers", Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, raw)));
+        return result.toString();
+    };
+
+    CHECK(strip(QStringLiteral("# Title")) == QStringLiteral("Title"));
+    CHECK(strip(QStringLiteral("## Title")) == QStringLiteral("Title"));
+    CHECK(strip(QStringLiteral("###\tTitle")) == QStringLiteral("Title"));
+    CHECK(strip(QStringLiteral("#hashtag")) == QStringLiteral("#hashtag"));
+    CHECK(strip(QStringLiteral("- [ ] Task")) == QStringLiteral("Task"));
+    CHECK(strip(QStringLiteral("- [x] Done")) == QStringLiteral("Done"));
+    CHECK(strip(QStringLiteral("- Item")) == QStringLiteral("Item"));
+    CHECK(strip(QStringLiteral("> one\n> two")) == QStringLiteral("one\ntwo"));
+    CHECK(strip(QStringLiteral("/heading")) == QString());
+    CHECK(strip(QStringLiteral("／みだし")) == QString());
+    CHECK(strip(QStringLiteral("Plain text")) == QStringLiteral("Plain text"));
+}
+
+TEST_CASE("QML: MarkdownEditor uses an installed font family, not the preference list", "[qml][markdowneditor][fonts]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: false\n"
+        "    readonly property var preferred: ThemeManager.fontFamilies\n"
+        "    readonly property var preferredMono: ThemeManager.monoFontFamilies\n"
+        "    readonly property string resolved: FontUtils.resolveFamily(ThemeManager.fontFamilies)\n"
+        "    readonly property string resolvedMono: FontUtils.resolveFamily(ThemeManager.monoFontFamilies, true)\n"
+        "    readonly property string themeFamily: ThemeManager.fontFamily\n"
+        "    MarkdownEditor { id: editor; objectName: \"markdownEditor\"; anchors.fill: parent }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/MarkdownEditorFontHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* textArea = root->findChild<QObject*>(QStringLiteral("markdownEditorTextArea"));
+    REQUIRE(textArea);
+
+    CHECK(root->property("preferred").toStringList().value(0) == QStringLiteral("Inter"));
+    CHECK(root->property("preferredMono").toStringList().value(0) == QStringLiteral("JetBrains Mono"));
+    CHECK(root->property("themeFamily").toString() == root->property("resolved").toString());
+    CHECK_FALSE(root->property("themeFamily").toString().contains(QLatin1Char(',')));
+    // The Markdown source is edited in the monospace font.
+    const auto family = textArea->property("font").value<QFont>().family();
+    CHECK(family == root->property("resolvedMono").toString());
+    CHECK_FALSE(family.contains(QLatin1Char(',')));
 }

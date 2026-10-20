@@ -1034,6 +1034,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_text_analysis.cpp
                     tests/qml/test_input_triggers_qml.cpp
                     tests/qml/test_font_fallback.cpp
+                    tests/qml/test_menu_theme_qml.cpp
 				    )
 
     qt_add_qml_module(zinc_qml_tests

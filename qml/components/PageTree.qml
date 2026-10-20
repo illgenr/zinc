@@ -4647,6 +4647,7 @@ Item {
 	        property var targetEntry: ({})
 	        readonly property bool busy: !!root.filesController && root.filesController.filesBusy
 	        palette.window: ThemeManager.surface
+	        palette.base: ThemeManager.surface
 	        palette.windowText: ThemeManager.text
 	        palette.text: ThemeManager.text
 	        palette.buttonText: ThemeManager.text
@@ -4711,7 +4712,9 @@ Item {
 
         sourceComponent: Menu {
             id: pageContextMenu
+            objectName: "pageTreeContextMenu"
             palette.window: ThemeManager.surface
+            palette.base: ThemeManager.surface
             palette.windowText: ThemeManager.text
             palette.text: ThemeManager.text
             palette.buttonText: ThemeManager.text

@@ -156,6 +156,6 @@ TEST_CASE("QML: every slash trigger uses the shared full-width helper", "[qml][i
     }
     const auto markdown = readAll(QStringLiteral(":/qt/qml/zinc/qml/components/MarkdownEditor.qml"));
     CHECK(markdown.contains(QStringLiteral("const line = InputTriggers.normalize(rawLine)")));
-    CHECK(markdown.contains(QStringLiteral("if (InputTriggers.normalize(content).startsWith(\"/\")) content = \"\"")));
+    CHECK(markdown.contains(QStringLiteral("if (InputTriggers.normalize(content).startsWith(\"/\")) return \"\"")));
     CHECK(markdown.contains(QStringLiteral("const s = InputTriggers.normalize(text || \"\")")));
 }
