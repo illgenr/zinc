@@ -219,7 +219,7 @@ void SyncManager::stop() {
 void SyncManager::connectToPeer(const Uuid& device_id) {
     auto peer_info = discovery_->peer(device_id);
     if (!peer_info) {
-        emit error("Peer not found");
+        emit error(tr("Peer not found"));
         return;
     }
     if (sync_debug_enabled()) {
@@ -259,7 +259,7 @@ void SyncManager::connectToEndpoint(const Uuid& device_id,
                                     bool allow_rekey_on_hello,
                                     bool pairing_only) {
     if (device_id.is_nil()) {
-        emit error("Invalid peer device ID");
+        emit error(tr("Invalid peer device ID"));
         return;
     }
     if (device_id == device_id_) {
@@ -303,14 +303,14 @@ void SyncManager::connectToEndpoint(const Uuid& device_id,
                                     bool allow_rekey_on_hello,
                                     bool pairing_only) {
     if (device_id.is_nil()) {
-        emit error("Invalid peer device ID");
+        emit error(tr("Invalid peer device ID"));
         return;
     }
     if (device_id == device_id_) {
         return;
     }
     if (host.trimmed().isEmpty()) {
-        emit error("Invalid peer host");
+        emit error(tr("Invalid peer host"));
         return;
     }
     if (sync_debug_enabled()) {
@@ -377,7 +377,7 @@ void SyncManager::sendPairingRequest(const Uuid& device_id,
                                     const QString& workspace_name) {
     auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second || !it->second->connection || !it->second->connection->isConnected()) {
-        emit error("Pairing failed: peer not connected");
+        emit error(tr("Pairing failed: peer not connected"));
         return;
     }
 
@@ -856,7 +856,7 @@ void SyncManager::onConnectionStateChanged(Connection::State state) {
                         << "endpoint=" << endpoint
                         << "port=" << port;
             }
-            emit error(QStringLiteral("Failed to connect to %1:%2")
+            emit error(tr("Failed to connect to %1:%2")
                            .arg(endpoint)
                            .arg(port));
             if (it->second->connection) {
@@ -1217,7 +1217,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             QMetaObject::invokeMethod(this, [this, generation = session_generation_, expected = currentKey, actual = remoteId, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
                 if (session_generation_ != generation) return;
                 emit peerIdentityMismatch(expected, actual, name, hostStr, peerPort);
-                emit error(QStringLiteral("Peer identity mismatch: expected %1 but got %2 at %3:%4. Re-pair required.")
+                emit error(tr("Peer identity mismatch: expected %1 but got %2 at %3:%4. Re-pair required.")
                                .arg(QString::fromStdString(expected.to_string()),
                                     QString::fromStdString(actual.to_string()),
                                     hostStr)
@@ -1237,7 +1237,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, remoteWorkspaceName, localWorkspaceName = workspace_name_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
                 if (session_generation_ != generation) return;
                 emit peerWorkspaceMismatch(remoteId, remoteWorkspaceName, localWorkspaceName, name, hostStr, peerPort);
-                emit error(QStringLiteral("Peer workspace mismatch: device %1 is not in this workspace. Re-pair required.")
+                emit error(tr("Peer workspace mismatch: device %1 is not in this workspace. Re-pair required.")
                                .arg(QString::fromStdString(remoteId.to_string())));
             }, Qt::QueuedConnection);
             conn.disconnect();
@@ -1254,7 +1254,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, remoteDbSchemaVersion, localDbSchemaVersion = db_schema_version_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
                 if (session_generation_ != generation) return;
                 emit peerSchemaMismatch(remoteId, remoteDbSchemaVersion, localDbSchemaVersion, name, hostStr, peerPort);
-                emit error(QStringLiteral("Sync blocked: database schema mismatch with %1. Local schema v%2, peer schema v%3. Update both devices before syncing.")
+                emit error(tr("Sync blocked: database schema mismatch with %1. Local schema v%2, peer schema v%3. Update both devices before syncing.")
                                .arg(name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name)
                                .arg(localDbSchemaVersion)
                                .arg(remoteDbSchemaVersion));
@@ -1298,12 +1298,15 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             if (session_generation_ != generation) return;
             emit peerClientVersionMismatch(remoteId, remoteClientVersion, localClientVersion, name, hostStr, peerPort);
             const auto peerName = name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name;
-            const auto peerVersion = remoteClientVersion.isEmpty() ? QStringLiteral("unknown") : remoteClientVersion;
-            const auto localVersion = localClientVersion.isEmpty() ? QStringLiteral("unknown") : localClientVersion;
+            //: Shown in place of a Zinc version the device did not report
+            const auto unknown = tr("unknown");
+            const auto peerVersion = remoteClientVersion.isEmpty() ? unknown : remoteClientVersion;
+            const auto localVersion = localClientVersion.isEmpty() ? unknown : localClientVersion;
+            //: Appended to "Sync warning: ..."; keep the leading space
             const auto schemaNote = remoteSchemaVersionMissing
-                ? QStringLiteral(" The peer did not report database schema metadata, so Zinc could not verify schema compatibility.")
+                ? tr(" The peer did not report database schema metadata, so Zinc could not verify schema compatibility.")
                 : QString{};
-            emit error(QStringLiteral("Sync warning: %1 is running Zinc %2 while this device is running Zinc %3.%4 Sync will continue, but behavior may differ.")
+            emit error(tr("Sync warning: %1 is running Zinc %2 while this device is running Zinc %3.%4 Sync will continue, but behavior may differ.")
                            .arg(peerName, peerVersion, localVersion, schemaNote));
         }, Qt::QueuedConnection);
     }

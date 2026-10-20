@@ -79,6 +79,13 @@ scripts/check_untranslated_qml.sh --update-baseline   # after wrapping strings; 
 ```
 Mark a deliberate literal (product name, test-only text) with `// i18n-ignore` on its line.
 
+C++ lint for user-facing messages in `src/ui` and `src/network` (ctest `zinc_i18n_cpp_lint`, with `zinc_i18n_cpp_lint_selftest`; no baseline, any finding fails):
+```bash
+scripts/check_untranslated_cpp.sh            # fails on a sentence-like literal outside tr()
+scripts/check_untranslated_cpp.sh --report   # list every finding as path:line: "literal"
+```
+Stored data, protocol text and file names stay English: mark them `// i18n-ignore: <reason>`.
+
 To add a language: add its code to `I18N_TRANSLATED_LANGUAGES` in `CMakeLists.txt`, run `update_translations`, translate the new `.ts`, and add its native name in `LocaleManager.cpp` (`nativeLanguageName`).
 
 ## Linux AppImage

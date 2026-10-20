@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "Placeholders.js" as Placeholders
 
 Drawer {
     id: root
@@ -131,7 +132,7 @@ Drawer {
                     spacing: ThemeManager.spacingSmall
                     Text {
                         width: parent.width
-                        text: root.selectedVersion.title || qsTr("Untitled")
+                        text: Placeholders.pageTitle(root.selectedVersion.title)
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeH2
                         wrapMode: Text.Wrap

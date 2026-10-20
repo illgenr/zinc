@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QLocale>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -274,6 +275,46 @@ TEST_CASE("PageTreeModel: numeric title sort compares whole numbers", "[qml][mod
     CHECK(titles(model) == QStringList{QStringLiteral("Appendix"), QStringLiteral("Chapter 9"),
                                        QStringLiteral("Chapter 09b"), QStringLiteral("Chapter 10"),
                                        QStringLiteral("Chapter 42"), QStringLiteral("chapter 100")});
+}
+
+TEST_CASE("PageTreeModel: alphabetical sort follows the UI locale", "[qml][model][pagetree][sort][i18n]") {
+    struct RestoreEnglish {
+        ~RestoreEnglish() { QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates)); }
+    } restore;
+    const QVariantList pages{
+        page(QStringLiteral("orn"), QStringLiteral("Örn")),
+        page(QStringLiteral("zebra"), QStringLiteral("Zebra")),
+        page(QStringLiteral("ch10"), QStringLiteral("第10章")),
+        page(QStringLiteral("ch2"), QStringLiteral("第２章")),
+    };
+    const auto titles = [](const zinc::ui::PageTreeModel& model) {
+        QStringList result;
+        for (int i = 0; i < model.count(); ++i) result.append(model.get(i).value(QStringLiteral("title")).toString());
+        return result;
+    };
+
+    for (const bool numeric : {false, true}) {
+        INFO("numeric " << numeric);
+        zinc::ui::PageTreeModel model;
+        model.setNumericTitleSort(numeric);
+        QLocale::setDefault(QLocale(QLocale::Swedish, QLocale::Sweden));
+        model.rebuild(pages, {}, {}, QStringLiteral("alphabetical"));
+        const auto swedish = titles(model);
+        CHECK(swedish.indexOf(QStringLiteral("Zebra")) < swedish.indexOf(QStringLiteral("Örn")));
+
+        QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+        model.rebuild(pages, {}, {}, QStringLiteral("alphabetical"));
+        const auto german = titles(model);
+        CHECK(german.indexOf(QStringLiteral("Örn")) < german.indexOf(QStringLiteral("Zebra")));
+    }
+
+    // Full-width digits count as numbers in the numeric sort.
+    QLocale::setDefault(QLocale(QLocale::Japanese, QLocale::Japan));
+    zinc::ui::PageTreeModel model;
+    model.setNumericTitleSort(true);
+    model.rebuild(pages, {}, {}, QStringLiteral("alphabetical"));
+    const auto japanese = titles(model);
+    CHECK(japanese.indexOf(QStringLiteral("第２章")) < japanese.indexOf(QStringLiteral("第10章")));
 }
 
 TEST_CASE("PageTreeModel: shared-only mode hides local pages, notebooks and files", "[qml][model][pagetree][share]") {

@@ -8,10 +8,15 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 #include <memory>
 
+#include "ui/DataStore.hpp"
 #include "ui/LocaleManager.hpp"
+#include "ui/MarkdownBlocks.hpp"
+#include "ui/models/PageTreeModel.hpp"
 #include "ui/qml_types.hpp"
 
 using zinc::ui::LocaleManager;
@@ -246,7 +251,7 @@ TEST_CASE("QML: page icons search in both English and the UI language", "[qml][i
             property var byKeyword: Catalog.search("発射").map(i => i.icon)
             property var byEnglish: Catalog.search("launch").map(i => i.icon)
             property string name: Catalog.iconName("🚀")
-            property string untranslated: Catalog.iconName("📄")
+            property string page: Catalog.iconName("📄")
         }
     )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageIconLanguageHost.qml")));
     if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
@@ -256,8 +261,7 @@ TEST_CASE("QML: page icons search in both English and the UI language", "[qml][i
     CHECK(root->property("byKeyword").toStringList().contains(QStringLiteral("🚀")));
     CHECK(root->property("byEnglish").toStringList().contains(QStringLiteral("🚀")));
     CHECK(root->property("name").toString() == QStringLiteral("ロケット"));
-    // Untranslated entries fall back to the English name.
-    CHECK(root->property("untranslated").toString() == QStringLiteral("Page"));
+    CHECK(root->property("page").toString() == QStringLiteral("ページ"));
     manager.setLanguage(QStringLiteral("en"));
 }
 
@@ -370,6 +374,10 @@ TEST_CASE("QML: script helpers and stored statuses translate at display time", "
     CHECK(status->property("text").toString() == QStringLiteral("送信中..."));
     // The block keeps the English value it saves.
     CHECK(chat->property("status").toString() == QStringLiteral("Sending..."));
+    // LlmController failures are saved in English too and translated for display.
+    chat->setProperty("status", QStringLiteral("Prompt is empty."));
+    CHECK(status->property("text").toString() == QStringLiteral("プロンプトが空です。"));
+    chat->setProperty("status", QStringLiteral("Sending..."));
 
     manager.setLanguage(QStringLiteral("en"));
     engine.retranslate();
@@ -437,4 +445,254 @@ TEST_CASE("QML: slash commands show and match in both English and the UI languag
     engine.retranslate();
     CHECK(label(heading1) == QStringLiteral("Heading 1"));
     CHECK(firstMatch(QStringLiteral("みだし")).isEmpty());
+}
+
+TEST_CASE("C++ error messages follow the UI language", "[i18n][locale][datastore]") {
+    RestoreEnglish restore;
+    LocaleManager manager;
+    manager.setSystemUiLanguages({QStringLiteral("en-US")});
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    QTemporaryDir destination;
+    REQUIRE(destination.isValid());
+    QSignalSpy errors(&store, &zinc::ui::DataStore::error);
+    const auto exportError = [&] {
+        errors.clear();
+        store.exportNotebooks({}, QUrl::fromLocalFile(destination.path()), QStringLiteral("docx"));
+        return errors.isEmpty() ? QString() : errors.takeLast().at(0).toString();
+    };
+
+    manager.setLanguage(QStringLiteral("en"));
+    CHECK(exportError() == QStringLiteral("Export failed: unsupported format"));
+    manager.setLanguage(QStringLiteral("ja"));
+    CHECK(exportError() == QStringLiteral("エクスポートに失敗しました: 対応していない形式です"));
+    manager.setLanguage(QStringLiteral("en"));
+    CHECK(exportError() == QStringLiteral("Export failed: unsupported format"));
+}
+
+TEST_CASE("QML: Files pane picks copy statuses by kind and not by their text", "[qml][i18n][locale]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        import "qrc:/qt/qml/zinc/qml/components"
+        Item {
+            property alias pane: pane
+            property alias sync: sync
+            QtObject {
+                id: sync
+                property bool syncing: true
+                signal documentCopyStatus(string documentId, string message, string kind)
+            }
+            WorkspaceFilesPane { id: pane; syncController: sync }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/CopyStatusKindHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* pane = qvariant_cast<QObject*>(host->property("pane"));
+    auto* sync = qvariant_cast<QObject*>(host->property("sync"));
+    REQUIRE(pane);
+    REQUIRE(sync);
+    const auto status = [&](const QString& documentId, const QString& message, const QString& kind) {
+        REQUIRE(QMetaObject::invokeMethod(sync, "documentCopyStatus", Q_ARG(QString, documentId),
+                                          Q_ARG(QString, message), Q_ARG(QString, kind)));
+        return pane->property("refreshSummary").toString();
+    };
+
+    // Incoming copies are shown whatever language their text is in.
+    CHECK(status(QStringLiteral("doc-in"), QStringLiteral("コピーを受信中 · 50%"), QStringLiteral("incoming"))
+          == QStringLiteral("コピーを受信中 · 50%"));
+    // Outgoing statuses only show for the document this pane sent.
+    CHECK(status(QStringLiteral("doc-other"), QStringLiteral("Receiving copy · 10%"), QStringLiteral("outgoing"))
+          == QStringLiteral("コピーを受信中 · 50%"));
+    pane->setProperty("sentDocumentId", QStringLiteral("doc-sent"));
+    CHECK(status(QStringLiteral("doc-sent"), QStringLiteral("Copy received · device x"), QStringLiteral("outgoing"))
+          == QStringLiteral("Copy received · device x"));
+}
+
+TEST_CASE("PageTreeModel section labels follow the UI language live", "[i18n][locale][pagetree]") {
+    RestoreEnglish restore;
+    auto& manager = LocaleManager::instance();
+    manager.setLanguage(QStringLiteral("en"));
+    zinc::ui::PageTreeModel model;
+    const QVariantMap incoming{
+        {QStringLiteral("pageId"), QStringLiteral("from-alice")}, {QStringLiteral("title"), QStringLiteral("Recipes")},
+        {QStringLiteral("isShared"), true}, {QStringLiteral("isIncomingSharedPage"), true},
+        {QStringLiteral("shareOwnerContactId"), QStringLiteral("alice-id")}, {QStringLiteral("shareOwnerName"), QStringLiteral("Alice")},
+        {QStringLiteral("sourcePageId"), QStringLiteral("alice-source")}};
+    const QVariantMap local{{QStringLiteral("pageId"), QStringLiteral("mine")}, {QStringLiteral("title"), QStringLiteral("Mine")}};
+    const QVariantMap grant{{QStringLiteral("kind"), QStringLiteral("page")}, {QStringLiteral("id"), QStringLiteral("mine")},
+        {QStringLiteral("contactId"), QStringLiteral("bob-id")}, {QStringLiteral("displayName"), QStringLiteral("Bob")}};
+    model.rebuild({incoming, local}, {}, {}, QStringLiteral("alphabetical"), {}, {grant});
+    const auto titles = [&] {
+        QStringList result;
+        for (int i = 0; i < model.count(); ++i) {
+            const auto row = model.get(i);
+            // Section, contact and notebook rows; page rows and page references carry user titles.
+            static const QStringList groupKinds{QStringLiteral("shared-root"), QStringLiteral("shared-direction"),
+                                                QStringLiteral("shared-user")};
+            if (groupKinds.contains(row.value(QStringLiteral("kind")).toString()))
+                result.append(row.value(QStringLiteral("title")).toString());
+        }
+        return result;
+    };
+    REQUIRE(titles() == QStringList{QStringLiteral("Shared"), QStringLiteral("Shared with me"), QStringLiteral("Alice"),
+                                    QStringLiteral("Shared by me"), QStringLiteral("Bob")});
+    QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+
+    manager.setLanguage(QStringLiteral("ja"));
+    CHECK(titles() == QStringList{QStringLiteral("共有"), QStringLiteral("自分と共有"), QStringLiteral("Alice"),
+                                  QStringLiteral("自分が共有"), QStringLiteral("Bob")});
+    CHECK_FALSE(changed.isEmpty());
+
+    manager.setLanguage(QStringLiteral("en"));
+    CHECK(titles() == QStringList{QStringLiteral("Shared"), QStringLiteral("Shared with me"), QStringLiteral("Alice"),
+                                  QStringLiteral("Shared by me"), QStringLiteral("Bob")});
+}
+
+TEST_CASE("QML: stored placeholders stay English and show in the UI language", "[qml][i18n][locale][placeholders]") {
+    RestoreEnglish restore;
+    zinc::ui::registerQmlTypes();
+    auto& manager = LocaleManager::instance();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import "qrc:/qt/qml/zinc/qml/components/Placeholders.js" as Placeholders
+        import "qrc:/qt/qml/zinc/qml/components/blocks/RecurringList.js" as RecurringList
+        QtObject {
+            property string page: Placeholders.pageTitle("Untitled")
+            property string emptyPage: Placeholders.pageTitle("")
+            property string realPage: Placeholders.pageTitle("Plans")
+            property string editable: Placeholders.editablePageTitle("Untitled")
+            property string notebook: Placeholders.notebookName("Untitled Notebook")
+            property string device: Placeholders.deviceName("Other device")
+            property string unknownDevice: Placeholders.deviceName("Unknown device")
+            property string realDevice: Placeholders.deviceName("Laptop")
+            property string progress: RecurringList.displayProgressLabel(RecurringList.parse("{}").progressLabel)
+            function seeds() {
+                return JSON.stringify({
+                    board: Placeholders.kanbanBoard(),
+                    column: Placeholders.kanbanColumnTitle(),
+                    list: Placeholders.recurringListColumns(),
+                    added: Placeholders.recurringListColumnName(3)
+                })
+            }
+            function storedProgress() {
+                return RecurringList.serialize(RecurringList.parse("{}"))
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PlaceholdersHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    const auto call = [&](const char* name) {
+        QVariant result;
+        REQUIRE(QMetaObject::invokeMethod(host.get(), name, Q_RETURN_ARG(QVariant, result)));
+        return result.toString();
+    };
+
+    CHECK(host->property("page").toString() == QStringLiteral("Untitled"));
+    CHECK(host->property("editable").toString().isEmpty());
+    CHECK(host->property("device").toString() == QStringLiteral("Other device"));
+    CHECK(call("seeds") == QStringLiteral(
+        R"({"board":[{"title":"To Do","cards":["Plan project"]},{"title":"Doing","cards":[]},{"title":"Done","cards":[]}],)"
+        R"("column":"New","list":["Item","Qty"],"added":"Column 3"})"));
+
+    manager.setLanguage(QStringLiteral("ja"));
+    engine.retranslate();
+    CHECK(host->property("page").toString() == QStringLiteral("無題"));
+    CHECK(host->property("emptyPage").toString() == QStringLiteral("無題"));
+    CHECK(host->property("realPage").toString() == QStringLiteral("Plans"));
+    CHECK(host->property("editable").toString().isEmpty());
+    CHECK(host->property("notebook").toString() == QStringLiteral("無題のノートブック"));
+    CHECK(host->property("device").toString() == QStringLiteral("他のデバイス"));
+    CHECK(host->property("unknownDevice").toString() == QStringLiteral("不明なデバイス"));
+    CHECK(host->property("realDevice").toString() == QStringLiteral("Laptop"));
+    CHECK(host->property("progress").toString() == QStringLiteral("件残り"));
+    // Seed text for new content is created in the UI language.
+    CHECK(call("seeds") == QStringLiteral(
+        R"({"board":[{"title":"未着手","cards":["プロジェクトを計画する"]},{"title":"進行中","cards":[]},{"title":"完了","cards":[]}],)"
+        R"("column":"新規","list":["項目","数量"],"added":"列 3"})"));
+    // The default progress label is still not saved.
+    CHECK(call("storedProgress") == QStringLiteral(R"({"columns":["項目","数量"],"items":[]})"));
+
+    manager.setLanguage(QStringLiteral("en"));
+    engine.retranslate();
+    CHECK(host->property("page").toString() == QStringLiteral("Untitled"));
+    CHECK(host->property("progress").toString() == QStringLiteral("to get"));
+}
+
+TEST_CASE("A Japanese UI stores placeholders and Markdown in English", "[i18n][locale][datastore][placeholders]") {
+    RestoreEnglish restore;
+    LocaleManager manager;
+    manager.setSystemUiLanguages({QStringLiteral("en-US")});
+    manager.setLanguage(QStringLiteral("ja"));
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+
+    const auto pageId = store.createPage(QString(), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    CHECK(store.getPage(pageId).value(QStringLiteral("title")).toString() == QStringLiteral("Untitled"));
+
+    const auto notebookId = store.createNotebook(QString());
+    REQUIRE_FALSE(notebookId.isEmpty());
+    QString notebookName;
+    for (const auto& value : store.getAllNotebooks()) {
+        const auto notebook = value.toMap();
+        if (notebook.value(QStringLiteral("notebookId")).toString() == notebookId)
+            notebookName = notebook.value(QStringLiteral("name")).toString();
+    }
+    CHECK(notebookName == QStringLiteral("Untitled Notebook"));
+
+    // An empty Kanban block serializes with the English default board.
+    zinc::ui::MarkdownBlocks blocks;
+    const auto markdown = blocks.serialize({QVariantMap{{QStringLiteral("blockType"), QStringLiteral("kanban")},
+                                                        {QStringLiteral("content"), QString()}}});
+    CHECK(markdown.contains(QStringLiteral("\"To Do\"")));
+    CHECK_FALSE(markdown.contains(QStringLiteral("未着手")));
+    manager.setLanguage(QStringLiteral("en"));
+}
+
+TEST_CASE("QML: an untitled page shows the translated placeholder and keeps its stored title", "[qml][i18n][locale][placeholders]") {
+    RestoreEnglish restore;
+    zinc::ui::registerQmlTypes();
+    auto& manager = LocaleManager::instance();
+    manager.setLanguage(QStringLiteral("ja"));
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        Item {
+            width: 600; height: 400
+            property alias editor: editor
+            property int titleEdits: 0
+            BlockEditor {
+                id: editor
+                anchors.fill: parent
+                pageTitle: "Untitled"
+                onTitleEdited: function(t) { titleEdits++ }
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/UntitledTitleHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* editor = qvariant_cast<QObject*>(host->property("editor"));
+    REQUIRE(editor);
+    auto* title = editor->findChild<QObject*>(QStringLiteral("titleInput"));
+    REQUIRE(title);
+    CHECK(title->property("text").toString().isEmpty());
+    QStringList placeholders;
+    for (auto* child : title->children())
+        if (child->property("text").isValid()) placeholders << child->property("text").toString();
+    CHECK(placeholders.contains(QStringLiteral("無題")));
+    CHECK(host->property("titleEdits").toInt() == 0);
+    CHECK(editor->property("pageTitle").toString() == QStringLiteral("Untitled"));
+    manager.setLanguage(QStringLiteral("en"));
+    engine.retranslate();
 }

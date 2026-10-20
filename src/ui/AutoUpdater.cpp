@@ -192,7 +192,7 @@ void AutoUpdater::checkForUpdates(bool manual) {
         return;
     }
     if (!supported()) {
-        finishCheck(manual, {}, QStringLiteral("Update checks are not available on this platform yet."));
+        finishCheck(manual, {}, tr("Update checks are not available on this platform yet."));
         return;
     }
 
@@ -204,7 +204,7 @@ void AutoUpdater::checkForUpdates(bool manual) {
     manualCheck_ = manual;
     const QJniObject activity = QNativeInterface::QAndroidApplication::context();
     if (!activity.isValid()) {
-        handleAndroidCheckResult(false, 0, QStringLiteral("Android activity is unavailable."));
+        handleAndroidCheckResult(false, 0, tr("Android activity is unavailable."));
         return;
     }
     QJniObject::callStaticMethod<void>(
@@ -228,7 +228,7 @@ void AutoUpdater::checkForUpdates(bool manual) {
             QUrl(QString::fromLatin1(downloadPageUrl)),
             currentDesktopPlatformKey());
         finishCheck(manual, candidate, candidate.version.isEmpty()
-            ? QStringLiteral("No desktop download was found for this platform.")
+            ? tr("No desktop download was found for this platform.")
             : QString());
     });
 }
@@ -237,7 +237,7 @@ void AutoUpdater::downloadAndInstall() {
 #ifdef Q_OS_ANDROID
     const QJniObject activity = QNativeInterface::QAndroidApplication::context();
     if (!activity.isValid()) {
-        handleAndroidFlowError(QStringLiteral("Android activity is unavailable."));
+        handleAndroidFlowError(tr("Android activity is unavailable."));
         return;
     }
     QJniObject::callStaticMethod<void>(

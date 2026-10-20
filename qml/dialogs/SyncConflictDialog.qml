@@ -2,23 +2,24 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "../components/Placeholders.js" as Placeholders
 
 Dialog {
     id: root
 
     property var conflict: ({})
     readonly property string pageId: (conflict && conflict.pageId) ? conflict.pageId : ""
-    readonly property string localTitle: (conflict && conflict.localTitle) ? conflict.localTitle : ""
-    readonly property string remoteTitle: (conflict && conflict.remoteTitle) ? conflict.remoteTitle : ""
+    readonly property string localTitle: (conflict && conflict.localTitle) ? Placeholders.pageTitle(conflict.localTitle) : ""
+    readonly property string remoteTitle: (conflict && conflict.remoteTitle) ? Placeholders.pageTitle(conflict.remoteTitle) : ""
     readonly property string pageName: {
         if (localTitle !== "" && remoteTitle !== "" && localTitle !== remoteTitle) return qsTr("%1 / %2").arg(localTitle).arg(remoteTitle)
         if (localTitle !== "") return localTitle
         if (remoteTitle !== "") return remoteTitle
-        return qsTr("Untitled")
+        return Placeholders.pageTitle("")
     }
     readonly property string conflictMessage: qsTr("This note (%1) was edited on both devices since the last sync. The other device is %2. Choose which version to keep, or try an automatic merge.").arg(pageName).arg(remoteDeviceName)
     readonly property string localDeviceName: (conflict && conflict.localDeviceName) ? conflict.localDeviceName : qsTr("This device")
-    readonly property string remoteDeviceName: (conflict && conflict.remoteDeviceName) ? conflict.remoteDeviceName : qsTr("Other device")
+    readonly property string remoteDeviceName: Placeholders.deviceName((conflict && conflict.remoteDeviceName) ? conflict.remoteDeviceName : "Other device")
 
     property var mergePreview: ({})
 

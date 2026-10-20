@@ -22,7 +22,7 @@ DiscoveryService::~DiscoveryService() {
 
 bool DiscoveryService::startAdvertising(const ServiceInfo& info) {
     if (!backend_) {
-        emit error("Discovery backend not available");
+        emit error(tr("Discovery backend not available"));
         return false;
     }
     
@@ -48,7 +48,7 @@ void DiscoveryService::stopAdvertising() {
 bool DiscoveryService::startBrowsing() {
     if (browsing_) return true;
     if (!backend_) {
-        emit error("Discovery backend not available");
+        emit error(tr("Discovery backend not available"));
         return false;
     }
     

@@ -175,8 +175,8 @@ QString default_kanban_json() {
     const QJsonObject board{
         {QStringLiteral("columns"),
          QJsonArray{
-             QJsonObject{{QStringLiteral("title"), QStringLiteral("To Do")},
-                         {QStringLiteral("cards"), QJsonArray{QStringLiteral("Plan project")}}},
+             QJsonObject{{QStringLiteral("title"), QStringLiteral("To Do")}, // i18n-ignore: serializer fallback; Markdown never depends on the UI language
+                         {QStringLiteral("cards"), QJsonArray{QStringLiteral("Plan project")}}}, // i18n-ignore: serializer fallback; Markdown never depends on the UI language
              QJsonObject{{QStringLiteral("title"), QStringLiteral("Doing")},
                          {QStringLiteral("cards"), QJsonArray{}}},
              QJsonObject{{QStringLiteral("title"), QStringLiteral("Done")},

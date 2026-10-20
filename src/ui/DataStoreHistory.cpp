@@ -119,13 +119,13 @@ void DataStore::updatePageHistoryRetention() {
 bool DataStore::capturePageHistory() {
     if (!m_ready) return true;
     if (!m_db.isOpen()) {
-        emit error(QStringLiteral("Failed to record page history: database is closed"));
+        emit error(tr("Failed to record page history: database is closed"));
         return false;
     }
     const auto now = QDateTime::currentMSecsSinceEpoch();
     const int defaultDays = pageHistoryDefaultDays();
     if (!m_db.transaction()) {
-        emit error(QStringLiteral("Failed to start page history transaction"));
+        emit error(tr("Failed to start page history transaction"));
         return false;
     }
     // Also seed pages created/imported since the last capture. Only enabled pages qualify.
@@ -182,7 +182,7 @@ bool DataStore::capturePageHistory() {
     query.finish();
     if (!ok || !m_db.commit()) {
         m_db.rollback();
-        emit error(QStringLiteral("Failed to record page history"));
+        emit error(tr("Failed to record page history"));
         return false;
     }
     for (const auto& id : changedPages) emit pageHistoryChanged(id);

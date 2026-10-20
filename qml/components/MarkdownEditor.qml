@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import zinc
 import "TextPosition.js" as TextPosition
 import "blocks/ImeGuard.js" as ImeGuard
+import "Placeholders.js" as Placeholders
 
 Item {
     id: root
@@ -565,7 +566,7 @@ Item {
                     width: parent.width
                     anchors.verticalCenter: parent.verticalCenter
 
-                text: pageTitle
+                text: Placeholders.editablePageTitle(pageTitle)
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeH1
                 font.weight: Font.Bold
@@ -575,8 +576,7 @@ Item {
 
                 Text {
                     anchors.fill: parent
-                    //: Placeholder for an empty page title
-                    text: qsTr("Untitled")
+                    text: Placeholders.pageTitle("")
                     color: ThemeManager.textPlaceholder
                     font: parent.font
                     visible: parent.text.length === 0 && !parent.activeFocus
@@ -599,7 +599,7 @@ Item {
                                     "pageTitle=", pageTitle,
                                     "willEmit=", (text !== pageTitle))
                     }
-                    if (text !== pageTitle) {
+                    if (text !== Placeholders.editablePageTitle(pageTitle)) {
                         root.titleEdited(text)
                     }
                     if (activeFocus) {

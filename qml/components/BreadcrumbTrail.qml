@@ -1,5 +1,6 @@
 import QtQuick
 import zinc
+import "Placeholders.js" as Placeholders
 
 Item {
     id: root
@@ -74,7 +75,7 @@ Item {
 
     function pageLabel(page, fallbackTitle) {
         const title = fallbackTitle || (page ? (page.title || "") : "")
-        return title === "" ? qsTr("Untitled") : title
+        return Placeholders.pageTitle(title)
     }
 
     function findPage(pages, id) {
@@ -112,7 +113,7 @@ Item {
         const notebookId = current.notebookId || ""
         const notebook = (availableNotebooks || []).find(book => (book.id || book.notebookId) === notebookId)
         if (notebookId !== "" && notebook) {
-            out.unshift({ pageId: "", title: notebook.name, current: false })
+            out.unshift({ pageId: "", title: Placeholders.notebookName(notebook.name), current: false })
         }
         return out
     }
@@ -127,7 +128,7 @@ Item {
             tokens.push({
                 kind: "page",
                 pageId: source[i].pageId || "",
-                text: source[i].title || qsTr("Untitled"),
+                text: Placeholders.pageTitle(source[i].title),
                 current: !!source[i].current
             })
         }

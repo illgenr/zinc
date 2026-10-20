@@ -72,6 +72,8 @@ public:
     Q_INVOKABLE void refreshDerivedState();
     // Case-insensitive title comparison matching the alphabetical tree order.
     Q_INVOKABLE int compareTitles(const QString& a, const QString& b) const;
+    // Relabels the "Shared" section rows in the current UI language (runs on LocaleManager::languageChanged).
+    void retranslate();
 
 signals:
     void countChanged();
@@ -106,6 +108,8 @@ private:
         QString storage_notebook_id;
         QString storage_parent_id;
         int storage_depth = 0;
+        // The title is a translated label (section names, missing-name fallbacks), not user data.
+        bool placeholder_title = false;
         // Workspace file/trash rows: the listing entry (paths, ids, availability).
         QVariantMap entry;
     };
@@ -123,6 +127,7 @@ private:
     static int compareAlpha(const TreeRow& a, const TreeRow& b, bool numeric);
     static int compareTimestampDesc(const QString& field, const TreeRow& a, const TreeRow& b, bool numeric);
     static QString normalizedSortMode(const QString& sortMode);
+    static QString placeholderTitle(const TreeRow& row);
 
     void emitCountChangedIfNeeded(int oldCount);
 };

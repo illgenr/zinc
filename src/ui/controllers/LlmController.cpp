@@ -53,9 +53,10 @@ LlmController::~LlmController() = default;
 QJsonObject LlmController::buildChatCompletionRequest(const QString& model,
                                                       const QString& pageContext,
                                                       const QString& prompt) {
+    // Sent to the model, not shown; stays English.
     const auto systemContent = QStringLiteral(
-        "You are assisting with the current note page. Use the page context when it is relevant.\n\n"
-        "Current page:\n%1")
+        "You are assisting with the current note page. Use the page context when it is relevant.\n\n" // i18n-ignore
+        "Current page:\n%1") // i18n-ignore
                                    .arg(pageContext);
 
     return QJsonObject{
@@ -105,7 +106,7 @@ QString LlmController::formatHttpError(int statusCode,
     }
 
     if (parts.isEmpty()) {
-        return QStringLiteral("Network request failed.");
+        return QString(QT_TRANSLATE_NOOP("LlmController", "Network request failed."));
     }
     return parts.join(QStringLiteral("\n"));
 }
@@ -131,15 +132,16 @@ QString LlmController::sendChat(const QString& apiUrl,
     const auto requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
     if (trimmedUrl.isEmpty()) {
-        emit requestFailed(requestId, QStringLiteral("LLM API URL is not configured."));
+        // ChatBlock saves the failure in the block and translates it for display (decision 25).
+        emit requestFailed(requestId, QString(QT_TRANSLATE_NOOP("LlmController", "LLM API URL is not configured.")));
         return requestId;
     }
     if (trimmedModel.isEmpty()) {
-        emit requestFailed(requestId, QStringLiteral("LLM model is not configured."));
+        emit requestFailed(requestId, QString(QT_TRANSLATE_NOOP("LlmController", "LLM model is not configured.")));
         return requestId;
     }
     if (trimmedPrompt.isEmpty()) {
-        emit requestFailed(requestId, QStringLiteral("Prompt is empty."));
+        emit requestFailed(requestId, QString(QT_TRANSLATE_NOOP("LlmController", "Prompt is empty.")));
         return requestId;
     }
 

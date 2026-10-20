@@ -1,5 +1,8 @@
 #include "ui/models/PageTreeModel.hpp"
 
+#include "ui/LocaleManager.hpp"
+#include "ui/TextCollation.hpp"
+
 #include <QHash>
 #include <QSet>
 #include <QStringList>
@@ -42,11 +45,11 @@ int compareNumericAware(const QString& a, const QString& b) {
         const auto& b_run = b_runs.at(i);
         const int by_run = a_run.front().isDigit() && b_run.front().isDigit()
             ? compare_digit_runs(a_run, b_run)
-            : QString::localeAwareCompare(a_run, b_run);
+            : compareUiText(a_run, b_run);
         if (by_run != 0) return by_run;
     }
     if (a_runs.size() != b_runs.size()) return a_runs.size() < b_runs.size() ? -1 : 1;
-    return QString::localeAwareCompare(a, b);
+    return compareUiText(a, b);
 }
 
 QString property_name_for_role(int role) {
@@ -93,6 +96,27 @@ QString property_name_for_role(int role) {
 PageTreeModel::PageTreeModel(QObject* parent)
     : QAbstractListModel(parent)
 {
+    connect(&LocaleManager::instance(), &LocaleManager::languageChanged, this, &PageTreeModel::retranslate);
+}
+
+QString PageTreeModel::placeholderTitle(const TreeRow& row) {
+    if (row.kind == QStringLiteral("shared-root")) return tr("Shared");
+    if (row.kind == QStringLiteral("shared-direction"))
+        return row.notebook_id == QStringLiteral("shared-outgoing") ? tr("Shared by me") : tr("Shared with me");
+    if (row.kind == QStringLiteral("shared-user")) return tr("Unknown User");
+    if (row.kind == QStringLiteral("shared-notebook")) return tr("Shared Notebook");
+    return row.title;
+}
+
+void PageTreeModel::retranslate() {
+    for (int i = 0; i < count(); ++i) {
+        auto& row = rows_[static_cast<size_t>(i)];
+        if (!row.placeholder_title) continue;
+        const auto title = placeholderTitle(row);
+        if (title == row.title) continue;
+        row.title = title;
+        emit dataChanged(index(i), index(i), {TitleRole});
+    }
 }
 
 int PageTreeModel::rowCount(const QModelIndex& parent) const {
@@ -430,12 +454,14 @@ void PageTreeModel::rebuild(const QVariantList& pages,
         (is_notebook ? contact.notebooks : contact.pages).push_back(*it);
     }
 
+    // An empty title shows the row's translated placeholder (section names).
     const auto push_group_row = [&](const QString& kind, const QString& nodeId, const QString& title,
                                     const QString& icon, int depth) {
         TreeRow row;
         row.kind = kind;
         row.notebook_id = nodeId;
-        row.title = title;
+        row.placeholder_title = title.isEmpty();
+        row.title = row.placeholder_title ? placeholderTitle(row) : title;
         row.icon = icon;
         row.is_shared = true;
         row.depth = depth;
@@ -445,12 +471,10 @@ void PageTreeModel::rebuild(const QVariantList& pages,
 
     const auto shared_section_start = next_rows.size();
     if (!shared_page_rows.empty() || !outgoing_by_contact.isEmpty()) {
-        push_group_row(QStringLiteral("shared-root"), QStringLiteral("shared-root"),
-                       QStringLiteral("Shared"), QStringLiteral("⇄"), 0);
+        push_group_row(QStringLiteral("shared-root"), QStringLiteral("shared-root"), {}, QStringLiteral("⇄"), 0);
     }
     if (!shared_page_rows.empty()) {
-        push_group_row(QStringLiteral("shared-direction"), QStringLiteral("shared-incoming"),
-                       QStringLiteral("Shared with me"), QStringLiteral("↘"), 1);
+        push_group_row(QStringLiteral("shared-direction"), QStringLiteral("shared-incoming"), {}, QStringLiteral("↘"), 1);
 
         QHash<QString, std::vector<TreeRow>> pages_by_owner;
         QHash<QString, QString> owner_names;
@@ -470,7 +494,7 @@ void PageTreeModel::rebuild(const QVariantList& pages,
         std::sort(owner_keys.begin(), owner_keys.end(), [&](const QString& a, const QString& b) {
             const auto a_name = owner_names.value(a, a);
             const auto b_name = owner_names.value(b, b);
-            return QString::localeAwareCompare(a_name.toCaseFolded(), b_name.toCaseFolded()) < 0;
+            return compareUiText(a_name.toCaseFolded(), b_name.toCaseFolded()) < 0;
         });
 
         for (const auto& owner_key : owner_keys) {
@@ -478,7 +502,8 @@ void PageTreeModel::rebuild(const QVariantList& pages,
             TreeRow owner_row;
             owner_row.kind = QStringLiteral("shared-user");
             owner_row.notebook_id = owner_row_id;
-            owner_row.title = owner_names.value(owner_key, QStringLiteral("Unknown User"));
+            owner_row.placeholder_title = !owner_names.contains(owner_key);
+            owner_row.title = owner_row.placeholder_title ? placeholderTitle(owner_row) : owner_names.value(owner_key);
             owner_row.icon = QStringLiteral("●");
             owner_row.is_shared = true;
             owner_row.depth = 2;
@@ -535,15 +560,16 @@ void PageTreeModel::rebuild(const QVariantList& pages,
             auto notebook_ids = owner_pages_by_notebook.keys();
             notebook_ids.removeAll(QString{});
             std::sort(notebook_ids.begin(), notebook_ids.end(), [&](const QString& a, const QString& b) {
-                const auto a_name = notebook_names.value(a, QStringLiteral("Shared Notebook"));
-                const auto b_name = notebook_names.value(b, QStringLiteral("Shared Notebook"));
-                return QString::localeAwareCompare(a_name.toCaseFolded(), b_name.toCaseFolded()) < 0;
+                const auto a_name = notebook_names.value(a, tr("Shared Notebook"));
+                const auto b_name = notebook_names.value(b, tr("Shared Notebook"));
+                return compareUiText(a_name.toCaseFolded(), b_name.toCaseFolded()) < 0;
             });
             for (const auto& notebook_id : notebook_ids) {
                 TreeRow notebook_row;
                 notebook_row.kind = QStringLiteral("shared-notebook");
                 notebook_row.notebook_id = QStringLiteral("shared-notebook:") + owner_key + QStringLiteral(":") + notebook_id;
-                notebook_row.title = notebook_names.value(notebook_id, QStringLiteral("Shared Notebook"));
+                notebook_row.placeholder_title = !notebook_names.contains(notebook_id);
+                notebook_row.title = notebook_row.placeholder_title ? placeholderTitle(notebook_row) : notebook_names.value(notebook_id);
                 notebook_row.icon = QStringLiteral("📁");
                 notebook_row.is_shared = true;
                 notebook_row.depth = 3;
@@ -555,13 +581,12 @@ void PageTreeModel::rebuild(const QVariantList& pages,
     }
 
     if (!outgoing_by_contact.isEmpty()) {
-        push_group_row(QStringLiteral("shared-direction"), QStringLiteral("shared-outgoing"),
-                       QStringLiteral("Shared by me"), QStringLiteral("↗"), 1);
+        push_group_row(QStringLiteral("shared-direction"), QStringLiteral("shared-outgoing"), {}, QStringLiteral("↗"), 1);
 
         auto contact_ids = outgoing_by_contact.keys();
         std::sort(contact_ids.begin(), contact_ids.end(), [&](const QString& a, const QString& b) {
-            const auto by_name = QString::localeAwareCompare(outgoing_by_contact.value(a).name.toCaseFolded(),
-                                                             outgoing_by_contact.value(b).name.toCaseFolded());
+            const auto by_name = compareUiText(outgoing_by_contact.value(a).name.toCaseFolded(),
+                                                outgoing_by_contact.value(b).name.toCaseFolded());
             return by_name != 0 ? by_name < 0 : a < b;
         });
 
@@ -827,18 +852,18 @@ void PageTreeModel::setSharedPagesFirst(bool enabled) {
 
 int PageTreeModel::compareTitles(const QString& a, const QString& b) const {
     return numeric_title_sort_ ? compareNumericAware(a.toLower(), b.toLower())
-                               : QString::localeAwareCompare(a.toLower(), b.toLower());
+                               : compareUiText(a.toLower(), b.toLower());
 }
 
 int PageTreeModel::compareAlpha(const TreeRow& a, const TreeRow& b, bool numeric) {
     const auto a_title = a.title.toLower();
     const auto b_title = b.title.toLower();
     const auto by_title = numeric ? compareNumericAware(a_title, b_title)
-                                  : QString::localeAwareCompare(a_title, b_title);
+                                  : compareUiText(a_title, b_title);
     if (by_title != 0) return by_title;
     const auto a_id = !a.page_id.isEmpty() ? a.page_id : a.notebook_id;
     const auto b_id = !b.page_id.isEmpty() ? b.page_id : b.notebook_id;
-    return QString::localeAwareCompare(a_id, b_id);
+    return a_id.compare(b_id);
 }
 
 int PageTreeModel::compareTimestampDesc(const QString& field, const TreeRow& a, const TreeRow& b, bool numeric) {

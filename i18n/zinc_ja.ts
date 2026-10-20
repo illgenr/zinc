@@ -5,117 +5,105 @@
     <name>AboutDialog</name>
     <message>
         <source>About Zinc</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc について</translation>
     </message>
     <message>
         <source>Zinc Notes · Version %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc Notes · バージョン %1</translation>
     </message>
     <message>
         <source>Zinc is a local-first note-taking app for desktop and mobile. Organize notes in notebooks and nested pages, write with Markdown and rich content blocks, and find ideas with search and linked pages. Peer-to-peer sync and real-time collaboration keep your notes connected across devices.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc は、デスクトップとモバイルで使えるローカルファーストのノートアプリです。ノートブックと入れ子のページでノートを整理し、Markdown と多彩なコンテンツブロックで書き、検索とページ間のリンクでアイデアを見つけられます。ピアツーピアの同期とリアルタイムの共同編集で、デバイス間のノートを常につなげます。</translation>
     </message>
     <message>
         <source>Licenses</source>
-        <translation type="unfinished"></translation>
+        <translation>ライセンス</translation>
     </message>
     <message>
         <source>Zinc — Copyright and license</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc — 著作権とライセンス</translation>
     </message>
     <message>
         <source>GNU General Public License v3</source>
-        <translation type="unfinished"></translation>
+        <translation>GNU General Public License v3</translation>
     </message>
 </context>
 <context>
     <name>AboutSettingsPage</name>
     <message>
         <source>About Zinc</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc について</translation>
     </message>
     <message>
         <source>Version %1</source>
-        <translation type="unfinished"></translation>
+        <translation>バージョン %1</translation>
     </message>
     <message>
         <source>A local-first, peer-to-peer note-taking app with real-time collaboration.</source>
-        <translation type="unfinished"></translation>
+        <translation>リアルタイムの共同編集に対応した、ローカルファーストでピアツーピアのノートアプリです。</translation>
     </message>
     <message>
         <source>About Zinc and licenses</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc とライセンスについて</translation>
     </message>
     <message>
         <source>Checking...</source>
-        <translation type="unfinished"></translation>
+        <translation>確認中...</translation>
     </message>
     <message>
         <source>Check for updates</source>
-        <translation type="unfinished"></translation>
+        <translation>アップデートを確認</translation>
     </message>
     <message>
         <source>Update checks are not available on this platform yet.</source>
-        <translation type="unfinished"></translation>
+        <translation>このプラットフォームでは、まだ更新の確認を利用できません。</translation>
     </message>
 </context>
 <context>
     <name>BlockEditor</name>
     <message>
-        <source>Untitled</source>
-        <extracomment>Placeholder for an empty page title</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Add a block</source>
-        <translation type="unfinished"></translation>
+        <translation>ブロックを追加</translation>
     </message>
     <message>
         <source>Cut</source>
-        <translation type="unfinished"></translation>
+        <translation>切り取り</translation>
     </message>
     <message>
         <source>Copy</source>
-        <translation type="unfinished"></translation>
+        <translation>コピー</translation>
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished"></translation>
+        <translation>削除</translation>
     </message>
     <message>
         <source>Paste</source>
-        <translation type="unfinished"></translation>
+        <translation>貼り付け</translation>
     </message>
     <message>
         <source>Select all</source>
-        <translation type="unfinished"></translation>
+        <translation>すべて選択</translation>
     </message>
     <message>
         <source>Checking your other devices…</source>
-        <translation type="unfinished"></translation>
+        <translation>他のデバイスを確認中…</translation>
     </message>
     <message>
         <source>Template…</source>
-        <translation type="unfinished"></translation>
+        <translation>テンプレート…</translation>
     </message>
     <message>
         <source>Select an image</source>
-        <translation type="unfinished"></translation>
+        <translation>画像を選択</translation>
     </message>
     <message>
         <source>Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)</source>
-        <translation type="unfinished"></translation>
+        <translation>画像 (*.png *.jpg *.jpeg *.gif *.webp *.bmp)</translation>
     </message>
     <message>
         <source>All files (*)</source>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
-    <name>BreadcrumbTrail</name>
-    <message>
-        <source>Untitled</source>
-        <translation type="unfinished"></translation>
+        <translation>すべてのファイル (*)</translation>
     </message>
 </context>
 <context>
@@ -130,11 +118,11 @@
     </message>
     <message>
         <source>Ask about this page...</source>
-        <translation type="unfinished"></translation>
+        <translation>このページについて質問...</translation>
     </message>
     <message>
         <source>Send</source>
-        <translation type="unfinished"></translation>
+        <translation>送信</translation>
     </message>
 </context>
 <context>
@@ -142,681 +130,677 @@
     <message>
         <source>language</source>
         <extracomment>Placeholder for the programming language of a code block</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>言語</translation>
     </message>
     <message>
         <source>Copied</source>
-        <translation type="unfinished"></translation>
+        <translation>コピーしました</translation>
     </message>
     <message>
         <source>Copy code</source>
-        <translation type="unfinished"></translation>
+        <translation>コードをコピー</translation>
     </message>
     <message>
         <source>// Enter code here</source>
-        <translation type="unfinished"></translation>
+        <translation>// ここにコードを入力</translation>
     </message>
 </context>
 <context>
     <name>DataSettingsPage</name>
     <message>
-        <source>Untitled Notebook</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Page history</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ履歴</translation>
     </message>
     <message>
         <source>Default retention</source>
-        <translation type="unfinished"></translation>
+        <translation>既定の保持期間</translation>
     </message>
     <message>
         <source>History is local to this database and device. Off stops recording; choose days to keep revisions. Pages can override this default in their … menu.</source>
-        <translation type="unfinished"></translation>
+        <translation>履歴はこのデータベースとデバイスにのみ保存されます。オフにすると記録しません。日数を選ぶと、その期間の版を保持します。ページごとに … メニューでこの既定値を変更できます。</translation>
     </message>
     <message>
         <source>Trash</source>
-        <translation type="unfinished"></translation>
+        <translation>ゴミ箱</translation>
     </message>
     <message>
         <source>Retention</source>
-        <translation type="unfinished"></translation>
+        <translation>保持期間</translation>
     </message>
     <message>
         <source>Delete after</source>
-        <translation type="unfinished"></translation>
+        <translation>削除までの期間</translation>
     </message>
     <message>
         <source>Keep forever</source>
-        <translation type="unfinished"></translation>
+        <translation>無期限に保持</translation>
     </message>
     <message>
         <source>days</source>
-        <translation type="unfinished"></translation>
+        <translation>日</translation>
     </message>
     <message>
         <source>Deleted files and replaced file versions stay in this workspace&apos;s trash so they can be restored. Items older than the retention period are permanently deleted when Zinc opens.</source>
-        <translation type="unfinished"></translation>
+        <translation>削除したファイルや置き換えられたファイルの版は、復元できるようにこのワークスペースのゴミ箱に残ります。保持期間を過ぎた項目は、Zinc の起動時に完全に削除されます。</translation>
     </message>
     <message>
         <source>Database</source>
-        <translation type="unfinished"></translation>
+        <translation>データベース</translation>
     </message>
     <message>
         <source>Path: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>パス: %1</translation>
     </message>
     <message>
         <source>N/A</source>
-        <translation type="unfinished"></translation>
+        <translation>なし</translation>
     </message>
     <message>
         <source>Schema: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>スキーマ: %1</translation>
     </message>
     <message>
         <source>Move Database…</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを移動…</translation>
     </message>
     <message>
         <source>Create New Database…</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいデータベースを作成…</translation>
     </message>
     <message>
         <source>Open Database…</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを開く…</translation>
     </message>
     <message>
         <source>Close Database</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを閉じる</translation>
     </message>
     <message>
         <source>Database closed.</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを閉じました。</translation>
     </message>
     <message>
         <source>Could not close database. Page history could not be saved.</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを閉じられませんでした。ページ履歴を保存できませんでした。</translation>
     </message>
     <message>
         <source>Run Migrations</source>
-        <translation type="unfinished"></translation>
+        <translation>マイグレーションを実行</translation>
     </message>
     <message>
         <source>Export</source>
-        <translation type="unfinished"></translation>
+        <translation>エクスポート</translation>
     </message>
     <message>
         <source>Export Notebooks…</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックをエクスポート…</translation>
     </message>
     <message>
         <source>Import</source>
-        <translation type="unfinished"></translation>
+        <translation>インポート</translation>
     </message>
     <message>
         <source>Import Notebooks…</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックをインポート…</translation>
     </message>
     <message>
         <source>⚠️ Danger Zone</source>
-        <translation type="unfinished"></translation>
+        <translation>⚠️ 危険な操作</translation>
     </message>
     <message>
         <source>Reset All Data</source>
-        <translation type="unfinished"></translation>
+        <translation>すべてのデータをリセット</translation>
     </message>
     <message>
         <source>Export Notebooks</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックをエクスポート</translation>
     </message>
     <message>
         <source>Format</source>
-        <translation type="unfinished"></translation>
+        <translation>形式</translation>
     </message>
     <message>
         <source>Markdown (.md)</source>
-        <translation type="unfinished"></translation>
+        <translation>Markdown (.md)</translation>
     </message>
     <message>
         <source>HTML (.html)</source>
-        <translation type="unfinished"></translation>
+        <translation>HTML (.html)</translation>
     </message>
     <message>
         <source>Notebooks</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブック</translation>
     </message>
     <message>
         <source>All notebooks</source>
-        <translation type="unfinished"></translation>
+        <translation>すべてのノートブック</translation>
     </message>
     <message>
         <source>Attachments</source>
-        <translation type="unfinished"></translation>
+        <translation>添付ファイル</translation>
     </message>
     <message>
         <source>Include attachments</source>
-        <translation type="unfinished"></translation>
+        <translation>添付ファイルを含める</translation>
     </message>
     <message>
         <source>Choose Folder…</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーを選択…</translation>
     </message>
     <message>
         <source>No folder selected</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーが選択されていません</translation>
     </message>
     <message>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>キャンセル</translation>
     </message>
     <message>
         <source>Export complete.</source>
-        <translation type="unfinished"></translation>
+        <translation>エクスポートが完了しました。</translation>
     </message>
     <message>
         <source>Import Notebooks</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックをインポート</translation>
     </message>
     <message>
         <source>Auto</source>
-        <translation type="unfinished"></translation>
+        <translation>自動</translation>
     </message>
     <message>
         <source>Notion</source>
-        <translation type="unfinished"></translation>
+        <translation>Notion</translation>
     </message>
     <message>
         <source>Behavior</source>
-        <translation type="unfinished"></translation>
+        <translation>動作</translation>
     </message>
     <message>
         <source>Replace existing data</source>
-        <translation type="unfinished"></translation>
+        <translation>既存のデータを置き換える</translation>
     </message>
     <message>
         <source>Progress</source>
-        <translation type="unfinished"></translation>
+        <translation>進行状況</translation>
     </message>
     <message>
         <source>Show detailed progress</source>
-        <translation type="unfinished"></translation>
+        <translation>詳細な進行状況を表示</translation>
     </message>
     <message>
         <source>Replacing existing data will erase your current notebooks and attachments before importing.</source>
-        <translation type="unfinished"></translation>
+        <translation>既存のデータを置き換えると、インポートの前に現在のノートブックと添付ファイルがすべて削除されます。</translation>
     </message>
     <message>
         <source>Import complete.</source>
-        <translation type="unfinished"></translation>
+        <translation>インポートが完了しました。</translation>
     </message>
     <message>
         <source>Choose Export Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>エクスポート先のフォルダーを選択</translation>
     </message>
     <message>
         <source>Up</source>
-        <translation type="unfinished"></translation>
+        <translation>上へ</translation>
     </message>
     <message>
         <source>New Folder…</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいフォルダー…</translation>
     </message>
     <message>
         <source>Path</source>
-        <translation type="unfinished"></translation>
+        <translation>パス</translation>
     </message>
     <message>
         <source>Selected: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>選択中: %1</translation>
     </message>
     <message>
         <source>Selected: (current folder)</source>
-        <translation type="unfinished"></translation>
+        <translation>選択中: (現在のフォルダー)</translation>
     </message>
     <message>
         <source>Choose Database Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースのフォルダーを選択</translation>
     </message>
     <message>
         <source>Move Here</source>
-        <translation type="unfinished"></translation>
+        <translation>ここに移動</translation>
     </message>
     <message>
         <source>Choose</source>
-        <translation type="unfinished"></translation>
+        <translation>選択</translation>
     </message>
     <message>
         <source>Database moved.</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを移動しました。</translation>
     </message>
     <message>
         <source>New Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいフォルダー</translation>
     </message>
     <message>
         <source>Folder name</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダー名</translation>
     </message>
     <message>
         <source>Create</source>
-        <translation type="unfinished"></translation>
+        <translation>作成</translation>
     </message>
     <message>
         <source>Could not create folder.</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーを作成できませんでした。</translation>
     </message>
     <message>
         <source>Create New Database</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいデータベースを作成</translation>
     </message>
     <message>
         <source>Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダー</translation>
     </message>
     <message>
         <source>(not selected)</source>
-        <translation type="unfinished"></translation>
+        <translation>(未選択)</translation>
     </message>
     <message>
         <source>File name</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイル名</translation>
     </message>
     <message>
         <source>Database created.</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを作成しました。</translation>
     </message>
     <message>
         <source>Open Database</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを開く</translation>
     </message>
     <message>
         <source>Path (folder or database file)</source>
-        <translation type="unfinished"></translation>
+        <translation>パス (フォルダーまたはデータベースファイル)</translation>
     </message>
     <message>
         <source>Selected: (none)</source>
-        <translation type="unfinished"></translation>
+        <translation>選択中: (なし)</translation>
     </message>
     <message>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>開く</translation>
     </message>
     <message>
         <source>Database opened.</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースを開きました。</translation>
     </message>
     <message>
         <source>Choose Import Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>インポート元のフォルダーを選択</translation>
     </message>
 </context>
 <context>
     <name>DatePickerPopup</name>
     <message>
         <source>Pick a date</source>
-        <translation type="unfinished"></translation>
+        <translation>日付を選択</translation>
     </message>
     <message>
         <source>Include time</source>
-        <translation type="unfinished"></translation>
+        <translation>時刻を含める</translation>
     </message>
     <message>
         <source>Time</source>
-        <translation type="unfinished"></translation>
+        <translation>時刻</translation>
     </message>
     <message>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>キャンセル</translation>
     </message>
     <message>
         <source>OK</source>
-        <translation type="unfinished"></translation>
+        <translation>OK</translation>
     </message>
 </context>
 <context>
     <name>DesktopSidebarActions</name>
     <message>
         <source>New Page</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいページ</translation>
     </message>
     <message>
         <source>Find</source>
-        <translation type="unfinished"></translation>
+        <translation>検索</translation>
     </message>
     <message>
         <source>Graph</source>
-        <translation type="unfinished"></translation>
+        <translation>グラフ</translation>
     </message>
     <message>
         <source>New Notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいノートブック</translation>
     </message>
     <message>
         <source>Sort</source>
-        <translation type="unfinished"></translation>
+        <translation>並べ替え</translation>
     </message>
     <message>
         <source>New page (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいページ (%1)</translation>
     </message>
     <message>
         <source>Find (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>検索 (%1)</translation>
     </message>
     <message>
         <source>New notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいノートブック</translation>
     </message>
     <message>
         <source>Page graph</source>
-        <translation type="unfinished"></translation>
+        <translation>ページグラフ</translation>
     </message>
     <message>
         <source>Page Graph</source>
-        <translation type="unfinished"></translation>
+        <translation>ページグラフ</translation>
     </message>
     <message>
         <source>Alphabetical</source>
-        <translation type="unfinished"></translation>
+        <translation>名前順</translation>
     </message>
     <message>
         <source>Updated at</source>
-        <translation type="unfinished"></translation>
+        <translation>更新日時</translation>
     </message>
     <message>
         <source>Created at</source>
-        <translation type="unfinished"></translation>
+        <translation>作成日時</translation>
     </message>
 </context>
 <context>
     <name>DeveloperConsolePane</name>
     <message>
         <source>Attachments</source>
-        <translation type="unfinished"></translation>
+        <translation>添付ファイル</translation>
     </message>
     <message>
         <source>Sync</source>
-        <translation type="unfinished"></translation>
+        <translation>同期</translation>
     </message>
     <message>
         <source>UI</source>
-        <translation type="unfinished"></translation>
+        <translation>UI</translation>
     </message>
     <message>
         <source>Search UI</source>
-        <translation type="unfinished"></translation>
+        <translation>検索 UI</translation>
     </message>
     <message>
         <source>Sync UI</source>
-        <translation type="unfinished"></translation>
+        <translation>同期 UI</translation>
     </message>
     <message>
         <source>Window geometry</source>
-        <translation type="unfinished"></translation>
+        <translation>ウィンドウの位置とサイズ</translation>
     </message>
     <message>
         <source>Kanban</source>
-        <translation type="unfinished"></translation>
+        <translation>カンバン</translation>
     </message>
     <message>
         <source>Network API</source>
-        <translation type="unfinished"></translation>
+        <translation>ネットワーク API</translation>
     </message>
     <message>
         <source>Console</source>
-        <translation type="unfinished"></translation>
+        <translation>コンソール</translation>
     </message>
     <message>
         <source>Log</source>
-        <translation type="unfinished"></translation>
+        <translation>ログ</translation>
     </message>
     <message>
         <source>Auto-refresh</source>
-        <translation type="unfinished"></translation>
+        <translation>自動更新</translation>
     </message>
     <message>
         <source>Refresh</source>
-        <translation type="unfinished"></translation>
+        <translation>更新</translation>
     </message>
     <message>
         <source>Debug flags</source>
-        <translation type="unfinished"></translation>
+        <translation>デバッグフラグ</translation>
     </message>
     <message>
         <source>Dock console</source>
-        <translation type="unfinished"></translation>
+        <translation>コンソールをドッキング</translation>
     </message>
     <message>
         <source>Pop out console</source>
-        <translation type="unfinished"></translation>
+        <translation>コンソールを切り離す</translation>
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>閉じる</translation>
     </message>
     <message>
         <source>Command</source>
-        <translation type="unfinished"></translation>
+        <translation>コマンド</translation>
     </message>
     <message>
         <source>Run</source>
-        <translation type="unfinished"></translation>
+        <translation>実行</translation>
     </message>
 </context>
 <context>
     <name>DeveloperSettingsPage</name>
     <message>
         <source>Developer Tools</source>
-        <translation type="unfinished"></translation>
+        <translation>開発者ツール</translation>
     </message>
     <message>
         <source>Developer console</source>
-        <translation type="unfinished"></translation>
+        <translation>開発者コンソール</translation>
     </message>
     <message>
         <source>Log Viewer</source>
-        <translation type="unfinished"></translation>
+        <translation>ログビューアー</translation>
     </message>
     <message>
         <source>Read whole log file</source>
-        <translation type="unfinished"></translation>
+        <translation>ログファイル全体を読み込む</translation>
     </message>
     <message>
         <source>Tail lines</source>
-        <translation type="unfinished"></translation>
+        <translation>末尾の行数</translation>
     </message>
 </context>
 <context>
     <name>DevicesSettingsPage</name>
     <message>
         <source>Sync controller unavailable</source>
-        <translation type="unfinished"></translation>
+        <translation>同期コントローラーを利用できません</translation>
     </message>
     <message>
         <source>Failed to save device name</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイス名を保存できませんでした</translation>
     </message>
     <message>
         <source>Device name saved and sync restarted.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイス名を保存し、同期を再起動しました。</translation>
     </message>
     <message>
         <source>Device name saved.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイス名を保存しました。</translation>
     </message>
     <message>
         <source>This Device</source>
-        <translation type="unfinished"></translation>
+        <translation>このデバイス</translation>
     </message>
     <message>
         <source>This device name</source>
-        <translation type="unfinished"></translation>
+        <translation>このデバイスの名前</translation>
     </message>
     <message>
         <source>Save Name</source>
-        <translation type="unfinished"></translation>
+        <translation>名前を保存</translation>
     </message>
     <message>
         <source>Available Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>利用可能なデバイス</translation>
     </message>
     <message>
         <source>No devices discovered</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスが見つかりません</translation>
     </message>
     <message>
         <source>unknown</source>
-        <translation type="unfinished"></translation>
+        <translation>不明</translation>
     </message>
     <message>
         <source>Endpoint…</source>
-        <translation type="unfinished"></translation>
+        <translation>接続先…</translation>
     </message>
     <message>
         <source>Connect</source>
-        <translation type="unfinished"></translation>
+        <translation>接続</translation>
     </message>
     <message>
         <source>Pair</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリング</translation>
     </message>
     <message>
         <source>Paired Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリング済みのデバイス</translation>
     </message>
     <message>
         <source>No devices paired</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリング済みのデバイスはありません</translation>
     </message>
     <message>
         <source>Available (%1)</source>
         <extracomment>%1 is host:port, or &quot;unknown&quot;</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>接続可能 (%1)</translation>
     </message>
     <message>
         <source>Offline (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>オフライン (%1)</translation>
     </message>
     <message>
         <source>Rename…</source>
-        <translation type="unfinished"></translation>
+        <translation>名前を変更…</translation>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished"></translation>
+        <translation>削除</translation>
     </message>
     <message>
         <source>Remove All Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>すべてのデバイスを削除</translation>
     </message>
     <message>
         <source>Pair from Available Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>利用可能なデバイスからペアリング</translation>
     </message>
     <message>
         <source>Shared User Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>共有ユーザーのデバイス</translation>
     </message>
     <message>
         <source>No shared user devices paired</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリング済みの共有ユーザーのデバイスはありません</translation>
     </message>
     <message>
         <source>Shared user device</source>
-        <translation type="unfinished"></translation>
+        <translation>共有ユーザーのデバイス</translation>
     </message>
     <message>
         <source>Unknown user</source>
-        <translation type="unfinished"></translation>
+        <translation>不明なユーザー</translation>
     </message>
     <message>
         <source>unknown endpoint</source>
-        <translation type="unfinished"></translation>
+        <translation>接続先不明</translation>
     </message>
     <message>
         <source>Blocked Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>ブロック中のデバイス</translation>
     </message>
     <message>
         <source>Unpaired devices that cannot reconnect until paired again.</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリングを解除したデバイスです。もう一度ペアリングするまで再接続できません。</translation>
     </message>
     <message>
         <source>unknown host</source>
-        <translation type="unfinished"></translation>
+        <translation>ホスト不明</translation>
     </message>
     <message>
         <source>Unblock</source>
-        <translation type="unfinished"></translation>
+        <translation>ブロックを解除</translation>
     </message>
 </context>
 <context>
     <name>EditorSettingsPage</name>
     <message>
         <source>Layout</source>
-        <translation type="unfinished"></translation>
+        <translation>レイアウト</translation>
     </message>
     <message>
         <source>Display line numbers</source>
-        <translation type="unfinished"></translation>
+        <translation>行番号を表示</translation>
     </message>
     <message>
         <source>Gutter position (px)</source>
-        <translation type="unfinished"></translation>
+        <translation>ガターの位置 (px)</translation>
     </message>
     <message>
         <source>Positive values move the gutter right; negative values move it left.</source>
-        <translation type="unfinished"></translation>
+        <translation>正の値でガターが右に、負の値で左に移動します。</translation>
     </message>
     <message>
         <source>To Do behavior</source>
-        <translation type="unfinished"></translation>
+        <translation>To-do の動作</translation>
     </message>
     <message>
         <source>Grey out checked items</source>
-        <translation type="unfinished"></translation>
+        <translation>完了した項目をグレー表示</translation>
     </message>
     <message>
         <source>Strikethrough checked items</source>
-        <translation type="unfinished"></translation>
+        <translation>完了した項目に取り消し線</translation>
     </message>
     <message>
         <source>Statistics</source>
-        <translation type="unfinished"></translation>
+        <translation>統計</translation>
     </message>
     <message>
         <source>Status bar location</source>
-        <translation type="unfinished"></translation>
+        <translation>ステータスバーの位置</translation>
     </message>
     <message>
         <source>Under page title</source>
-        <translation type="unfinished"></translation>
+        <translation>ページタイトルの下</translation>
     </message>
     <message>
         <source>Bottom</source>
-        <translation type="unfinished"></translation>
+        <translation>下部</translation>
     </message>
     <message>
         <source>Display block count</source>
-        <translation type="unfinished"></translation>
+        <translation>ブロック数を表示</translation>
     </message>
     <message>
         <source>Display word count</source>
-        <translation type="unfinished"></translation>
+        <translation>単語数を表示</translation>
     </message>
     <message>
         <source>Display character count</source>
-        <translation type="unfinished"></translation>
+        <translation>文字数を表示</translation>
     </message>
     <message>
         <source>Display created date/time</source>
-        <translation type="unfinished"></translation>
+        <translation>作成日時を表示</translation>
     </message>
     <message>
         <source>Display last updated date/time</source>
-        <translation type="unfinished"></translation>
+        <translation>最終更新日時を表示</translation>
     </message>
 </context>
 <context>
@@ -841,197 +825,193 @@
     </message>
     <message>
         <source>Created %1</source>
-        <translation type="unfinished"></translation>
+        <translation>作成: %1</translation>
     </message>
     <message>
         <source>Updated %1</source>
-        <translation type="unfinished"></translation>
+        <translation>更新: %1</translation>
     </message>
 </context>
 <context>
     <name>GeneralSettingsPage</name>
     <message>
         <source>Add spelling dictionary</source>
-        <translation type="unfinished"></translation>
+        <translation>スペルチェック辞書を追加</translation>
     </message>
     <message>
         <source>Spelling dictionary (*.aff)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Untitled</source>
-        <translation type="unfinished"></translation>
+        <translation>スペルチェック辞書 (*.aff)</translation>
     </message>
     <message>
         <source>Appearance</source>
-        <translation type="unfinished"></translation>
+        <translation>外観</translation>
     </message>
     <message>
         <source>Theme</source>
-        <translation type="unfinished"></translation>
+        <translation>テーマ</translation>
     </message>
     <message>
         <source>Dark</source>
-        <translation type="unfinished"></translation>
+        <translation>ダーク</translation>
     </message>
     <message>
         <source>Light</source>
-        <translation type="unfinished"></translation>
+        <translation>ライト</translation>
     </message>
     <message>
         <source>System</source>
-        <translation type="unfinished"></translation>
+        <translation>システム</translation>
     </message>
     <message>
         <source>Language</source>
-        <translation type="unfinished"></translation>
+        <translation>言語</translation>
     </message>
     <message>
         <source>System default</source>
-        <translation type="unfinished"></translation>
+        <translation>システムの既定</translation>
     </message>
     <message>
         <source>Layout Size</source>
-        <translation type="unfinished"></translation>
+        <translation>レイアウトのサイズ</translation>
     </message>
     <message>
         <source>Extra Small</source>
-        <translation type="unfinished"></translation>
+        <translation>極小</translation>
     </message>
     <message>
         <source>Small</source>
-        <translation type="unfinished"></translation>
+        <translation>小</translation>
     </message>
     <message>
         <source>Medium</source>
-        <translation type="unfinished"></translation>
+        <translation>中</translation>
     </message>
     <message>
         <source>Large</source>
-        <translation type="unfinished"></translation>
+        <translation>大</translation>
     </message>
     <message>
         <source>Extra Large</source>
-        <translation type="unfinished"></translation>
+        <translation>特大</translation>
     </message>
     <message>
         <source>Layout Padding</source>
-        <translation type="unfinished"></translation>
+        <translation>レイアウトの余白</translation>
     </message>
     <message>
         <source>Compact</source>
-        <translation type="unfinished"></translation>
+        <translation>狭い</translation>
     </message>
     <message>
         <source>Normal</source>
-        <translation type="unfinished"></translation>
+        <translation>標準</translation>
     </message>
     <message>
         <source>Wide</source>
-        <translation type="unfinished"></translation>
+        <translation>広い</translation>
     </message>
     <message>
         <source>Spelling</source>
-        <translation type="unfinished"></translation>
+        <translation>スペルチェック</translation>
     </message>
     <message>
         <source>Check spelling</source>
-        <translation type="unfinished"></translation>
+        <translation>スペルをチェック</translation>
     </message>
     <message>
         <source>Dictionary</source>
-        <translation type="unfinished"></translation>
+        <translation>辞書</translation>
     </message>
     <message>
         <source>Add dictionary…</source>
-        <translation type="unfinished"></translation>
+        <translation>辞書を追加…</translation>
     </message>
     <message>
         <source>Add an .aff file and its matching .dic file from the same folder.</source>
-        <translation type="unfinished"></translation>
+        <translation>.aff ファイルと、同じフォルダーにある対応する .dic ファイルを追加します。</translation>
     </message>
     <message>
         <source>Navigation</source>
-        <translation type="unfinished"></translation>
+        <translation>ナビゲーション</translation>
     </message>
     <message>
         <source>Remember window position</source>
-        <translation type="unfinished"></translation>
+        <translation>ウィンドウの位置を記憶</translation>
     </message>
     <message>
         <source>Save editor tab layout</source>
-        <translation type="unfinished"></translation>
+        <translation>エディターのタブ配置を保存</translation>
     </message>
     <message>
         <source>Breadcrumb alignment</source>
-        <translation type="unfinished"></translation>
+        <translation>パンくずリストの配置</translation>
     </message>
     <message>
         <source>Left</source>
-        <translation type="unfinished"></translation>
+        <translation>左</translation>
     </message>
     <message>
         <source>Right</source>
-        <translation type="unfinished"></translation>
+        <translation>右</translation>
     </message>
     <message>
         <source>View history depth</source>
-        <translation type="unfinished"></translation>
+        <translation>表示履歴の件数</translation>
     </message>
     <message>
         <source>Startup</source>
-        <translation type="unfinished"></translation>
+        <translation>起動</translation>
     </message>
     <message>
         <source>Open on launch</source>
-        <translation type="unfinished"></translation>
+        <translation>起動時に開くページ</translation>
     </message>
     <message>
         <source>Last viewed page</source>
-        <translation type="unfinished"></translation>
+        <translation>最後に表示したページ</translation>
     </message>
     <message>
         <source>Always open a page</source>
-        <translation type="unfinished"></translation>
+        <translation>常に指定のページを開く</translation>
     </message>
     <message>
         <source>Page</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ</translation>
     </message>
     <message>
         <source>Logging</source>
-        <translation type="unfinished"></translation>
+        <translation>ログ</translation>
     </message>
     <message>
         <source>Enable logging</source>
-        <translation type="unfinished"></translation>
+        <translation>ログを有効にする</translation>
     </message>
     <message>
         <source>Log size</source>
-        <translation type="unfinished"></translation>
+        <translation>ログのサイズ</translation>
     </message>
     <message>
         <source>%1 MB</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 MB</translation>
     </message>
     <message>
         <source>Log location</source>
-        <translation type="unfinished"></translation>
+        <translation>ログの保存場所</translation>
     </message>
 </context>
 <context>
     <name>HeadingBlock</name>
     <message>
         <source>Heading %1</source>
-        <translation type="unfinished"></translation>
+        <translation>見出し%1</translation>
     </message>
     <message>
         <source>Follow link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを開く</translation>
     </message>
     <message>
         <source>Edit link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを編集</translation>
     </message>
 </context>
 <context>
@@ -1039,249 +1019,245 @@
     <message>
         <source>Paste an image (Ctrl+V) or use /image to upload</source>
         <extracomment>&quot;/image&quot; is a slash command; keep it as is</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>画像を貼り付ける (Ctrl+V) か、/image でアップロードしてください</translation>
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished"></translation>
+        <translation>削除</translation>
     </message>
     <message>
         <source>Reset size</source>
-        <translation type="unfinished"></translation>
+        <translation>サイズをリセット</translation>
     </message>
 </context>
 <context>
     <name>InlineFormatBar</name>
     <message>
         <source>Link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンク</translation>
     </message>
     <message>
         <source>Color</source>
-        <translation type="unfinished"></translation>
+        <translation>色</translation>
     </message>
     <message>
         <source>Formatting</source>
-        <translation type="unfinished"></translation>
+        <translation>書式</translation>
     </message>
     <message>
         <source>Black</source>
-        <translation type="unfinished"></translation>
+        <translation>黒</translation>
     </message>
     <message>
         <source>Gray</source>
-        <translation type="unfinished"></translation>
+        <translation>灰色</translation>
     </message>
     <message>
         <source>Red</source>
-        <translation type="unfinished"></translation>
+        <translation>赤</translation>
     </message>
     <message>
         <source>Orange</source>
-        <translation type="unfinished"></translation>
+        <translation>オレンジ</translation>
     </message>
     <message>
         <source>Green</source>
-        <translation type="unfinished"></translation>
+        <translation>緑</translation>
     </message>
     <message>
         <source>Blue</source>
-        <translation type="unfinished"></translation>
+        <translation>青</translation>
     </message>
     <message>
         <source>Purple</source>
-        <translation type="unfinished"></translation>
+        <translation>紫</translation>
     </message>
 </context>
 <context>
     <name>InlinePagePickerPopup</name>
     <message>
         <source>Page…</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Untitled</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ…</translation>
     </message>
     <message>
         <source>Create &quot;%1&quot; as child page</source>
         <extracomment>%1 is the page title the user typed</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>「%1」を子ページとして作成</translation>
     </message>
 </context>
 <context>
     <name>KanbanBlock</name>
     <message>
         <source>Kanban</source>
-        <translation type="unfinished"></translation>
+        <translation>カンバン</translation>
     </message>
     <message>
         <source>+ Column</source>
-        <translation type="unfinished"></translation>
+        <translation>+ 列</translation>
     </message>
     <message>
         <source>Wrap</source>
         <extracomment>Kanban column layout toggle: columns wrap onto new rows, or scroll horizontally</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>折り返す</translation>
     </message>
     <message>
         <source>Horizontal</source>
-        <translation type="unfinished"></translation>
+        <translation>横スクロール</translation>
     </message>
     <message>
         <source>Column</source>
-        <translation type="unfinished"></translation>
+        <translation>列</translation>
     </message>
     <message>
         <source>+ Card</source>
-        <translation type="unfinished"></translation>
+        <translation>+ カード</translation>
     </message>
     <message>
         <source>Delete Card</source>
-        <translation type="unfinished"></translation>
+        <translation>カードを削除</translation>
     </message>
     <message>
         <source>Delete Group</source>
-        <translation type="unfinished"></translation>
+        <translation>グループを削除</translation>
     </message>
 </context>
 <context>
     <name>KeyboardShortcutsSettingsPage</name>
     <message>
         <source>New page</source>
-        <translation type="unfinished">新しいページ</translation>
+        <translation>新しいページ</translation>
     </message>
     <message>
         <source>Find</source>
-        <translation type="unfinished"></translation>
+        <translation>検索</translation>
     </message>
     <message>
         <source>Increase layout size</source>
-        <translation type="unfinished"></translation>
+        <translation>レイアウトを大きくする</translation>
     </message>
     <message>
         <source>Decrease layout size</source>
-        <translation type="unfinished"></translation>
+        <translation>レイアウトを小さくする</translation>
     </message>
     <message>
         <source>Toggle sidebar</source>
-        <translation type="unfinished"></translation>
+        <translation>サイドバーの表示を切り替え</translation>
     </message>
     <message>
         <source>Show/hide page tree</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーの表示/非表示</translation>
     </message>
     <message>
         <source>Open Zinc menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc メニューを開く</translation>
     </message>
     <message>
         <source>Open settings</source>
-        <translation type="unfinished"></translation>
+        <translation>設定を開く</translation>
     </message>
     <message>
         <source>Toggle console / focus command input</source>
-        <translation type="unfinished"></translation>
+        <translation>コンソールの切り替え / コマンド入力にフォーカス</translation>
     </message>
     <message>
         <source>Show keyboard shortcuts</source>
-        <translation type="unfinished"></translation>
+        <translation>キーボードショートカットを表示</translation>
     </message>
     <message>
         <source>Focus document end</source>
-        <translation type="unfinished"></translation>
+        <translation>文書の末尾にフォーカス</translation>
     </message>
     <message>
         <source>Navigate back</source>
-        <translation type="unfinished"></translation>
+        <translation>前のページに戻る</translation>
     </message>
     <message>
         <source>Navigate forward</source>
-        <translation type="unfinished"></translation>
+        <translation>次のページに進む</translation>
     </message>
     <message>
         <source>Go to parent page</source>
-        <translation type="unfinished"></translation>
+        <translation>親ページに移動</translation>
     </message>
     <message>
         <source>Open current page in new tab</source>
-        <translation type="unfinished"></translation>
+        <translation>現在のページを新しいタブで開く</translation>
     </message>
     <message>
         <source>Close tab</source>
-        <translation type="unfinished"></translation>
+        <translation>タブを閉じる</translation>
     </message>
     <message>
         <source>Reopen last closed tab</source>
-        <translation type="unfinished"></translation>
+        <translation>最後に閉じたタブを開き直す</translation>
     </message>
     <message>
         <source>Previous tab</source>
-        <translation type="unfinished"></translation>
+        <translation>前のタブ</translation>
     </message>
     <message>
         <source>Next tab</source>
-        <translation type="unfinished"></translation>
+        <translation>次のタブ</translation>
     </message>
     <message>
         <source>Bold (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>太字 (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Italic (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>斜体 (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Underline (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>下線 (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Insert link (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを挿入 (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Toggle formatting bar (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>書式バーの切り替え (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Keyboard Shortcuts</source>
-        <translation type="unfinished"></translation>
+        <translation>キーボードショートカット</translation>
     </message>
     <message>
         <source>Edit app and editor shortcuts. Select a row, press Change, then press the new key sequence.</source>
-        <translation type="unfinished"></translation>
+        <translation>アプリとエディターのショートカットを編集します。行を選んで「変更」を押し、新しいキーの組み合わせを押してください。</translation>
     </message>
     <message>
         <source>Search shortcuts</source>
-        <translation type="unfinished"></translation>
+        <translation>ショートカットを検索</translation>
     </message>
     <message>
         <source>No shortcuts found</source>
-        <translation type="unfinished"></translation>
+        <translation>ショートカットが見つかりません</translation>
     </message>
     <message>
         <source>Change</source>
-        <translation type="unfinished"></translation>
+        <translation>変更</translation>
     </message>
     <message>
         <source>Set Shortcut</source>
-        <translation type="unfinished"></translation>
+        <translation>ショートカットを設定</translation>
     </message>
     <message>
         <source>Press the keyboard sequence now.</source>
-        <translation type="unfinished"></translation>
+        <translation>キーの組み合わせを押してください。</translation>
     </message>
     <message>
         <source>Waiting for keys...</source>
-        <translation type="unfinished"></translation>
+        <translation>キー入力を待っています...</translation>
     </message>
     <message>
         <source>Set</source>
-        <translation type="unfinished"></translation>
+        <translation>設定</translation>
     </message>
     <message>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>キャンセル</translation>
     </message>
 </context>
 <context>
@@ -1293,23 +1269,42 @@
     </message>
 </context>
 <context>
+    <name>LlmController</name>
+    <message>
+        <source>Network request failed.</source>
+        <translation>ネットワーク要求に失敗しました。</translation>
+    </message>
+    <message>
+        <source>LLM API URL is not configured.</source>
+        <translation>LLM API の URL が設定されていません。</translation>
+    </message>
+    <message>
+        <source>LLM model is not configured.</source>
+        <translation>LLM のモデルが設定されていません。</translation>
+    </message>
+    <message>
+        <source>Prompt is empty.</source>
+        <translation>プロンプトが空です。</translation>
+    </message>
+</context>
+<context>
     <name>LlmSettingsPage</name>
     <message>
         <source>LLM</source>
         <extracomment>Settings section for large language model integration</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>LLM</translation>
     </message>
     <message>
         <source>API URL</source>
-        <translation type="unfinished"></translation>
+        <translation>API の URL</translation>
     </message>
     <message>
         <source>Model</source>
-        <translation type="unfinished"></translation>
+        <translation>モデル</translation>
     </message>
     <message>
         <source>Create next input after completion</source>
-        <translation type="unfinished"></translation>
+        <translation>完了後に次の入力欄を作成</translation>
     </message>
 </context>
 <context>
@@ -1317,75 +1312,75 @@
     <message>
         <source>%1 - Zinc</source>
         <extracomment>window title; %1 is the page title</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>%1 - Zinc</translation>
     </message>
     <message>
         <source>Open Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを開く</translation>
     </message>
     <message>
         <source>No workspace open</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースが開かれていません</translation>
     </message>
     <message>
         <source>Open Workspace…</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを開く…</translation>
     </message>
     <message>
         <source>Settings</source>
-        <translation type="unfinished">設定</translation>
+        <translation>設定</translation>
     </message>
     <message>
         <source>Zinc menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc メニュー</translation>
     </message>
     <message>
         <source>Shared</source>
-        <translation type="unfinished"></translation>
+        <translation>共有</translation>
     </message>
     <message>
         <source>My Notes</source>
-        <translation type="unfinished"></translation>
+        <translation>マイノート</translation>
     </message>
     <message>
         <source>Expand actions</source>
-        <translation type="unfinished"></translation>
+        <translation>操作を展開</translation>
     </message>
     <message>
         <source>Collapse actions</source>
-        <translation type="unfinished"></translation>
+        <translation>操作を折りたたむ</translation>
     </message>
     <message>
         <source>Sync in progress</source>
-        <translation type="unfinished"></translation>
+        <translation>同期中</translation>
     </message>
     <message>
         <source>Note</source>
-        <translation type="unfinished"></translation>
+        <translation>ノート</translation>
     </message>
     <message>
         <source>Back</source>
-        <translation type="unfinished"></translation>
+        <translation>戻る</translation>
     </message>
     <message>
         <source>Forward</source>
-        <translation type="unfinished"></translation>
+        <translation>進む</translation>
     </message>
     <message>
         <source>Show formatting bar</source>
-        <translation type="unfinished"></translation>
+        <translation>書式バーを表示</translation>
     </message>
     <message>
         <source>Hide formatting bar</source>
-        <translation type="unfinished"></translation>
+        <translation>書式バーを隠す</translation>
     </message>
     <message>
         <source>Full-width view</source>
-        <translation type="unfinished"></translation>
+        <translation>全幅表示</translation>
     </message>
     <message>
         <source>New tab</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいタブ</translation>
     </message>
     <message>
         <source>Share Page</source>
@@ -1393,358 +1388,359 @@
     </message>
     <message>
         <source>Shared With…</source>
-        <translation type="unfinished"></translation>
+        <translation>共有相手…</translation>
     </message>
     <message>
         <source>Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペース</translation>
     </message>
     <message>
         <source>Close Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを閉じる</translation>
     </message>
     <message>
         <source>File</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイル</translation>
     </message>
     <message>
         <source>Copy File to Workspace…</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルをワークスペースにコピー…</translation>
     </message>
     <message>
         <source>Copy Folder to Workspace…</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーをワークスペースにコピー…</translation>
     </message>
     <message>
         <source>Add File Symbolic Link to Workspace…</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルへのシンボリックリンクをワークスペースに追加…</translation>
     </message>
     <message>
         <source>Add Folder Symbolic Link to Workspace…</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーへのシンボリックリンクをワークスペースに追加…</translation>
     </message>
     <message>
         <source>Sync Files Now</source>
-        <translation type="unfinished"></translation>
+        <translation>今すぐファイルを同期</translation>
     </message>
     <message>
         <source>Refresh Files</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルを再読み込み</translation>
     </message>
     <message>
         <source>View</source>
-        <translation type="unfinished"></translation>
+        <translation>表示</translation>
     </message>
     <message>
         <source>Show page tree</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーを表示</translation>
     </message>
     <message>
         <source>Hide page tree</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーを隠す</translation>
     </message>
     <message>
         <source>Help</source>
-        <translation type="unfinished"></translation>
+        <translation>ヘルプ</translation>
     </message>
     <message>
         <source>Show keyboard shortcuts</source>
-        <translation type="unfinished"></translation>
+        <translation>キーボードショートカットを表示</translation>
     </message>
     <message>
         <source>About Zinc</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc について</translation>
     </message>
     <message>
         <source>Hybrid</source>
-        <translation type="unfinished"></translation>
+        <translation>ハイブリッド</translation>
     </message>
     <message>
         <source>Markdown</source>
-        <translation type="unfinished"></translation>
+        <translation>Markdown</translation>
     </message>
     <message>
         <source>Editor options</source>
-        <translation type="unfinished"></translation>
+        <translation>エディターのオプション</translation>
     </message>
     <message>
         <source>Open in new tab</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいタブで開く</translation>
     </message>
     <message>
         <source>Pop tab out</source>
-        <translation type="unfinished"></translation>
+        <translation>タブを別ウィンドウに切り離す</translation>
     </message>
     <message>
         <source>Expand page tree</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーを展開</translation>
     </message>
     <message>
         <source>Expand page tree (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーを展開 (%1)</translation>
     </message>
     <message>
         <source>Expand sidebar (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>サイドバーを展開 (%1)</translation>
     </message>
     <message>
         <source>Collapse sidebar (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>サイドバーを折りたたむ (%1)</translation>
     </message>
     <message>
         <source>Expand sidebar</source>
-        <translation type="unfinished"></translation>
+        <translation>サイドバーを展開</translation>
     </message>
     <message>
         <source>Collapse sidebar</source>
-        <translation type="unfinished"></translation>
+        <translation>サイドバーを折りたたむ</translation>
     </message>
     <message>
         <source>Zinc Developer Console</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc 開発者コンソール</translation>
     </message>
     <message>
         <source>Pop tab in</source>
-        <translation type="unfinished"></translation>
+        <translation>タブをメインウィンドウに戻す</translation>
     </message>
     <message>
         <source>Close editor window</source>
-        <translation type="unfinished"></translation>
+        <translation>エディターウィンドウを閉じる</translation>
     </message>
     <message>
         <source>Share Notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックを共有</translation>
     </message>
     <message>
         <source>Notebook shared with %1 (%2)</source>
         <extracomment>%1 is the user&apos;s name, %2 the access mode (&quot;view&quot; or &quot;edit&quot;)</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>%1 とノートブックを共有中 (%2)</translation>
     </message>
     <message>
         <source>Page and child pages shared with %1 (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 とページと子ページを共有中 (%2)</translation>
     </message>
     <message>
         <source>Page shared with %1 (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 とページを共有中 (%2)</translation>
     </message>
     <message>
         <source>Include child pages</source>
-        <translation type="unfinished"></translation>
+        <translation>子ページを含める</translation>
     </message>
     <message>
         <source>Choose a previously paired user.</source>
-        <translation type="unfinished"></translation>
+        <translation>以前ペアリングしたユーザーを選択してください。</translation>
     </message>
     <message>
         <source>No users have been paired for sharing yet.</source>
-        <translation type="unfinished"></translation>
+        <translation>共有用にペアリングしたユーザーはまだいません。</translation>
     </message>
     <message>
         <source>Pair to Share</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリングして共有</translation>
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>閉じる</translation>
     </message>
     <message>
         <source>Shared With</source>
-        <translation type="unfinished"></translation>
+        <translation>共有相手</translation>
     </message>
     <message>
         <source>Access revoked for %1</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 のアクセス権を取り消しました</translation>
     </message>
     <message>
         <source>Notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブック</translation>
     </message>
     <message>
         <source>Page</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ</translation>
     </message>
     <message>
         <source>This item is not explicitly shared with anyone.</source>
-        <translation type="unfinished"></translation>
+        <translation>この項目は誰とも明示的に共有されていません。</translation>
     </message>
     <message>
         <source>Remove</source>
-        <translation type="unfinished"></translation>
+        <translation>削除</translation>
     </message>
     <message>
         <source>Update available</source>
-        <translation type="unfinished"></translation>
+        <translation>アップデートがあります</translation>
     </message>
     <message>
         <source>A newer version of Zinc is available on Google Play.</source>
-        <translation type="unfinished"></translation>
+        <translation>Google Play で Zinc の新しいバージョンを利用できます。</translation>
     </message>
     <message>
         <source>A newer Zinc desktop client is available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc デスクトップ版の新しいバージョンを利用できます。</translation>
     </message>
     <message>
         <source>Current version: %1
 Latest version: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>現在のバージョン: %1
+最新バージョン: %2</translation>
     </message>
     <message>
         <source>Not now</source>
-        <translation type="unfinished"></translation>
+        <translation>後で</translation>
     </message>
     <message>
         <source>Don&apos;t remind me</source>
-        <translation type="unfinished"></translation>
+        <translation>今後通知しない</translation>
     </message>
     <message>
         <source>Update</source>
-        <translation type="unfinished"></translation>
+        <translation>アップデート</translation>
     </message>
     <message>
         <source>Update check failed</source>
-        <translation type="unfinished"></translation>
+        <translation>アップデートの確認に失敗しました</translation>
     </message>
     <message>
         <source>Zinc is up to date</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc は最新です</translation>
     </message>
     <message>
         <source>Current version: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>現在のバージョン: %1</translation>
     </message>
     <message>
         <source>Re-pair Required</source>
-        <translation type="unfinished"></translation>
+        <translation>再ペアリングが必要です</translation>
     </message>
     <message>
         <source>This device and the peer are not in the same workspace or the peer was reset. Re-pairing is required.</source>
-        <translation type="unfinished"></translation>
+        <translation>このデバイスと相手のデバイスが同じワークスペースにないか、相手のデバイスがリセットされました。再ペアリングが必要です。</translation>
     </message>
     <message>
         <source>Open Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイス設定を開く</translation>
     </message>
     <message>
         <source>Remove Pairing</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリングを解除</translation>
     </message>
     <message>
         <source>Use Peer Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>相手のワークスペースを使う</translation>
     </message>
     <message>
         <source>Share Request</source>
-        <translation type="unfinished"></translation>
+        <translation>共有リクエスト</translation>
     </message>
     <message>
         <source>Could not send the response</source>
-        <translation type="unfinished"></translation>
+        <translation>応答を送信できませんでした</translation>
     </message>
     <message>
         <source>%1 wants to share pages with you.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 がページを共有しようとしています。</translation>
     </message>
     <message>
         <source>Accept</source>
-        <translation type="unfinished"></translation>
+        <translation>承認</translation>
     </message>
     <message>
         <source>Don&apos;t Accept</source>
-        <translation type="unfinished"></translation>
+        <translation>承認しない</translation>
     </message>
     <message>
         <source>Block User</source>
-        <translation type="unfinished"></translation>
+        <translation>ユーザーをブロック</translation>
     </message>
     <message>
         <source>Allow Sync Connection?</source>
-        <translation type="unfinished"></translation>
+        <translation>同期接続を許可しますか?</translation>
     </message>
     <message>
         <source>Endpoint: %1:%2</source>
         <extracomment>%1 is a host name, %2 a port number</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>接続先: %1:%2</translation>
     </message>
     <message>
         <source>Endpoint: unknown</source>
-        <translation type="unfinished"></translation>
+        <translation>接続先: 不明</translation>
     </message>
     <message>
         <source>This device is requesting to sync with your workspace.</source>
-        <translation type="unfinished"></translation>
+        <translation>このデバイスがあなたのワークスペースとの同期を要求しています。</translation>
     </message>
     <message>
         <source>Reject</source>
-        <translation type="unfinished"></translation>
+        <translation>拒否</translation>
     </message>
     <message>
         <source>Allow</source>
-        <translation type="unfinished"></translation>
+        <translation>許可</translation>
     </message>
     <message>
         <source>Device Pairing Request</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスのペアリング要求</translation>
     </message>
     <message>
         <source>Workspace: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペース: %1</translation>
     </message>
     <message>
         <source>Workspace: unknown</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペース: 不明</translation>
     </message>
     <message>
         <source>This will pair this device into the requested workspace.</source>
-        <translation type="unfinished"></translation>
+        <translation>このデバイスを要求されたワークスペースにペアリングします。</translation>
     </message>
     <message>
         <source>Block Device</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスをブロック</translation>
     </message>
     <message>
         <source>Hy</source>
         <extracomment>two-letter button labels for the Hybrid and Markdown editor modes</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>Hy</translation>
     </message>
     <message>
         <source>MD</source>
-        <translation type="unfinished"></translation>
+        <translation>MD</translation>
     </message>
     <message>
         <source>Cancel or finish the current file operation before changing workspaces.</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを切り替える前に、実行中のファイル操作をキャンセルするか完了してください。</translation>
     </message>
     <message>
         <source>unknown</source>
         <extracomment>shown in place of a missing device ID, workspace, host or version</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>不明</translation>
     </message>
     <message>
         <source>%1 (%2)</source>
         <extracomment>%1 is a device ID, %2 the device name</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>%1 (%2)</translation>
     </message>
     <message>
         <source>edit</source>
         <extracomment>share access mode, shown lowercase after a user name</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>編集</translation>
     </message>
     <message>
         <source>view</source>
-        <translation type="unfinished"></translation>
+        <translation>閲覧</translation>
     </message>
     <message>
         <source>Your access to this page was revoked.</source>
-        <translation type="unfinished"></translation>
+        <translation>このページへのアクセス権は取り消されました。</translation>
     </message>
     <message>
         <source>This page hasn&apos;t been shared with you.</source>
-        <translation type="unfinished"></translation>
+        <translation>このページはあなたと共有されていません。</translation>
     </message>
     <message>
         <source>This linked page couldn&apos;t be found.</source>
-        <translation type="unfinished"></translation>
+        <translation>リンク先のページが見つかりませんでした。</translation>
     </message>
     <message>
         <source>This paired device was reset/reinstalled.
@@ -1755,7 +1751,13 @@ Endpoint: %3:%4
 
 Remove the old pairing and pair again.</source>
         <extracomment>%1 and %2 are device IDs, %3:%4 the host and port</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>このペアリング済みデバイスはリセットまたは再インストールされました。
+
+想定していたデバイス ID: %1
+実際のデバイス ID: %2
+接続先: %3:%4
+
+古いペアリングを解除して、もう一度ペアリングしてください。</translation>
     </message>
     <message>
         <source>This device is not in the same workspace as the peer.
@@ -1767,11 +1769,18 @@ Endpoint: %4:%5
 
 Re-pair the devices to get back into the same workspace.</source>
         <extracomment>%1 is the peer (device ID and name), %2 and %3 workspace IDs, %4:%5 the host and port</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>このデバイスは相手のデバイスと同じワークスペースにありません。
+
+相手: %1
+相手のワークスペース: %2
+このワークスペース: %3
+接続先: %4:%5
+
+デバイスを再ペアリングして、同じワークスペースに戻してください。</translation>
     </message>
     <message>
         <source>Sync Blocked</source>
-        <translation type="unfinished"></translation>
+        <translation>同期を停止しました</translation>
     </message>
     <message>
         <source>Sync was blocked because the database schema versions do not match.
@@ -1783,11 +1792,18 @@ Endpoint: %4:%5
 
 Update both devices to compatible Zinc versions before syncing.</source>
         <extracomment>%1 is the peer (device ID and name), %2 and %3 schema version numbers, %4:%5 the host and port</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>データベースのスキーマのバージョンが一致しないため、同期を停止しました。
+
+相手: %1
+相手のスキーマ: v%2
+このスキーマ: v%3
+接続先: %4:%5
+
+同期する前に、両方のデバイスを互換性のある Zinc のバージョンに更新してください。</translation>
     </message>
     <message>
         <source>Sync Warning</source>
-        <translation type="unfinished"></translation>
+        <translation>同期の警告</translation>
     </message>
     <message>
         <source>The connected devices are running different Zinc versions. Sync will continue, but behavior may differ.
@@ -1797,401 +1813,393 @@ Peer version: %2
 This version: %3
 Endpoint: %4:%5</source>
         <extracomment>%1 is the peer (device ID and name), %2 and %3 app versions, %4:%5 the host and port</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>接続中のデバイスで異なるバージョンの Zinc が動作しています。同期は続行しますが、動作が異なる場合があります。
+
+相手: %1
+相手のバージョン: %2
+このバージョン: %3
+接続先: %4:%5</translation>
     </message>
 </context>
 <context>
     <name>MarkdownEditor</name>
     <message>
-        <source>Untitled</source>
-        <extracomment>Placeholder for an empty page title</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Write in Markdown...</source>
-        <translation type="unfinished"></translation>
+        <translation>Markdown で書く...</translation>
     </message>
     <message>
         <source>Cut</source>
-        <translation type="unfinished"></translation>
+        <translation>切り取り</translation>
     </message>
     <message>
         <source>Copy</source>
-        <translation type="unfinished"></translation>
+        <translation>コピー</translation>
     </message>
     <message>
         <source>Paste</source>
-        <translation type="unfinished"></translation>
+        <translation>貼り付け</translation>
     </message>
     <message>
         <source>Select all</source>
-        <translation type="unfinished"></translation>
+        <translation>すべて選択</translation>
     </message>
 </context>
 <context>
     <name>MobileSidebarActions</name>
     <message>
         <source>New Page</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいページ</translation>
     </message>
     <message>
         <source>Find</source>
-        <translation type="unfinished"></translation>
+        <translation>検索</translation>
     </message>
     <message>
         <source>New Notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいノートブック</translation>
     </message>
     <message>
         <source>Sort</source>
-        <translation type="unfinished"></translation>
+        <translation>並べ替え</translation>
     </message>
     <message>
         <source>Alphabetical</source>
-        <translation type="unfinished"></translation>
+        <translation>名前順</translation>
     </message>
     <message>
         <source>Updated at</source>
-        <translation type="unfinished"></translation>
+        <translation>更新日時</translation>
     </message>
     <message>
         <source>Created at</source>
-        <translation type="unfinished"></translation>
+        <translation>作成日時</translation>
     </message>
     <message>
         <source>Shared</source>
-        <translation type="unfinished"></translation>
+        <translation>共有</translation>
     </message>
     <message>
         <source>Shared only</source>
-        <translation type="unfinished"></translation>
+        <translation>共有のみ</translation>
     </message>
 </context>
 <context>
     <name>PageGraphView</name>
     <message>
-        <source>Untitled</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>No pages</source>
-        <translation type="unfinished"></translation>
+        <translation>ページがありません</translation>
     </message>
     <message>
         <source>All notebooks</source>
-        <translation type="unfinished"></translation>
+        <translation>すべてのノートブック</translation>
     </message>
     <message>
         <source>Drift</source>
         <extracomment>Page graph physics panel title (node movement settings)</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>動き</translation>
     </message>
     <message>
         <source>Repel</source>
         <extracomment>Page graph physics slider labels</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>反発</translation>
     </message>
     <message>
         <source>Links</source>
-        <translation type="unfinished"></translation>
+        <translation>リンク</translation>
     </message>
     <message>
         <source>Center</source>
-        <translation type="unfinished"></translation>
+        <translation>中心</translation>
     </message>
     <message>
         <source>Damping</source>
-        <translation type="unfinished"></translation>
+        <translation>減衰</translation>
     </message>
     <message>
         <source>Padding</source>
-        <translation type="unfinished"></translation>
+        <translation>余白</translation>
     </message>
     <message>
         <source>Max</source>
         <extracomment>Upper limit of a page graph physics slider</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>最大</translation>
     </message>
     <message>
         <source>Reset</source>
-        <translation type="unfinished"></translation>
+        <translation>リセット</translation>
     </message>
 </context>
 <context>
     <name>PageHistoryMenu</name>
     <message>
         <source>Page history</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ履歴</translation>
     </message>
     <message>
         <source>View page history</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ履歴を表示</translation>
     </message>
     <message>
         <source>Retention: use default</source>
-        <translation type="unfinished"></translation>
+        <translation>保持期間: 既定値を使用</translation>
     </message>
     <message>
         <source>Retention: off</source>
-        <translation type="unfinished"></translation>
+        <translation>保持期間: オフ</translation>
     </message>
     <message numerus="yes">
         <source>Retention: %Ln day(s)…</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>保持期間: %Ln 日…</numerusform>
         </translation>
     </message>
     <message>
         <source>Retention: keep for days…</source>
-        <translation type="unfinished"></translation>
+        <translation>保持期間: 日数を指定…</translation>
     </message>
     <message>
         <source>Page history retention</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ履歴の保持期間</translation>
     </message>
     <message>
         <source>Off stops recording. Existing revisions remain until their retention period expires.</source>
-        <translation type="unfinished"></translation>
+        <translation>オフにすると記録を停止します。既存の版は保持期間が過ぎるまで残ります。</translation>
     </message>
 </context>
 <context>
     <name>PageHistoryRetention</name>
     <message>
         <source>Off</source>
-        <translation type="unfinished"></translation>
+        <translation>オフ</translation>
     </message>
     <message>
         <source>Keep for days</source>
-        <translation type="unfinished"></translation>
+        <translation>日数を指定して保持</translation>
     </message>
     <message>
         <source>Use default</source>
-        <translation type="unfinished"></translation>
+        <translation>既定値を使用</translation>
     </message>
     <message>
         <source>days</source>
         <extracomment>unit after the retention number field</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>日</translation>
     </message>
 </context>
 <context>
     <name>PageHistoryView</name>
     <message>
         <source>Title: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>タイトル: %1</translation>
     </message>
     <message>
         <source>Page history</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ履歴</translation>
     </message>
     <message>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>閉じる</translation>
     </message>
     <message numerus="yes">
         <source>Recording every 30 seconds · Keeping %n day(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>30 秒ごとに記録中 · %n 日間保持</numerusform>
         </translation>
     </message>
     <message>
         <source>Recording is off. Retained revisions are available until they expire.</source>
-        <translation type="unfinished"></translation>
+        <translation>記録はオフです。保持中の版は期限切れになるまで利用できます。</translation>
     </message>
     <message>
         <source>No page history yet. Enable retention in the page menu or Settings → Data to record future changes.</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ履歴はまだありません。今後の変更を記録するには、ページメニューか「設定 → データ」で保持期間を設定してください。</translation>
     </message>
     <message>
         <source>Initial version</source>
-        <translation type="unfinished"></translation>
+        <translation>最初の版</translation>
     </message>
     <message numerus="yes">
         <source>%n grouped change(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n 件の変更をまとめたもの</numerusform>
         </translation>
     </message>
     <message>
-        <source>Untitled</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Version</source>
-        <translation type="unfinished"></translation>
+        <translation>版</translation>
     </message>
     <message>
         <source>Changes</source>
-        <translation type="unfinished"></translation>
+        <translation>変更</translation>
     </message>
     <message>
         <source>Old</source>
         <extracomment>Column header for the previous version in the page history diff</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>旧</translation>
     </message>
     <message>
         <source>New</source>
         <extracomment>Column header for the newer version in the page history diff</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>新</translation>
     </message>
 </context>
 <context>
     <name>PageIconCatalog</name>
     <message>
         <source>Essentials</source>
-        <translation type="unfinished"></translation>
+        <translation>基本</translation>
     </message>
     <message>
         <source>Page</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ</translation>
     </message>
     <message>
         <source>Memo</source>
-        <translation type="unfinished"></translation>
+        <translation>メモ</translation>
     </message>
     <message>
         <source>Pin</source>
-        <translation type="unfinished"></translation>
+        <translation>ピン</translation>
     </message>
     <message>
         <source>Star</source>
-        <translation type="unfinished"></translation>
+        <translation>星</translation>
     </message>
     <message>
         <source>Sparkles</source>
-        <translation type="unfinished"></translation>
+        <translation>きらめき</translation>
     </message>
     <message>
         <source>Fire</source>
-        <translation type="unfinished"></translation>
+        <translation>炎</translation>
     </message>
     <message>
         <source>Idea</source>
-        <translation type="unfinished"></translation>
+        <translation>アイデア</translation>
     </message>
     <message>
         <source>Target</source>
-        <translation type="unfinished"></translation>
+        <translation>目標</translation>
     </message>
     <message>
         <source>Done</source>
-        <translation type="unfinished"></translation>
+        <translation>完了</translation>
     </message>
     <message>
         <source>Bookmark</source>
-        <translation type="unfinished"></translation>
+        <translation>ブックマーク</translation>
     </message>
     <message>
         <source>Speech</source>
-        <translation type="unfinished"></translation>
+        <translation>吹き出し</translation>
     </message>
     <message>
         <source>Question</source>
-        <translation type="unfinished"></translation>
+        <translation>疑問符</translation>
     </message>
     <message>
         <source>Exclamation</source>
-        <translation type="unfinished"></translation>
+        <translation>感嘆符</translation>
     </message>
     <message>
         <source>Flag</source>
-        <translation type="unfinished"></translation>
+        <translation>旗</translation>
     </message>
     <message>
         <source>Lock</source>
-        <translation type="unfinished"></translation>
+        <translation>鍵 (錠)</translation>
     </message>
     <message>
         <source>Key</source>
-        <translation type="unfinished"></translation>
+        <translation>鍵</translation>
     </message>
     <message>
         <source>Paperclip</source>
-        <translation type="unfinished"></translation>
+        <translation>クリップ</translation>
     </message>
     <message>
         <source>Compass</source>
-        <translation type="unfinished"></translation>
+        <translation>コンパス</translation>
     </message>
     <message>
         <source>Puzzle</source>
-        <translation type="unfinished"></translation>
+        <translation>パズル</translation>
     </message>
     <message>
         <source>Gem</source>
-        <translation type="unfinished"></translation>
+        <translation>宝石</translation>
     </message>
     <message>
         <source>Trophy</source>
-        <translation type="unfinished"></translation>
+        <translation>トロフィー</translation>
     </message>
     <message>
         <source>Party</source>
-        <translation type="unfinished"></translation>
+        <translation>パーティー</translation>
     </message>
     <message>
         <source>Crystal ball</source>
-        <translation type="unfinished"></translation>
+        <translation>水晶玉</translation>
     </message>
     <message>
         <source>Old key</source>
-        <translation type="unfinished"></translation>
+        <translation>古い鍵</translation>
     </message>
     <message>
         <source>Work</source>
-        <translation type="unfinished"></translation>
+        <translation>仕事</translation>
     </message>
     <message>
         <source>Briefcase</source>
-        <translation type="unfinished"></translation>
+        <translation>ブリーフケース</translation>
     </message>
     <message>
         <source>Trending up</source>
-        <translation type="unfinished"></translation>
+        <translation>上昇トレンド</translation>
     </message>
     <message>
         <source>Bar chart</source>
-        <translation type="unfinished"></translation>
+        <translation>棒グラフ</translation>
     </message>
     <message>
         <source>Clipboard</source>
-        <translation type="unfinished"></translation>
+        <translation>クリップボード</translation>
     </message>
     <message>
         <source>Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダー</translation>
     </message>
     <message>
         <source>Open folder</source>
-        <translation type="unfinished"></translation>
+        <translation>開いたフォルダー</translation>
     </message>
     <message>
         <source>Package</source>
-        <translation type="unfinished"></translation>
+        <translation>荷物</translation>
     </message>
     <message>
         <source>Megaphone</source>
-        <translation type="unfinished"></translation>
+        <translation>メガホン</translation>
     </message>
     <message>
         <source>Handshake</source>
-        <translation type="unfinished"></translation>
+        <translation>握手</translation>
     </message>
     <message>
         <source>Office</source>
-        <translation type="unfinished"></translation>
+        <translation>オフィス</translation>
     </message>
     <message>
         <source>Money bag</source>
-        <translation type="unfinished"></translation>
+        <translation>お金の袋</translation>
     </message>
     <message>
         <source>Card</source>
-        <translation type="unfinished"></translation>
+        <translation>カード</translation>
     </message>
     <message>
         <source>Abacus</source>
-        <translation type="unfinished"></translation>
+        <translation>そろばん</translation>
     </message>
     <message>
         <source>Rocket</source>
@@ -2199,770 +2207,770 @@ Endpoint: %4:%5</source>
     </message>
     <message>
         <source>Books</source>
-        <translation type="unfinished"></translation>
+        <translation>本</translation>
     </message>
     <message>
         <source>Graduation</source>
-        <translation type="unfinished"></translation>
+        <translation>卒業</translation>
     </message>
     <message>
         <source>Envelope</source>
-        <translation type="unfinished"></translation>
+        <translation>封筒</translation>
     </message>
     <message>
         <source>Postbox</source>
-        <translation type="unfinished"></translation>
+        <translation>ポスト</translation>
     </message>
     <message>
         <source>Ballot</source>
-        <translation type="unfinished"></translation>
+        <translation>投票箱</translation>
     </message>
     <message>
         <source>Search</source>
-        <translation type="unfinished"></translation>
+        <translation>検索</translation>
     </message>
     <message>
         <source>Developer</source>
-        <translation type="unfinished"></translation>
+        <translation>開発者</translation>
     </message>
     <message>
         <source>Team</source>
-        <translation type="unfinished"></translation>
+        <translation>チーム</translation>
     </message>
     <message>
         <source>Bank</source>
-        <translation type="unfinished"></translation>
+        <translation>銀行</translation>
     </message>
     <message>
         <source>Scales</source>
-        <translation type="unfinished"></translation>
+        <translation>天秤</translation>
     </message>
     <message>
         <source>Time</source>
-        <translation type="unfinished"></translation>
+        <translation>時間</translation>
     </message>
     <message>
         <source>Calendar</source>
-        <translation type="unfinished"></translation>
+        <translation>カレンダー</translation>
     </message>
     <message>
         <source>Tear-off calendar</source>
-        <translation type="unfinished"></translation>
+        <translation>日めくりカレンダー</translation>
     </message>
     <message>
         <source>Alarm</source>
-        <translation type="unfinished"></translation>
+        <translation>目覚まし時計</translation>
     </message>
     <message>
         <source>Hourglass</source>
-        <translation type="unfinished"></translation>
+        <translation>砂時計</translation>
     </message>
     <message>
         <source>Hourglass done</source>
-        <translation type="unfinished"></translation>
+        <translation>砂時計 (終了)</translation>
     </message>
     <message>
         <source>Watch</source>
-        <translation type="unfinished"></translation>
+        <translation>腕時計</translation>
     </message>
     <message>
         <source>Clock</source>
-        <translation type="unfinished"></translation>
+        <translation>時計</translation>
     </message>
     <message>
         <source>Bell</source>
-        <translation type="unfinished"></translation>
+        <translation>ベル</translation>
     </message>
     <message>
         <source>Repeat</source>
-        <translation type="unfinished"></translation>
+        <translation>繰り返し</translation>
     </message>
     <message>
         <source>Sunrise</source>
-        <translation type="unfinished"></translation>
+        <translation>日の出</translation>
     </message>
     <message>
         <source>Sun</source>
-        <translation type="unfinished"></translation>
+        <translation>太陽</translation>
     </message>
     <message>
         <source>Moon</source>
-        <translation type="unfinished"></translation>
+        <translation>月</translation>
     </message>
     <message>
         <source>Spiral calendar</source>
-        <translation type="unfinished"></translation>
+        <translation>スパイラルカレンダー</translation>
     </message>
     <message>
         <source>Birthday</source>
-        <translation type="unfinished"></translation>
+        <translation>誕生日</translation>
     </message>
     <message>
         <source>Brain</source>
-        <translation type="unfinished"></translation>
+        <translation>脳</translation>
     </message>
     <message>
         <source>Newspaper</source>
-        <translation type="unfinished"></translation>
+        <translation>新聞</translation>
     </message>
     <message>
         <source>Life</source>
-        <translation type="unfinished"></translation>
+        <translation>生活</translation>
     </message>
     <message>
         <source>Home</source>
-        <translation type="unfinished"></translation>
+        <translation>家</translation>
     </message>
     <message>
         <source>Heart</source>
-        <translation type="unfinished"></translation>
+        <translation>ハート</translation>
     </message>
     <message>
         <source>Orange heart</source>
-        <translation type="unfinished"></translation>
+        <translation>オレンジのハート</translation>
     </message>
     <message>
         <source>Green heart</source>
-        <translation type="unfinished"></translation>
+        <translation>緑のハート</translation>
     </message>
     <message>
         <source>Blue heart</source>
-        <translation type="unfinished"></translation>
+        <translation>青いハート</translation>
     </message>
     <message>
         <source>Purple heart</source>
-        <translation type="unfinished"></translation>
+        <translation>紫のハート</translation>
     </message>
     <message>
         <source>Strength</source>
-        <translation type="unfinished"></translation>
+        <translation>力こぶ</translation>
     </message>
     <message>
         <source>Meditation</source>
-        <translation type="unfinished"></translation>
+        <translation>瞑想</translation>
     </message>
     <message>
         <source>Running</source>
-        <translation type="unfinished"></translation>
+        <translation>ランニング</translation>
     </message>
     <message>
         <source>Cycling</source>
-        <translation type="unfinished"></translation>
+        <translation>サイクリング</translation>
     </message>
     <message>
         <source>Cooking</source>
-        <translation type="unfinished"></translation>
+        <translation>料理</translation>
     </message>
     <message>
         <source>Salad</source>
-        <translation type="unfinished"></translation>
+        <translation>サラダ</translation>
     </message>
     <message>
         <source>Pizza</source>
-        <translation type="unfinished"></translation>
+        <translation>ピザ</translation>
     </message>
     <message>
         <source>Coffee</source>
-        <translation type="unfinished"></translation>
+        <translation>コーヒー</translation>
     </message>
     <message>
         <source>Wine</source>
-        <translation type="unfinished"></translation>
+        <translation>ワイン</translation>
     </message>
     <message>
         <source>Groceries</source>
-        <translation type="unfinished"></translation>
+        <translation>食料品</translation>
     </message>
     <message>
         <source>Gift</source>
-        <translation type="unfinished"></translation>
+        <translation>プレゼント</translation>
     </message>
     <message>
         <source>Medicine</source>
-        <translation type="unfinished"></translation>
+        <translation>薬</translation>
     </message>
     <message>
         <source>Stethoscope</source>
-        <translation type="unfinished"></translation>
+        <translation>聴診器</translation>
     </message>
     <message>
         <source>Chores</source>
-        <translation type="unfinished"></translation>
+        <translation>家事</translation>
     </message>
     <message>
         <source>Sleep</source>
-        <translation type="unfinished"></translation>
+        <translation>睡眠</translation>
     </message>
     <message>
         <source>Baby</source>
-        <translation type="unfinished"></translation>
+        <translation>赤ちゃん</translation>
     </message>
     <message>
         <source>Dog</source>
-        <translation type="unfinished"></translation>
+        <translation>犬</translation>
     </message>
     <message>
         <source>Cat</source>
-        <translation type="unfinished"></translation>
+        <translation>猫</translation>
     </message>
     <message>
         <source>Nature</source>
-        <translation type="unfinished"></translation>
+        <translation>自然</translation>
     </message>
     <message>
         <source>Seedling</source>
-        <translation type="unfinished"></translation>
+        <translation>芽</translation>
     </message>
     <message>
         <source>Herb</source>
-        <translation type="unfinished"></translation>
+        <translation>ハーブ</translation>
     </message>
     <message>
         <source>Potted plant</source>
-        <translation type="unfinished"></translation>
+        <translation>鉢植え</translation>
     </message>
     <message>
         <source>Tree</source>
-        <translation type="unfinished"></translation>
+        <translation>木</translation>
     </message>
     <message>
         <source>Evergreen</source>
-        <translation type="unfinished"></translation>
+        <translation>常緑樹</translation>
     </message>
     <message>
         <source>Clover</source>
-        <translation type="unfinished"></translation>
+        <translation>クローバー</translation>
     </message>
     <message>
         <source>Autumn</source>
-        <translation type="unfinished"></translation>
+        <translation>秋</translation>
     </message>
     <message>
         <source>Blossom</source>
-        <translation type="unfinished"></translation>
+        <translation>花</translation>
     </message>
     <message>
         <source>Sunflower</source>
-        <translation type="unfinished"></translation>
+        <translation>ひまわり</translation>
     </message>
     <message>
         <source>Tulip</source>
-        <translation type="unfinished"></translation>
+        <translation>チューリップ</translation>
     </message>
     <message>
         <source>Wave</source>
-        <translation type="unfinished"></translation>
+        <translation>波</translation>
     </message>
     <message>
         <source>Rainbow</source>
-        <translation type="unfinished"></translation>
+        <translation>虹</translation>
     </message>
     <message>
         <source>Lightning</source>
-        <translation type="unfinished"></translation>
+        <translation>稲妻</translation>
     </message>
     <message>
         <source>Earth</source>
-        <translation type="unfinished"></translation>
+        <translation>地球</translation>
     </message>
     <message>
         <source>Volcano</source>
-        <translation type="unfinished"></translation>
+        <translation>火山</translation>
     </message>
     <message>
         <source>Island</source>
-        <translation type="unfinished"></translation>
+        <translation>島</translation>
     </message>
     <message>
         <source>Camping</source>
-        <translation type="unfinished"></translation>
+        <translation>キャンプ</translation>
     </message>
     <message>
         <source>Butterfly</source>
-        <translation type="unfinished"></translation>
+        <translation>蝶</translation>
     </message>
     <message>
         <source>Bee</source>
-        <translation type="unfinished"></translation>
+        <translation>ハチ</translation>
     </message>
     <message>
         <source>Apple</source>
-        <translation type="unfinished"></translation>
+        <translation>りんご</translation>
     </message>
     <message>
         <source>Travel</source>
-        <translation type="unfinished"></translation>
+        <translation>旅行</translation>
     </message>
     <message>
         <source>Luggage</source>
-        <translation type="unfinished"></translation>
+        <translation>スーツケース</translation>
     </message>
     <message>
         <source>Departure</source>
-        <translation type="unfinished"></translation>
+        <translation>出発</translation>
     </message>
     <message>
         <source>Map</source>
-        <translation type="unfinished"></translation>
+        <translation>地図</translation>
     </message>
     <message>
         <source>Location</source>
-        <translation type="unfinished"></translation>
+        <translation>場所</translation>
     </message>
     <message>
         <source>Car</source>
-        <translation type="unfinished"></translation>
+        <translation>車</translation>
     </message>
     <message>
         <source>Train</source>
-        <translation type="unfinished"></translation>
+        <translation>電車</translation>
     </message>
     <message>
         <source>Bicycle</source>
-        <translation type="unfinished"></translation>
+        <translation>自転車</translation>
     </message>
     <message>
         <source>Sailboat</source>
-        <translation type="unfinished"></translation>
+        <translation>ヨット</translation>
     </message>
     <message>
         <source>Hotel</source>
-        <translation type="unfinished"></translation>
+        <translation>ホテル</translation>
     </message>
     <message>
         <source>Museum</source>
-        <translation type="unfinished"></translation>
+        <translation>博物館</translation>
     </message>
     <message>
         <source>Tower</source>
-        <translation type="unfinished"></translation>
+        <translation>タワー</translation>
     </message>
     <message>
         <source>Statue</source>
-        <translation type="unfinished"></translation>
+        <translation>像</translation>
     </message>
     <message>
         <source>Mountain</source>
-        <translation type="unfinished"></translation>
+        <translation>山</translation>
     </message>
     <message>
         <source>Ticket</source>
-        <translation type="unfinished"></translation>
+        <translation>チケット</translation>
     </message>
     <message>
         <source>Passport</source>
-        <translation type="unfinished"></translation>
+        <translation>パスポート</translation>
     </message>
     <message>
         <source>Tent</source>
-        <translation type="unfinished"></translation>
+        <translation>テント</translation>
     </message>
     <message>
         <source>Creative</source>
-        <translation type="unfinished"></translation>
+        <translation>クリエイティブ</translation>
     </message>
     <message>
         <source>Palette</source>
-        <translation type="unfinished"></translation>
+        <translation>パレット</translation>
     </message>
     <message>
         <source>Pencil</source>
-        <translation type="unfinished"></translation>
+        <translation>鉛筆</translation>
     </message>
     <message>
         <source>Brush</source>
-        <translation type="unfinished"></translation>
+        <translation>筆</translation>
     </message>
     <message>
         <source>Crayon</source>
-        <translation type="unfinished"></translation>
+        <translation>クレヨン</translation>
     </message>
     <message>
         <source>Camera</source>
-        <translation type="unfinished"></translation>
+        <translation>カメラ</translation>
     </message>
     <message>
         <source>Flash camera</source>
-        <translation type="unfinished"></translation>
+        <translation>フラッシュ付きカメラ</translation>
     </message>
     <message>
         <source>Music</source>
-        <translation type="unfinished"></translation>
+        <translation>音楽</translation>
     </message>
     <message>
         <source>Headphones</source>
-        <translation type="unfinished"></translation>
+        <translation>ヘッドホン</translation>
     </message>
     <message>
         <source>Guitar</source>
-        <translation type="unfinished"></translation>
+        <translation>ギター</translation>
     </message>
     <message>
         <source>Piano</source>
-        <translation type="unfinished"></translation>
+        <translation>ピアノ</translation>
     </message>
     <message>
         <source>Microphone</source>
-        <translation type="unfinished"></translation>
+        <translation>マイク</translation>
     </message>
     <message>
         <source>Clapper</source>
-        <translation type="unfinished"></translation>
+        <translation>カチンコ</translation>
     </message>
     <message>
         <source>Game</source>
-        <translation type="unfinished"></translation>
+        <translation>ゲーム</translation>
     </message>
     <message>
         <source>Dice</source>
-        <translation type="unfinished"></translation>
+        <translation>サイコロ</translation>
     </message>
     <message>
         <source>Thread</source>
-        <translation type="unfinished"></translation>
+        <translation>糸</translation>
     </message>
     <message>
         <source>Theater</source>
-        <translation type="unfinished"></translation>
+        <translation>演劇</translation>
     </message>
     <message>
         <source>Triangle ruler</source>
-        <translation type="unfinished"></translation>
+        <translation>三角定規</translation>
     </message>
     <message>
         <source>Picture</source>
-        <translation type="unfinished"></translation>
+        <translation>絵</translation>
     </message>
     <message>
         <source>Magic wand</source>
-        <translation type="unfinished"></translation>
+        <translation>魔法の杖</translation>
     </message>
     <message>
         <source>Open book</source>
-        <translation type="unfinished"></translation>
+        <translation>開いた本</translation>
     </message>
     <message>
         <source>Tech</source>
-        <translation type="unfinished"></translation>
+        <translation>テクノロジー</translation>
     </message>
     <message>
         <source>Laptop</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートパソコン</translation>
     </message>
     <message>
         <source>Desktop</source>
-        <translation type="unfinished"></translation>
+        <translation>デスクトップ</translation>
     </message>
     <message>
         <source>Phone</source>
-        <translation type="unfinished"></translation>
+        <translation>電話</translation>
     </message>
     <message>
         <source>Keyboard</source>
-        <translation type="unfinished"></translation>
+        <translation>キーボード</translation>
     </message>
     <message>
         <source>Mouse</source>
-        <translation type="unfinished"></translation>
+        <translation>マウス</translation>
     </message>
     <message>
         <source>Disk</source>
-        <translation type="unfinished"></translation>
+        <translation>ディスク</translation>
     </message>
     <message>
         <source>Globe</source>
-        <translation type="unfinished"></translation>
+        <translation>地球儀</translation>
     </message>
     <message>
         <source>Test tube</source>
-        <translation type="unfinished"></translation>
+        <translation>試験管</translation>
     </message>
     <message>
         <source>Microscope</source>
-        <translation type="unfinished"></translation>
+        <translation>顕微鏡</translation>
     </message>
     <message>
         <source>Telescope</source>
-        <translation type="unfinished"></translation>
+        <translation>望遠鏡</translation>
     </message>
     <message>
         <source>DNA</source>
-        <translation type="unfinished"></translation>
+        <translation>DNA</translation>
     </message>
     <message>
         <source>Gear</source>
-        <translation type="unfinished"></translation>
+        <translation>歯車</translation>
     </message>
     <message>
         <source>Wrench</source>
-        <translation type="unfinished"></translation>
+        <translation>レンチ</translation>
     </message>
     <message>
         <source>Hammer</source>
-        <translation type="unfinished"></translation>
+        <translation>ハンマー</translation>
     </message>
     <message>
         <source>Toolbox</source>
-        <translation type="unfinished"></translation>
+        <translation>工具箱</translation>
     </message>
     <message>
         <source>Bug</source>
-        <translation type="unfinished"></translation>
+        <translation>虫</translation>
     </message>
     <message>
         <source>Antenna</source>
-        <translation type="unfinished"></translation>
+        <translation>アンテナ</translation>
     </message>
     <message>
         <source>Plug</source>
-        <translation type="unfinished"></translation>
+        <translation>プラグ</translation>
     </message>
     <message>
         <source>Battery</source>
-        <translation type="unfinished"></translation>
+        <translation>電池</translation>
     </message>
     <message>
         <source>Robot</source>
-        <translation type="unfinished"></translation>
+        <translation>ロボット</translation>
     </message>
     <message>
         <source>Symbols</source>
-        <translation type="unfinished"></translation>
+        <translation>記号</translation>
     </message>
     <message>
         <source>Red circle</source>
-        <translation type="unfinished"></translation>
+        <translation>赤い丸</translation>
     </message>
     <message>
         <source>Orange circle</source>
-        <translation type="unfinished"></translation>
+        <translation>オレンジの丸</translation>
     </message>
     <message>
         <source>Yellow circle</source>
-        <translation type="unfinished"></translation>
+        <translation>黄色の丸</translation>
     </message>
     <message>
         <source>Green circle</source>
-        <translation type="unfinished"></translation>
+        <translation>緑の丸</translation>
     </message>
     <message>
         <source>Blue circle</source>
-        <translation type="unfinished"></translation>
+        <translation>青い丸</translation>
     </message>
     <message>
         <source>Purple circle</source>
-        <translation type="unfinished"></translation>
+        <translation>紫の丸</translation>
     </message>
     <message>
         <source>Red square</source>
-        <translation type="unfinished"></translation>
+        <translation>赤い四角</translation>
     </message>
     <message>
         <source>Orange square</source>
-        <translation type="unfinished"></translation>
+        <translation>オレンジの四角</translation>
     </message>
     <message>
         <source>Yellow square</source>
-        <translation type="unfinished"></translation>
+        <translation>黄色の四角</translation>
     </message>
     <message>
         <source>Green square</source>
-        <translation type="unfinished"></translation>
+        <translation>緑の四角</translation>
     </message>
     <message>
         <source>Blue square</source>
-        <translation type="unfinished"></translation>
+        <translation>青い四角</translation>
     </message>
     <message>
         <source>Purple square</source>
-        <translation type="unfinished"></translation>
+        <translation>紫の四角</translation>
     </message>
     <message>
         <source>Blue diamond</source>
-        <translation type="unfinished"></translation>
+        <translation>青いひし形</translation>
     </message>
     <message>
         <source>Orange diamond</source>
-        <translation type="unfinished"></translation>
+        <translation>オレンジのひし形</translation>
     </message>
     <message>
         <source>Diamond flower</source>
-        <translation type="unfinished"></translation>
+        <translation>花形のひし形</translation>
     </message>
     <message>
         <source>Recycle</source>
-        <translation type="unfinished"></translation>
+        <translation>リサイクル</translation>
     </message>
     <message>
         <source>Plus</source>
-        <translation type="unfinished"></translation>
+        <translation>プラス</translation>
     </message>
     <message>
         <source>New</source>
-        <translation type="unfinished"></translation>
+        <translation>NEW</translation>
     </message>
     <message>
         <source>OK</source>
-        <translation type="unfinished"></translation>
+        <translation>OK</translation>
     </message>
     <message>
         <source>Prohibited</source>
-        <translation type="unfinished"></translation>
+        <translation>禁止</translation>
     </message>
     <message>
         <source>No entry</source>
-        <translation type="unfinished"></translation>
+        <translation>進入禁止</translation>
     </message>
     <message>
         <source>Hundred</source>
-        <translation type="unfinished"></translation>
+        <translation>100点</translation>
     </message>
 </context>
 <context>
     <name>PageIconKeywords</name>
     <message>
         <source>document paper file default</source>
-        <translation type="unfinished"></translation>
+        <translation>文書 紙 ファイル 既定</translation>
     </message>
     <message>
         <source>note write edit draft</source>
-        <translation type="unfinished"></translation>
+        <translation>ノート 書く 編集 下書き</translation>
     </message>
     <message>
         <source>pinned important</source>
-        <translation type="unfinished"></translation>
+        <translation>ピン留め 重要</translation>
     </message>
     <message>
         <source>favorite important</source>
-        <translation type="unfinished"></translation>
+        <translation>お気に入り 重要</translation>
     </message>
     <message>
         <source>new magic shiny highlight</source>
-        <translation type="unfinished"></translation>
+        <translation>新しい 魔法 キラキラ 強調</translation>
     </message>
     <message>
         <source>hot urgent trending</source>
-        <translation type="unfinished"></translation>
+        <translation>急ぎ 緊急 話題</translation>
     </message>
     <message>
         <source>lightbulb insight thought</source>
-        <translation type="unfinished"></translation>
+        <translation>電球 ひらめき 考え</translation>
     </message>
     <message>
         <source>goal focus objective</source>
-        <translation type="unfinished"></translation>
+        <translation>ゴール 集中 目的</translation>
     </message>
     <message>
         <source>check task complete</source>
-        <translation type="unfinished"></translation>
+        <translation>チェック タスク 完了</translation>
     </message>
     <message>
         <source>saved reference</source>
-        <translation type="unfinished"></translation>
+        <translation>保存 参考</translation>
     </message>
     <message>
         <source>comment chat conversation</source>
-        <translation type="unfinished"></translation>
+        <translation>コメント チャット 会話</translation>
     </message>
     <message>
         <source>help faq unknown</source>
-        <translation type="unfinished"></translation>
+        <translation>ヘルプ よくある質問 不明</translation>
     </message>
     <message>
         <source>important alert warning</source>
-        <translation type="unfinished"></translation>
+        <translation>重要 警告 注意</translation>
     </message>
     <message>
         <source>milestone marker issue</source>
-        <translation type="unfinished"></translation>
+        <translation>マイルストーン 目印 課題</translation>
     </message>
     <message>
         <source>private secure secret</source>
-        <translation type="unfinished"></translation>
+        <translation>非公開 安全 秘密</translation>
     </message>
     <message>
         <source>password access credentials</source>
-        <translation type="unfinished"></translation>
+        <translation>パスワード アクセス 認証</translation>
     </message>
     <message>
         <source>attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>添付</translation>
     </message>
     <message>
         <source>direction guide navigation</source>
-        <translation type="unfinished"></translation>
+        <translation>方向 案内 ナビ</translation>
     </message>
     <message>
         <source>component piece module</source>
-        <translation type="unfinished"></translation>
+        <translation>部品 モジュール</translation>
     </message>
     <message>
         <source>diamond valuable premium</source>
-        <translation type="unfinished"></translation>
+        <translation>ダイヤ 価値 プレミアム</translation>
     </message>
     <message>
         <source>win award achievement</source>
-        <translation type="unfinished"></translation>
+        <translation>勝利 賞 達成</translation>
     </message>
     <message>
         <source>celebrate celebration tada</source>
-        <translation type="unfinished"></translation>
+        <translation>お祝い 祝う</translation>
     </message>
     <message>
         <source>future predict vision</source>
-        <translation type="unfinished"></translation>
+        <translation>未来 予測 ビジョン</translation>
     </message>
     <message>
         <source>archive legacy secret</source>
-        <translation type="unfinished"></translation>
+        <translation>アーカイブ 古い 秘密</translation>
     </message>
     <message>
         <source>work business job</source>
-        <translation type="unfinished"></translation>
+        <translation>仕事 ビジネス 職</translation>
     </message>
     <message>
         <source>growth chart graph metrics</source>
-        <translation type="unfinished"></translation>
+        <translation>成長 グラフ 指標</translation>
     </message>
     <message>
         <source>analytics report stats</source>
-        <translation type="unfinished"></translation>
+        <translation>分析 レポート 統計</translation>
     </message>
     <message>
         <source>checklist list tasks</source>
-        <translation type="unfinished"></translation>
+        <translation>チェックリスト リスト タスク</translation>
     </message>
     <message>
         <source>directory files project</source>
-        <translation type="unfinished"></translation>
+        <translation>ディレクトリ ファイル プロジェクト</translation>
     </message>
     <message>
         <source>box shipping delivery release</source>
-        <translation type="unfinished"></translation>
+        <translation>箱 配送 リリース</translation>
     </message>
     <message>
         <source>announcement marketing news</source>
-        <translation type="unfinished"></translation>
+        <translation>お知らせ 宣伝 ニュース</translation>
     </message>
     <message>
         <source>meeting agreement deal partner</source>
-        <translation type="unfinished"></translation>
+        <translation>会議 合意 取引 パートナー</translation>
     </message>
     <message>
         <source>building company corporate</source>
-        <translation type="unfinished"></translation>
+        <translation>ビル 会社 企業</translation>
     </message>
     <message>
         <source>finance budget revenue</source>
-        <translation type="unfinished"></translation>
+        <translation>財務 予算 収益</translation>
     </message>
     <message>
         <source>credit payment billing</source>
-        <translation type="unfinished"></translation>
+        <translation>クレジット 支払い 請求</translation>
     </message>
     <message>
         <source>calculator accounting math</source>
-        <translation type="unfinished"></translation>
+        <translation>計算 会計 数学</translation>
     </message>
     <message>
         <source>launch startup ship</source>
@@ -2970,942 +2978,997 @@ Endpoint: %4:%5</source>
     </message>
     <message>
         <source>library reading study docs</source>
-        <translation type="unfinished"></translation>
+        <translation>図書館 読書 勉強 資料</translation>
     </message>
     <message>
         <source>school education learning course</source>
-        <translation type="unfinished"></translation>
+        <translation>学校 教育 学習 講座</translation>
     </message>
     <message>
         <source>email mail letter</source>
-        <translation type="unfinished"></translation>
+        <translation>メール 手紙</translation>
     </message>
     <message>
         <source>mail inbox send</source>
-        <translation type="unfinished"></translation>
+        <translation>郵便 受信箱 送信</translation>
     </message>
     <message>
         <source>vote decision poll</source>
-        <translation type="unfinished"></translation>
+        <translation>投票 決定 アンケート</translation>
     </message>
     <message>
         <source>magnifier find research</source>
-        <translation type="unfinished"></translation>
+        <translation>虫眼鏡 探す 調査</translation>
     </message>
     <message>
         <source>programmer coder engineer</source>
-        <translation type="unfinished"></translation>
+        <translation>プログラマー エンジニア</translation>
     </message>
     <message>
         <source>people group users</source>
-        <translation type="unfinished"></translation>
+        <translation>人 グループ ユーザー</translation>
     </message>
     <message>
         <source>finance money</source>
-        <translation type="unfinished"></translation>
+        <translation>財務 お金</translation>
     </message>
     <message>
         <source>legal law balance justice</source>
-        <translation type="unfinished"></translation>
+        <translation>法律 法務 公正</translation>
     </message>
     <message>
         <source>date schedule event</source>
-        <translation type="unfinished"></translation>
+        <translation>日付 予定 イベント</translation>
     </message>
     <message>
         <source>day date schedule</source>
-        <translation type="unfinished"></translation>
+        <translation>日 日付 予定</translation>
     </message>
     <message>
         <source>reminder wake</source>
-        <translation type="unfinished"></translation>
+        <translation>リマインダー 起床</translation>
     </message>
     <message>
         <source>waiting pending timer</source>
-        <translation type="unfinished"></translation>
+        <translation>待ち 保留 タイマー</translation>
     </message>
     <message>
         <source>expired time up</source>
-        <translation type="unfinished"></translation>
+        <translation>期限切れ 時間切れ</translation>
     </message>
     <message>
         <source>time wrist</source>
-        <translation type="unfinished"></translation>
+        <translation>時間 腕</translation>
     </message>
     <message>
         <source>time hour</source>
-        <translation type="unfinished"></translation>
+        <translation>時間 時</translation>
     </message>
     <message>
         <source>notification alert reminder</source>
-        <translation type="unfinished"></translation>
+        <translation>通知 警告 リマインダー</translation>
     </message>
     <message>
         <source>recurring loop routine</source>
-        <translation type="unfinished"></translation>
+        <translation>定期 ループ 習慣</translation>
     </message>
     <message>
         <source>morning daily start</source>
-        <translation type="unfinished"></translation>
+        <translation>朝 毎日 開始</translation>
     </message>
     <message>
         <source>day weather sunny</source>
-        <translation type="unfinished"></translation>
+        <translation>日中 天気 晴れ</translation>
     </message>
     <message>
         <source>night evening</source>
-        <translation type="unfinished"></translation>
+        <translation>夜 夕方</translation>
     </message>
     <message>
         <source>month planner</source>
-        <translation type="unfinished"></translation>
+        <translation>月 プランナー</translation>
     </message>
     <message>
         <source>cake anniversary celebrate</source>
-        <translation type="unfinished"></translation>
+        <translation>ケーキ 記念日 お祝い</translation>
     </message>
     <message>
         <source>mind memory think</source>
-        <translation type="unfinished"></translation>
+        <translation>心 記憶 考える</translation>
     </message>
     <message>
         <source>journal daily log news</source>
-        <translation type="unfinished"></translation>
+        <translation>日記 日誌 ログ ニュース</translation>
     </message>
     <message>
         <source>house family</source>
-        <translation type="unfinished"></translation>
+        <translation>家 家族</translation>
     </message>
     <message>
         <source>love favorite</source>
-        <translation type="unfinished"></translation>
+        <translation>愛 お気に入り</translation>
     </message>
     <message>
         <source>love care</source>
-        <translation type="unfinished"></translation>
+        <translation>愛 思いやり</translation>
     </message>
     <message>
         <source>love health</source>
-        <translation type="unfinished"></translation>
+        <translation>愛 健康</translation>
     </message>
     <message>
         <source>love calm</source>
-        <translation type="unfinished"></translation>
+        <translation>愛 落ち着き</translation>
     </message>
     <message>
         <source>love</source>
-        <translation type="unfinished"></translation>
+        <translation>愛</translation>
     </message>
     <message>
         <source>fitness gym workout muscle</source>
-        <translation type="unfinished"></translation>
+        <translation>フィットネス ジム 筋トレ</translation>
     </message>
     <message>
         <source>calm yoga mindfulness</source>
-        <translation type="unfinished"></translation>
+        <translation>落ち着き ヨガ マインドフルネス</translation>
     </message>
     <message>
         <source>run workout exercise</source>
-        <translation type="unfinished"></translation>
+        <translation>走る 運動</translation>
     </message>
     <message>
         <source>bike bicycle exercise</source>
-        <translation type="unfinished"></translation>
+        <translation>自転車 運動</translation>
     </message>
     <message>
         <source>food recipe kitchen</source>
-        <translation type="unfinished"></translation>
+        <translation>食べ物 レシピ 台所</translation>
     </message>
     <message>
         <source>food healthy diet meal</source>
-        <translation type="unfinished"></translation>
+        <translation>食べ物 健康 食事</translation>
     </message>
     <message>
         <source>food dinner</source>
-        <translation type="unfinished"></translation>
+        <translation>食べ物 夕食</translation>
     </message>
     <message>
         <source>drink cafe morning</source>
-        <translation type="unfinished"></translation>
+        <translation>飲み物 カフェ 朝</translation>
     </message>
     <message>
         <source>drink evening</source>
-        <translation type="unfinished"></translation>
+        <translation>飲み物 夜</translation>
     </message>
     <message>
         <source>shopping cart buy</source>
-        <translation type="unfinished"></translation>
+        <translation>買い物 カート 購入</translation>
     </message>
     <message>
         <source>present birthday wishlist</source>
-        <translation type="unfinished"></translation>
+        <translation>贈り物 誕生日 欲しいもの</translation>
     </message>
     <message>
         <source>health pill doctor</source>
-        <translation type="unfinished"></translation>
+        <translation>健康 薬 医者</translation>
     </message>
     <message>
         <source>health doctor medical</source>
-        <translation type="unfinished"></translation>
+        <translation>健康 医者 医療</translation>
     </message>
     <message>
         <source>clean broom housework</source>
-        <translation type="unfinished"></translation>
+        <translation>掃除 ほうき 家事</translation>
     </message>
     <message>
         <source>rest zzz</source>
-        <translation type="unfinished"></translation>
+        <translation>休憩 睡眠</translation>
     </message>
     <message>
         <source>kids family child</source>
-        <translation type="unfinished"></translation>
+        <translation>子ども 家族</translation>
     </message>
     <message>
         <source>pet puppy animal</source>
-        <translation type="unfinished"></translation>
+        <translation>ペット 子犬 動物</translation>
     </message>
     <message>
         <source>pet kitten animal</source>
-        <translation type="unfinished"></translation>
+        <translation>ペット 子猫 動物</translation>
     </message>
     <message>
         <source>plant grow start sprout</source>
-        <translation type="unfinished"></translation>
+        <translation>植物 育つ 始まり 芽</translation>
     </message>
     <message>
         <source>plant leaf green</source>
-        <translation type="unfinished"></translation>
+        <translation>植物 葉 緑</translation>
     </message>
     <message>
         <source>plant houseplant garden</source>
-        <translation type="unfinished"></translation>
+        <translation>植物 観葉植物 庭</translation>
     </message>
     <message>
         <source>forest nature park</source>
-        <translation type="unfinished"></translation>
+        <translation>森 自然 公園</translation>
     </message>
     <message>
         <source>pine forest tree</source>
-        <translation type="unfinished"></translation>
+        <translation>松 森 木</translation>
     </message>
     <message>
         <source>luck lucky four leaf</source>
-        <translation type="unfinished"></translation>
+        <translation>幸運 四つ葉</translation>
     </message>
     <message>
         <source>fall leaves season</source>
-        <translation type="unfinished"></translation>
+        <translation>秋 落ち葉 季節</translation>
     </message>
     <message>
         <source>flower spring cherry</source>
-        <translation type="unfinished"></translation>
+        <translation>花 春 桜</translation>
     </message>
     <message>
         <source>flower summer</source>
-        <translation type="unfinished"></translation>
+        <translation>花 夏</translation>
     </message>
     <message>
         <source>flower spring</source>
-        <translation type="unfinished"></translation>
+        <translation>花 春</translation>
     </message>
     <message>
         <source>ocean sea water surf</source>
-        <translation type="unfinished"></translation>
+        <translation>海 水 サーフィン</translation>
     </message>
     <message>
         <source>color pride weather</source>
-        <translation type="unfinished"></translation>
+        <translation>色 天気</translation>
     </message>
     <message>
         <source>fast power energy electric</source>
-        <translation type="unfinished"></translation>
+        <translation>速い 力 エネルギー 電気</translation>
     </message>
     <message>
         <source>world globe planet travel</source>
-        <translation type="unfinished"></translation>
+        <translation>世界 地球 惑星 旅行</translation>
     </message>
     <message>
         <source>mountain eruption</source>
-        <translation type="unfinished"></translation>
+        <translation>山 噴火</translation>
     </message>
     <message>
         <source>beach vacation holiday</source>
-        <translation type="unfinished"></translation>
+        <translation>ビーチ 休暇 休日</translation>
     </message>
     <message>
         <source>tent outdoors trip</source>
-        <translation type="unfinished"></translation>
+        <translation>テント アウトドア 旅</translation>
     </message>
     <message>
         <source>insect change transform</source>
-        <translation type="unfinished"></translation>
+        <translation>虫 変化 変身</translation>
     </message>
     <message>
         <source>insect busy honey</source>
-        <translation type="unfinished"></translation>
+        <translation>虫 忙しい はちみつ</translation>
     </message>
     <message>
         <source>fruit food teacher</source>
-        <translation type="unfinished"></translation>
+        <translation>果物 食べ物 先生</translation>
     </message>
     <message>
         <source>trip suitcase packing</source>
-        <translation type="unfinished"></translation>
+        <translation>旅 スーツケース 荷造り</translation>
     </message>
     <message>
         <source>flight plane airport travel</source>
-        <translation type="unfinished"></translation>
+        <translation>飛行機 空港 旅行</translation>
     </message>
     <message>
         <source>travel plan route</source>
-        <translation type="unfinished"></translation>
+        <translation>旅行 計画 ルート</translation>
     </message>
     <message>
         <source>place pin map</source>
-        <translation type="unfinished"></translation>
+        <translation>場所 ピン 地図</translation>
     </message>
     <message>
         <source>drive road trip vehicle</source>
-        <translation type="unfinished"></translation>
+        <translation>ドライブ 道 車両</translation>
     </message>
     <message>
         <source>rail commute travel</source>
-        <translation type="unfinished"></translation>
+        <translation>鉄道 通勤 旅行</translation>
     </message>
     <message>
         <source>bike ride</source>
-        <translation type="unfinished"></translation>
+        <translation>自転車 乗る</translation>
     </message>
     <message>
         <source>boat sea sailing</source>
-        <translation type="unfinished"></translation>
+        <translation>船 海 セーリング</translation>
     </message>
     <message>
         <source>stay booking lodging</source>
-        <translation type="unfinished"></translation>
+        <translation>宿泊 予約</translation>
     </message>
     <message>
         <source>classical building history</source>
-        <translation type="unfinished"></translation>
+        <translation>建物 歴史</translation>
     </message>
     <message>
         <source>tokyo paris landmark</source>
-        <translation type="unfinished"></translation>
+        <translation>東京 パリ 名所</translation>
     </message>
     <message>
         <source>new york landmark liberty</source>
-        <translation type="unfinished"></translation>
+        <translation>ニューヨーク 名所 自由</translation>
     </message>
     <message>
         <source>snow peak hike</source>
-        <translation type="unfinished"></translation>
+        <translation>雪 山頂 ハイキング</translation>
     </message>
     <message>
         <source>event pass admission</source>
-        <translation type="unfinished"></translation>
+        <translation>イベント 入場</translation>
     </message>
     <message>
         <source>control border visa</source>
-        <translation type="unfinished"></translation>
+        <translation>入国 国境 ビザ</translation>
     </message>
     <message>
         <source>camp outdoors</source>
-        <translation type="unfinished"></translation>
+        <translation>キャンプ アウトドア</translation>
     </message>
     <message>
         <source>art design color paint</source>
-        <translation type="unfinished"></translation>
+        <translation>アート デザイン 色 絵の具</translation>
     </message>
     <message>
         <source>sketch draft write</source>
-        <translation type="unfinished"></translation>
+        <translation>スケッチ 下書き 書く</translation>
     </message>
     <message>
         <source>paint art</source>
-        <translation type="unfinished"></translation>
+        <translation>絵の具 アート</translation>
     </message>
     <message>
         <source>draw kids color</source>
-        <translation type="unfinished"></translation>
+        <translation>お絵かき 子ども 色</translation>
     </message>
     <message>
         <source>photo photography</source>
-        <translation type="unfinished"></translation>
+        <translation>写真 撮影</translation>
     </message>
     <message>
         <source>photo snapshot</source>
-        <translation type="unfinished"></translation>
+        <translation>写真 スナップ</translation>
     </message>
     <message>
         <source>note audio song</source>
-        <translation type="unfinished"></translation>
+        <translation>音符 音声 歌</translation>
     </message>
     <message>
         <source>audio podcast listen</source>
-        <translation type="unfinished"></translation>
+        <translation>音声 ポッドキャスト 聴く</translation>
     </message>
     <message>
         <source>music instrument band</source>
-        <translation type="unfinished"></translation>
+        <translation>音楽 楽器 バンド</translation>
     </message>
     <message>
         <source>keyboard music instrument</source>
-        <translation type="unfinished"></translation>
+        <translation>鍵盤 音楽 楽器</translation>
     </message>
     <message>
         <source>sing podcast talk</source>
-        <translation type="unfinished"></translation>
+        <translation>歌う ポッドキャスト 話す</translation>
     </message>
     <message>
         <source>movie film video</source>
-        <translation type="unfinished"></translation>
+        <translation>映画 動画</translation>
     </message>
     <message>
         <source>controller gaming play</source>
-        <translation type="unfinished"></translation>
+        <translation>コントローラー ゲーム 遊び</translation>
     </message>
     <message>
         <source>game random chance</source>
-        <translation type="unfinished"></translation>
+        <translation>ゲーム ランダム 運</translation>
     </message>
     <message>
         <source>craft sewing knit</source>
-        <translation type="unfinished"></translation>
+        <translation>手芸 裁縫 編み物</translation>
     </message>
     <message>
         <source>drama masks performance</source>
-        <translation type="unfinished"></translation>
+        <translation>演劇 仮面 公演</translation>
     </message>
     <message>
         <source>design measure geometry</source>
-        <translation type="unfinished"></translation>
+        <translation>デザイン 測る 幾何</translation>
     </message>
     <message>
         <source>image frame gallery</source>
-        <translation type="unfinished"></translation>
+        <translation>画像 額縁 ギャラリー</translation>
     </message>
     <message>
         <source>magic sparkle trick</source>
-        <translation type="unfinished"></translation>
+        <translation>魔法 キラキラ 手品</translation>
     </message>
     <message>
         <source>read story novel writing</source>
-        <translation type="unfinished"></translation>
+        <translation>読書 物語 小説 執筆</translation>
     </message>
     <message>
         <source>computer code dev</source>
-        <translation type="unfinished"></translation>
+        <translation>コンピューター コード 開発</translation>
     </message>
     <message>
         <source>computer monitor screen</source>
-        <translation type="unfinished"></translation>
+        <translation>コンピューター モニター 画面</translation>
     </message>
     <message>
         <source>mobile app smartphone</source>
-        <translation type="unfinished"></translation>
+        <translation>モバイル アプリ スマートフォン</translation>
     </message>
     <message>
         <source>typing input</source>
-        <translation type="unfinished"></translation>
+        <translation>入力 タイピング</translation>
     </message>
     <message>
         <source>computer pointer</source>
-        <translation type="unfinished"></translation>
+        <translation>コンピューター ポインター</translation>
     </message>
     <message>
         <source>save floppy storage</source>
-        <translation type="unfinished"></translation>
+        <translation>保存 フロッピー ストレージ</translation>
     </message>
     <message>
         <source>web internet network website</source>
-        <translation type="unfinished"></translation>
+        <translation>ウェブ インターネット ネットワーク サイト</translation>
     </message>
     <message>
         <source>experiment lab test</source>
-        <translation type="unfinished"></translation>
+        <translation>実験 研究室 テスト</translation>
     </message>
     <message>
         <source>science research lab</source>
-        <translation type="unfinished"></translation>
+        <translation>科学 研究</translation>
     </message>
     <message>
         <source>astronomy explore</source>
-        <translation type="unfinished"></translation>
+        <translation>天文 探検</translation>
     </message>
     <message>
         <source>science biology genetics</source>
-        <translation type="unfinished"></translation>
+        <translation>科学 生物 遺伝</translation>
     </message>
     <message>
         <source>settings config system</source>
-        <translation type="unfinished"></translation>
+        <translation>設定 構成 システム</translation>
     </message>
     <message>
         <source>tool fix maintenance</source>
-        <translation type="unfinished"></translation>
+        <translation>道具 修理 保守</translation>
     </message>
     <message>
         <source>build tool construct</source>
-        <translation type="unfinished"></translation>
+        <translation>作る 道具 建設</translation>
     </message>
     <message>
         <source>tools kit utilities</source>
-        <translation type="unfinished"></translation>
+        <translation>道具 ツール</translation>
     </message>
     <message>
         <source>defect issue error</source>
-        <translation type="unfinished"></translation>
+        <translation>不具合 問題 エラー</translation>
     </message>
     <message>
         <source>signal network satellite</source>
-        <translation type="unfinished"></translation>
+        <translation>信号 ネットワーク 衛星</translation>
     </message>
     <message>
         <source>integration power connect</source>
-        <translation type="unfinished"></translation>
+        <translation>連携 電源 接続</translation>
     </message>
     <message>
         <source>power energy charge</source>
-        <translation type="unfinished"></translation>
+        <translation>電源 エネルギー 充電</translation>
     </message>
     <message>
         <source>automation ai bot</source>
-        <translation type="unfinished"></translation>
+        <translation>自動化 AI ボット</translation>
     </message>
     <message>
         <source>status color dot</source>
-        <translation type="unfinished"></translation>
+        <translation>状態 色 点</translation>
     </message>
     <message>
         <source>status color block</source>
-        <translation type="unfinished"></translation>
+        <translation>状態 色 ブロック</translation>
     </message>
     <message>
         <source>shape</source>
-        <translation type="unfinished"></translation>
+        <translation>形</translation>
     </message>
     <message>
         <source>shape pattern</source>
-        <translation type="unfinished"></translation>
+        <translation>形 模様</translation>
     </message>
     <message>
         <source>reuse environment</source>
-        <translation type="unfinished"></translation>
+        <translation>再利用 環境</translation>
     </message>
     <message>
         <source>add new</source>
-        <translation type="unfinished"></translation>
+        <translation>追加 新規</translation>
     </message>
     <message>
         <source>fresh label</source>
-        <translation type="unfinished"></translation>
+        <translation>新しい ラベル</translation>
     </message>
     <message>
         <source>approved good</source>
-        <translation type="unfinished"></translation>
+        <translation>承認 良い</translation>
     </message>
     <message>
         <source>blocked no forbidden</source>
-        <translation type="unfinished"></translation>
+        <translation>ブロック 禁止</translation>
     </message>
     <message>
         <source>stop blocked</source>
-        <translation type="unfinished"></translation>
+        <translation>停止 ブロック</translation>
     </message>
     <message>
         <source>perfect score complete</source>
-        <translation type="unfinished"></translation>
+        <translation>完璧 満点 完了</translation>
     </message>
 </context>
 <context>
     <name>PageIconSelectorPopup</name>
     <message>
         <source>Recent</source>
-        <translation type="unfinished"></translation>
+        <translation>最近使用</translation>
     </message>
     <message>
         <source>Results</source>
-        <translation type="unfinished"></translation>
+        <translation>検索結果</translation>
     </message>
     <message>
         <source>Search icons…</source>
-        <translation type="unfinished"></translation>
+        <translation>アイコンを検索…</translation>
     </message>
     <message>
         <source>Reset</source>
-        <translation type="unfinished"></translation>
+        <translation>リセット</translation>
     </message>
     <message>
         <source>No icons match “%1”</source>
-        <translation type="unfinished"></translation>
+        <translation>「%1」に一致するアイコンはありません</translation>
     </message>
     <message>
         <source>Nothing here yet</source>
-        <translation type="unfinished"></translation>
+        <translation>まだ何もありません</translation>
     </message>
     <message>
         <source>Custom icon</source>
-        <translation type="unfinished"></translation>
+        <translation>カスタムアイコン</translation>
     </message>
     <message>
         <source>Click to apply</source>
-        <translation type="unfinished"></translation>
+        <translation>クリックして適用</translation>
     </message>
     <message>
         <source>Current</source>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
-    <name>PagePaths</name>
-    <message>
-        <source>Untitled</source>
-        <translation type="unfinished"></translation>
+        <translation>現在</translation>
     </message>
 </context>
 <context>
     <name>PagePickerDialog</name>
     <message>
         <source>Link to Page</source>
-        <translation type="unfinished"></translation>
+        <translation>ページへのリンク</translation>
     </message>
     <message>
         <source>Search pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>ページを検索...</translation>
     </message>
     <message>
         <source>No pages found</source>
-        <translation type="unfinished"></translation>
+        <translation>ページが見つかりません</translation>
     </message>
 </context>
 <context>
     <name>PageTree</name>
     <message>
         <source>Type page title</source>
-        <translation type="unfinished"></translation>
+        <translation>ページのタイトルを入力</translation>
     </message>
     <message>
         <source>Up/Down: previous/next match</source>
-        <translation type="unfinished"></translation>
+        <translation>上/下: 前/次の候補</translation>
     </message>
     <message>
         <source>%1 (unavailable)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (利用不可)</translation>
     </message>
     <message>
         <source>Files</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイル</translation>
     </message>
     <message>
         <source>Trash</source>
-        <translation type="unfinished"></translation>
+        <translation>ゴミ箱</translation>
     </message>
     <message>
         <source> (%1 cursors)</source>
         <extracomment>Suffix after a page title when other users&apos; cursors are on the page</extracomment>
-        <translation type="unfinished"></translation>
+        <translation> (カーソル %1 個)</translation>
     </message>
     <message>
         <source> (cursor)</source>
         <extracomment>Suffix after a page title when another user&apos;s cursor is on the page</extracomment>
-        <translation type="unfinished"></translation>
+        <translation> (カーソル)</translation>
     </message>
     <message>
         <source>Move notebook to…</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックの移動先…</translation>
     </message>
     <message>
         <source>Move page to…</source>
-        <translation type="unfinished"></translation>
+        <translation>ページの移動先…</translation>
     </message>
     <message>
         <source>New Page</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいページ</translation>
     </message>
     <message>
         <source>New Notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいノートブック</translation>
     </message>
     <message>
         <source>Sort</source>
-        <translation type="unfinished"></translation>
+        <translation>並べ替え</translation>
     </message>
     <message>
         <source>Alphabetical</source>
-        <translation type="unfinished"></translation>
+        <translation>名前順</translation>
     </message>
     <message>
         <source>Updated at</source>
-        <translation type="unfinished"></translation>
+        <translation>更新日時</translation>
     </message>
     <message>
         <source>Created at</source>
-        <translation type="unfinished"></translation>
+        <translation>作成日時</translation>
     </message>
     <message>
         <source>Notebook name</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブック名</translation>
     </message>
     <message>
         <source>Create</source>
-        <translation type="unfinished"></translation>
+        <translation>作成</translation>
     </message>
     <message>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>キャンセル</translation>
     </message>
     <message>
         <source>Open</source>
-        <translation type="unfinished"></translation>
+        <translation>開く</translation>
     </message>
     <message>
         <source>Open in default app</source>
-        <translation type="unfinished"></translation>
+        <translation>既定のアプリで開く</translation>
     </message>
     <message>
         <source>Move to…</source>
-        <translation type="unfinished"></translation>
+        <translation>移動…</translation>
     </message>
     <message>
         <source>Remove link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを削除</translation>
     </message>
     <message>
         <source>Move to Trash…</source>
-        <translation type="unfinished"></translation>
+        <translation>ゴミ箱に移動…</translation>
     </message>
     <message>
         <source>Restore</source>
-        <translation type="unfinished"></translation>
+        <translation>復元</translation>
     </message>
     <message>
         <source>New notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいノートブック</translation>
     </message>
     <message>
         <source>Collapse all</source>
-        <translation type="unfinished"></translation>
+        <translation>すべて折りたたむ</translation>
     </message>
     <message>
         <source>Expand all</source>
-        <translation type="unfinished"></translation>
+        <translation>すべて展開</translation>
     </message>
     <message>
         <source>Copy</source>
-        <translation type="unfinished"></translation>
+        <translation>コピー</translation>
     </message>
     <message>
         <source>Paste</source>
-        <translation type="unfinished"></translation>
+        <translation>貼り付け</translation>
     </message>
     <message>
         <source>Return to Files</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルに戻す</translation>
     </message>
     <message>
         <source>Open in new tab</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいタブで開く</translation>
     </message>
     <message>
         <source>Share Page</source>
-        <translation type="unfinished"></translation>
+        <translation>ページを共有</translation>
     </message>
     <message>
         <source>Share Notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックを共有</translation>
     </message>
     <message>
         <source>Shared With…</source>
-        <translation type="unfinished"></translation>
+        <translation>共有相手…</translation>
     </message>
     <message>
         <source>New page in notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックに新しいページ</translation>
     </message>
     <message>
         <source>Add sub-page</source>
-        <translation type="unfinished"></translation>
+        <translation>サブページを追加</translation>
     </message>
     <message>
         <source>Create Template from Page</source>
-        <translation type="unfinished"></translation>
+        <translation>ページからテンプレートを作成</translation>
     </message>
     <message>
         <source>Create a Subpage from Template</source>
-        <translation type="unfinished"></translation>
+        <translation>テンプレートからサブページを作成</translation>
     </message>
     <message>
         <source>Rename</source>
-        <translation type="unfinished"></translation>
+        <translation>名前を変更</translation>
     </message>
     <message>
         <source>Delete selected items</source>
-        <translation type="unfinished"></translation>
+        <translation>選択した項目を削除</translation>
     </message>
     <message>
         <source>Delete notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックを削除</translation>
     </message>
     <message>
         <source>Delete</source>
-        <translation type="unfinished"></translation>
+        <translation>削除</translation>
     </message>
     <message>
         <source>Search destinations...</source>
-        <translation type="unfinished"></translation>
+        <translation>移動先を検索...</translation>
     </message>
     <message>
         <source>No available destinations</source>
-        <translation type="unfinished"></translation>
+        <translation>移動先がありません</translation>
     </message>
     <message>
         <source>Search templates...</source>
-        <translation type="unfinished"></translation>
+        <translation>テンプレートを検索...</translation>
     </message>
     <message>
         <source>No templates found</source>
-        <translation type="unfinished"></translation>
+        <translation>テンプレートが見つかりません</translation>
     </message>
     <message>
         <source>Delete notebook?</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートブックを削除しますか?</translation>
     </message>
     <message>
         <source>Delete &quot;%1&quot;?</source>
-        <translation type="unfinished"></translation>
+        <translation>「%1」を削除しますか?</translation>
     </message>
     <message>
         <source>Delete this notebook?</source>
-        <translation type="unfinished"></translation>
+        <translation>このノートブックを削除しますか?</translation>
     </message>
     <message>
         <source>Also delete pages in this notebook</source>
-        <translation type="unfinished"></translation>
+        <translation>このノートブック内のページも削除する</translation>
     </message>
 </context>
 <context>
     <name>PageTreeSettingsPage</name>
     <message>
         <source>Display</source>
-        <translation type="unfinished"></translation>
+        <translation>表示</translation>
     </message>
     <message>
         <source>Autohide page tree when unfocused</source>
-        <translation type="unfinished"></translation>
+        <translation>フォーカスが外れたらページツリーを自動的に隠す</translation>
     </message>
     <message>
         <source>Page tree title display</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーのタイトル表示</translation>
     </message>
     <message>
         <source>Wrap</source>
-        <translation type="unfinished"></translation>
+        <translation>折り返す</translation>
     </message>
     <message>
         <source>Truncate with ellipses</source>
-        <translation type="unfinished"></translation>
+        <translation>省略記号で切り詰める</translation>
     </message>
     <message>
         <source>Number ordering in titles</source>
-        <translation type="unfinished"></translation>
+        <translation>タイトル内の数字の並び順</translation>
     </message>
     <message>
         <source>Digit by digit (10 before 9)</source>
-        <translation type="unfinished"></translation>
+        <translation>1 桁ずつ (10 が 9 より前)</translation>
     </message>
     <message>
         <source>Whole number (9 before 10)</source>
-        <translation type="unfinished"></translation>
+        <translation>数値として (9 が 10 より前)</translation>
     </message>
     <message>
         <source>Show shared pages at top</source>
-        <translation type="unfinished"></translation>
+        <translation>共有ページを先頭に表示</translation>
     </message>
     <message>
         <source>Behavior</source>
-        <translation type="unfinished"></translation>
+        <translation>動作</translation>
     </message>
     <message>
         <source>Jump to new page on creation</source>
-        <translation type="unfinished"></translation>
+        <translation>作成時に新しいページに移動</translation>
     </message>
     <message>
         <source>Page tree left click</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーの左クリック</translation>
     </message>
     <message>
         <source>Focus editor</source>
-        <translation type="unfinished"></translation>
+        <translation>エディターにフォーカス</translation>
     </message>
     <message>
         <source>Focus page tree</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーにフォーカス</translation>
     </message>
     <message>
         <source>Type-to-search</source>
-        <translation type="unfinished"></translation>
+        <translation>入力して検索</translation>
     </message>
     <message>
         <source>Search collapsed pages</source>
-        <translation type="unfinished"></translation>
+        <translation>折りたたまれたページも検索</translation>
     </message>
     <message>
         <source>Page search timeout</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ検索のタイムアウト</translation>
     </message>
     <message>
         <source>%1 ms</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 ms</translation>
     </message>
 </context>
 <context>
     <name>PairingDialog</name>
     <message>
         <source>Pair from Available Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>利用可能なデバイスからペアリング</translation>
     </message>
     <message>
         <source>Unknown user</source>
-        <translation type="unfinished"></translation>
+        <translation>不明なユーザー</translation>
     </message>
     <message>
         <source>Pairing request sent</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリング要求を送信しました</translation>
     </message>
     <message>
         <source>The request was not accepted</source>
-        <translation type="unfinished"></translation>
+        <translation>要求は承認されませんでした</translation>
     </message>
     <message>
         <source>Device paired</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスをペアリングしました</translation>
     </message>
     <message>
         <source>No available devices found</source>
-        <translation type="unfinished"></translation>
+        <translation>利用可能なデバイスが見つかりません</translation>
     </message>
     <message>
         <source>Unknown device</source>
-        <translation type="unfinished"></translation>
+        <translation>不明なデバイス</translation>
     </message>
     <message>
         <source>Pair</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリング</translation>
     </message>
 </context>
 <context>
     <name>ParagraphBlock</name>
     <message>
         <source>Type &apos;/&apos; for commands...</source>
-        <translation type="unfinished"></translation>
+        <translation>「/」を入力してコマンドを表示...</translation>
     </message>
     <message>
         <source>Follow link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを開く</translation>
     </message>
     <message>
         <source>Edit link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを編集</translation>
+    </message>
+</context>
+<context>
+    <name>Placeholders</name>
+    <message>
+        <source>Unknown device</source>
+        <translation>不明なデバイス</translation>
+    </message>
+    <message>
+        <source>Other device</source>
+        <translation>他のデバイス</translation>
+    </message>
+    <message>
+        <source>Paired device</source>
+        <translation>ペアリング済みのデバイス</translation>
+    </message>
+    <message>
+        <source>Untitled</source>
+        <extracomment>Shown for a page without a title</extracomment>
+        <translation>無題</translation>
+    </message>
+    <message>
+        <source>Untitled Notebook</source>
+        <translation>無題のノートブック</translation>
+    </message>
+    <message>
+        <source>To Do</source>
+        <extracomment>Default Kanban column</extracomment>
+        <translation>未着手</translation>
+    </message>
+    <message>
+        <source>Plan project</source>
+        <translation>プロジェクトを計画する</translation>
+    </message>
+    <message>
+        <source>Doing</source>
+        <extracomment>Default Kanban column</extracomment>
+        <translation>進行中</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <extracomment>Default Kanban column</extracomment>
+        <translation>完了</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <comment>Kanban column added by the user</comment>
+        <translation>新規</translation>
+    </message>
+    <message>
+        <source>Item</source>
+        <extracomment>Default recurring list columns: the item name and its quantity</extracomment>
+        <translation>項目</translation>
+    </message>
+    <message>
+        <source>Qty</source>
+        <translation>数量</translation>
+    </message>
+    <message>
+        <source>Column %1</source>
+        <extracomment>Name of a column added to a recurring list; %1 is its number</extracomment>
+        <translation>列 %1</translation>
     </message>
 </context>
 <context>
@@ -3913,229 +3976,238 @@ Endpoint: %4:%5</source>
     <message>
         <source>Could not open the saved workspace. %1
 Use Open Workspace to choose an available folder.</source>
-        <translation type="unfinished"></translation>
+        <translation>保存されたワークスペースを開けませんでした。%1
+「ワークスペースを開く」で利用できるフォルダーを選択してください。</translation>
     </message>
 </context>
 <context>
     <name>QuoteBlock</name>
     <message>
         <source>Quote</source>
-        <translation type="unfinished"></translation>
+        <translation>引用</translation>
     </message>
     <message>
         <source>Follow link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを開く</translation>
     </message>
     <message>
         <source>Edit link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを編集</translation>
+    </message>
+</context>
+<context>
+    <name>RecurringList</name>
+    <message>
+        <source>to get</source>
+        <extracomment>Words after the remaining-items count, e.g. &quot;3 to get&quot;</extracomment>
+        <translation>件残り</translation>
     </message>
 </context>
 <context>
     <name>RecurringListBlock</name>
     <message>
         <source>Recurring list</source>
-        <translation type="unfinished"></translation>
+        <translation>繰り返しリスト</translation>
     </message>
     <message>
         <source>All done</source>
-        <translation type="unfinished"></translation>
+        <translation>すべて完了</translation>
     </message>
     <message>
         <source>label</source>
         <extracomment>Placeholder for the word after the remaining-items count, e.g. &quot;3 to get&quot;</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>ラベル</translation>
     </message>
     <message>
         <source>Item</source>
-        <translation type="unfinished"></translation>
+        <translation>項目</translation>
     </message>
     <message>
         <source>Column</source>
-        <translation type="unfinished"></translation>
+        <translation>列</translation>
     </message>
     <message>
         <source>Delete column</source>
-        <translation type="unfinished"></translation>
+        <translation>列を削除</translation>
     </message>
     <message>
         <source>Add column</source>
-        <translation type="unfinished"></translation>
+        <translation>列を追加</translation>
     </message>
     <message>
         <source>Add item or re-add a checked one</source>
-        <translation type="unfinished"></translation>
+        <translation>項目を追加するか、チェック済みの項目を再追加</translation>
     </message>
     <message>
         <source>Add item</source>
-        <translation type="unfinished"></translation>
+        <translation>項目を追加</translation>
     </message>
     <message>
         <source>Checked</source>
-        <translation type="unfinished"></translation>
+        <translation>チェック済み</translation>
     </message>
     <message>
         <source>Re-add all</source>
-        <translation type="unfinished"></translation>
+        <translation>すべて再追加</translation>
     </message>
     <message>
         <source>Untitled</source>
-        <translation type="unfinished"></translation>
+        <translation>無題</translation>
     </message>
     <message>
         <source>Add back to list</source>
-        <translation type="unfinished"></translation>
+        <translation>リストに戻す</translation>
     </message>
     <message>
         <source>Show progress</source>
-        <translation type="unfinished"></translation>
+        <translation>進捗を表示</translation>
     </message>
     <message>
         <source>Re-add all checked items</source>
-        <translation type="unfinished"></translation>
+        <translation>チェック済みの項目をすべて再追加</translation>
     </message>
     <message>
         <source>Delete checked items</source>
-        <translation type="unfinished"></translation>
+        <translation>チェック済みの項目を削除</translation>
     </message>
     <message>
         <source>Rename column</source>
-        <translation type="unfinished"></translation>
+        <translation>列の名前を変更</translation>
     </message>
 </context>
 <context>
     <name>ScrollableTabStrip</name>
     <message>
         <source>Scroll tabs left</source>
-        <translation type="unfinished"></translation>
+        <translation>タブを左にスクロール</translation>
     </message>
     <message>
         <source>Scroll tabs right</source>
-        <translation type="unfinished"></translation>
+        <translation>タブを右にスクロール</translation>
     </message>
 </context>
 <context>
     <name>SearchDialog</name>
     <message>
         <source>Find...</source>
-        <translation type="unfinished"></translation>
+        <translation>検索...</translation>
     </message>
     <message>
         <source>ESC</source>
         <extracomment>key cap label for the Escape key</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>ESC</translation>
     </message>
     <message>
         <source>No results found</source>
-        <translation type="unfinished"></translation>
+        <translation>結果が見つかりません</translation>
     </message>
     <message>
         <source>Type to search...</source>
-        <translation type="unfinished"></translation>
+        <translation>入力して検索...</translation>
     </message>
 </context>
 <context>
     <name>SettingsDialog</name>
     <message>
         <source>Device Paired</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスをペアリングしました</translation>
     </message>
     <message>
         <source>Device Reachable</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスに接続できます</translation>
     </message>
     <message>
         <source>Pairing Failed</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリングに失敗しました</translation>
     </message>
     <message>
         <source>Device Unreachable</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスに接続できません</translation>
     </message>
     <message>
         <source>%1 was paired at %2:%3.</source>
         <extracomment>%1 is a device name, %2:%3 its host and port</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>%1 を %2:%3 でペアリングしました。</translation>
     </message>
     <message>
         <source>%1 responded at %2:%3.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 が %2:%3 で応答しました。</translation>
     </message>
     <message>
         <source>Could not pair with %1 at %2:%3.</source>
-        <translation type="unfinished"></translation>
+        <translation>%2:%3 の %1 とペアリングできませんでした。</translation>
     </message>
     <message>
         <source>%1 did not respond at %2:%3.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 は %2:%3 で応答しませんでした。</translation>
     </message>
     <message>
         <source>Peer is already connected.</source>
-        <translation type="unfinished"></translation>
+        <translation>相手のデバイスはすでに接続されています。</translation>
     </message>
     <message>
         <source>Checking Device</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスを確認中</translation>
     </message>
     <message>
         <source>Trying to pair with %1 at %2:%3…</source>
-        <translation type="unfinished"></translation>
+        <translation>%2:%3 の %1 とペアリングしています…</translation>
     </message>
     <message>
         <source>Trying %1 at %2:%3…</source>
-        <translation type="unfinished"></translation>
+        <translation>%2:%3 の %1 に接続しています…</translation>
     </message>
     <message>
         <source>No response was received before timeout.</source>
-        <translation type="unfinished"></translation>
+        <translation>タイムアウトまでに応答がありませんでした。</translation>
     </message>
     <message>
         <source>The device responded and requires approval on the remote side.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスが応答しました。相手側での承認が必要です。</translation>
     </message>
     <message>
         <source>Handshake succeeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>ハンドシェイクに成功しました。</translation>
     </message>
     <message>
         <source>Device was reset/reinstalled. Re-pair is required.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスがリセットまたは再インストールされました。再ペアリングが必要です。</translation>
     </message>
     <message>
         <source>Device responded, but identity mismatch means re-pairing is required.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスは応答しましたが、ID が一致しないため再ペアリングが必要です。</translation>
     </message>
     <message>
         <source>Device is not in this workspace. Re-pair is required.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスはこのワークスペースに含まれていません。再ペアリングが必要です。</translation>
     </message>
     <message>
         <source>Device responded, but it belongs to a different workspace.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスは応答しましたが、別のワークスペースに属しています。</translation>
     </message>
     <message>
         <source>Pairing accepted and connection established.</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリングが承認され、接続が確立しました。</translation>
     </message>
     <message>
         <source>Connection established.</source>
-        <translation type="unfinished"></translation>
+        <translation>接続が確立しました。</translation>
     </message>
     <message>
         <source>Connection failed or was closed before handshake completed.</source>
-        <translation type="unfinished"></translation>
+        <translation>ハンドシェイクの完了前に接続に失敗したか、接続が閉じられました。</translation>
     </message>
     <message>
         <source>Sync traffic received from a connected peer.</source>
-        <translation type="unfinished"></translation>
+        <translation>接続中の相手から同期通信を受信しました。</translation>
     </message>
     <message>
         <source>Sync data was received from a connected peer.</source>
-        <translation type="unfinished"></translation>
+        <translation>接続中の相手から同期データを受信しました。</translation>
     </message>
     <message>
         <source>Pairing accepted.</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリングが承認されました。</translation>
     </message>
     <message>
         <source>Settings</source>
@@ -4143,148 +4215,150 @@ Use Open Workspace to choose an available folder.</source>
     </message>
     <message>
         <source>General</source>
-        <translation type="unfinished"></translation>
+        <translation>一般</translation>
     </message>
     <message>
         <source>Page Tree</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリー</translation>
     </message>
     <message>
         <source>User</source>
-        <translation type="unfinished"></translation>
+        <translation>ユーザー</translation>
     </message>
     <message>
         <source>Editor</source>
-        <translation type="unfinished"></translation>
+        <translation>エディター</translation>
     </message>
     <message>
         <source>Shortcuts</source>
-        <translation type="unfinished"></translation>
+        <translation>ショートカット</translation>
     </message>
     <message>
         <source>LLM</source>
-        <translation type="unfinished"></translation>
+        <translation>LLM</translation>
     </message>
     <message>
         <source>Sync</source>
-        <translation type="unfinished"></translation>
+        <translation>同期</translation>
     </message>
     <message>
         <source>Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイス</translation>
     </message>
     <message>
         <source>Data</source>
-        <translation type="unfinished"></translation>
+        <translation>データ</translation>
     </message>
     <message>
         <source>Developer</source>
-        <translation type="unfinished"></translation>
+        <translation>開発者</translation>
     </message>
     <message>
         <source>About</source>
-        <translation type="unfinished"></translation>
+        <translation>情報</translation>
     </message>
     <message>
         <source>Reset Database?</source>
-        <translation type="unfinished"></translation>
+        <translation>データベースをリセットしますか?</translation>
     </message>
     <message>
         <source>Are you sure you want to reset?
 
 This will delete all your notes.</source>
-        <translation type="unfinished"></translation>
+        <translation>本当にリセットしますか?
+
+すべてのノートが削除されます。</translation>
     </message>
     <message>
         <source>Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>キャンセル</translation>
     </message>
     <message>
         <source>Reset</source>
-        <translation type="unfinished"></translation>
+        <translation>リセット</translation>
     </message>
     <message>
         <source>Rename Device</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイス名を変更</translation>
     </message>
     <message>
         <source>Device name</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイス名</translation>
     </message>
     <message>
         <source>Save</source>
-        <translation type="unfinished"></translation>
+        <translation>保存</translation>
     </message>
     <message>
         <source>Device name is required</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイス名は必須です</translation>
     </message>
     <message>
         <source>Set Manual Endpoint</source>
-        <translation type="unfinished"></translation>
+        <translation>接続先を手動で設定</translation>
     </message>
     <message>
         <source>Host (MagicDNS or Tailscale IP)</source>
-        <translation type="unfinished"></translation>
+        <translation>ホスト (MagicDNS または Tailscale の IP)</translation>
     </message>
     <message>
         <source>Port (optional)</source>
-        <translation type="unfinished"></translation>
+        <translation>ポート (省略可)</translation>
     </message>
     <message>
         <source>Invalid port</source>
-        <translation type="unfinished"></translation>
+        <translation>ポートが無効です</translation>
     </message>
     <message>
         <source>Device is not paired yet. Pair first, then set a manual endpoint.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスはまだペアリングされていません。先にペアリングしてから、接続先を手動で設定してください。</translation>
     </message>
     <message>
         <source>Save &amp; Connect</source>
-        <translation type="unfinished"></translation>
+        <translation>保存して接続</translation>
     </message>
     <message>
         <source>Device is not paired yet. Pair first, then connect.</source>
-        <translation type="unfinished"></translation>
+        <translation>デバイスはまだペアリングされていません。先にペアリングしてから接続してください。</translation>
     </message>
 </context>
 <context>
     <name>SharedUserPairingDialog</name>
     <message>
         <source>Pair Shared User</source>
-        <translation type="unfinished"></translation>
+        <translation>共有ユーザーとペアリング</translation>
     </message>
     <message>
         <source>Unknown user</source>
-        <translation type="unfinished"></translation>
+        <translation>不明なユーザー</translation>
     </message>
     <message>
         <source>Share request sent</source>
-        <translation type="unfinished"></translation>
+        <translation>共有リクエストを送信しました</translation>
     </message>
     <message>
         <source>This user blocked the request</source>
-        <translation type="unfinished"></translation>
+        <translation>このユーザーはリクエストをブロックしました</translation>
     </message>
     <message>
         <source>The request was not accepted</source>
-        <translation type="unfinished"></translation>
+        <translation>要求は承認されませんでした</translation>
     </message>
     <message>
         <source>Shared user paired</source>
-        <translation type="unfinished"></translation>
+        <translation>共有ユーザーとペアリングしました</translation>
     </message>
     <message>
         <source>No available devices found</source>
-        <translation type="unfinished"></translation>
+        <translation>利用可能なデバイスが見つかりません</translation>
     </message>
     <message>
         <source>Unknown device</source>
-        <translation type="unfinished"></translation>
+        <translation>不明なデバイス</translation>
     </message>
     <message>
         <source>Pair</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリング</translation>
     </message>
 </context>
 <context>
@@ -4299,114 +4373,114 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>Find</source>
-        <translation type="unfinished"></translation>
+        <translation>検索</translation>
     </message>
     <message>
         <source>Increase layout size</source>
-        <translation type="unfinished"></translation>
+        <translation>レイアウトを大きくする</translation>
     </message>
     <message>
         <source>Decrease layout size</source>
-        <translation type="unfinished"></translation>
+        <translation>レイアウトを小さくする</translation>
     </message>
     <message>
         <source>Toggle sidebar</source>
-        <translation type="unfinished"></translation>
+        <translation>サイドバーの表示を切り替え</translation>
     </message>
     <message>
         <source>Show/hide page tree</source>
-        <translation type="unfinished"></translation>
+        <translation>ページツリーの表示/非表示</translation>
     </message>
     <message>
         <source>Open Zinc menu</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc メニューを開く</translation>
     </message>
     <message>
         <source>Open settings</source>
-        <translation type="unfinished"></translation>
+        <translation>設定を開く</translation>
     </message>
     <message>
         <source>Toggle console / focus command input</source>
-        <translation type="unfinished"></translation>
+        <translation>コンソールの切り替え / コマンド入力にフォーカス</translation>
     </message>
     <message>
         <source>Navigate back</source>
-        <translation type="unfinished"></translation>
+        <translation>前のページに戻る</translation>
     </message>
     <message>
         <source>Navigate forward</source>
-        <translation type="unfinished"></translation>
+        <translation>次のページに進む</translation>
     </message>
     <message>
         <source>Go to parent page</source>
-        <translation type="unfinished"></translation>
+        <translation>親ページに移動</translation>
     </message>
     <message>
         <source>Open current page in new tab</source>
-        <translation type="unfinished"></translation>
+        <translation>現在のページを新しいタブで開く</translation>
     </message>
     <message>
         <source>Close tab</source>
-        <translation type="unfinished"></translation>
+        <translation>タブを閉じる</translation>
     </message>
     <message>
         <source>Reopen last closed tab</source>
-        <translation type="unfinished"></translation>
+        <translation>最後に閉じたタブを開き直す</translation>
     </message>
     <message>
         <source>Cycle tabs</source>
-        <translation type="unfinished"></translation>
+        <translation>タブを切り替え</translation>
     </message>
     <message>
         <source>Bold (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>太字 (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Italic (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>斜体 (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Underline (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>下線 (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Insert link (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを挿入 (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Toggle formatting bar (hybrid editor)</source>
-        <translation type="unfinished"></translation>
+        <translation>書式バーの切り替え (ハイブリッドエディター)</translation>
     </message>
     <message>
         <source>Show this screen</source>
-        <translation type="unfinished"></translation>
+        <translation>この画面を表示</translation>
     </message>
     <message>
         <source>Insert newline in text blocks</source>
-        <translation type="unfinished"></translation>
+        <translation>テキストブロック内で改行</translation>
     </message>
     <message>
         <source>Move block up/down</source>
-        <translation type="unfinished"></translation>
+        <translation>ブロックを上下に移動</translation>
     </message>
     <message>
         <source>Search shortcuts</source>
-        <translation type="unfinished"></translation>
+        <translation>ショートカットを検索</translation>
     </message>
     <message>
         <source>No shortcuts found</source>
-        <translation type="unfinished"></translation>
+        <translation>ショートカットが見つかりません</translation>
     </message>
 </context>
 <context>
     <name>SlashMenu</name>
     <message>
         <source>Text</source>
-        <translation type="unfinished"></translation>
+        <translation>テキスト</translation>
     </message>
     <message>
         <source>Plain text</source>
-        <translation type="unfinished"></translation>
+        <translation>プレーンテキスト</translation>
     </message>
     <message>
         <source>Heading 1</source>
@@ -4418,147 +4492,147 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>Heading 2</source>
-        <translation type="unfinished"></translation>
+        <translation>見出し2</translation>
     </message>
     <message>
         <source>Medium heading</source>
-        <translation type="unfinished"></translation>
+        <translation>中見出し</translation>
     </message>
     <message>
         <source>Heading 3</source>
-        <translation type="unfinished"></translation>
+        <translation>見出し3</translation>
     </message>
     <message>
         <source>Small heading</source>
-        <translation type="unfinished"></translation>
+        <translation>小見出し</translation>
     </message>
     <message>
         <source>Bold</source>
-        <translation type="unfinished"></translation>
+        <translation>太字</translation>
     </message>
     <message>
         <source>Bold current text</source>
-        <translation type="unfinished"></translation>
+        <translation>現在のテキストを太字にする</translation>
     </message>
     <message>
         <source>Italic</source>
-        <translation type="unfinished"></translation>
+        <translation>斜体</translation>
     </message>
     <message>
         <source>Italicize current text</source>
-        <translation type="unfinished"></translation>
+        <translation>現在のテキストを斜体にする</translation>
     </message>
     <message>
         <source>Underline</source>
-        <translation type="unfinished"></translation>
+        <translation>下線</translation>
     </message>
     <message>
         <source>Underline current text</source>
-        <translation type="unfinished"></translation>
+        <translation>現在のテキストに下線を引く</translation>
     </message>
     <message>
         <source>Strikethrough</source>
-        <translation type="unfinished"></translation>
+        <translation>取り消し線</translation>
     </message>
     <message>
         <source>Strike current text</source>
-        <translation type="unfinished"></translation>
+        <translation>現在のテキストに取り消し線を引く</translation>
     </message>
     <message>
         <source>Bulleted list</source>
-        <translation type="unfinished"></translation>
+        <translation>箇条書きリスト</translation>
     </message>
     <message>
         <source>Start a bulleted list</source>
-        <translation type="unfinished"></translation>
+        <translation>箇条書きリストを開始</translation>
     </message>
     <message>
         <source>Numbered list</source>
-        <translation type="unfinished"></translation>
+        <translation>番号付きリスト</translation>
     </message>
     <message>
         <source>Start a numbered list</source>
-        <translation type="unfinished"></translation>
+        <translation>番号付きリストを開始</translation>
     </message>
     <message>
         <source>To-do</source>
-        <translation type="unfinished"></translation>
+        <translation>To-do</translation>
     </message>
     <message>
         <source>Start a task list</source>
-        <translation type="unfinished"></translation>
+        <translation>タスクリストを開始</translation>
     </message>
     <message>
         <source>Plain text paragraph</source>
-        <translation type="unfinished"></translation>
+        <translation>プレーンテキストの段落</translation>
     </message>
     <message>
         <source>Multi-line list block</source>
-        <translation type="unfinished"></translation>
+        <translation>複数行のリストブロック</translation>
     </message>
     <message>
         <source>Ordered list item</source>
-        <translation type="unfinished"></translation>
+        <translation>番号付きリストの項目</translation>
     </message>
     <message>
         <source>Checkbox item</source>
-        <translation type="unfinished"></translation>
+        <translation>チェックボックスの項目</translation>
     </message>
     <message>
         <source>Date</source>
-        <translation type="unfinished"></translation>
+        <translation>日付</translation>
     </message>
     <message>
         <source>Insert a date</source>
-        <translation type="unfinished"></translation>
+        <translation>日付を挿入</translation>
     </message>
     <message>
         <source>Date/Time</source>
-        <translation type="unfinished"></translation>
+        <translation>日付/時刻</translation>
     </message>
     <message>
         <source>Insert a date with optional time</source>
-        <translation type="unfinished"></translation>
+        <translation>日付 (時刻は任意) を挿入</translation>
     </message>
     <message>
         <source>Now</source>
-        <translation type="unfinished"></translation>
+        <translation>現在</translation>
     </message>
     <message>
         <source>Insert current date and time</source>
-        <translation type="unfinished"></translation>
+        <translation>現在の日付と時刻を挿入</translation>
     </message>
     <message>
         <source>Chat</source>
-        <translation type="unfinished"></translation>
+        <translation>チャット</translation>
     </message>
     <message>
         <source>Ask an LLM about this page</source>
-        <translation type="unfinished"></translation>
+        <translation>このページについて LLM に質問</translation>
     </message>
     <message>
         <source>Image</source>
-        <translation type="unfinished"></translation>
+        <translation>画像</translation>
     </message>
     <message>
         <source>Upload an image</source>
-        <translation type="unfinished"></translation>
+        <translation>画像をアップロード</translation>
     </message>
     <message>
         <source>2 columns</source>
-        <translation type="unfinished"></translation>
+        <translation>2 列</translation>
     </message>
     <message>
         <source>Side-by-side columns</source>
-        <translation type="unfinished"></translation>
+        <translation>横並びの列</translation>
     </message>
     <message>
         <source>3 columns</source>
-        <translation type="unfinished"></translation>
+        <translation>3 列</translation>
     </message>
     <message>
         <source>Three columns</source>
-        <translation type="unfinished"></translation>
+        <translation>3 つの列</translation>
     </message>
     <message>
         <source>Table</source>
@@ -4570,110 +4644,110 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>Kanban</source>
-        <translation type="unfinished"></translation>
+        <translation>カンバン</translation>
     </message>
     <message>
         <source>Drag-and-drop board</source>
-        <translation type="unfinished"></translation>
+        <translation>ドラッグ＆ドロップのボード</translation>
     </message>
     <message>
         <source>Recurring List</source>
-        <translation type="unfinished"></translation>
+        <translation>繰り返しリスト</translation>
     </message>
     <message>
         <source>Reusable checklist, e.g. shopping</source>
-        <translation type="unfinished"></translation>
+        <translation>再利用できるチェックリスト (買い物など)</translation>
     </message>
     <message>
         <source>Code</source>
-        <translation type="unfinished"></translation>
+        <translation>コード</translation>
     </message>
     <message>
         <source>Code block</source>
-        <translation type="unfinished"></translation>
+        <translation>コードブロック</translation>
     </message>
     <message>
         <source>Quote</source>
-        <translation type="unfinished"></translation>
+        <translation>引用</translation>
     </message>
     <message>
         <source>Block quote</source>
-        <translation type="unfinished"></translation>
+        <translation>ブロック引用</translation>
     </message>
     <message>
         <source>Divider</source>
-        <translation type="unfinished"></translation>
+        <translation>区切り線</translation>
     </message>
     <message>
         <source>Horizontal line</source>
-        <translation type="unfinished"></translation>
+        <translation>水平線</translation>
     </message>
     <message>
         <source>Toggle</source>
-        <translation type="unfinished"></translation>
+        <translation>トグル</translation>
     </message>
     <message>
         <source>Collapsible content</source>
-        <translation type="unfinished"></translation>
+        <translation>折りたたみ可能な内容</translation>
     </message>
     <message>
         <source>Page</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ</translation>
     </message>
     <message>
         <source>Link to or create a page</source>
-        <translation type="unfinished"></translation>
+        <translation>ページへのリンクまたはページを作成</translation>
     </message>
     <message>
         <source>Page from Template</source>
-        <translation type="unfinished"></translation>
+        <translation>テンプレートからページ</translation>
     </message>
     <message>
         <source>Create a subpage from a template</source>
-        <translation type="unfinished"></translation>
+        <translation>テンプレートからサブページを作成</translation>
     </message>
     <message>
         <source>File</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイル</translation>
     </message>
     <message>
         <source>Copy a file into the workspace and link it</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルをワークスペースにコピーしてリンク</translation>
     </message>
     <message>
         <source>Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダー</translation>
     </message>
     <message>
         <source>Copy a folder into the workspace and link it</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーをワークスペースにコピーしてリンク</translation>
     </message>
     <message>
         <source>File link</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルリンク</translation>
     </message>
     <message>
         <source>Link a file in place (this device only)</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルをその場所のままリンク (このデバイスのみ)</translation>
     </message>
     <message>
         <source>Folder link</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーリンク</translation>
     </message>
     <message>
         <source>Link a folder in place (this device only)</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーをその場所のままリンク (このデバイスのみ)</translation>
     </message>
     <message>
         <source>Type to filter...</source>
-        <translation type="unfinished"></translation>
+        <translation>入力して絞り込み...</translation>
     </message>
 </context>
 <context>
     <name>SlashMenuKeywords</name>
     <message>
         <source>paragraph plain</source>
-        <translation type="unfinished"></translation>
+        <translation>てきすと だんらく 段落 本文</translation>
     </message>
     <message>
         <source>h1</source>
@@ -4681,51 +4755,51 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>h2</source>
-        <translation type="unfinished"></translation>
+        <translation>みだし みだし2 見出し 中見出し</translation>
     </message>
     <message>
         <source>h3</source>
-        <translation type="unfinished"></translation>
+        <translation>みだし みだし3 見出し 小見出し</translation>
     </message>
     <message>
         <source>bullet unordered</source>
-        <translation type="unfinished"></translation>
+        <translation>かじょうがき 箇条書き リスト</translation>
     </message>
     <message>
         <source>ordered</source>
-        <translation type="unfinished"></translation>
+        <translation>ばんごう 番号 番号付き</translation>
     </message>
     <message>
         <source>task checkbox</source>
-        <translation type="unfinished"></translation>
+        <translation>たすく タスク チェック やること</translation>
     </message>
     <message>
         <source>day</source>
-        <translation type="unfinished"></translation>
+        <translation>ひづけ 日付 日</translation>
     </message>
     <message>
         <source>time</source>
-        <translation type="unfinished"></translation>
+        <translation>じこく 時刻 時間</translation>
     </message>
     <message>
         <source>timestamp</source>
-        <translation type="unfinished"></translation>
+        <translation>いま 今 現在 タイムスタンプ</translation>
     </message>
     <message>
         <source>ai llm</source>
-        <translation type="unfinished"></translation>
+        <translation>ちゃっと チャット 質問 AI</translation>
     </message>
     <message>
         <source>picture photo</source>
-        <translation type="unfinished"></translation>
+        <translation>がぞう 画像 写真</translation>
     </message>
     <message>
         <source>two</source>
-        <translation type="unfinished"></translation>
+        <translation>にれつ 2列 二列</translation>
     </message>
     <message>
         <source>three</source>
-        <translation type="unfinished"></translation>
+        <translation>さんれつ 3列 三列</translation>
     </message>
     <message>
         <source>grid spreadsheet</source>
@@ -4733,165 +4807,157 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>board</source>
-        <translation type="unfinished"></translation>
+        <translation>かんばん カンバン ボード</translation>
     </message>
     <message>
         <source>reusable list shopping list grocery list</source>
-        <translation type="unfinished"></translation>
+        <translation>くりかえし 繰り返し 買い物 かいもの チェックリスト</translation>
     </message>
     <message>
         <source>snippet</source>
-        <translation type="unfinished"></translation>
+        <translation>こーど コード スニペット</translation>
     </message>
     <message>
         <source>blockquote</source>
-        <translation type="unfinished"></translation>
+        <translation>いんよう 引用</translation>
     </message>
     <message>
         <source>rule separator hr</source>
-        <translation type="unfinished"></translation>
+        <translation>くぎり 区切り 線 水平線</translation>
     </message>
     <message>
         <source>collapse details</source>
-        <translation type="unfinished"></translation>
+        <translation>とぐる トグル 折りたたみ</translation>
     </message>
     <message>
         <source>subpage</source>
-        <translation type="unfinished"></translation>
+        <translation>ぺーじ ページ サブページ</translation>
     </message>
     <message>
         <source>template</source>
-        <translation type="unfinished"></translation>
+        <translation>てんぷれーと テンプレート</translation>
     </message>
     <message>
         <source>attach</source>
-        <translation type="unfinished"></translation>
+        <translation>ふぁいる ファイル 添付</translation>
     </message>
     <message>
         <source>directory</source>
-        <translation type="unfinished"></translation>
+        <translation>ふぉるだー フォルダー ディレクトリ</translation>
     </message>
     <message>
         <source>file shortcut</source>
-        <translation type="unfinished"></translation>
+        <translation>りんく ファイルリンク ショートカット</translation>
     </message>
     <message>
         <source>folder shortcut</source>
-        <translation type="unfinished"></translation>
+        <translation>りんく フォルダーリンク ショートカット</translation>
     </message>
 </context>
 <context>
     <name>SpellCheckMenu</name>
     <message>
         <source>Spelling</source>
-        <translation type="unfinished"></translation>
+        <translation>スペル</translation>
     </message>
     <message>
         <source>Add to dictionary</source>
-        <translation type="unfinished"></translation>
+        <translation>辞書に追加</translation>
     </message>
 </context>
 <context>
     <name>SyncConflictDialog</name>
     <message>
         <source>%1 / %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Untitled</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 / %2</translation>
     </message>
     <message>
         <source>This note (%1) was edited on both devices since the last sync. The other device is %2. Choose which version to keep, or try an automatic merge.</source>
-        <translation type="unfinished"></translation>
+        <translation>このノート (%1) は前回の同期以降、両方のデバイスで編集されました。もう一方のデバイスは %2 です。残す版を選ぶか、自動マージを試してください。</translation>
     </message>
     <message>
         <source>This device</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Other device</source>
-        <translation type="unfinished"></translation>
+        <translation>このデバイス</translation>
     </message>
     <message>
         <source>Sync conflict</source>
-        <translation type="unfinished"></translation>
+        <translation>同期の競合</translation>
     </message>
     <message>
         <source>Merge</source>
         <extracomment>Tab showing the merged version of a conflicted note</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>マージ</translation>
     </message>
     <message>
         <source>Merge preview unavailable.</source>
-        <translation type="unfinished"></translation>
+        <translation>マージのプレビューを利用できません。</translation>
     </message>
     <message>
         <source>Diff between local and remote changes. Automatic merge looks clean.</source>
-        <translation type="unfinished"></translation>
+        <translation>ローカルとリモートの変更の差分です。自動マージは問題なく行えます。</translation>
     </message>
     <message>
         <source>Diff between local and remote changes. Automatic merge has conflicts.</source>
-        <translation type="unfinished"></translation>
+        <translation>ローカルとリモートの変更の差分です。自動マージに競合があります。</translation>
     </message>
     <message>
         <source>Diff between local and remote changes. Automatic merge used fallback mode.</source>
-        <translation type="unfinished"></translation>
+        <translation>ローカルとリモートの変更の差分です。自動マージは代替モードで行われました。</translation>
     </message>
     <message>
         <source>Keep %1</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 の版を残す</translation>
     </message>
     <message>
         <source>Try merge</source>
-        <translation type="unfinished"></translation>
+        <translation>マージを試す</translation>
     </message>
 </context>
 <context>
     <name>SyncSettingsPage</name>
     <message>
         <source>Sync controller unavailable</source>
-        <translation type="unfinished"></translation>
+        <translation>同期コントローラーを利用できません</translation>
     </message>
     <message>
         <source>Failed to save workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを保存できませんでした</translation>
     </message>
     <message>
         <source>Workspace saved and sync restarted.</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを保存し、同期を再起動しました。</translation>
     </message>
     <message>
         <source>Workspace saved.</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを保存しました。</translation>
     </message>
     <message>
         <source>Sync Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>同期の設定</translation>
     </message>
     <message>
         <source>Enable sync</source>
-        <translation type="unfinished"></translation>
+        <translation>同期を有効にする</translation>
     </message>
     <message>
         <source>Workspace name</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペース名</translation>
     </message>
     <message>
         <source>Unnamed workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>名前のないワークスペース</translation>
     </message>
     <message>
         <source>Save Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを保存</translation>
     </message>
     <message>
         <source>Auto sync</source>
-        <translation type="unfinished"></translation>
+        <translation>自動同期</translation>
     </message>
     <message>
         <source>Deleted pages history</source>
-        <translation type="unfinished"></translation>
+        <translation>削除したページの履歴</translation>
     </message>
 </context>
 <context>
@@ -4902,31 +4968,31 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>Bottom border</source>
-        <translation type="unfinished"></translation>
+        <translation>下の罫線</translation>
     </message>
     <message>
         <source>Left border</source>
-        <translation type="unfinished"></translation>
+        <translation>左の罫線</translation>
     </message>
     <message>
         <source>Right border</source>
-        <translation type="unfinished"></translation>
+        <translation>右の罫線</translation>
     </message>
     <message>
         <source>+ Row</source>
-        <translation type="unfinished"></translation>
+        <translation>+ 行</translation>
     </message>
     <message>
         <source>+ Column</source>
-        <translation type="unfinished"></translation>
+        <translation>+ 列</translation>
     </message>
     <message>
         <source>− Row</source>
-        <translation type="unfinished"></translation>
+        <translation>− 行</translation>
     </message>
     <message>
         <source>− Column</source>
-        <translation type="unfinished"></translation>
+        <translation>− 列</translation>
     </message>
     <message>
         <source>Cell borders</source>
@@ -4934,19 +5000,19 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>All borders</source>
-        <translation type="unfinished"></translation>
+        <translation>すべての罫線</translation>
     </message>
     <message>
         <source>No borders</source>
-        <translation type="unfinished"></translation>
+        <translation>罫線なし</translation>
     </message>
     <message>
         <source>Freeze selected top rows</source>
-        <translation type="unfinished"></translation>
+        <translation>選択した上の行を固定</translation>
     </message>
     <message>
         <source>Unfreeze rows</source>
-        <translation type="unfinished"></translation>
+        <translation>行の固定を解除</translation>
     </message>
 </context>
 <context>
@@ -4954,303 +5020,1504 @@ This will delete all your notes.</source>
     <message>
         <source>Table designators</source>
         <extracomment>row and column header labels (A, B, 1, 2) shown around a table</extracomment>
-        <translation type="unfinished"></translation>
+        <translation>表の行・列ラベル</translation>
     </message>
     <message>
         <source>Never show</source>
-        <translation type="unfinished"></translation>
+        <translation>表示しない</translation>
     </message>
     <message>
         <source>Show on table focus</source>
-        <translation type="unfinished"></translation>
+        <translation>表にフォーカスがあるときに表示</translation>
     </message>
     <message>
         <source>Always show</source>
-        <translation type="unfinished"></translation>
+        <translation>常に表示</translation>
     </message>
 </context>
 <context>
     <name>TodoBlock</name>
     <message>
         <source>To-do</source>
-        <translation type="unfinished"></translation>
+        <translation>To-do</translation>
     </message>
     <message>
         <source>Follow link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを開く</translation>
     </message>
     <message>
         <source>Edit link</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを編集</translation>
     </message>
 </context>
 <context>
     <name>ToggleBlock</name>
     <message>
         <source>Toggle</source>
-        <translation type="unfinished"></translation>
+        <translation>トグル</translation>
     </message>
 </context>
 <context>
     <name>UserSettingsPage</name>
     <message>
         <source>Choose profile picture</source>
-        <translation type="unfinished"></translation>
+        <translation>プロフィール画像を選択</translation>
     </message>
     <message>
         <source>Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)</source>
-        <translation type="unfinished"></translation>
+        <translation>画像 (*.png *.jpg *.jpeg *.gif *.webp *.bmp)</translation>
     </message>
     <message>
         <source>All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation>すべてのファイル (*)</translation>
     </message>
     <message>
         <source>Could not use that image</source>
-        <translation type="unfinished"></translation>
+        <translation>その画像は使用できませんでした</translation>
     </message>
     <message>
         <source>Username is required</source>
-        <translation type="unfinished"></translation>
+        <translation>ユーザー名は必須です</translation>
     </message>
     <message>
         <source>Username saved</source>
-        <translation type="unfinished"></translation>
+        <translation>ユーザー名を保存しました</translation>
     </message>
     <message>
         <source>User</source>
-        <translation type="unfinished"></translation>
+        <translation>ユーザー</translation>
     </message>
     <message>
         <source>Displayed username</source>
-        <translation type="unfinished"></translation>
+        <translation>表示するユーザー名</translation>
     </message>
     <message>
         <source>Username</source>
-        <translation type="unfinished"></translation>
+        <translation>ユーザー名</translation>
     </message>
     <message>
         <source>Save Username</source>
-        <translation type="unfinished"></translation>
+        <translation>ユーザー名を保存</translation>
     </message>
     <message>
         <source>Profile Picture</source>
-        <translation type="unfinished"></translation>
+        <translation>プロフィール画像</translation>
     </message>
     <message>
         <source>Shown to people you share pages with.</source>
-        <translation type="unfinished"></translation>
+        <translation>ページを共有する相手に表示されます。</translation>
     </message>
     <message>
         <source>Choose Picture</source>
-        <translation type="unfinished"></translation>
+        <translation>画像を選択</translation>
     </message>
     <message>
         <source>Remove Picture</source>
-        <translation type="unfinished"></translation>
+        <translation>画像を削除</translation>
     </message>
     <message>
         <source>Color (used when there is no picture)</source>
-        <translation type="unfinished"></translation>
+        <translation>色 (画像がないときに使用)</translation>
     </message>
     <message>
         <source>Profile color %1</source>
-        <translation type="unfinished"></translation>
+        <translation>プロフィールの色 %1</translation>
     </message>
     <message>
         <source>Shared Users</source>
-        <translation type="unfinished"></translation>
+        <translation>共有ユーザー</translation>
     </message>
     <message>
         <source>Pair</source>
-        <translation type="unfinished"></translation>
+        <translation>ペアリング</translation>
+    </message>
+</context>
+<context>
+    <name>WorkspaceDirectory</name>
+    <message>
+        <source>Workspace directory is missing, redirected, or not writable: %1</source>
+        <translation>ワークスペースのディレクトリがないか、リダイレクトされているか、書き込みできません: %1</translation>
+    </message>
+    <message>
+        <source>Invalid or unsupported workspace metadata.</source>
+        <translation>ワークスペースのメタデータが無効か、対応していません。</translation>
+    </message>
+    <message>
+        <source>Workspace database must be a writable local file.</source>
+        <translation>ワークスペースのデータベースは、書き込み可能なローカルファイルである必要があります。</translation>
+    </message>
+    <message>
+        <source>Select an existing writable local directory.</source>
+        <translation>書き込み可能な既存のローカルディレクトリを選択してください。</translation>
+    </message>
+    <message>
+        <source>Workspace identity has changed; close the workspace before reopening it.</source>
+        <translation>ワークスペースの ID が変更されました。開き直す前にワークスペースを閉じてください。</translation>
+    </message>
+    <message>
+        <source>Legacy migration is incomplete; restart Zinc to retry it.</source>
+        <translation>旧形式からの移行が完了していません。Zinc を再起動して再試行してください。</translation>
+    </message>
+    <message>
+        <source>Workspace path already exists: %1</source>
+        <translation>ワークスペースのパスがすでに存在します: %1</translation>
+    </message>
+    <message>
+        <source>Cannot lock workspace; it may already be open in another Zinc process.</source>
+        <translation>ワークスペースをロックできません。別の Zinc プロセスですでに開かれている可能性があります。</translation>
+    </message>
+    <message>
+        <source>Cannot create workspace directory: %1</source>
+        <translation>ワークスペースのディレクトリを作成できません: %1</translation>
+    </message>
+    <message>
+        <source>Cannot write workspace metadata.</source>
+        <translation>ワークスペースのメタデータを書き込めません。</translation>
     </message>
 </context>
 <context>
     <name>WorkspaceFilesPane</name>
     <message>
         <source>Local link removed · original target unchanged</source>
-        <translation type="unfinished"></translation>
+        <translation>ローカルリンクを削除しました · リンク先はそのままです</translation>
     </message>
     <message>
         <source>Link removal failed · original target unchanged</source>
-        <translation type="unfinished"></translation>
+        <translation>リンクを削除できませんでした · リンク先はそのままです</translation>
     </message>
     <message numerus="yes">
         <source>Copy queued for %n device(s) · awaiting receipt; older devices cannot confirm</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n 台のデバイスにコピーを送信待ち · 受領通知を待っています。古いデバイスは受領を確認できません</numerusform>
         </translation>
     </message>
     <message>
         <source>Copy not sent</source>
-        <translation type="unfinished"></translation>
+        <translation>コピーは送信されませんでした</translation>
     </message>
     <message>
         <source>Restored · paired devices restore it when they sync</source>
-        <translation type="unfinished"></translation>
+        <translation>復元しました · ペアリング済みのデバイスでも同期時に復元されます</translation>
     </message>
     <message>
         <source>Restore failed · trashed bytes unchanged</source>
-        <translation type="unfinished"></translation>
+        <translation>復元に失敗しました · ゴミ箱内のデータはそのままです</translation>
     </message>
     <message>
         <source>Sending changes…</source>
-        <translation type="unfinished"></translation>
+        <translation>変更を送信中…</translation>
     </message>
     <message>
         <source>Changes not started · finish pending sends and connect receipt-capable devices</source>
-        <translation type="unfinished"></translation>
+        <translation>変更を開始していません · 送信待ちを完了し、受領通知に対応したデバイスを接続してください</translation>
     </message>
     <message>
         <source>Files checked · %1 updated</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルをチェックしました · %1 件更新</translation>
     </message>
     <message>
         <source>File check incomplete</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルのチェックは完了していません</translation>
     </message>
     <message>
         <source>Copy unconfirmed (sync stopped)</source>
-        <translation type="unfinished"></translation>
+        <translation>コピーは未確認です (同期が停止しました)</translation>
     </message>
     <message>
         <source>Changes unconfirmed (sync stopped)</source>
-        <translation type="unfinished"></translation>
+        <translation>変更は未確認です (同期が停止しました)</translation>
     </message>
     <message>
         <source>Add File Symbolic Link to Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルへのシンボリックリンクをワークスペースに追加</translation>
     </message>
     <message>
         <source>Copy File to Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルをワークスペースにコピー</translation>
     </message>
     <message>
         <source>Add Folder Symbolic Link to Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーへのシンボリックリンクをワークスペースに追加</translation>
     </message>
     <message>
         <source>Copy Folder to Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーをワークスペースにコピー</translation>
     </message>
     <message>
         <source>Add Local Symbolic Link?</source>
-        <translation type="unfinished"></translation>
+        <translation>ローカルのシンボリックリンクを追加しますか?</translation>
     </message>
     <message>
         <source>This link stays on this device and is not synced. Opening or editing linked files accesses the original files outside this workspace.</source>
-        <translation type="unfinished"></translation>
+        <translation>このリンクはこのデバイスにのみ保存され、同期されません。リンクしたファイルを開いたり編集したりすると、このワークスペースの外にある元のファイルにアクセスします。</translation>
     </message>
     <message>
         <source>Move to Trash?</source>
-        <translation type="unfinished"></translation>
+        <translation>ゴミ箱に移動しますか?</translation>
     </message>
     <message>
         <source>Move &quot;%1&quot; to this workspace&apos;s trash? Paired devices whose copy is unchanged also move it to trash when they sync; devices with edits keep them. Restore it from Trash in the page tree.</source>
-        <translation type="unfinished"></translation>
+        <translation>「%1」をこのワークスペースのゴミ箱に移動しますか? コピーを変更していないペアリング済みのデバイスでも、同期時にゴミ箱に移動されます。編集したデバイスでは編集内容が残ります。ページツリーのゴミ箱から復元できます。</translation>
     </message>
     <message>
         <source>Moved to trash · paired devices move it to trash when they sync</source>
-        <translation type="unfinished"></translation>
+        <translation>ゴミ箱に移動しました · ペアリング済みのデバイスでも同期時にゴミ箱に移動されます</translation>
     </message>
     <message>
         <source>Delete failed · nothing was changed</source>
-        <translation type="unfinished"></translation>
+        <translation>削除に失敗しました · 何も変更していません</translation>
     </message>
     <message>
         <source>Cancel check</source>
-        <translation type="unfinished"></translation>
+        <translation>チェックをキャンセル</translation>
     </message>
     <message>
         <source>Cancel copy</source>
-        <translation type="unfinished"></translation>
+        <translation>コピーをキャンセル</translation>
     </message>
     <message>
         <source>Cancel file operation</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイル操作をキャンセル</translation>
     </message>
     <message>
         <source>Cancel transfer</source>
-        <translation type="unfinished"></translation>
+        <translation>転送をキャンセル</translation>
     </message>
     <message>
         <source>Checking files…</source>
-        <translation type="unfinished"></translation>
+        <translation>ファイルをチェック中…</translation>
     </message>
     <message>
         <source>Copying…</source>
-        <translation type="unfinished"></translation>
+        <translation>コピー中…</translation>
     </message>
 </context>
 <context>
     <name>WorkspacePreview</name>
     <message>
         <source>Zinc Workspace Preview</source>
-        <translation type="unfinished"></translation>
+        <translation>Zinc ワークスペースのプレビュー</translation>
     </message>
     <message>
         <source>Open Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを開く</translation>
     </message>
     <message>
         <source>No workspace open</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースが開かれていません</translation>
     </message>
     <message>
         <source>Workspace preview · Local notes only · Sync and external documents are pending</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースのプレビュー · ローカルのノートのみ · 同期と外部ドキュメントは未対応です</translation>
     </message>
     <message>
         <source>Open Workspace…</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを開く…</translation>
     </message>
     <message>
         <source>Close Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>ワークスペースを閉じる</translation>
     </message>
     <message>
         <source>New Note</source>
-        <translation type="unfinished"></translation>
+        <translation>新しいノート</translation>
     </message>
     <message>
         <source>Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>ページ</translation>
     </message>
     <message>
         <source>Create or select a note.</source>
-        <translation type="unfinished"></translation>
+        <translation>ノートを作成するか選択してください。</translation>
     </message>
     <message>
         <source>Open a folder to create or resume a workspace.</source>
-        <translation type="unfinished"></translation>
+        <translation>フォルダーを開いて、ワークスペースを作成または再開してください。</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::network::Connection</name>
+    <message>
+        <source>Invalid message header</source>
+        <translation>メッセージヘッダーが無効です</translation>
+    </message>
+    <message>
+        <source>Message too large</source>
+        <translation>メッセージが大きすぎます</translation>
+    </message>
+    <message>
+        <source>Invalid message length</source>
+        <translation>メッセージの長さが無効です</translation>
+    </message>
+    <message>
+        <source>Decryption failed</source>
+        <translation>復号に失敗しました</translation>
+    </message>
+    <message>
+        <source>Noise session not initialized</source>
+        <translation>Noise セッションが初期化されていません</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::network::DiscoveryService</name>
+    <message>
+        <source>Discovery backend not available</source>
+        <translation>検出用のバックエンドを利用できません</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::network::SyncManager</name>
+    <message>
+        <source>Peer not found</source>
+        <translation>相手のデバイスが見つかりません</translation>
+    </message>
+    <message>
+        <source>Invalid peer device ID</source>
+        <translation>相手のデバイス ID が無効です</translation>
+    </message>
+    <message>
+        <source>Invalid peer host</source>
+        <translation>相手のホストが無効です</translation>
+    </message>
+    <message>
+        <source>Pairing failed: peer not connected</source>
+        <translation>ペアリングに失敗しました: 相手のデバイスが接続されていません</translation>
+    </message>
+    <message>
+        <source>Failed to connect to %1:%2</source>
+        <translation>%1:%2 に接続できませんでした</translation>
+    </message>
+    <message>
+        <source>Peer identity mismatch: expected %1 but got %2 at %3:%4. Re-pair required.</source>
+        <translation>相手のデバイスの ID が一致しません: %3:%4 で %1 を想定していましたが、%2 でした。再ペアリングが必要です。</translation>
+    </message>
+    <message>
+        <source>Peer workspace mismatch: device %1 is not in this workspace. Re-pair required.</source>
+        <translation>相手のワークスペースが一致しません: デバイス %1 はこのワークスペースに含まれていません。再ペアリングが必要です。</translation>
+    </message>
+    <message>
+        <source>Sync blocked: database schema mismatch with %1. Local schema v%2, peer schema v%3. Update both devices before syncing.</source>
+        <translation>同期を停止しました: %1 とデータベースのスキーマが一致しません。このデバイスはスキーマ v%2、相手はスキーマ v%3 です。同期する前に両方のデバイスを更新してください。</translation>
+    </message>
+    <message>
+        <source>unknown</source>
+        <extracomment>Shown in place of a Zinc version the device did not report</extracomment>
+        <translation>不明</translation>
+    </message>
+    <message>
+        <source> The peer did not report database schema metadata, so Zinc could not verify schema compatibility.</source>
+        <extracomment>Appended to &quot;Sync warning: ...&quot;; keep the leading space</extracomment>
+        <translation>相手のデバイスがデータベースのスキーマ情報を報告しなかったため、スキーマの互換性を確認できませんでした。</translation>
+    </message>
+    <message>
+        <source>Sync warning: %1 is running Zinc %2 while this device is running Zinc %3.%4 Sync will continue, but behavior may differ.</source>
+        <translation>同期の警告: %1 は Zinc %2、このデバイスは Zinc %3 を実行しています。%4同期は続行しますが、動作が異なる場合があります。</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::ui::AutoUpdater</name>
+    <message>
+        <source>Update checks are not available on this platform yet.</source>
+        <translation>このプラットフォームでは、まだ更新の確認を利用できません。</translation>
+    </message>
+    <message>
+        <source>Android activity is unavailable.</source>
+        <translation>Android のアクティビティを利用できません。</translation>
+    </message>
+    <message>
+        <source>No desktop download was found for this platform.</source>
+        <translation>このプラットフォーム向けのデスクトップ版ダウンロードが見つかりませんでした。</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::ui::DataStore</name>
+    <message>
+        <source>Write failed</source>
+        <translation>書き込みに失敗しました</translation>
+    </message>
+    <message>
+        <source>Failed to open database: %1</source>
+        <translation>データベースを開けませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Failed to create page: %1</source>
+        <translation>ページを作成できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Failed to rename page: %1</source>
+        <translation>ページ名を変更できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Failed to set page icon: %1</source>
+        <translation>ページアイコンを設定できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Failed to set page full width: %1</source>
+        <translation>ページの全幅表示を設定できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Failed to save page: %1</source>
+        <translation>ページを保存できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Failed to delete page: %1</source>
+        <translation>ページを削除できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Failed to save page content: %1</source>
+        <translation>ページの内容を保存できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Cannot save sync settings: workspace settings are unavailable</source>
+        <translation>同期設定を保存できません: ワークスペースの設定を利用できません</translation>
+    </message>
+    <message>
+        <source>Failed to save sync settings</source>
+        <translation>同期設定を保存できませんでした</translation>
+    </message>
+    <message>
+        <source>Failed to read sync settings</source>
+        <translation>同期設定を読み込めませんでした</translation>
+    </message>
+    <message>
+        <source>Failed to save window geometry</source>
+        <translation>ウィンドウの位置とサイズを保存できませんでした</translation>
+    </message>
+    <message>
+        <source>Failed to create notebook: %1</source>
+        <translation>ノートブックを作成できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Failed to rename notebook: %1</source>
+        <translation>ノートブック名を変更できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Reset database failed: no workspace is open</source>
+        <translation>データベースをリセットできませんでした: ワークスペースが開かれていません</translation>
+    </message>
+    <message>
+        <source>Database reset is unavailable while this workspace has managed-document records.</source>
+        <translation>このワークスペースには管理対象ドキュメントの記録があるため、データベースをリセットできません。</translation>
+    </message>
+    <message>
+        <source>Failed to remove database file</source>
+        <translation>データベースファイルを削除できませんでした</translation>
+    </message>
+    <message>
+        <source>Export failed: database not initialized</source>
+        <translation>エクスポートに失敗しました: データベースが初期化されていません</translation>
+    </message>
+    <message>
+        <source>Export failed: unsupported format</source>
+        <translation>エクスポートに失敗しました: 対応していない形式です</translation>
+    </message>
+    <message>
+        <source>Export failed: destination must be a local folder</source>
+        <translation>エクスポートに失敗しました: 保存先はローカルフォルダーである必要があります</translation>
+    </message>
+    <message>
+        <source>Export failed: invalid destination folder</source>
+        <translation>エクスポートに失敗しました: 保存先フォルダーが無効です</translation>
+    </message>
+    <message>
+        <source>Export failed: could not create destination folder</source>
+        <translation>エクスポートに失敗しました: 保存先フォルダーを作成できませんでした</translation>
+    </message>
+    <message>
+        <source>Export failed: could not create notebook folder</source>
+        <translation>エクスポートに失敗しました: ノートブックのフォルダーを作成できませんでした</translation>
+    </message>
+    <message>
+        <source>Export failed: could not query pages</source>
+        <translation>エクスポートに失敗しました: ページを取得できませんでした</translation>
+    </message>
+    <message>
+        <source>Export failed: could not create attachments folder</source>
+        <translation>エクスポートに失敗しました: 添付ファイル用フォルダーを作成できませんでした</translation>
+    </message>
+    <message>
+        <source>Export failed: missing attachment %1</source>
+        <translation>エクスポートに失敗しました: 添付ファイル %1 がありません</translation>
+    </message>
+    <message>
+        <source>Export failed: missing attachment file %1</source>
+        <translation>エクスポートに失敗しました: 添付ファイル %1 の実体がありません</translation>
+    </message>
+    <message>
+        <source>Export failed: could not write attachment %1</source>
+        <translation>エクスポートに失敗しました: 添付ファイル %1 を書き込めませんでした</translation>
+    </message>
+    <message>
+        <source>Export failed: %1</source>
+        <translation>エクスポートに失敗しました: %1</translation>
+    </message>
+    <message>
+        <source>Import failed: database not initialized</source>
+        <translation>インポートに失敗しました: データベースが初期化されていません</translation>
+    </message>
+    <message>
+        <source>Import failed: unsupported format</source>
+        <translation>インポートに失敗しました: 対応していない形式です</translation>
+    </message>
+    <message>
+        <source>Import failed: source must be a local folder</source>
+        <translation>インポートに失敗しました: 読み込み元はローカルフォルダーである必要があります</translation>
+    </message>
+    <message>
+        <source>Import failed: invalid source folder</source>
+        <translation>インポートに失敗しました: 読み込み元フォルダーが無効です</translation>
+    </message>
+    <message>
+        <source>Import failed: source folder does not exist</source>
+        <translation>インポートに失敗しました: 読み込み元フォルダーが存在しません</translation>
+    </message>
+    <message>
+        <source>Scanning Notion export...</source>
+        <translation>Notion のエクスポートを走査中...</translation>
+    </message>
+    <message>
+        <source>Import failed: could not reset database</source>
+        <translation>インポートに失敗しました: データベースをリセットできませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: no Notion pages found</source>
+        <translation>インポートに失敗しました: Notion のページが見つかりません</translation>
+    </message>
+    <message>
+        <source>Imported Notion</source>
+        <extracomment>Notebook a Notion export is imported into when the export has no name</extracomment>
+        <translation>Notion からのインポート</translation>
+    </message>
+    <message>
+        <source>Import failed: could not create notebook</source>
+        <translation>インポートに失敗しました: ノートブックを作成できませんでした</translation>
+    </message>
+    <message>
+        <source>Importing into notebook: %1</source>
+        <translation>ノートブックにインポート中: %1</translation>
+    </message>
+    <message>
+        <source>Import failed: could not start page import transaction</source>
+        <translation>インポートに失敗しました: ページのインポート処理を開始できませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: could not prepare page import query</source>
+        <translation>インポートに失敗しました: ページのインポート用クエリを準備できませんでした</translation>
+    </message>
+    <message>
+        <source>Importing %1/%2: %3</source>
+        <translation>インポート中 %1/%2: %3</translation>
+    </message>
+    <message>
+        <source>Import failed: could not read Notion file</source>
+        <translation>インポートに失敗しました: Notion のファイルを読み込めませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: could not save imported Notion page</source>
+        <translation>インポートに失敗しました: インポートした Notion のページを保存できませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: could not commit page import transaction</source>
+        <translation>インポートに失敗しました: ページのインポート処理を確定できませんでした</translation>
+    </message>
+    <message>
+        <source>Import complete.</source>
+        <translation>インポートが完了しました。</translation>
+    </message>
+    <message>
+        <source>Import failed: could not read zinc-export.json</source>
+        <translation>インポートに失敗しました: zinc-export.json を読み込めませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: invalid zinc-export.json</source>
+        <translation>インポートに失敗しました: zinc-export.json が無効です</translation>
+    </message>
+    <message>
+        <source>Import failed: missing zinc-export.json</source>
+        <translation>インポートに失敗しました: zinc-export.json がありません</translation>
+    </message>
+    <message>
+        <source>Import failed: could not determine format</source>
+        <translation>インポートに失敗しました: 形式を判別できませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: invalid attachment path</source>
+        <translation>インポートに失敗しました: 添付ファイルのパスが無効です</translation>
+    </message>
+    <message>
+        <source>Import failed: missing attachment file %1</source>
+        <translation>インポートに失敗しました: 添付ファイル %1 がありません</translation>
+    </message>
+    <message>
+        <source>Import failed: invalid page path</source>
+        <translation>インポートに失敗しました: ページのパスが無効です</translation>
+    </message>
+    <message>
+        <source>Import failed: could not read page file</source>
+        <translation>インポートに失敗しました: ページファイルを読み込めませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: HTML file missing embedded markdown</source>
+        <translation>インポートに失敗しました: HTML ファイルに埋め込まれた Markdown がありません</translation>
+    </message>
+    <message>
+        <source>Import failed: could not save imported page</source>
+        <translation>インポートに失敗しました: インポートしたページを保存できませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: no notebooks found</source>
+        <translation>インポートに失敗しました: ノートブックが見つかりません</translation>
+    </message>
+    <message>
+        <source>Import failed: target parent page not found</source>
+        <translation>インポートに失敗しました: 親ページが見つかりません</translation>
+    </message>
+    <message>
+        <source>Import failed: could not read current pages</source>
+        <translation>インポートに失敗しました: 現在のページを読み込めませんでした</translation>
+    </message>
+    <message>
+        <source>Import failed: no files were dropped</source>
+        <translation>インポートに失敗しました: ファイルがドロップされていません</translation>
+    </message>
+    <message>
+        <source>Create folder failed: invalid parent folder</source>
+        <translation>フォルダーを作成できませんでした: 親フォルダーが無効です</translation>
+    </message>
+    <message>
+        <source>Create folder failed: parent folder does not exist</source>
+        <translation>フォルダーを作成できませんでした: 親フォルダーが存在しません</translation>
+    </message>
+    <message>
+        <source>Create folder failed: invalid folder name</source>
+        <translation>フォルダーを作成できませんでした: フォルダー名が無効です</translation>
+    </message>
+    <message>
+        <source>Create folder failed: could not create folder</source>
+        <translation>フォルダーを作成できませんでした</translation>
+    </message>
+    <message>
+        <source>Use workspace actions to change workspace storage.</source>
+        <translation>ワークスペースの保存場所を変更するには、ワークスペースの操作を使ってください。</translation>
+    </message>
+    <message>
+        <source>Move database failed: ZINC_DB_PATH is set (path is controlled by environment)</source>
+        <translation>データベースを移動できませんでした: ZINC_DB_PATH が設定されています (パスは環境変数で指定されています)</translation>
+    </message>
+    <message>
+        <source>Move database failed: database not initialized</source>
+        <translation>データベースを移動できませんでした: データベースが初期化されていません</translation>
+    </message>
+    <message>
+        <source>Move database failed: destination must be a local folder</source>
+        <translation>データベースを移動できませんでした: 移動先はローカルフォルダーである必要があります</translation>
+    </message>
+    <message>
+        <source>Move database failed: invalid destination folder</source>
+        <translation>データベースを移動できませんでした: 移動先フォルダーが無効です</translation>
+    </message>
+    <message>
+        <source>Move database failed: could not create destination folder</source>
+        <translation>データベースを移動できませんでした: 移動先フォルダーを作成できませんでした</translation>
+    </message>
+    <message>
+        <source>Move database failed: invalid database path</source>
+        <translation>データベースを移動できませんでした: データベースのパスが無効です</translation>
+    </message>
+    <message>
+        <source>Move database failed: destination already contains zinc.db</source>
+        <translation>データベースを移動できませんでした: 移動先にすでに zinc.db があります</translation>
+    </message>
+    <message>
+        <source>Move database failed: could not copy database files</source>
+        <translation>データベースを移動できませんでした: データベースファイルをコピーできませんでした</translation>
+    </message>
+    <message>
+        <source>Move database failed: could not copy attachments</source>
+        <translation>データベースを移動できませんでした: 添付ファイルをコピーできませんでした</translation>
+    </message>
+    <message>
+        <source>Move database failed: could not open database at new location</source>
+        <translation>データベースを移動できませんでした: 移動先でデータベースを開けませんでした</translation>
+    </message>
+    <message>
+        <source>Open database failed: ZINC_DB_PATH is set (path is controlled by environment)</source>
+        <translation>データベースを開けませんでした: ZINC_DB_PATH が設定されています (パスは環境変数で指定されています)</translation>
+    </message>
+    <message>
+        <source>Open database failed: file must be a local path</source>
+        <translation>データベースを開けませんでした: ファイルはローカルパスである必要があります</translation>
+    </message>
+    <message>
+        <source>Open database failed: invalid file path</source>
+        <translation>データベースを開けませんでした: ファイルパスが無効です</translation>
+    </message>
+    <message>
+        <source>Open database failed: file does not exist</source>
+        <translation>データベースを開けませんでした: ファイルが存在しません</translation>
+    </message>
+    <message>
+        <source>Open database failed: path is a directory</source>
+        <translation>データベースを開けませんでした: パスがディレクトリです</translation>
+    </message>
+    <message>
+        <source>Open database failed: could not open database</source>
+        <translation>データベースを開けませんでした</translation>
+    </message>
+    <message>
+        <source>Create database failed: ZINC_DB_PATH is set (path is controlled by environment)</source>
+        <translation>データベースを作成できませんでした: ZINC_DB_PATH が設定されています (パスは環境変数で指定されています)</translation>
+    </message>
+    <message>
+        <source>Create database failed: destination must be a local folder</source>
+        <translation>データベースを作成できませんでした: 保存先はローカルフォルダーである必要があります</translation>
+    </message>
+    <message>
+        <source>Create database failed: invalid destination folder</source>
+        <translation>データベースを作成できませんでした: 保存先フォルダーが無効です</translation>
+    </message>
+    <message>
+        <source>Create database failed: could not create destination folder</source>
+        <translation>データベースを作成できませんでした: 保存先フォルダーを作成できませんでした</translation>
+    </message>
+    <message>
+        <source>Create database failed: invalid file name</source>
+        <translation>データベースを作成できませんでした: ファイル名が無効です</translation>
+    </message>
+    <message>
+        <source>Create database failed: invalid file path</source>
+        <translation>データベースを作成できませんでした: ファイルパスが無効です</translation>
+    </message>
+    <message>
+        <source>Create database failed: file already exists</source>
+        <translation>データベースを作成できませんでした: ファイルがすでに存在します</translation>
+    </message>
+    <message>
+        <source>Create database failed: could not create/open database</source>
+        <translation>データベースを作成できませんでした: データベースを作成または開けませんでした</translation>
+    </message>
+    <message>
+        <source>Cancel or finish the current file operation before changing workspaces.</source>
+        <translation>ワークスペースを切り替える前に、実行中のファイル操作をキャンセルするか完了してください。</translation>
+    </message>
+    <message>
+        <source>Workspace changes are disabled while storage paths are controlled by environment variables.</source>
+        <translation>保存場所が環境変数で指定されているため、ワークスペースは変更できません。</translation>
+    </message>
+    <message>
+        <source>Workspace closure failed and the previous database could not be reopened.</source>
+        <translation>ワークスペースを閉じられず、以前のデータベースも再度開けませんでした。</translation>
+    </message>
+    <message>
+        <source>Only an explicit workspace selection can be remembered.</source>
+        <translation>記憶できるのは明示的に選択したワークスペースだけです。</translation>
+    </message>
+    <message>
+        <source>Failed to remember workspace selection.</source>
+        <translation>ワークスペースの選択を記憶できませんでした。</translation>
+    </message>
+    <message>
+        <source>Legacy workspace migration failed: %1 Originals were retained; restart Zinc to retry.</source>
+        <extracomment>%1 is a reason such as &quot;cannot create migration staging.&quot;</extracomment>
+        <translation>旧形式のワークスペースを移行できませんでした: %1 元のデータは保持されています。Zinc を再起動して再試行してください。</translation>
+    </message>
+    <message>
+        <source>cannot create application-local storage.</source>
+        <translation>アプリ用のローカル保存領域を作成できません。</translation>
+    </message>
+    <message>
+        <source>another Zinc process is migrating this store.</source>
+        <translation>別の Zinc プロセスがこの保存領域を移行中です。</translation>
+    </message>
+    <message>
+        <source>the migration journal is invalid or belongs to another legacy database.</source>
+        <translation>移行ジャーナルが無効か、別の旧データベースのものです。</translation>
+    </message>
+    <message>
+        <source>destination already exists: %1</source>
+        <translation>移行先がすでに存在します: %1</translation>
+    </message>
+    <message>
+        <source>cannot record migration ownership.</source>
+        <translation>移行の所有者を記録できません。</translation>
+    </message>
+    <message>
+        <source>migration storage must not be a symbolic link.</source>
+        <translation>移行用の保存領域にシンボリックリンクは使えません。</translation>
+    </message>
+    <message>
+        <source>the prepared workspace is missing.</source>
+        <translation>準備したワークスペースが見つかりません。</translation>
+    </message>
+    <message>
+        <source>cannot clear incomplete staging.</source>
+        <translation>未完了のステージングを削除できません。</translation>
+    </message>
+    <message>
+        <source>cannot create migration staging.</source>
+        <translation>移行用のステージングを作成できません。</translation>
+    </message>
+    <message>
+        <source>cannot protect incomplete staging.</source>
+        <translation>未完了のステージングを保護できません。</translation>
+    </message>
+    <message>
+        <source>the original database is unreadable or unsupported.</source>
+        <translation>元のデータベースを読み込めないか、対応していません。</translation>
+    </message>
+    <message>
+        <source>cannot clear the previous staged snapshot.</source>
+        <translation>以前のステージング済みスナップショットを削除できません。</translation>
+    </message>
+    <message>
+        <source>cannot create a consistent SQLite snapshot.</source>
+        <translation>整合性のある SQLite スナップショットを作成できません。</translation>
+    </message>
+    <message>
+        <source>cannot copy or verify attachments; check permissions and remove symbolic links from the attachment source.</source>
+        <translation>添付ファイルをコピーまたは検証できません。権限を確認し、添付ファイルの元フォルダーからシンボリックリンクを削除してください。</translation>
+    </message>
+    <message>
+        <source>cannot preserve this device&apos;s local identity.</source>
+        <translation>このデバイスのローカル ID を保持できません。</translation>
+    </message>
+    <message>
+        <source>cannot preserve workspace sync configuration.</source>
+        <translation>ワークスペースの同期設定を保持できません。</translation>
+    </message>
+    <message>
+        <source>local UI state is unavailable.</source>
+        <translation>ローカルの UI 状態を利用できません。</translation>
+    </message>
+    <message>
+        <source>cannot preserve scoped UI state.</source>
+        <translation>スコープ付きの UI 状態を保持できません。</translation>
+    </message>
+    <message>
+        <source>cannot record the validated migration snapshot.</source>
+        <translation>検証済みの移行スナップショットを記録できません。</translation>
+    </message>
+    <message>
+        <source>the prepared database is invalid.</source>
+        <translation>準備したデータベースが無効です。</translation>
+    </message>
+    <message>
+        <source>cannot publish the prepared workspace.</source>
+        <translation>準備したワークスペースを公開できません。</translation>
+    </message>
+    <message>
+        <source>an unexpected workspace occupies the migration destination.</source>
+        <translation>移行先に想定外のワークスペースがあります。</translation>
+    </message>
+    <message>
+        <source>the published database is invalid.</source>
+        <translation>公開したデータベースが無効です。</translation>
+    </message>
+    <message>
+        <source>cannot release the completed migration marker.</source>
+        <translation>移行完了マーカーを解除できません。</translation>
+    </message>
+    <message>
+        <source>cannot open and remember the migrated workspace.</source>
+        <translation>移行したワークスペースを開いて記憶することができません。</translation>
+    </message>
+    <message>
+        <source>Legacy workspace opened, but obsolete UI settings cleanup will retry at startup.</source>
+        <translation>旧形式のワークスペースを開きました。不要になった UI 設定の削除は次回起動時に再試行します。</translation>
+    </message>
+    <message>
+        <source>Startup workspace restoration requires an inactive datastore.</source>
+        <translation>起動時のワークスペース復元には、使用されていないデータストアが必要です。</translation>
+    </message>
+    <message>
+        <source>Failed to read saved workspace selection.</source>
+        <translation>保存されたワークスペースの選択を読み込めませんでした。</translation>
+    </message>
+    <message>
+        <source>Saved workspace is unavailable: %1</source>
+        <translation>保存されたワークスペースを利用できません: %1</translation>
+    </message>
+    <message>
+        <source>Workspace must be a writable local directory.</source>
+        <translation>ワークスペースは書き込み可能なローカルディレクトリである必要があります。</translation>
+    </message>
+    <message>
+        <source>The active workspace database is missing or is not a file.</source>
+        <translation>使用中のワークスペースのデータベースがないか、ファイルではありません。</translation>
+    </message>
+    <message>
+        <source>Workspace database is invalid or uses an unsupported schema.</source>
+        <translation>ワークスペースのデータベースが無効か、対応していないスキーマを使用しています。</translation>
+    </message>
+    <message>
+        <source>Workspace opening failed and the previous database could not be reopened.</source>
+        <translation>ワークスペースを開けず、以前のデータベースも再度開けませんでした。</translation>
+    </message>
+    <message>
+        <source>Workspace opening failed; previous session restored.</source>
+        <translation>ワークスペースを開けませんでした。以前のセッションを復元しました。</translation>
+    </message>
+    <message>
+        <source>Failed to record page history: database is closed</source>
+        <translation>ページ履歴を記録できませんでした: データベースが閉じています</translation>
+    </message>
+    <message>
+        <source>Failed to start page history transaction</source>
+        <translation>ページ履歴の処理を開始できませんでした</translation>
+    </message>
+    <message>
+        <source>Failed to record page history</source>
+        <translation>ページ履歴を記録できませんでした</translation>
+    </message>
+    <message>
+        <source>Remove symbolic links or unsupported entries before copying or checking: %1</source>
+        <translation>コピーまたはチェックの前に、シンボリックリンクや対応していない項目を削除してください: %1</translation>
+    </message>
+    <message>
+        <source>Rename &quot;%1&quot; before copying: synced workspace files need portable names (no &lt; &gt; : &quot; / \ | ? * or control characters, reserved device names, or trailing dots or spaces) and paths up to 1024 characters and 64 levels.</source>
+        <translation>コピーする前に「%1」の名前を変更してください: 同期するワークスペースのファイルには、どの環境でも使える名前 (&lt; &gt; : &quot; / \ | ? * や制御文字、予約されたデバイス名、末尾のピリオドや空白を含まない名前) と、1024 文字・64 階層以内のパスが必要です。</translation>
+    </message>
+    <message>
+        <source>Cannot create copied folder: %1</source>
+        <translation>コピー先のフォルダーを作成できません: %1</translation>
+    </message>
+    <message>
+        <source>Cannot read source folder: %1</source>
+        <translation>元のフォルダーを読み込めません: %1</translation>
+    </message>
+    <message>
+        <source>Rename files whose names differ only by letter case before copying: %1</source>
+        <translation>コピーする前に、大文字と小文字だけが異なる名前のファイルを変更してください: %1</translation>
+    </message>
+    <message>
+        <source>Folder changed while checking it; retry: %1</source>
+        <translation>チェック中にフォルダーが変更されました。再試行してください: %1</translation>
+    </message>
+    <message>
+        <source>Document exceeds the transfer size limit: %1</source>
+        <translation>ドキュメントが転送サイズの上限を超えています: %1</translation>
+    </message>
+    <message>
+        <source>Cannot read file: %1</source>
+        <translation>ファイルを読み込めません: %1</translation>
+    </message>
+    <message>
+        <source>Cannot copy file: %1</source>
+        <translation>ファイルをコピーできません: %1</translation>
+    </message>
+    <message>
+        <source>Cannot finish reading file: %1</source>
+        <translation>ファイルの読み込みを完了できません: %1</translation>
+    </message>
+    <message>
+        <source>Cannot finish copying file: %1</source>
+        <translation>ファイルのコピーを完了できません: %1</translation>
+    </message>
+    <message>
+        <source>Cannot flush copied file: %1</source>
+        <translation>コピーしたファイルを書き出せません: %1</translation>
+    </message>
+    <message>
+        <source>File changed while checking it; retry: %1</source>
+        <translation>チェック中にファイルが変更されました。再試行してください: %1</translation>
+    </message>
+    <message>
+        <source>Managed-document staging must be a writable local directory.</source>
+        <translation>管理対象ドキュメントのステージング先は、書き込み可能なローカルディレクトリである必要があります。</translation>
+    </message>
+    <message>
+        <source>Open a workspace and select a local file or folder to copy.</source>
+        <translation>ワークスペースを開いて、コピーするローカルのファイルかフォルダーを選択してください。</translation>
+    </message>
+    <message>
+        <source>Select a source outside Zinc-owned paths, without symbolic links or recursive workspace copies.</source>
+        <translation>Zinc が管理するパスの外にあり、シンボリックリンクやワークスペースの再帰的なコピーを含まないものを選択してください。</translation>
+    </message>
+    <message>
+        <source>A workspace file with that name already exists; nothing was overwritten.</source>
+        <translation>同じ名前のワークスペースファイルがすでにあります。上書きはしていません。</translation>
+    </message>
+    <message>
+        <source>Cannot register this copy.</source>
+        <translation>このコピーを登録できません。</translation>
+    </message>
+    <message>
+        <source>Cannot create document staging folder.</source>
+        <translation>ドキュメントのステージング用フォルダーを作成できません。</translation>
+    </message>
+    <message>
+        <source>Cannot publish the copied document; existing destinations are never overwritten.</source>
+        <translation>コピーしたドキュメントを公開できません。既存のファイルが上書きされることはありません。</translation>
+    </message>
+    <message>
+        <source>The copy is saved; reopen the workspace to finish registering it.</source>
+        <translation>コピーは保存されました。登録を完了するには、ワークスペースを開き直してください。</translation>
+    </message>
+    <message>
+        <source>Invalid managed-document import record.</source>
+        <translation>管理対象ドキュメントのインポート記録が無効です。</translation>
+    </message>
+    <message>
+        <source>Managed-document recovery refuses redirected import folders.</source>
+        <translation>リダイレクトされたインポート用フォルダーは管理対象ドキュメントの復旧に使えません。</translation>
+    </message>
+    <message>
+        <source>Cannot clean an interrupted document copy; restore folder access and reopen.</source>
+        <translation>中断されたドキュメントのコピーを片付けられません。フォルダーにアクセスできる状態に戻して、開き直してください。</translation>
+    </message>
+    <message>
+        <source>Cannot finish an interrupted managed-document change; restore folder access and reopen.</source>
+        <translation>中断された管理対象ドキュメントの変更を完了できません。フォルダーにアクセスできる状態に戻して、開き直してください。</translation>
+    </message>
+    <message>
+        <source>Cannot send this copy. Transfers support readable local documents up to 256 KiB (8 MiB with chunk support) and 512 entries, without links or unsupported names. Retry after files stop changing.</source>
+        <translation>このコピーを送信できません。転送できるのは、読み込み可能なローカルのドキュメントで、256 KiB (チャンク転送対応時は 8 MiB) 以内、512 項目以内、リンクや対応していない名前を含まないものです。ファイルの変更が止まってから再試行してください。</translation>
+    </message>
+    <message>
+        <source>Rename files whose names differ only by letter case before sending this folder.</source>
+        <translation>このフォルダーを送信する前に、大文字と小文字だけが異なる名前のファイルを変更してください。</translation>
+    </message>
+    <message>
+        <source>Document paths exceed the initial transfer size limit.</source>
+        <translation>ドキュメントのパスが初回転送のサイズ上限を超えています。</translation>
+    </message>
+    <message>
+        <source>Finish or cancel the current file operation, then ask the sending device to retry the copy.</source>
+        <translation>実行中のファイル操作を完了するかキャンセルしてから、送信側のデバイスでコピーを再試行してください。</translation>
+    </message>
+    <message>
+        <source>Document copy rejected: invalid or incomplete content. Existing copies were retained.</source>
+        <translation>ドキュメントのコピーを拒否しました: 内容が無効か不完全です。既存のコピーは保持されています。</translation>
+    </message>
+    <message>
+        <source>Document copy rejected: invalid or incomplete content, or an existing document would be replaced. Existing copies were retained.</source>
+        <translation>ドキュメントのコピーを拒否しました: 内容が無効か不完全か、既存のドキュメントが置き換えられるところでした。既存のコピーは保持されています。</translation>
+    </message>
+    <message>
+        <source>Incoming document verification failed; existing copies were retained.</source>
+        <translation>受信したドキュメントの検証に失敗しました。既存のコピーは保持されています。</translation>
+    </message>
+    <message>
+        <source>Cannot record the document update; existing copies were retained.</source>
+        <translation>ドキュメントの更新を記録できません。既存のコピーは保持されています。</translation>
+    </message>
+    <message>
+        <source>Cannot move the previous document version to workspace trash; existing copies were retained.</source>
+        <translation>以前のバージョンのドキュメントをワークスペースのゴミ箱に移動できません。既存のコピーは保持されています。</translation>
+    </message>
+    <message>
+        <source>Cannot publish the updated document; existing copies were retained.</source>
+        <translation>更新したドキュメントを公開できません。既存のコピーは保持されています。</translation>
+    </message>
+    <message>
+        <source>The update is saved; reopen the workspace to finish registering it.</source>
+        <translation>更新は保存されました。登録を完了するには、ワークスペースを開き直してください。</translation>
+    </message>
+    <message>
+        <source>Cannot move this document to workspace trash; nothing was changed.</source>
+        <translation>このドキュメントをワークスペースのゴミ箱に移動できません。何も変更していません。</translation>
+    </message>
+    <message>
+        <source>The document is in workspace trash; reopen the workspace to finish deleting it.</source>
+        <translation>ドキュメントはワークスペースのゴミ箱にあります。削除を完了するには、ワークスペースを開き直してください。</translation>
+    </message>
+    <message>
+        <source>Open a workspace and finish or cancel the current file operation before deleting files.</source>
+        <translation>ファイルを削除する前に、ワークスペースを開いて、実行中のファイル操作を完了するかキャンセルしてください。</translation>
+    </message>
+    <message>
+        <source>Open a workspace and finish or cancel the current file operation before restoring files.</source>
+        <translation>ファイルを復元する前に、ワークスペースを開いて、実行中のファイル操作を完了するかキャンセルしてください。</translation>
+    </message>
+    <message>
+        <source>This document&apos;s trashed bytes are missing or redirected; nothing was restored.</source>
+        <translation>このドキュメントのゴミ箱内のデータがないか、リダイレクトされています。何も復元していません。</translation>
+    </message>
+    <message>
+        <source>Cannot restore this document; its trashed bytes were left unchanged.</source>
+        <translation>このドキュメントを復元できません。ゴミ箱内のデータはそのままです。</translation>
+    </message>
+    <message>
+        <source>Open a workspace and finish or cancel the current file operation before checking files.</source>
+        <translation>ファイルをチェックする前に、ワークスペースを開いて、実行中のファイル操作を完了するかキャンセルしてください。</translation>
+    </message>
+    <message>
+        <source>Cannot check a missing or redirected workspace file.</source>
+        <translation>見つからないか、リダイレクトされたワークスペースファイルはチェックできません。</translation>
+    </message>
+    <message>
+        <source>Cannot save file checks; retry.</source>
+        <translation>ファイルのチェック結果を保存できません。再試行してください。</translation>
+    </message>
+    <message>
+        <source>A workspace file was redirected during checking; retry.</source>
+        <translation>チェック中にワークスペースファイルがリダイレクトされました。再試行してください。</translation>
+    </message>
+    <message>
+        <source>Cannot save file checks; no hashes were changed. Retry.</source>
+        <translation>ファイルのチェック結果を保存できません。ハッシュは変更していません。再試行してください。</translation>
+    </message>
+    <message>
+        <source>Cannot open this workspace file; it may be missing, redirected, or unsupported by the platform.</source>
+        <translation>このワークスペースファイルを開けません。見つからないか、リダイレクトされているか、このプラットフォームで対応していない可能性があります。</translation>
+    </message>
+    <message>
+        <source>Native symbolic links are not supported by Zinc on this platform yet.</source>
+        <translation>このプラットフォームの Zinc は、まだネイティブのシンボリックリンクに対応していません。</translation>
+    </message>
+    <message>
+        <source>Open a workspace before adding a symbolic link.</source>
+        <translation>シンボリックリンクを追加する前に、ワークスペースを開いてください。</translation>
+    </message>
+    <message>
+        <source>This workspace does not permit native symbolic links.</source>
+        <translation>このワークスペースではネイティブのシンボリックリンクを使えません。</translation>
+    </message>
+    <message>
+        <source>Cannot remove the symbolic-link capability probe.</source>
+        <translation>シンボリックリンク対応の確認用ファイルを削除できません。</translation>
+    </message>
+    <message>
+        <source>This filesystem does not create native symbolic links.</source>
+        <translation>このファイルシステムではネイティブのシンボリックリンクを作成できません。</translation>
+    </message>
+    <message>
+        <source>Select an existing file or folder outside the workspace, without recursive links.</source>
+        <translation>ワークスペースの外にある既存のファイルかフォルダーで、再帰的なリンクを含まないものを選択してください。</translation>
+    </message>
+    <message>
+        <source>Cannot save local symbolic-link metadata.</source>
+        <translation>ローカルのシンボリックリンク情報を保存できません。</translation>
+    </message>
+    <message>
+        <source>Cannot create a native symbolic link in this workspace.</source>
+        <translation>このワークスペースにネイティブのシンボリックリンクを作成できません。</translation>
+    </message>
+    <message>
+        <source>The local link is saved; reopen the workspace to finish registering it.</source>
+        <translation>ローカルリンクは保存されました。登録を完了するには、ワークスペースを開き直してください。</translation>
+    </message>
+    <message>
+        <source>Invalid pending local-link metadata; no files were changed.</source>
+        <translation>保留中のローカルリンク情報が無効です。ファイルは変更していません。</translation>
+    </message>
+    <message>
+        <source>Cannot discard an interrupted local-link registration; restore folder access and reopen.</source>
+        <translation>中断されたローカルリンクの登録を破棄できません。フォルダーにアクセスできる状態に戻して、開き直してください。</translation>
+    </message>
+    <message>
+        <source>Cannot finish local-link registration; restore folder access and reopen.</source>
+        <translation>ローカルリンクの登録を完了できません。フォルダーにアクセスできる状態に戻して、開き直してください。</translation>
+    </message>
+    <message>
+        <source>An interrupted local link was replaced or redirected; no files were changed.</source>
+        <translation>中断されたローカルリンクが置き換えられたか、リダイレクトされました。ファイルは変更していません。</translation>
+    </message>
+    <message>
+        <source>This local link is missing, inaccessible, or has been redirected.</source>
+        <translation>このローカルリンクは見つからないか、アクセスできないか、リダイレクトされています。</translation>
+    </message>
+    <message>
+        <source>Cannot remove this local link; the target was left unchanged.</source>
+        <translation>このローカルリンクを削除できません。リンク先はそのままです。</translation>
+    </message>
+    <message>
+        <source>Only copied Markdown files can be placed in the page tree.</source>
+        <translation>ページツリーに配置できるのは、コピーした Markdown ファイルだけです。</translation>
+    </message>
+    <message>
+        <source>Cannot save this file&apos;s place in the page tree.</source>
+        <translation>このファイルのページツリー上の位置を保存できません。</translation>
+    </message>
+    <message>
+        <source>Cannot save this file: it is missing, redirected, too large, or no longer Markdown.</source>
+        <translation>このファイルを保存できません: 見つからないか、リダイレクトされているか、大きすぎるか、Markdown ではなくなっています。</translation>
+    </message>
+    <message>
+        <source>Cannot save this file: it is not UTF-8 text.</source>
+        <translation>このファイルを保存できません: UTF-8 のテキストではありません。</translation>
+    </message>
+    <message>
+        <source>This file changed outside Zinc and its version could not be kept; nothing was saved.</source>
+        <translation>このファイルは Zinc の外で変更されたため、このバージョンを保持できませんでした。何も保存していません。</translation>
+    </message>
+    <message>
+        <source>Cannot save this file: %1</source>
+        <translation>このファイルを保存できません: %1</translation>
+    </message>
+    <message>
+        <source>This workspace file is missing on this device or cannot be opened.</source>
+        <translation>このワークスペースファイルはこのデバイスにないか、開けません。</translation>
+    </message>
+    <message>
+        <source>Cannot open this file in its default application.</source>
+        <translation>このファイルを既定のアプリケーションで開けません。</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::ui::PageTreeModel</name>
+    <message>
+        <source>Shared</source>
+        <translation>共有</translation>
+    </message>
+    <message>
+        <source>Shared by me</source>
+        <translation>自分が共有</translation>
+    </message>
+    <message>
+        <source>Shared with me</source>
+        <translation>自分と共有</translation>
+    </message>
+    <message>
+        <source>Unknown User</source>
+        <translation>不明なユーザー</translation>
+    </message>
+    <message>
+        <source>Shared Notebook</source>
+        <translation>共有ノートブック</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::ui::PairingController</name>
+    <message>
+        <source>Ready</source>
+        <translation>準備完了</translation>
+    </message>
+    <message>
+        <source>Waiting for peer...</source>
+        <translation>相手のデバイスを待っています...</translation>
     </message>
 </context>
 <context>
     <name>zinc::ui::SpellChecker</name>
     <message>
+        <source>Could not read both dictionary files.</source>
+        <translation>辞書ファイルを両方とも読み込めませんでした。</translation>
+    </message>
+    <message>
+        <source>English (US)</source>
+        <translation>英語 (米国)</translation>
+    </message>
+    <message>
+        <source>%1 (installed)</source>
+        <translation>%1 (インストール済み)</translation>
+    </message>
+    <message>
         <source>Choose an .aff file with a matching .dic file in the same folder.</source>
-        <translation type="unfinished"></translation>
+        <translation>.aff ファイルと、同じフォルダーにある対応する .dic ファイルを選択してください。</translation>
     </message>
     <message>
         <source>A dictionary named %1 is already installed.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 という名前の辞書はすでにインストールされています。</translation>
     </message>
     <message>
         <source>Could not create the dictionary folder.</source>
-        <translation type="unfinished"></translation>
+        <translation>辞書フォルダーを作成できませんでした。</translation>
     </message>
     <message>
         <source>Could not copy the dictionary file.</source>
-        <translation type="unfinished"></translation>
+        <translation>辞書ファイルをコピーできませんでした。</translation>
     </message>
     <message>
         <source>Could not load the dictionary: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>辞書を読み込めませんでした: %1</translation>
     </message>
     <message>
         <source>Dictionary import is available on desktop.</source>
-        <translation type="unfinished"></translation>
+        <translation>辞書のインポートはデスクトップ版で利用できます。</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::ui::SyncController</name>
+    <message>
+        <source>created</source>
+        <extracomment>Copy status detail: the receiving device created the document</extracomment>
+        <translation>作成済み</translation>
+    </message>
+    <message>
+        <source>updated</source>
+        <extracomment>Copy status detail: the receiving device updated its copy</extracomment>
+        <translation>更新済み</translation>
+    </message>
+    <message>
+        <source>current</source>
+        <extracomment>Copy status detail: the receiving device already had this version</extracomment>
+        <translation>最新</translation>
+    </message>
+    <message>
+        <source>version</source>
+        <extracomment>Copy status detail: the receiving device kept this as a separate version</extracomment>
+        <translation>別バージョン</translation>
+    </message>
+    <message>
+        <source>deleted</source>
+        <extracomment>Copy status detail: the receiving device deleted its copy</extracomment>
+        <translation>削除済み</translation>
+    </message>
+    <message>
+        <source>kept</source>
+        <extracomment>Copy status detail: the receiving device kept its deletion</extracomment>
+        <translation>削除を維持</translation>
+    </message>
+    <message>
+        <source>Copy received</source>
+        <translation>コピーを受信しました</translation>
+    </message>
+    <message>
+        <source>Copy rejected (receiver busy, copy differs, or validation/save failed; retry)</source>
+        <translation>コピーが拒否されました (受信側が処理中、コピーの内容が異なる、または検証/保存に失敗しました。再試行してください)</translation>
+    </message>
+    <message>
+        <source>Incoming copy unconfirmed (device disconnected)</source>
+        <translation>受信コピーは未確認です (デバイスが切断されました)</translation>
+    </message>
+    <message>
+        <source>Copy unconfirmed (device disconnected)</source>
+        <translation>コピーは未確認です (デバイスが切断されました)</translation>
+    </message>
+    <message>
+        <source>Workspace name is required</source>
+        <translation>ワークスペース名は必須です</translation>
+    </message>
+    <message>
+        <source>Failed to save sync configuration</source>
+        <translation>同期の構成を保存できませんでした</translation>
+    </message>
+    <message>
+        <source>Failed to save sync workspace name</source>
+        <translation>同期用のワークスペース名を保存できませんでした</translation>
+    </message>
+    <message>
+        <source>Failed to save sync device name</source>
+        <translation>同期用のデバイス名を保存できませんでした</translation>
+    </message>
+    <message>
+        <source>Sync not configured</source>
+        <translation>同期が構成されていません</translation>
+    </message>
+    <message>
+        <source>Invalid peer ID</source>
+        <translation>相手の ID が無効です</translation>
+    </message>
+    <message>
+        <source>Invalid peer port</source>
+        <translation>相手のポートが無効です</translation>
+    </message>
+    <message>
+        <source>Invalid peer host</source>
+        <translation>相手のホストが無効です</translation>
+    </message>
+    <message>
+        <source>Invalid share device endpoint</source>
+        <translation>共有先デバイスの接続先が無効です</translation>
+    </message>
+    <message>
+        <source>Set a username before pairing with another user</source>
+        <translation>別のユーザーとペアリングする前に、ユーザー名を設定してください</translation>
+    </message>
+    <message>
+        <source>Sync must be running to discover shared users</source>
+        <translation>共有ユーザーを検出するには、同期を実行している必要があります</translation>
+    </message>
+    <message>
+        <source>Invalid direct share request</source>
+        <translation>直接共有のリクエストが無効です</translation>
+    </message>
+    <message>
+        <source>Invalid shared user endpoint</source>
+        <translation>共有ユーザーの接続先が無効です</translation>
+    </message>
+    <message>
+        <source>Invalid device endpoint</source>
+        <translation>デバイスの接続先が無効です</translation>
+    </message>
+    <message>
+        <source>Sync must be configured before pairing a device</source>
+        <translation>デバイスをペアリングする前に、同期を構成してください</translation>
+    </message>
+    <message>
+        <source>Invalid pairing response parameters</source>
+        <translation>ペアリング応答のパラメーターが無効です</translation>
+    </message>
+    <message>
+        <source>Connect an approved device with document-copy support before sending files.</source>
+        <translation>ファイルを送信する前に、ドキュメントのコピーに対応した承認済みデバイスを接続してください。</translation>
+    </message>
+    <message>
+        <source>Copy unconfirmed (no receipt; retry)</source>
+        <translation>コピーは未確認です (受領通知がありません。再試行してください)</translation>
+    </message>
+    <message>
+        <source>Larger copy was not queued for every device. Check connection and larger-copy support.</source>
+        <translation>大きなコピーを一部のデバイスに送信待ちにできませんでした。接続と大きなコピーへの対応を確認してください。</translation>
+    </message>
+    <message>
+        <source>Deletion was not sent to every device; update Zinc on devices without deletion support.</source>
+        <translation>削除を一部のデバイスに送信できませんでした。削除に対応していないデバイスの Zinc を更新してください。</translation>
+    </message>
+    <message>
+        <source>Syncing files requires connected approved devices with receipt support.</source>
+        <translation>ファイルを同期するには、受領通知に対応した承認済みデバイスが接続されている必要があります。</translation>
+    </message>
+    <message>
+        <source>Changes finished · %1/%2 confirmed · %3 need attention · %4 already current</source>
+        <translation>変更の送信完了 · %1/%2 件確認済み · %3 件要確認 · %4 件は最新</translation>
+    </message>
+    <message>
+        <source>Sending changes · %1/%2 · %3 need attention</source>
+        <translation>変更を送信中 · %1/%2 · %3 件要確認</translation>
+    </message>
+    <message>
+        <source>Incoming copy cancelled</source>
+        <translation>受信コピーはキャンセルされました</translation>
+    </message>
+    <message>
+        <source>Copy cancelled (delivery unconfirmed)</source>
+        <translation>コピーはキャンセルされました (配信は未確認)</translation>
+    </message>
+    <message>
+        <source>Changes cancelled · delivery of queued copies unconfirmed</source>
+        <translation>変更はキャンセルされました · 送信待ちのコピーの配信は未確認</translation>
+    </message>
+    <message>
+        <source>%1 · device %2</source>
+        <translation>%1 · デバイス %2</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · device %3</source>
+        <translation>%1 · %2 · デバイス %3</translation>
+    </message>
+    <message>
+        <source>Copy unconfirmed (send failed; retry)</source>
+        <translation>コピーは未確認です (送信に失敗しました。再試行してください)</translation>
+    </message>
+    <message>
+        <source>Sending copy · %1%</source>
+        <translation>コピーを送信中 · %1%</translation>
+    </message>
+    <message>
+        <source>Incoming copy unconfirmed (transfer timed out)</source>
+        <translation>受信コピーは未確認です (転送がタイムアウトしました)</translation>
+    </message>
+    <message>
+        <source>Incoming copy rejected (invalid chunk)</source>
+        <translation>受信コピーが拒否されました (無効なチャンク)</translation>
+    </message>
+    <message>
+        <source>Incoming copy received · %1</source>
+        <translation>受信コピーを受け取りました · %1</translation>
+    </message>
+    <message>
+        <source>Incoming copy rejected (validation/save failed)</source>
+        <translation>受信コピーが拒否されました (検証/保存に失敗しました)</translation>
+    </message>
+    <message>
+        <source>Receiving copy · %1%</source>
+        <translation>コピーを受信中 · %1%</translation>
+    </message>
+    <message>
+        <source>Incoming copy unconfirmed (connection lost)</source>
+        <translation>受信コピーは未確認です (接続が切れました)</translation>
     </message>
 </context>
 </TS>

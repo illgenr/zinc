@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "../../components/Placeholders.js" as Placeholders
 
 SettingsPage {
     id: page
@@ -69,8 +70,8 @@ SettingsPage {
     }
 
     function resolvedDeviceName(deviceId, discoveredName, pairedName) {
-        if (pairedName && pairedName !== "") return pairedName
-        if (discoveredName && discoveredName !== "") return discoveredName
+        if (pairedName && pairedName !== "") return Placeholders.deviceName(pairedName)
+        if (discoveredName && discoveredName !== "") return Placeholders.deviceName(discoveredName)
         return deviceId
     }
 
@@ -316,7 +317,7 @@ SettingsPage {
                         clip: true
 
                         Text {
-                            text: deviceName
+                            text: Placeholders.deviceName(deviceName)
                             color: ThemeManager.text
                             font.pixelSize: ThemeManager.fontSizeNormal
                             font.weight: Font.Medium
@@ -539,7 +540,7 @@ SettingsPage {
                         Text {
                             Layout.fillWidth: true
                             text: modelData.deviceName && modelData.deviceName !== ""
-                                  ? modelData.deviceName : modelData.contactId
+                                  ? Placeholders.deviceName(modelData.deviceName) : modelData.contactId
                             color: ThemeManager.textSecondary
                             font.pixelSize: ThemeManager.fontSizeSmall
                             elide: Text.ElideRight
@@ -627,7 +628,7 @@ SettingsPage {
 
                         Text {
                             text: modelData.deviceName && modelData.deviceName !== ""
-                                  ? modelData.deviceName : modelData.deviceId
+                                  ? Placeholders.deviceName(modelData.deviceName) : modelData.deviceId
                             color: ThemeManager.text
                             font.pixelSize: ThemeManager.fontSizeNormal
                             font.weight: Font.Medium

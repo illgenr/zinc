@@ -44,6 +44,23 @@ constexpr const char* kSettingsDeviceName = "sync/device_name";
 constexpr qsizetype kPatchPreviewMaxChars = 512;
 constexpr int kDiscoveredPeerFailureThreshold = 3;
 
+// Receipt outcome codes are protocol data; this is their label in copy statuses.
+QString documentOutcomeLabel(const QString& code) {
+    //: Copy status detail: the receiving device created the document
+    if (code == "created") return SyncController::tr("created");
+    //: Copy status detail: the receiving device updated its copy
+    if (code == "updated") return SyncController::tr("updated");
+    //: Copy status detail: the receiving device already had this version
+    if (code == "current") return SyncController::tr("current");
+    //: Copy status detail: the receiving device kept this as a separate version
+    if (code == "version") return SyncController::tr("version");
+    //: Copy status detail: the receiving device deleted its copy
+    if (code == "deleted") return SyncController::tr("deleted");
+    //: Copy status detail: the receiving device kept its deletion
+    if (code == "kept") return SyncController::tr("kept");
+    return code;
+}
+
 bool persist_setting(QSettings& settings, const char* key, const QVariant& value) {
     settings.setValue(QString::fromLatin1(key), value);
     settings.sync();
@@ -398,8 +415,9 @@ SyncController::SyncController(QObject* parent)
                     || !receipt.value("accepted").isBool()) return;
                 static const QStringList outcomes{"created", "updated", "current", "version", "deleted", "kept"};
                 const auto outcome = receipt.value("outcome").toString();
-                finishDocumentReceipt(token, receipt.value("accepted").toBool()
-                    ? "received" : "rejected (receiver busy, copy differs, or validation/save failed; retry)",
+                const bool received = receipt.value("accepted").toBool();
+                finishDocumentReceipt(token, received, received
+                    ? tr("Copy received") : tr("Copy rejected (receiver busy, copy differs, or validation/save failed; retry)"),
                     outcomes.contains(outcome) ? outcome : QString());
             });
     connect(sync_manager_.get(), &network::SyncManager::peerUnpaired,
@@ -478,11 +496,11 @@ SyncController::SyncController(QObject* parent)
     connect(sync_manager_.get(), &network::SyncManager::peerDisconnected,
             this, [this](const Uuid& device_id) {
                 if (incoming_document_transfer_ && incoming_document_transfer_->peer == device_id)
-                    finishIncomingDocumentTransfer(false, "unconfirmed (device disconnected)");
+                    finishIncomingDocumentTransfer(false, tr("Incoming copy unconfirmed (device disconnected)"));
                 const auto tokens = pending_document_receipts_.keys();
                 for (const auto& token : tokens) {
                     if (pending_document_receipts_.contains(token) && pending_document_receipts_[token].peer == device_id)
-                        finishDocumentReceipt(token, "unconfirmed (device disconnected)");
+                        finishDocumentReceipt(token, false, tr("Copy unconfirmed (device disconnected)"));
                 }
                 recordDiscoveredPeerFailure(QString::fromStdString(device_id.to_string()));
                 if (outbound_coordinator_) {
@@ -1249,12 +1267,12 @@ bool SyncController::configureInternal(const QString& workspaceId,
                                        bool use_persisted_device_id) {
     const auto resolvedWorkspaceName = workspaceId.trimmed();
     if (resolvedWorkspaceName.isEmpty()) {
-        emit error("Workspace name is required");
+        emit error(tr("Workspace name is required"));
         return false;
     }
     
     const QString resolved_name = deviceName.isEmpty()
-        ? QStringLiteral("This Device")
+        ? QStringLiteral("This Device") // i18n-ignore: advertised to peers
         : deviceName.trimmed();
     QSettings settings;
     const auto device_id = use_persisted_device_id
@@ -1280,7 +1298,7 @@ bool SyncController::configureInternal(const QString& workspaceId,
         syncSettings->setValue(QString::fromLatin1(kSettingsDeviceName), resolved_name);
         syncSettings->sync();
         if (syncSettings->status() != QSettings::NoError) {
-            emit error(QStringLiteral("Failed to save sync configuration"));
+            emit error(tr("Failed to save sync configuration"));
             return false;
         }
     }
@@ -1335,10 +1353,10 @@ bool SyncController::configureTransientEphemeral(const QString& workspaceId, con
 bool SyncController::saveIdentity(const QString& workspaceId, const QString& deviceName) {
     const auto resolvedWorkspaceName = workspaceId.trimmed();
     const auto resolvedDeviceName = deviceName.trimmed().isEmpty()
-        ? QStringLiteral("This Device")
+        ? QStringLiteral("This Device") // i18n-ignore: advertised to peers
         : deviceName.trimmed();
     if (resolvedWorkspaceName.isEmpty()) {
-        emit error("Workspace name is required");
+        emit error(tr("Workspace name is required"));
         return false;
     }
 
@@ -1377,7 +1395,7 @@ void SyncController::setWorkspaceName(const QString& workspaceName) {
 
     auto settings = sync_settings_for_store(data_store_);
     if (!persist_setting(*settings, kSettingsWorkspaceName, trimmed)) {
-        emit error(QStringLiteral("Failed to save sync workspace name"));
+        emit error(tr("Failed to save sync workspace name"));
         return;
     }
     const auto previousWorkspaceName = workspace_name_;
@@ -1394,7 +1412,7 @@ void SyncController::setWorkspaceName(const QString& workspaceName) {
 
 void SyncController::setDeviceName(const QString& deviceName) {
     const auto trimmed = deviceName.trimmed().isEmpty()
-        ? QStringLiteral("This Device")
+        ? QStringLiteral("This Device") // i18n-ignore: advertised to peers
         : deviceName.trimmed();
     if (device_name_ == trimmed) {
         return;
@@ -1402,7 +1420,7 @@ void SyncController::setDeviceName(const QString& deviceName) {
 
     auto settings = sync_settings_for_store(data_store_);
     if (!persist_setting(*settings, kSettingsDeviceName, trimmed)) {
-        emit error(QStringLiteral("Failed to save sync device name"));
+        emit error(tr("Failed to save sync device name"));
         return;
     }
     device_name_ = trimmed;
@@ -1424,7 +1442,7 @@ bool SyncController::tryAutoStart(const QString& defaultDeviceName) {
 
 bool SyncController::startSync() {
     if (!configured_) {
-        emit error("Sync not configured");
+        emit error(tr("Sync not configured"));
         return false;
     }
     const auto* store = qobject_cast<DataStore*>(data_store_.data());
@@ -1447,7 +1465,7 @@ bool SyncController::startPairingListener(const QString& defaultDeviceName) {
         return true;
     }
     const auto name = defaultDeviceName.isEmpty()
-        ? QStringLiteral("This Device")
+        ? QStringLiteral("This Device") // i18n-ignore: advertised to peers
         : defaultDeviceName;
     QSettings settings;
     const auto device_id = get_or_create_device_id(settings, device_id_key_for_store(data_store_));
@@ -1513,7 +1531,7 @@ void SyncController::connectToPeer(const QString& deviceId,
                                    int port) {
     auto parsed = Uuid::parse(deviceId.toStdString());
     if (!parsed) {
-        emit error("Invalid peer ID");
+        emit error(tr("Invalid peer ID"));
         return;
     }
 
@@ -1527,12 +1545,12 @@ void SyncController::connectToPeer(const QString& deviceId,
     }
 
     if (port <= 0 || port > 65535) {
-        emit error("Invalid peer port");
+        emit error(tr("Invalid peer port"));
         return;
     }
     const auto trimmedHost = host.trimmed();
     if (trimmedHost.isEmpty()) {
-        emit error("Invalid peer host");
+        emit error(tr("Invalid peer host"));
         return;
     }
     if (sync_snapshot_log_enabled()) {
@@ -1551,15 +1569,15 @@ QString SyncController::requestDirectShare(const QString& deviceId,
     const auto trimmedHost = host.trimmed();
     const auto trimmedUserName = userName.trimmed();
     if (!parsed || trimmedHost.isEmpty() || port <= 0 || port > 65535) {
-        emit error(QStringLiteral("Invalid share device endpoint"));
+        emit error(tr("Invalid share device endpoint"));
         return {};
     }
     if (trimmedUserName.isEmpty()) {
-        emit error(QStringLiteral("Set a username before pairing with another user"));
+        emit error(tr("Set a username before pairing with another user"));
         return {};
     }
     if (!sync_manager_->isSyncing()) {
-        emit error(QStringLiteral("Sync must be running to discover shared users"));
+        emit error(tr("Sync must be running to discover shared users"));
         return {};
     }
 
@@ -1580,7 +1598,7 @@ bool SyncController::respondToDirectShare(const QString& deviceId,
                                           const QString& reason) {
     const auto parsed = Uuid::parse(deviceId.toStdString());
     if (!parsed || shareChannelId.trimmed().isEmpty()) {
-        emit error(QStringLiteral("Invalid direct share request"));
+        emit error(tr("Invalid direct share request"));
         return false;
     }
 
@@ -1617,7 +1635,7 @@ void SyncController::connectDirectSharePeer(const QString& deviceId,
     const auto parsed = Uuid::parse(deviceId.toStdString());
     const auto trimmedHost = host.trimmed();
     if (!parsed || trimmedHost.isEmpty() || port <= 0 || port > 65535) {
-        emit error(QStringLiteral("Invalid shared user endpoint"));
+        emit error(tr("Invalid shared user endpoint"));
         return;
     }
     sync_manager_->connectToEndpoint(
@@ -1677,12 +1695,12 @@ void SyncController::connectToHost(const QString& host) {
 
 void SyncController::connectToHostWithPort(const QString& host, int port) {
     if (port <= 0 || port > 65535) {
-        emit error("Invalid peer port");
+        emit error(tr("Invalid peer port"));
         return;
     }
     const auto trimmedHost = host.trimmed();
     if (trimmedHost.isEmpty()) {
-        emit error("Invalid peer host");
+        emit error(tr("Invalid peer host"));
         return;
     }
     qInfo() << "SYNC: connectToHost host=" << trimmedHost << "port=" << port;
@@ -1698,11 +1716,11 @@ bool SyncController::requestDevicePairing(const QString& deviceId,
     const auto parsed = Uuid::parse(deviceId.toStdString());
     const auto trimmedHost = host.trimmed();
     if (!parsed || trimmedHost.isEmpty() || port <= 0 || port > 65535) {
-        emit error(QStringLiteral("Invalid device endpoint"));
+        emit error(tr("Invalid device endpoint"));
         return false;
     }
     if (!sync_manager_->isSyncing() || workspace_name_.isEmpty()) {
-        emit error(QStringLiteral("Sync must be configured before pairing a device"));
+        emit error(tr("Sync must be configured before pairing a device"));
         return false;
     }
 
@@ -1731,7 +1749,7 @@ void SyncController::sendPairingResponse(const QString& deviceId,
     auto parsedPeer = Uuid::parse(deviceId.toStdString());
     const auto workspaceName = workspaceId.trimmed();
     if (!parsedPeer || workspaceName.isEmpty()) {
-        emit error("Invalid pairing response parameters");
+        emit error(tr("Invalid pairing response parameters"));
         return;
     }
     sync_manager_->sendPairingResponse(*parsedPeer, accepted, reason, workspaceName);
@@ -1740,7 +1758,7 @@ void SyncController::sendPairingResponse(const QString& deviceId,
 void SyncController::approvePeer(const QString& deviceId, bool approved) {
     auto parsed = Uuid::parse(deviceId.toStdString());
     if (!parsed) {
-        emit error("Invalid peer ID");
+        emit error(tr("Invalid peer ID"));
         return;
     }
     sync_manager_->approvePeer(*parsed, approved);
@@ -1876,7 +1894,7 @@ int SyncController::sendDocumentCopy(const QString& documentId, bool keepBoth) {
     }
     const auto targets = document_batch_ ? document_batch_->targets : sync_manager_->documentPeerIds();
     if (targets.empty()) {
-        emit error("Connect an approved device with document-copy support before sending files.");
+        emit error(tr("Connect an approved device with document-copy support before sending files."));
         return 0;
     }
     const bool allowLarge = std::any_of(targets.begin(), targets.end(), [this](const Uuid& peer) {
@@ -1940,15 +1958,15 @@ int SyncController::sendDocumentCopy(const QString& documentId, bool keepBoth) {
         pending_document_receipts_.insert(token, {id, documentId, document.value("contentHash").toString(),
             session, connection, timer, (chunked || offering) ? bytes : QByteArray{}, 0, chunked, offering});
         connect(timer, &QTimer::timeout, this, [this, token] {
-            finishDocumentReceipt(token, "unconfirmed (no receipt; retry)");
+            finishDocumentReceipt(token, false, tr("Copy unconfirmed (no receipt; retry)"));
         });
         timer->start(15000);
     }
     emit documentTransferBusyChanged();
     if (chunked && sent < int(targets.size()))
-        emit error("Larger copy was not queued for every device. Check connection and larger-copy support.");
+        emit error(tr("Larger copy was not queued for every device. Check connection and larger-copy support."));
     if (tombstone && sent < int(targets.size()))
-        emit error("Deletion was not sent to every device; update Zinc on devices without deletion support.");
+        emit error(tr("Deletion was not sent to every device; update Zinc on devices without deletion support."));
     return sent;
 }
 
@@ -1992,7 +2010,7 @@ bool SyncController::startDocumentBatch(bool automatic) {
         return sync_manager_->peerSupportsDocumentReceipts(peer);
     })) {
         if (!automatic)
-            emit error("Syncing files requires connected approved devices with receipt support.");
+            emit error(tr("Syncing files requires connected approved devices with receipt support."));
         return false;
     }
     DocumentBatch batch;
@@ -2048,9 +2066,8 @@ void SyncController::advanceDocumentBatch() {
         if (retry && local_auto_sync_enabled_)
             document_auto_sync_timer_.start((2000 << document_auto_sync_retries_) + QRandomGenerator::global()->bounded(1000));
         else if (!batch.automatic || batch.failed > 0 || batch.unchanged < batch.total)
-            emit documentBatchStatus(QString("Changes finished · %1/%2 confirmed · %3 need attention")
-                .arg(batch.completed - batch.failed).arg(batch.total).arg(batch.failed)
-                + QString(" · %1 already current").arg(batch.unchanged)
+            emit documentBatchStatus(tr("Changes finished · %1/%2 confirmed · %3 need attention · %4 already current")
+                .arg(batch.completed - batch.failed).arg(batch.total).arg(batch.failed).arg(batch.unchanged)
                 + (batch.failures.isEmpty() ? QString{} : " · " + batch.failures.join(", ")));
         emit documentTransferBusyChanged();
         return;
@@ -2061,7 +2078,7 @@ void SyncController::advanceDocumentBatch() {
     const auto token = document_batch_->token;
     const auto id = document_batch_->active;
     if (!document_batch_->automatic)
-        emit documentBatchStatus(QString("Sending changes · %1/%2 · %3 need attention")
+        emit documentBatchStatus(tr("Sending changes · %1/%2 · %3 need attention")
             .arg(document_batch_->completed + 1).arg(document_batch_->total).arg(document_batch_->failed));
     if (!document_batch_ || document_batch_->token != token) return;
     const auto sent = sendDocumentCopy(id, true);
@@ -2081,26 +2098,26 @@ void SyncController::cancelDocumentTransfers() {
     document_auto_sync_pending_ = false;
     const bool batchCancelled = document_batch_.has_value();
     document_batch_.reset();
-    if (incoming_document_transfer_) finishIncomingDocumentTransfer(false, "cancelled");
+    if (incoming_document_transfer_) finishIncomingDocumentTransfer(false, tr("Incoming copy cancelled"));
     const auto tokens = pending_document_receipts_.keys();
-    for (const auto& token : tokens) finishDocumentReceipt(token, "cancelled");
+    for (const auto& token : tokens) finishDocumentReceipt(token, false, tr("Copy cancelled (delivery unconfirmed)"));
     if (batchCancelled) {
-        emit documentBatchStatus("Changes cancelled · delivery of queued copies unconfirmed");
+        emit documentBatchStatus(tr("Changes cancelled · delivery of queued copies unconfirmed"));
         emit documentTransferBusyChanged();
     }
 }
 
-void SyncController::finishDocumentReceipt(const QString& transferId, const QString& outcome, const QString& detail) {
+void SyncController::finishDocumentReceipt(const QString& transferId, bool received, const QString& status, const QString& detail) {
     const auto it = pending_document_receipts_.find(transferId);
     if (it == pending_document_receipts_.end()) return;
     const auto transfer = it.value();
     pending_document_receipts_.erase(it);
     if (document_batch_ && document_batch_->active == transfer.documentId) {
-        if (outcome != "received") document_batch_->activeFailed = true;
+        if (!received) document_batch_->activeFailed = true;
         scheduleDocumentBatch();
     }
     delete transfer.timer;
-    if (transfer.chunked && !transfer.offering && outcome != "received" && transfer.connection
+    if (transfer.chunked && !transfer.offering && !received && transfer.connection
         && sync_manager_->documentConnection(transfer.peer) == transfer.connection) {
         const QJsonObject cancel{{"kind", "cancel"}, {"transferId", transferId}};
         sync_manager_->sendDocumentChunk(transfer.peer, QJsonDocument(cancel).toJson(QJsonDocument::Compact));
@@ -2108,12 +2125,13 @@ void SyncController::finishDocumentReceipt(const QString& transferId, const QStr
     emit documentTransferBusyChanged();
     const auto* store = qobject_cast<DataStore*>(data_store_.data());
     if (!store || store->attachmentSessionId() != transfer.session) return;
-    const auto status = outcome == "cancelled" ? QString("cancelled (delivery unconfirmed)") : outcome;
-    emit documentCopyStatus(transfer.documentId, "Copy " + status + (detail.isEmpty() ? QString() : " · " + detail)
-        + " · device " + QString::fromStdString(transfer.peer.to_string()));
+    const auto device = QString::fromStdString(transfer.peer.to_string());
+    emit documentCopyStatus(transfer.documentId, detail.isEmpty()
+        ? tr("%1 · device %2").arg(status, device)
+        : tr("%1 · %2 · device %3").arg(status, documentOutcomeLabel(detail), device), QStringLiteral("outgoing"));
 }
 
-void SyncController::finishIncomingDocumentTransfer(bool accepted, const QString& outcome, const QString& documentOutcome) {
+void SyncController::finishIncomingDocumentTransfer(bool accepted, const QString& status, const QString& documentOutcome) {
     if (!incoming_document_transfer_) return;
     const auto transfer = std::move(*incoming_document_transfer_);
     incoming_document_transfer_.reset();
@@ -2125,7 +2143,7 @@ void SyncController::finishIncomingDocumentTransfer(bool accepted, const QString
                 {"contentHash", transfer.hash}, {"accepted", accepted}, {"outcome", documentOutcome}};
             sync_manager_->sendDocumentReceipt(transfer.peer, QJsonDocument(receipt).toJson(QJsonDocument::Compact));
         }
-        emit documentCopyStatus(transfer.documentId, "Incoming copy " + outcome);
+        emit documentCopyStatus(transfer.documentId, status, QStringLiteral("incoming"));
     }
     emit documentTransferBusyChanged();
 }
@@ -2174,8 +2192,8 @@ void SyncController::handleDocumentOffer(const Uuid& peer, const QByteArray& pay
         || it == pending_document_receipts_.cend() || !it->offering || it->peer != peer
         || it->documentId != id || it->hash != hash || it->session != store->attachmentSessionId()
         || !it->connection || sync_manager_->documentConnection(peer) != it->connection) return;
-    if (packet.value("have").toBool()) finishDocumentReceipt(token, "received", "current");
-    else if (!sendOfferedDocument(token)) finishDocumentReceipt(token, "unconfirmed (send failed; retry)");
+    if (packet.value("have").toBool()) finishDocumentReceipt(token, true, tr("Copy received"), "current");
+    else if (!sendOfferedDocument(token)) finishDocumentReceipt(token, false, tr("Copy unconfirmed (send failed; retry)"));
 }
 
 void SyncController::handleDocumentChunk(const Uuid& peer, const QByteArray& payload) {
@@ -2198,13 +2216,13 @@ void SyncController::handleDocumentChunk(const Uuid& peer, const QByteArray& pay
         it->timer->start(15000);
         const auto documentId = it->documentId;
         const int percent = it->offset * 100 / it->payload.size();
-        emit documentCopyStatus(documentId, "Sending copy · " + QString::number(percent) + "%");
+        emit documentCopyStatus(documentId, tr("Sending copy · %1%").arg(percent), QStringLiteral("outgoing"));
         // Progress handlers may cancel or switch workspaces before the next packet is queued.
         it = pending_document_receipts_.find(token);
         if (it == pending_document_receipts_.end() || !it->connection
             || it->connection != sync_manager_->documentConnection(peer)) return;
         if (!sync_manager_->sendDocumentChunk(peer, QJsonDocument(chunk).toJson(QJsonDocument::Compact)))
-            finishDocumentReceipt(token, "unconfirmed (send failed; retry)");
+            finishDocumentReceipt(token, false, tr("Copy unconfirmed (send failed; retry)"));
         return;
     }
     if (kind == "begin") {
@@ -2226,7 +2244,7 @@ void SyncController::handleDocumentChunk(const Uuid& peer, const QByteArray& pay
         timer->setSingleShot(true);
         incoming_document_transfer_ = IncomingDocumentTransfer{peer, token, id, hash, store->attachmentSessionId(),
             payloadHash, sync_manager_->documentConnection(peer), timer, {}, total.toInt()};
-        connect(timer, &QTimer::timeout, this, [this] { finishIncomingDocumentTransfer(false, "unconfirmed (transfer timed out)"); });
+        connect(timer, &QTimer::timeout, this, [this] { finishIncomingDocumentTransfer(false, tr("Incoming copy unconfirmed (transfer timed out)")); });
         timer->start(15000);
         emit documentTransferBusyChanged();
     } else {
@@ -2234,7 +2252,7 @@ void SyncController::handleDocumentChunk(const Uuid& peer, const QByteArray& pay
             || incoming_document_transfer_->token != token || !incoming_document_transfer_->connection
             || incoming_document_transfer_->connection != sync_manager_->documentConnection(peer)
             || incoming_document_transfer_->session != store->attachmentSessionId()) return;
-        if (kind == "cancel") { finishIncomingDocumentTransfer(false, "cancelled"); return; }
+        if (kind == "cancel") { finishIncomingDocumentTransfer(false, tr("Incoming copy cancelled")); return; }
         if (kind != "data") return;
         auto& transfer = *incoming_document_transfer_;
         const auto offset = packet.value("offset");
@@ -2243,7 +2261,7 @@ void SyncController::handleDocumentChunk(const Uuid& peer, const QByteArray& pay
         if (!offset.isDouble() || offset.toDouble(-1) != transfer.payload.size() || !decoded
             || decoded.decoded.isEmpty() || decoded.decoded.size() > network::SyncManager::DOCUMENT_CHUNK_BYTES
             || decoded.decoded.size() > transfer.total - transfer.payload.size()) {
-            finishIncomingDocumentTransfer(false, "rejected (invalid chunk)");
+            finishIncomingDocumentTransfer(false, tr("Incoming copy rejected (invalid chunk)"));
             return;
         }
         transfer.payload.append(decoded.decoded);
@@ -2259,8 +2277,9 @@ void SyncController::handleDocumentChunk(const Uuid& peer, const QByteArray& pay
             const auto documentOutcome = verified ? store->applyIncomingDocument(bytes, session, true) : QString();
             const bool accepted = !documentOutcome.isEmpty();
             if (generation == snapshot_session_generation_ && incoming_document_transfer_)
-                finishIncomingDocumentTransfer(accepted, accepted ? "received · " + documentOutcome : "rejected (validation/save failed)",
-                                               documentOutcome);
+                finishIncomingDocumentTransfer(accepted, accepted
+                    ? tr("Incoming copy received · %1").arg(documentOutcomeLabel(documentOutcome))
+                    : tr("Incoming copy rejected (validation/save failed)"), documentOutcome);
             return;
         }
     }
@@ -2268,11 +2287,11 @@ void SyncController::handleDocumentChunk(const Uuid& peer, const QByteArray& pay
     const auto documentId = incoming_document_transfer_->documentId;
     const int offset = incoming_document_transfer_->payload.size();
     const int percent = offset * 100 / incoming_document_transfer_->total;
-    emit documentCopyStatus(documentId, "Receiving copy · " + QString::number(percent) + "%");
+    emit documentCopyStatus(documentId, tr("Receiving copy · %1%").arg(percent), QStringLiteral("incoming"));
     if (!incoming_document_transfer_ || incoming_document_transfer_->token != token) return;
     const QJsonObject next{{"kind", "next"}, {"transferId", token}, {"offset", offset}};
     if (!sync_manager_->sendDocumentChunk(peer, QJsonDocument(next).toJson(QJsonDocument::Compact)))
-        finishIncomingDocumentTransfer(false, "unconfirmed (connection lost)");
+        finishIncomingDocumentTransfer(false, tr("Incoming copy unconfirmed (connection lost)"));
 }
 
 void SyncController::flushPendingSend() {

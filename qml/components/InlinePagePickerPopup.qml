@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "PagePaths.js" as PagePaths
+import "Placeholders.js" as Placeholders
 
 Popup {
     id: root
@@ -59,7 +60,7 @@ Popup {
         if (matches.length > 0) {
             const m = matches[currentIndex]
             if (m && m.pageId) {
-                pageSelected(m.pageId, m.title || "Untitled") // stored as link text; not translated (L2.2)
+                pageSelected(m.pageId, m.title || Placeholders.untitledPage)
                 close()
                 return
             }
@@ -138,7 +139,7 @@ Popup {
 
                     Text {
                         width: parent.width
-                        text: modelData.title || qsTr("Untitled")
+                        text: Placeholders.pageTitle(modelData.title)
                         color: ThemeManager.text
                         elide: Text.ElideRight
                     }
@@ -158,7 +159,7 @@ Popup {
                     hoverEnabled: true
                     onEntered: root.currentIndex = index
                     onClicked: {
-                        root.pageSelected(modelData.pageId, modelData.title || "Untitled") // stored as link text; not translated (L2.2)
+                        root.pageSelected(modelData.pageId, modelData.title || Placeholders.untitledPage)
                         root.close()
                     }
                 }

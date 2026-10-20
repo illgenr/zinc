@@ -108,7 +108,7 @@ QString normalize_page_icon(const QVariant& value) {
     return icon.isEmpty() ? kDefaultPageIcon : icon.left(16);
 }
 constexpr auto kDefaultNotebookId = "00000000-0000-0000-0000-000000000001";
-constexpr auto kDefaultNotebookName = "My Notebook";
+constexpr auto kDefaultNotebookName = "My Notebook"; // i18n-ignore: stored default data (L5.1)
 
 QString now_timestamp_utc() {
     return QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd HH:mm:ss.zzz");
@@ -124,7 +124,7 @@ QString content_markdown_hash(const QString& content) {
 QString current_device_name() {
     QSettings settings;
     const auto name = settings.value(QString::fromLatin1(kSettingsDeviceName)).toString().trimmed();
-    return name.isEmpty() ? QStringLiteral("This Device") : name;
+    return name.isEmpty() ? QStringLiteral("This Device") : name; // i18n-ignore: advertised to peers
 }
 
 QString normalized_user_name(const QString& name) {
@@ -367,7 +367,7 @@ bool write_text_file(const QString& filePath, const QString& text, QString* outE
     stream << text;
     stream.flush();
     if (stream.status() != QTextStream::Ok) {
-        if (outError) *outError = QStringLiteral("Write failed");
+        if (outError) *outError = DataStore::tr("Write failed");
         return false;
     }
     if (!f.commit()) {
@@ -644,7 +644,7 @@ QString notion_workspace_name_from_index_html(const QString& rootPath) {
     QFile f(QDir(rootPath).filePath(QStringLiteral("index.html")));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
     const auto html = QString::fromUtf8(f.readAll());
-    static const QRegularExpression re(QStringLiteral(R"(Workspace name:\s*([^<\r\n]+))"));
+    static const QRegularExpression re(QStringLiteral(R"(Workspace name:\s*([^<\r\n]+))")); // i18n-ignore: parses an export
     if (const auto m = re.match(html); m.hasMatch()) {
         return m.captured(1).trimmed();
     }
@@ -1358,7 +1358,7 @@ QString normalize_title(const QVariant& value) {
 QString normalize_notebook_name(const QVariant& value) {
     const auto raw = value.toString().trimmed();
     if (raw.isEmpty()) {
-        return QStringLiteral("Untitled Notebook");
+        return QStringLiteral("Untitled Notebook"); // i18n-ignore: stored sentinel, shown by Placeholders.js
     }
     return raw;
 }
@@ -1532,7 +1532,7 @@ bool DataStore::initialize() {
     
     if (!m_db.isOpen() && !m_db.open()) {
         qWarning() << "DataStore: Failed to open database:" << m_db.lastError().text();
-        emit error("Failed to open database: " + m_db.lastError().text());
+        emit error(tr("Failed to open database: %1").arg(m_db.lastError().text()));
         return false;
     }
     
@@ -3112,7 +3112,7 @@ QString DataStore::createPage(const QString& title,
     query.addBindValue(updatedAt);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to create page:" << query.lastError().text();
-        emit error("Failed to create page: " + query.lastError().text());
+        emit error(tr("Failed to create page: %1").arg(query.lastError().text()));
         return {};
     }
 
@@ -3330,7 +3330,7 @@ bool DataStore::renamePage(const QString& pageId, const QString& title) {
     query.addBindValue(pageId);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to rename page:" << query.lastError().text();
-        emit error("Failed to rename page: " + query.lastError().text());
+        emit error(tr("Failed to rename page: %1").arg(query.lastError().text()));
         return false;
     }
     if (query.numRowsAffected() <= 0) return false;
@@ -3366,7 +3366,7 @@ void DataStore::setPageIcon(const QString& pageId, const QString& icon) {
     query.addBindValue(pageId);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to set page icon:" << query.lastError().text();
-        emit error("Failed to set page icon: " + query.lastError().text());
+        emit error(tr("Failed to set page icon: %1").arg(query.lastError().text()));
         return;
     }
     if (query.numRowsAffected() <= 0) return;
@@ -3400,7 +3400,7 @@ void DataStore::setPageFullWidth(const QString& pageId, bool fullWidth) {
     query.addBindValue(pageId);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to set page full width:" << query.lastError().text();
-        emit error("Failed to set page full width: " + query.lastError().text());
+        emit error(tr("Failed to set page full width: %1").arg(query.lastError().text()));
         return;
     }
     if (query.numRowsAffected() <= 0) return;
@@ -3489,7 +3489,7 @@ void DataStore::savePage(const QVariantMap& page) {
     
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save page:" << query.lastError().text();
-        emit error("Failed to save page: " + query.lastError().text());
+        emit error(tr("Failed to save page: %1").arg(query.lastError().text()));
         return;
     }
 
@@ -3516,7 +3516,7 @@ void DataStore::deletePage(const QString& pageId) {
     
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to delete page:" << query.lastError().text();
-        emit error("Failed to delete page: " + query.lastError().text());
+        emit error(tr("Failed to delete page: %1").arg(query.lastError().text()));
     }
 
     delete_pending_page_sync(m_db, pageId);
@@ -4317,7 +4317,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString remoteDeviceName = !remoteDeviceNameFromSync.isEmpty()
             ? remoteDeviceNameFromSync
             : remoteLastUpdatedBy.isEmpty()
-                ? (remoteCreatedBy.isEmpty() ? QStringLiteral("Other device") : remoteCreatedBy)
+                ? (remoteCreatedBy.isEmpty() ? QStringLiteral("Other device") : remoteCreatedBy) // i18n-ignore: stored sentinel, shown by Placeholders.js
                 : remoteLastUpdatedBy;
 
         const auto tryResolveExistingConflict = [&]() -> bool {
@@ -4763,7 +4763,7 @@ bool DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
 
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save page content:" << query.lastError().text();
-        emit error("Failed to save page content: " + query.lastError().text());
+        emit error(tr("Failed to save page content: %1").arg(query.lastError().text()));
         return false;
     }
 
@@ -4955,16 +4955,16 @@ std::unique_ptr<QSettings> DataStore::syncSettings() const {
 bool DataStore::writeSyncSetting(const QString& key, const QVariant& value) {
     auto settings = syncSettings();
     if (!settings) {
-        emit error(QStringLiteral("Cannot save sync settings: workspace settings are unavailable"));
+        emit error(tr("Cannot save sync settings: workspace settings are unavailable"));
         return false;
     }
     if (!settings->isWritable()) {
-        emit error(QStringLiteral("Failed to save sync settings"));
+        emit error(tr("Failed to save sync settings"));
         return false;
     }
     const auto previous = settings->value(key);
     if (settings->status() != QSettings::NoError) {
-        emit error(QStringLiteral("Failed to read sync settings"));
+        emit error(tr("Failed to read sync settings"));
         return false;
     }
     settings->setValue(key, value);
@@ -4972,7 +4972,7 @@ bool DataStore::writeSyncSetting(const QString& key, const QVariant& value) {
     if (settings->status() == QSettings::NoError) return true;
     if (previous.isValid()) settings->setValue(key, previous);
     else settings->remove(key);
-    emit error(QStringLiteral("Failed to save sync settings"));
+    emit error(tr("Failed to save sync settings"));
     return false;
 }
 
@@ -5145,7 +5145,7 @@ bool DataStore::setWindowGeometry(const QVariantMap& geometry) {
         settings->sync();
         if (settings->status() == QSettings::NoError) return true;
     }
-    emit error(QStringLiteral("Failed to save window geometry"));
+    emit error(tr("Failed to save window geometry"));
     return false;
 }
 
@@ -6850,9 +6850,9 @@ bool DataStore::seedDefaultPages() {
     };
 
     static constexpr DefaultPage defaults[] = {
-        {"default-getting-started", "Getting Started", "", "default_pages/My_Notebook/Getting_Started.md", 0, 0},
+        {"default-getting-started", "Getting Started", "", "default_pages/My_Notebook/Getting_Started.md", 0, 0}, // i18n-ignore: stored (L5.1)
         {"default-projects", "Projects", "", "default_pages/My_Notebook/Projects.md", 0, 1},
-        {"default-work-project", "Work Project", "default-projects", "default_pages/My_Notebook/Work_Project.md", 1, 2},
+        {"default-work-project", "Work Project", "default-projects", "default_pages/My_Notebook/Work_Project.md", 1, 2}, // i18n-ignore: stored (L5.1)
         {"default-personal", "Personal", "", "default_pages/My_Notebook/Personal.md", 0, 3},
     };
 
@@ -6957,7 +6957,7 @@ QString DataStore::createNotebook(const QString& name) {
     q.addBindValue(now);
     if (!q.exec()) {
         qWarning() << "DataStore: Failed to create notebook:" << q.lastError().text();
-        emit error("Failed to create notebook: " + q.lastError().text());
+        emit error(tr("Failed to create notebook: %1").arg(q.lastError().text()));
         return {};
     }
 
@@ -6979,7 +6979,7 @@ bool DataStore::renameNotebook(const QString& notebookId, const QString& name) {
     q.addBindValue(notebookId);
     if (!q.exec()) {
         qWarning() << "DataStore: Failed to rename notebook:" << q.lastError().text();
-        emit error("Failed to rename notebook: " + q.lastError().text());
+        emit error(tr("Failed to rename notebook: %1").arg(q.lastError().text()));
         return false;
     }
     if (q.numRowsAffected() <= 0) return false;
@@ -7327,13 +7327,13 @@ QString DataStore::databasePath() const {
 
 bool DataStore::resetDatabase() {
     if (m_workspaceClosed) {
-        emit error(QStringLiteral("Reset database failed: no workspace is open"));
+        emit error(tr("Reset database failed: no workspace is open"));
         return false;
     }
     if (m_workspace) {
         QSqlQuery documents(m_db);
         if (!documents.exec("SELECT 1 FROM workspace_documents LIMIT 1") || documents.next()) {
-            emit error("Database reset is unavailable while this workspace has managed-document records.");
+            emit error(tr("Database reset is unavailable while this workspace has managed-document records."));
             return false;
         }
     }
@@ -7355,7 +7355,7 @@ bool DataStore::resetDatabase() {
     if (QFile::exists(dbPath)) {
         if (!QFile::remove(dbPath)) {
             qWarning() << "DataStore: Failed to remove database file";
-            emit error("Failed to remove database file");
+            emit error(tr("Failed to remove database file"));
             return false;
         }
         qDebug() << "DataStore: Database file removed";
@@ -7385,7 +7385,7 @@ bool DataStore::resetDatabase() {
         }
 
         savePairedDevice(deviceId,
-                         deviceName.isEmpty() ? QStringLiteral("Paired device") : deviceName,
+                         deviceName.isEmpty() ? QStringLiteral("Paired device") : deviceName, // i18n-ignore: stored
                          workspaceName);
 
         const auto preferredHost = device.value(QStringLiteral("host")).toString().trimmed();
@@ -8516,28 +8516,28 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
                                 const QString& format,
                                 bool includeAttachments) {
     if (!m_ready) {
-        emit error(QStringLiteral("Export failed: database not initialized"));
+        emit error(tr("Export failed: database not initialized"));
         return false;
     }
 
     const auto normalizedFormat = normalize_export_format(format);
     if (normalizedFormat.isEmpty()) {
-        emit error(QStringLiteral("Export failed: unsupported format"));
+        emit error(tr("Export failed: unsupported format"));
         return false;
     }
 
     if (!destinationFolder.isValid() || !destinationFolder.isLocalFile()) {
-        emit error(QStringLiteral("Export failed: destination must be a local folder"));
+        emit error(tr("Export failed: destination must be a local folder"));
         return false;
     }
 
     const auto rootPath = QDir(destinationFolder.toLocalFile()).absolutePath();
     if (rootPath.isEmpty()) {
-        emit error(QStringLiteral("Export failed: invalid destination folder"));
+        emit error(tr("Export failed: invalid destination folder"));
         return false;
     }
     if (!QDir().mkpath(rootPath)) {
-        emit error(QStringLiteral("Export failed: could not create destination folder"));
+        emit error(tr("Export failed: could not create destination folder"));
         return false;
     }
 
@@ -8580,7 +8580,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
         usedNotebookDirNames.insert(notebookDirName);
         const auto notebookDirPath = QDir(rootPath).filePath(notebookDirName);
         if (!QDir().mkpath(notebookDirPath)) {
-            emit error(QStringLiteral("Export failed: could not create notebook folder"));
+            emit error(tr("Export failed: could not create notebook folder"));
             return false;
         }
 
@@ -8601,7 +8601,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
         )SQL");
         q.addBindValue(notebookId);
         if (!q.exec()) {
-            emit error(QStringLiteral("Export failed: could not query pages"));
+            emit error(tr("Export failed: could not query pages"));
             return false;
         }
 
@@ -8631,7 +8631,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
         if (includeAttachments && !attachmentIds.isEmpty()) {
             const auto attachmentsDirPath = QDir(notebookDirPath).filePath(QStringLiteral("attachments"));
             if (!QDir().mkpath(attachmentsDirPath)) {
-                emit error(QStringLiteral("Export failed: could not create attachments folder"));
+                emit error(tr("Export failed: could not create attachments folder"));
                 return false;
             }
 
@@ -8641,7 +8641,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
             for (const auto& attachmentId : attachmentIds) {
                 a.bindValue(0, attachmentId);
                 if (!a.exec() || !a.next()) {
-                    emit error(QStringLiteral("Export failed: missing attachment %1").arg(attachmentId));
+                    emit error(tr("Export failed: missing attachment %1").arg(attachmentId));
                     return false;
                 }
                 const auto mime = a.value(0).toString();
@@ -8650,7 +8650,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
                 const auto srcPath = attachmentFilePath(fileName);
                 const auto bytes = read_file_bytes(srcPath);
                 if (!bytes || bytes->isEmpty()) {
-                    emit error(QStringLiteral("Export failed: missing attachment file %1").arg(attachmentId));
+                    emit error(tr("Export failed: missing attachment file %1").arg(attachmentId));
                     return false;
                 }
 
@@ -8658,7 +8658,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
                 const auto outFileName = attachmentId + QLatin1Char('.') + ext;
                 const auto dstPath = QDir(attachmentsDirPath).filePath(outFileName);
                 if (!write_bytes_atomic(dstPath, *bytes)) {
-                    emit error(QStringLiteral("Export failed: could not write attachment %1").arg(attachmentId));
+                    emit error(tr("Export failed: could not write attachment %1").arg(attachmentId));
                     return false;
                 }
 
@@ -8715,7 +8715,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
 
             QString err;
             if (!write_text_file(filePath, payload, &err)) {
-                emit error(QStringLiteral("Export failed: %1").arg(err));
+                emit error(tr("Export failed: %1").arg(err));
                 return false;
             }
         }
@@ -8734,7 +8734,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
         const auto bytes = QJsonDocument(manifest).toJson(QJsonDocument::Indented);
         QString err;
         if (!write_text_file(outPath, QString::fromUtf8(bytes), &err)) {
-            emit error(QStringLiteral("Export failed: %1").arg(err));
+            emit error(tr("Export failed: %1").arg(err));
             return false;
         }
     }
@@ -8746,40 +8746,40 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                 const QString& format,
                                 bool replaceExisting) {
     if (!m_ready) {
-        emit error(QStringLiteral("Import failed: database not initialized"));
+        emit error(tr("Import failed: database not initialized"));
         return false;
     }
 
     const auto normalizedFormat = normalize_import_format(format);
     if (normalizedFormat.isEmpty()) {
-        emit error(QStringLiteral("Import failed: unsupported format"));
+        emit error(tr("Import failed: unsupported format"));
         return false;
     }
 
     if (!sourceFolder.isValid() || !sourceFolder.isLocalFile()) {
-        emit error(QStringLiteral("Import failed: source must be a local folder"));
+        emit error(tr("Import failed: source must be a local folder"));
         return false;
     }
 
     const auto rootPath = QDir(sourceFolder.toLocalFile()).absolutePath();
     if (rootPath.isEmpty()) {
-        emit error(QStringLiteral("Import failed: invalid source folder"));
+        emit error(tr("Import failed: invalid source folder"));
         return false;
     }
     if (!QDir(rootPath).exists()) {
-        emit error(QStringLiteral("Import failed: source folder does not exist"));
+        emit error(tr("Import failed: source folder does not exist"));
         return false;
     }
 
     if (normalizedFormat == QStringLiteral("notion")) {
         qInfo() << "DataStore: Notion import started from" << rootPath
                 << "replaceExisting=" << replaceExisting;
-        emit importProgress(QStringLiteral("Scanning Notion export..."));
+        emit importProgress(tr("Scanning Notion export..."));
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
         if (replaceExisting) {
             if (!resetDatabase()) {
-                emit error(QStringLiteral("Import failed: could not reset database"));
+                emit error(tr("Import failed: could not reset database"));
                 return false;
             }
         }
@@ -8827,7 +8827,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
 
         if (entries.isEmpty()) {
             qWarning() << "DataStore: Notion import found no page-like files in" << rootPath;
-            emit error(QStringLiteral("Import failed: no Notion pages found"));
+            emit error(tr("Import failed: no Notion pages found"));
             return false;
         }
 
@@ -8850,17 +8850,18 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             if (!workspace.isEmpty()) return workspace;
             const auto base = QFileInfo(rootPath).fileName().trimmed();
             if (!base.isEmpty()) return base;
-            return QStringLiteral("Imported Notion");
+            //: Notebook a Notion export is imported into when the export has no name
+            return tr("Imported Notion");
         }();
         const auto notebookName = unique_notebook_name_for_import(desiredName, existingNotebookNames);
         const auto notebookId = createNotebook(notebookName);
         if (notebookId.isEmpty()) {
             qWarning() << "DataStore: Notion import failed to create notebook name=" << notebookName;
-            emit error(QStringLiteral("Import failed: could not create notebook"));
+            emit error(tr("Import failed: could not create notebook"));
             return false;
         }
         qInfo() << "DataStore: Notion import target notebook" << notebookName << notebookId;
-        emit importProgress(QStringLiteral("Importing into notebook: %1").arg(notebookName));
+        emit importProgress(tr("Importing into notebook: %1").arg(notebookName));
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
         QHash<QString, QString> replacementByRelativePath;
@@ -8928,20 +8929,20 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         QHash<QString, int> depthByPageId;
         QHash<QString, int> nextSortByParent;
         if (!m_db.transaction()) {
-            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            emit error(tr("Import failed: could not start page import transaction"));
             return false;
         }
         QSqlQuery pageUpsertQuery(m_db);
         if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            emit error(tr("Import failed: could not prepare page import query"));
             return false;
         }
 
         int processed = 0;
         for (const auto& entry : entries) {
             ++processed;
-            const auto progress = QStringLiteral("Importing %1/%2: %3")
+            const auto progress = tr("Importing %1/%2: %3")
                                       .arg(processed)
                                       .arg(entries.size())
                                       .arg(entry.relPath);
@@ -8954,7 +8955,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                 qWarning() << "DataStore: Notion import failed to open file" << entry.absPath
                            << "error=" << f.errorString();
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not read Notion file"));
+                emit error(tr("Import failed: could not read Notion file"));
                 return false;
             }
             auto markdown = QString::fromUtf8(f.readAll());
@@ -8984,7 +8985,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                     sortOrder,
                                     now)) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not save imported Notion page"));
+                emit error(tr("Import failed: could not save imported Notion page"));
                 return false;
             }
             qInfo() << "DataStore: Notion import saved page"
@@ -8995,13 +8996,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         }
         if (!m_db.commit()) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            emit error(tr("Import failed: could not commit page import transaction"));
             return false;
         }
 
         qInfo() << "DataStore: Notion import completed pages=" << processed;
         emit pagesChanged();
-        emit importProgress(QStringLiteral("Import complete."));
+        emit importProgress(tr("Import complete."));
         return true;
     }
 
@@ -9009,17 +9010,17 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
     QJsonObject manifest;
     if (manifestFile.exists()) {
         if (!manifestFile.open(QIODevice::ReadOnly)) {
-            emit error(QStringLiteral("Import failed: could not read zinc-export.json"));
+            emit error(tr("Import failed: could not read zinc-export.json"));
             return false;
         }
         const auto doc = QJsonDocument::fromJson(manifestFile.readAll());
         if (!doc.isObject()) {
-            emit error(QStringLiteral("Import failed: invalid zinc-export.json"));
+            emit error(tr("Import failed: invalid zinc-export.json"));
             return false;
         }
         manifest = doc.object();
     } else if (normalizedFormat == QStringLiteral("auto")) {
-        emit error(QStringLiteral("Import failed: missing zinc-export.json"));
+        emit error(tr("Import failed: missing zinc-export.json"));
         return false;
     }
 
@@ -9034,13 +9035,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         return normalizedFormat;
     }();
     if (resolvedFormat.isEmpty()) {
-        emit error(QStringLiteral("Import failed: could not determine format"));
+        emit error(tr("Import failed: could not determine format"));
         return false;
     }
 
     if (replaceExisting) {
         if (!resetDatabase()) {
-            emit error(QStringLiteral("Import failed: could not reset database"));
+            emit error(tr("Import failed: could not reset database"));
             return false;
         }
     }
@@ -9120,7 +9121,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
 
                 const auto newId = createNotebook(uniqueName);
                 if (newId.isEmpty()) {
-                    emit error(QStringLiteral("Import failed: could not create notebook"));
+                    emit error(tr("Import failed: could not create notebook"));
                     return false;
                 }
                 notebookIdMap.insert(oldId, newId);
@@ -9152,12 +9153,12 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
 
             const auto abs = safe_resolve_export_relative_path(rootPath, rel);
             if (abs.isEmpty()) {
-                emit error(QStringLiteral("Import failed: invalid attachment path"));
+                emit error(tr("Import failed: invalid attachment path"));
                 return false;
             }
             const auto bytes = read_file_bytes(abs);
             if (!bytes || bytes->isEmpty()) {
-                emit error(QStringLiteral("Import failed: missing attachment file %1").arg(oldId));
+                emit error(tr("Import failed: missing attachment file %1").arg(oldId));
                 return false;
             }
 
@@ -9176,13 +9177,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         }
 
         if (!m_db.transaction()) {
-            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            emit error(tr("Import failed: could not start page import transaction"));
             return false;
         }
         QSqlQuery pageUpsertQuery(m_db);
         if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            emit error(tr("Import failed: could not prepare page import query"));
             return false;
         }
 
@@ -9198,19 +9199,19 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             const auto abs = safe_resolve_export_relative_path(rootPath, rel);
             if (abs.isEmpty()) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: invalid page path"));
+                emit error(tr("Import failed: invalid page path"));
                 return false;
             }
 
             const auto read = read_markdown_from_file(abs);
             if (!read.ok) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not read page file"));
+                emit error(tr("Import failed: could not read page file"));
                 return false;
             }
             if (read.missingEmbeddedMarkdown) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: HTML file missing embedded markdown"));
+                emit error(tr("Import failed: HTML file missing embedded markdown"));
                 return false;
             }
 
@@ -9235,13 +9236,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                     sortOrder,
                                     now)) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not save imported page"));
+                emit error(tr("Import failed: could not save imported page"));
                 return false;
             }
         }
         if (!m_db.commit()) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            emit error(tr("Import failed: could not commit page import transaction"));
             return false;
         }
         emit pagesChanged();
@@ -9254,7 +9255,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
     // - Files in that notebook folder become pages.
     // - attachments/ is imported if present and markdown references are rewritten.
     if (normalizedFormat == QStringLiteral("auto")) {
-        emit error(QStringLiteral("Import failed: missing zinc-export.json"));
+        emit error(tr("Import failed: missing zinc-export.json"));
         return false;
     }
 
@@ -9272,7 +9273,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         existingNotebookNames.insert(uniqueName);
         const auto notebookId = createNotebook(uniqueName);
         if (notebookId.isEmpty()) {
-            emit error(QStringLiteral("Import failed: could not create notebook"));
+            emit error(tr("Import failed: could not create notebook"));
             return false;
         }
 
@@ -9310,13 +9311,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         const auto pageFiles = nbDir.entryInfoList(QStringList{QStringLiteral("*.%1").arg(resolvedFormat == QStringLiteral("html") ? "html" : "md")},
                                                    QDir::Files | QDir::NoDotAndDotDot);
         if (!m_db.transaction()) {
-            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            emit error(tr("Import failed: could not start page import transaction"));
             return false;
         }
         QSqlQuery pageUpsertQuery(m_db);
         if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            emit error(tr("Import failed: could not prepare page import query"));
             return false;
         }
 
@@ -9325,12 +9326,12 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             const auto read = read_markdown_from_file(info.absoluteFilePath());
             if (!read.ok) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not read page file"));
+                emit error(tr("Import failed: could not read page file"));
                 return false;
             }
             if (read.missingEmbeddedMarkdown) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: HTML file missing embedded markdown"));
+                emit error(tr("Import failed: HTML file missing embedded markdown"));
                 return false;
             }
             auto markdown = read.markdown;
@@ -9352,14 +9353,14 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                     sortOrder,
                                     now)) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not save imported page"));
+                emit error(tr("Import failed: could not save imported page"));
                 return false;
             }
             insertedPages++;
         }
         if (!m_db.commit()) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            emit error(tr("Import failed: could not commit page import transaction"));
             return false;
         }
         if (insertedPages > 0) {
@@ -9391,7 +9392,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
     }
 
     if (!importedAny) {
-        emit error(QStringLiteral("Import failed: no notebooks found"));
+        emit error(tr("Import failed: no notebooks found"));
         return false;
     }
 
@@ -9403,7 +9404,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
                                              const QString& targetNotebookId) {
     QVariantList importedPageIds;
     if (!m_ready) {
-        emit error(QStringLiteral("Import failed: database not initialized"));
+        emit error(tr("Import failed: database not initialized"));
         return importedPageIds;
     }
 
@@ -9416,7 +9417,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
         parentQuery.prepare(QStringLiteral("SELECT notebook_id, depth FROM pages WHERE id = ? LIMIT 1"));
         parentQuery.addBindValue(resolvedParentId);
         if (!parentQuery.exec() || !parentQuery.next()) {
-            emit error(QStringLiteral("Import failed: target parent page not found"));
+            emit error(tr("Import failed: target parent page not found"));
             return importedPageIds;
         }
         resolvedNotebookId = parentQuery.value(0).toString();
@@ -9429,7 +9430,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
     siblingQuery.addBindValue(resolvedNotebookId);
     siblingQuery.addBindValue(resolvedParentId);
     if (!siblingQuery.exec()) {
-        emit error(QStringLiteral("Import failed: could not read current pages"));
+        emit error(tr("Import failed: could not read current pages"));
         return importedPageIds;
     }
 
@@ -9441,13 +9442,13 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
     }
 
     if (!m_db.transaction()) {
-        emit error(QStringLiteral("Import failed: could not start page import transaction"));
+        emit error(tr("Import failed: could not start page import transaction"));
         return importedPageIds;
     }
     QSqlQuery pageUpsertQuery(m_db);
     if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
         m_db.rollback();
-        emit error(QStringLiteral("Import failed: could not prepare page import query"));
+        emit error(tr("Import failed: could not prepare page import query"));
         return importedPageIds;
     }
     const auto now = now_timestamp_utc();
@@ -9496,7 +9497,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
                                 nextSortOrder++,
                                 now)) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not save imported page"));
+            emit error(tr("Import failed: could not save imported page"));
             return {};
         }
 
@@ -9504,7 +9505,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
     }
     if (!m_db.commit()) {
         m_db.rollback();
-        emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+        emit error(tr("Import failed: could not commit page import transaction"));
         return {};
     }
     if (!importedPageIds.isEmpty()) {
@@ -9512,7 +9513,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
     }
 
     if (importedPageIds.isEmpty()) {
-        emit error(QStringLiteral("Import failed: no files were dropped"));
+        emit error(tr("Import failed: no files were dropped"));
     }
 
     return importedPageIds;
@@ -9520,24 +9521,24 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
 
 QUrl DataStore::createFolder(const QUrl& parentFolder, const QString& name) {
     if (!parentFolder.isValid() || !parentFolder.isLocalFile()) {
-        emit error(QStringLiteral("Create folder failed: invalid parent folder"));
+        emit error(tr("Create folder failed: invalid parent folder"));
         return {};
     }
 
     const auto parentPath = QDir(parentFolder.toLocalFile()).absolutePath();
     if (parentPath.isEmpty() || !QDir(parentPath).exists()) {
-        emit error(QStringLiteral("Create folder failed: parent folder does not exist"));
+        emit error(tr("Create folder failed: parent folder does not exist"));
         return {};
     }
 
     const auto raw = name.trimmed();
     const auto cleaned = sanitize_export_component(raw);
     if (cleaned.isEmpty() || cleaned == QStringLiteral(".") || cleaned == QStringLiteral("..")) {
-        emit error(QStringLiteral("Create folder failed: invalid folder name"));
+        emit error(tr("Create folder failed: invalid folder name"));
         return {};
     }
     if (cleaned.contains('/') || cleaned.contains('\\')) {
-        emit error(QStringLiteral("Create folder failed: invalid folder name"));
+        emit error(tr("Create folder failed: invalid folder name"));
         return {};
     }
 
@@ -9547,7 +9548,7 @@ QUrl DataStore::createFolder(const QUrl& parentFolder, const QString& name) {
         return QUrl::fromLocalFile(QDir(full).absolutePath());
     }
     if (!dir.mkdir(cleaned)) {
-        emit error(QStringLiteral("Create folder failed: could not create folder"));
+        emit error(tr("Create folder failed: could not create folder"));
         return {};
     }
     return QUrl::fromLocalFile(QDir(full).absolutePath());
@@ -9659,43 +9660,43 @@ bool copy_dir_recursive(const QString& srcPath, const QString& dstPath) {
 
 bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
     if (m_workspace || m_workspaceClosed) {
-        emit error(QStringLiteral("Use workspace actions to change workspace storage."));
+        emit error(tr("Use workspace actions to change workspace storage."));
         return false;
     }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
-        emit error(QStringLiteral("Move database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
+        emit error(tr("Move database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
     }
     if (!m_ready) {
-        emit error(QStringLiteral("Move database failed: database not initialized"));
+        emit error(tr("Move database failed: database not initialized"));
         return false;
     }
     if (!folder.isValid() || !folder.isLocalFile()) {
-        emit error(QStringLiteral("Move database failed: destination must be a local folder"));
+        emit error(tr("Move database failed: destination must be a local folder"));
         return false;
     }
 
     const auto dstDirPath = QDir(folder.toLocalFile()).absolutePath();
     if (dstDirPath.isEmpty()) {
-        emit error(QStringLiteral("Move database failed: invalid destination folder"));
+        emit error(tr("Move database failed: invalid destination folder"));
         return false;
     }
     if (!QDir().mkpath(dstDirPath)) {
-        emit error(QStringLiteral("Move database failed: could not create destination folder"));
+        emit error(tr("Move database failed: could not create destination folder"));
         return false;
     }
 
     const auto oldDbPath = QFileInfo(m_db.databaseName()).absoluteFilePath();
     const auto newDbPath = QFileInfo(QDir(dstDirPath).filePath(QStringLiteral("zinc.db"))).absoluteFilePath();
     if (oldDbPath.isEmpty() || newDbPath.isEmpty()) {
-        emit error(QStringLiteral("Move database failed: invalid database path"));
+        emit error(tr("Move database failed: invalid database path"));
         return false;
     }
     if (QDir::cleanPath(oldDbPath) == QDir::cleanPath(newDbPath)) {
         return true;
     }
     if (QFileInfo::exists(newDbPath)) {
-        emit error(QStringLiteral("Move database failed: destination already contains zinc.db"));
+        emit error(tr("Move database failed: destination already contains zinc.db"));
         return false;
     }
 
@@ -9718,7 +9719,7 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
         !copy_one(oldDbPath + QStringLiteral("-wal"), newDbPath + QStringLiteral("-wal")) ||
         !copy_one(oldDbPath + QStringLiteral("-shm"), newDbPath + QStringLiteral("-shm")) ||
         !copy_one(oldDbPath + QStringLiteral("-journal"), newDbPath + QStringLiteral("-journal"))) {
-        emit error(QStringLiteral("Move database failed: could not copy database files"));
+        emit error(tr("Move database failed: could not copy database files"));
         // Best-effort reopen old DB.
         initialize();
         return false;
@@ -9727,7 +9728,7 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
     // Copy attachments unless they're controlled by env var.
     if (!qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
         if (!copy_dir_recursive(oldAttachmentsDir, newAttachmentsDir)) {
-            emit error(QStringLiteral("Move database failed: could not copy attachments"));
+            emit error(tr("Move database failed: could not copy attachments"));
             initialize();
             return false;
         }
@@ -9738,7 +9739,7 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
     if (!initialize()) {
         set_database_path_override_in_settings(prevOverride);
         initialize();
-        emit error(QStringLiteral("Move database failed: could not open database at new location"));
+        emit error(tr("Move database failed: could not open database at new location"));
         return false;
     }
 
@@ -9765,29 +9766,29 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
 
 bool DataStore::openDatabaseFile(const QUrl& file) {
     if (m_workspace || m_workspaceClosed) {
-        emit error(QStringLiteral("Use workspace actions to change workspace storage."));
+        emit error(tr("Use workspace actions to change workspace storage."));
         return false;
     }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
-        emit error(QStringLiteral("Open database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
+        emit error(tr("Open database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
     }
     if (!file.isValid() || !file.isLocalFile()) {
-        emit error(QStringLiteral("Open database failed: file must be a local path"));
+        emit error(tr("Open database failed: file must be a local path"));
         return false;
     }
 
     const auto path = QFileInfo(file.toLocalFile()).absoluteFilePath();
     if (path.isEmpty()) {
-        emit error(QStringLiteral("Open database failed: invalid file path"));
+        emit error(tr("Open database failed: invalid file path"));
         return false;
     }
     if (!QFileInfo::exists(path)) {
-        emit error(QStringLiteral("Open database failed: file does not exist"));
+        emit error(tr("Open database failed: file does not exist"));
         return false;
     }
     if (QFileInfo(path).isDir()) {
-        emit error(QStringLiteral("Open database failed: path is a directory"));
+        emit error(tr("Open database failed: path is a directory"));
         return false;
     }
 
@@ -9799,7 +9800,7 @@ bool DataStore::openDatabaseFile(const QUrl& file) {
     if (!initialize()) {
         set_database_path_override_in_settings(prevOverride);
         initialize();
-        emit error(QStringLiteral("Open database failed: could not open database"));
+        emit error(tr("Open database failed: could not open database"));
         return false;
     }
 
@@ -9815,31 +9816,31 @@ bool DataStore::openDatabaseFile(const QUrl& file) {
 
 bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
     if (m_workspace || m_workspaceClosed) {
-        emit error(QStringLiteral("Use workspace actions to change workspace storage."));
+        emit error(tr("Use workspace actions to change workspace storage."));
         return false;
     }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
-        emit error(QStringLiteral("Create database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
+        emit error(tr("Create database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
     }
     if (!folder.isValid() || !folder.isLocalFile()) {
-        emit error(QStringLiteral("Create database failed: destination must be a local folder"));
+        emit error(tr("Create database failed: destination must be a local folder"));
         return false;
     }
 
     const auto dstDirPath = QDir(folder.toLocalFile()).absolutePath();
     if (dstDirPath.isEmpty()) {
-        emit error(QStringLiteral("Create database failed: invalid destination folder"));
+        emit error(tr("Create database failed: invalid destination folder"));
         return false;
     }
     if (!QDir().mkpath(dstDirPath)) {
-        emit error(QStringLiteral("Create database failed: could not create destination folder"));
+        emit error(tr("Create database failed: could not create destination folder"));
         return false;
     }
 
     const auto cleaned = sanitize_export_component(fileName.trimmed());
     if (cleaned.isEmpty()) {
-        emit error(QStringLiteral("Create database failed: invalid file name"));
+        emit error(tr("Create database failed: invalid file name"));
         return false;
     }
 
@@ -9848,11 +9849,11 @@ bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
         : (cleaned + QStringLiteral(".db"));
     const auto newDbPath = QFileInfo(QDir(dstDirPath).filePath(finalName)).absoluteFilePath();
     if (newDbPath.isEmpty()) {
-        emit error(QStringLiteral("Create database failed: invalid file path"));
+        emit error(tr("Create database failed: invalid file path"));
         return false;
     }
     if (QFileInfo::exists(newDbPath)) {
-        emit error(QStringLiteral("Create database failed: file already exists"));
+        emit error(tr("Create database failed: file already exists"));
         return false;
     }
 
@@ -9864,7 +9865,7 @@ bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
     if (!initialize()) {
         set_database_path_override_in_settings(prevOverride);
         initialize();
-        emit error(QStringLiteral("Create database failed: could not create/open database"));
+        emit error(tr("Create database failed: could not create/open database"));
         return false;
     }
 
@@ -9880,7 +9881,7 @@ bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
 
 bool DataStore::closeConnection() {
     m_filePages.clear();
-    if (documentImportBusy()) { emit error("Cancel or finish the current file operation before changing workspaces."); return false; }
+    if (documentImportBusy()) { emit error(tr("Cancel or finish the current file operation before changing workspaces.")); return false; }
     if (!capturePageHistory()) return false;
     m_pageHistoryTimer->stop();
     if (m_db.isOpen()) m_db.close();
@@ -9906,7 +9907,7 @@ bool DataStore::closeAndRememberWorkspace() {
 bool DataStore::closeWorkspace(bool rememberSelection) {
     if (rememberSelection && (qEnvironmentVariableIsSet("ZINC_DB_PATH")
                               || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR"))) {
-        emit error(QStringLiteral("Workspace changes are disabled while storage paths are controlled by environment variables."));
+        emit error(tr("Workspace changes are disabled while storage paths are controlled by environment variables."));
         return false;
     }
     const bool wasReady = m_ready;
@@ -9917,7 +9918,7 @@ bool DataStore::closeWorkspace(bool rememberSelection) {
         if (!rememberWorkspaceSelection()) {
             m_workspaceClosed = wasClosed;
             if (wasReady && !initialize()) {
-                emit error(QStringLiteral("Workspace closure failed and the previous database could not be reopened."));
+                emit error(tr("Workspace closure failed and the previous database could not be reopened."));
             }
             return false;
         }
@@ -9941,7 +9942,7 @@ bool DataStore::closeWorkspace(bool rememberSelection) {
 bool DataStore::rememberWorkspaceSelection() {
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")
         || (!m_workspace && !m_workspaceClosed)) {
-        emit error(QStringLiteral("Only an explicit workspace selection can be remembered."));
+        emit error(tr("Only an explicit workspace selection can be remembered."));
         return false;
     }
     auto settings = local_ui_state_settings();
@@ -9959,7 +9960,7 @@ bool DataStore::rememberWorkspaceSelection() {
             else settings->remove(key);
         }
     }
-    emit error(QStringLiteral("Failed to remember workspace selection."));
+    emit error(tr("Failed to remember workspace selection."));
     return false;
 }
 
@@ -10077,44 +10078,46 @@ bool copy_legacy_attachments(const QString& source, const QString& destination) 
 
 bool DataStore::migrateLegacyWorkspace() {
     const auto source = QFileInfo(resolve_database_path()).absoluteFilePath();
-    const auto destination = QDir(legacy_migration_root()).filePath("Legacy Workspace");
+    const auto destination = QDir(legacy_migration_root()).filePath("Legacy Workspace"); // i18n-ignore: folder name
     const auto stage = destination + ".migrating";
     const auto fail = [this](const QString& message) {
-        emit error("Legacy workspace migration failed: " + message + " Originals were retained; restart Zinc to retry.");
+        //: %1 is a reason such as "cannot create migration staging."
+        emit error(tr("Legacy workspace migration failed: %1 Originals were retained; restart Zinc to retry.").arg(message));
         return false;
     };
-    if (!QDir().mkpath(legacy_migration_root())) return fail("cannot create application-local storage.");
+    if (!QDir().mkpath(legacy_migration_root())) return fail(tr("cannot create application-local storage."));
     QLockFile migrationLock(QDir(legacy_migration_root()).filePath("legacy-workspace-migration.lock"));
     migrationLock.setStaleLockTime(0);
-    if (!migrationLock.tryLock()) return fail("another Zinc process is migrating this store.");
+    if (!migrationLock.tryLock()) return fail(tr("another Zinc process is migrating this store."));
 
     auto record = read_legacy_migration();
     if (QFileInfo::exists(legacy_migration_journal()) || QFileInfo(legacy_migration_journal()).isSymLink()) {
         if (record.value("formatVersion").toInt() != 1 || record.value("source").toString() != source)
-            return fail("the migration journal is invalid or belongs to another legacy database.");
+            return fail(tr("the migration journal is invalid or belongs to another legacy database."));
     } else {
         for (const auto& path : {destination, stage}) {
-            if (QFileInfo::exists(path) || QFileInfo(path).isSymLink()) return fail("destination already exists: " + path);
+            if (QFileInfo::exists(path) || QFileInfo(path).isSymLink()) return fail(tr("destination already exists: %1").arg(path));
         }
         record = {{"formatVersion", 1}, {"source", source}, {"ready", false}};
-        if (!write_legacy_migration(record)) return fail("cannot record migration ownership.");
+        if (!write_legacy_migration(record)) return fail(tr("cannot record migration ownership."));
         qInfo("DataStore: Legacy migration journal saved");
     }
     for (const auto& path : {destination, stage}) {
-        if (QFileInfo(path).isSymLink()) return fail("migration storage must not be a symbolic link.");
+        if (QFileInfo(path).isSymLink()) return fail(tr("migration storage must not be a symbolic link."));
     }
     if (!QFileInfo::exists(destination)) {
         if (record.value("ready").toBool() && !QFileInfo(stage).isDir())
-            return fail("the prepared workspace is missing.");
+            return fail(tr("the prepared workspace is missing."));
         // The durable journal reserves this staging directory before its creation.
         // Preserve completed workspace metadata on retry so storage identity stays stable.
         if (!QFileInfo::exists(stage + "/.zinc/workspace.json")) {
-            if (QFileInfo::exists(stage) && !QDir(stage).removeRecursively()) return fail("cannot clear incomplete staging.");
-            if (!QDir().mkdir(stage)) return fail("cannot create migration staging.");
+            if (QFileInfo::exists(stage) && !QDir(stage).removeRecursively()) return fail(tr("cannot clear incomplete staging."));
+            if (!QDir().mkdir(stage)) return fail(tr("cannot create migration staging."));
         }
         QFile pending(stage + "/.zinc-legacy-migration");
         if (QFileInfo(pending.fileName()).isSymLink() || !pending.open(QIODevice::WriteOnly)
-            || pending.write("Migration pending\n") < 0) return fail("cannot protect incomplete staging.");
+            || pending.write("Migration pending\n") < 0) // i18n-ignore: marker file content
+            return fail(tr("cannot protect incomplete staging."));
         pending.close();
         QString failure;
         auto workspace = WorkspaceDirectory::open(stage, failure, true);
@@ -10122,20 +10125,20 @@ bool DataStore::migrateLegacyWorkspace() {
         qInfo("DataStore: Legacy migration staging created");
         if (!record.value("ready").toBool()) {
             if (!valid_legacy_snapshot(source))
-                return fail("the original database is unreadable or unsupported.");
+                return fail(tr("the original database is unreadable or unsupported."));
             for (const auto& suffix : {"", "-wal", "-shm", "-journal"}) {
                 const auto path = workspace->databasePath() + suffix;
                 if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFile::remove(path)))
-                    return fail("cannot clear the previous staged snapshot.");
+                    return fail(tr("cannot clear the previous staged snapshot."));
             }
             // Upgrade only the adopted copy when it opens; retain the source schema/data.
             if (!snapshot_legacy_database(source, workspace->databasePath()))
-                return fail("cannot create a consistent SQLite snapshot.");
+                return fail(tr("cannot create a consistent SQLite snapshot."));
             qInfo("DataStore: Legacy migration snapshot copied");
             if (!QDir(workspace->attachmentsPath()).removeRecursively()
                 || !QDir().mkdir(workspace->attachmentsPath())
                 || !copy_legacy_attachments(attachmentsPath(), workspace->attachmentsPath()))
-                return fail("cannot copy or verify attachments; check permissions and remove symbolic links from the attachment source.");
+                return fail(tr("cannot copy or verify attachments; check permissions and remove symbolic links from the attachment source."));
 
             QSettings legacy;
             legacy.sync();
@@ -10146,7 +10149,7 @@ bool DataStore::migrateLegacyWorkspace() {
             }
             legacy.setValue("sync/workspace_devices/" + workspace->storageId() + "/device_id", deviceId);
             legacy.sync();
-            if (legacy.status() != QSettings::NoError) return fail("cannot preserve this device's local identity.");
+            if (legacy.status() != QSettings::NoError) return fail(tr("cannot preserve this device's local identity."));
             QSettings sync(QDir(stage).filePath(".zinc/local/sync.ini"), QSettings::IniFormat);
             sync.clear();
             for (const auto& key : legacy.allKeys()) {
@@ -10155,9 +10158,9 @@ bool DataStore::migrateLegacyWorkspace() {
                     sync.setValue(key, legacy.value(key));
             }
             sync.sync();
-            if (sync.status() != QSettings::NoError) return fail("cannot preserve workspace sync configuration.");
+            if (sync.status() != QSettings::NoError) return fail(tr("cannot preserve workspace sync configuration."));
             auto state = local_ui_state_settings();
-            if (!state) return fail("local UI state is unavailable.");
+            if (!state) return fail(tr("local UI state is unavailable."));
             state->beginGroup("workspaces/" + workspace->storageId());
             QJsonArray copiedKeys;
             for (const auto& key : legacy_view_keys(source)) {
@@ -10169,32 +10172,32 @@ bool DataStore::migrateLegacyWorkspace() {
             }
             state->endGroup();
             state->sync();
-            if (state->status() != QSettings::NoError) return fail("cannot preserve scoped UI state.");
+            if (state->status() != QSettings::NoError) return fail(tr("cannot preserve scoped UI state."));
             record.insert("uiKeys", copiedKeys);
             record.insert("ready", true);
-            if (!write_legacy_migration(record)) return fail("cannot record the validated migration snapshot.");
+            if (!write_legacy_migration(record)) return fail(tr("cannot record the validated migration snapshot."));
             qInfo("DataStore: Legacy migration ready recorded");
         }
-        if (!valid_legacy_snapshot(workspace->databasePath())) return fail("the prepared database is invalid.");
+        if (!valid_legacy_snapshot(workspace->databasePath())) return fail(tr("the prepared database is invalid."));
         workspace.reset();
-        if (!QDir().rename(stage, destination)) return fail("cannot publish the prepared workspace.");
+        if (!QDir().rename(stage, destination)) return fail(tr("cannot publish the prepared workspace."));
         qInfo("DataStore: Legacy migration published");
     } else if (!record.value("ready").toBool()) {
-        return fail("an unexpected workspace occupies the migration destination.");
+        return fail(tr("an unexpected workspace occupies the migration destination."));
     }
-    if (!valid_legacy_snapshot(destination + "/.zinc/zinc.db")) return fail("the published database is invalid.");
+    if (!valid_legacy_snapshot(destination + "/.zinc/zinc.db")) return fail(tr("the published database is invalid."));
     const auto pending = destination + "/.zinc-legacy-migration";
     if (QFileInfo(pending).isSymLink() || (QFileInfo::exists(pending) && !QFile::remove(pending)))
-        return fail("cannot release the completed migration marker.");
-    if (!openAndRememberWorkspace(QUrl::fromLocalFile(destination))) return fail("cannot open and remember the migrated workspace.");
+        return fail(tr("cannot release the completed migration marker."));
+    if (!openAndRememberWorkspace(QUrl::fromLocalFile(destination))) return fail(tr("cannot open and remember the migrated workspace."));
     qInfo("DataStore: Legacy migration selection committed");
-    if (!finish_legacy_migration(record)) emit error("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup.");
+    if (!finish_legacy_migration(record)) emit error(tr("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup."));
     return true;
 }
 
 bool DataStore::restoreWorkspaceSelection() {
     if (m_ready || m_workspace) {
-        emit error(QStringLiteral("Startup workspace restoration requires an inactive datastore."));
+        emit error(tr("Startup workspace restoration requires an inactive datastore."));
         return false;
     }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
@@ -10204,7 +10207,7 @@ bool DataStore::restoreWorkspaceSelection() {
     if (settings) settings->sync();
     if (!settings || settings->status() != QSettings::NoError) {
         m_workspaceClosed = true;
-        emit error(QStringLiteral("Failed to read saved workspace selection."));
+        emit error(tr("Failed to read saved workspace selection."));
         return false;
     }
     const auto saved = settings->value(QStringLiteral("Application/workspaceSelection"));
@@ -10224,14 +10227,14 @@ bool DataStore::restoreWorkspaceSelection() {
     if (selection.value(QStringLiteral("closed")).toBool()) return true;
     const auto path = selection.value(QStringLiteral("path")).toString();
     if (path.isEmpty() || !QFileInfo(QDir(path).filePath(QStringLiteral(".zinc/workspace.json"))).isFile()) {
-        emit error(QStringLiteral("Saved workspace is unavailable: ") + path);
+        emit error(tr("Saved workspace is unavailable: %1").arg(path));
         return false;
     }
     if (!openWorkspaceDirectory(QUrl::fromLocalFile(path))) return false;
     const auto migration = read_legacy_migration();
-    if (path == QDir(legacy_migration_root()).filePath("Legacy Workspace")
+    if (path == QDir(legacy_migration_root()).filePath("Legacy Workspace") // i18n-ignore: folder name
         && migration.value("ready").toBool() && !finish_legacy_migration(migration))
-        emit error("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup.");
+        emit error(tr("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup."));
     return true;
 }
 
@@ -10244,18 +10247,18 @@ bool DataStore::openAndRememberWorkspace(const QUrl& directory) {
 }
 
 bool DataStore::openWorkspace(const QUrl& directory, bool rememberSelection) {
-    if (documentImportBusy()) { emit error("Cancel or finish the current file operation before changing workspaces."); return false; }
+    if (documentImportBusy()) { emit error(tr("Cancel or finish the current file operation before changing workspaces.")); return false; }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
-        emit error(QStringLiteral("Workspace changes are disabled while storage paths are controlled by environment variables."));
+        emit error(tr("Workspace changes are disabled while storage paths are controlled by environment variables."));
         return false;
     }
     if (!directory.isLocalFile()) {
-        emit error(QStringLiteral("Workspace must be a writable local directory."));
+        emit error(tr("Workspace must be a writable local directory."));
         return false;
     }
     if (m_workspace && QFileInfo(directory.toLocalFile()).canonicalFilePath() == m_workspace->rootPath()) {
         if (!QFileInfo(m_workspace->databasePath()).isFile()) {
-            emit error(QStringLiteral("The active workspace database is missing or is not a file."));
+            emit error(tr("The active workspace database is missing or is not a file."));
             return false;
         }
         QString failure;
@@ -10290,7 +10293,7 @@ bool DataStore::openWorkspace(const QUrl& directory, bool rememberSelection) {
         }
         QSqlDatabase::removeDatabase(connectionName);
         if (!valid) {
-            emit error(QStringLiteral("Workspace database is invalid or uses an unsupported schema."));
+            emit error(tr("Workspace database is invalid or uses an unsupported schema."));
             return false;
         }
     }
@@ -10305,9 +10308,9 @@ bool DataStore::openWorkspace(const QUrl& directory, bool rememberSelection) {
         m_workspace = std::move(previous);
         m_workspaceClosed = wasClosed;
         if (wasReady && !initialize()) {
-            emit error(QStringLiteral("Workspace opening failed and the previous database could not be reopened."));
+            emit error(tr("Workspace opening failed and the previous database could not be reopened."));
         } else {
-            emit error(QStringLiteral("Workspace opening failed; previous session restored."));
+            emit error(tr("Workspace opening failed; previous session restored."));
         }
         return false;
     }

@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import "settings" as SettingsPages
 import zinc
+import "../components/Placeholders.js" as Placeholders
 
 Dialog {
     id: root
@@ -1156,7 +1157,7 @@ Dialog {
 
             Text {
                 Layout.fillWidth: true
-                text: endpointEditDialog.deviceName
+                text: Placeholders.deviceName(endpointEditDialog.deviceName)
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 font.weight: Font.Medium

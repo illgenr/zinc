@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import zinc
 import "RecurringList.js" as RecurringList
 import "ImeGuard.js" as ImeGuard
+import "../Placeholders.js" as Placeholders
 
 // A reusable checklist (e.g. groceries): checked items drop into a "Checked" section and can be
 // re-added with one tap, keeping their extra column values such as quantity.
@@ -165,7 +166,7 @@ Item {
     }
 
     function addColumn() {
-        apply(RecurringList.addColumn(list, "Column " + (columnCount + 1)), false) // stored column name; not translated (L2.2)
+        apply(RecurringList.addColumn(list, Placeholders.recurringListColumnName(columnCount + 1)), false)
         scheduleLater(function() {
             const header = headerRepeater.itemAt(root.columnCount - 1)
             if (header) header.beginEdit()
@@ -428,7 +429,7 @@ Item {
                             objectName: "recurringListProgressLabel"
                             anchors.verticalCenter: parent.verticalCenter
                             visible: !progressPill.allDone
-                            text: root.list.progressLabel
+                            text: RecurringList.displayProgressLabel(root.list.progressLabel)
                             //: Placeholder for the word after the remaining-items count, e.g. "3 to get"
                             placeholderText: activeFocus ? qsTr("label") : ""
                             color: ThemeManager.accent

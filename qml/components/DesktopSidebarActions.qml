@@ -28,6 +28,19 @@ Item {
             + labelWidth
     }
 
+    readonly property int _iconOnlyMinButtonWidth: 24
+
+    function _iconOnlyButtonWidth(iconWidth) {
+        return Math.max(root._iconOnlyMinButtonWidth, root._buttonHorizontalPadding * 2 + iconWidth)
+    }
+
+    // A primary button takes half its row, or more when its label needs it and the other
+    // buttons still fit as icons; an even split alone hides long (e.g. Japanese) labels.
+    function _primaryButtonWidth(labelMinWidth, rowWidth, othersIconOnlyWidth) {
+        const half = (rowWidth - ThemeManager.spacingSmall) / 2
+        return Math.ceil(Math.max(half, Math.min(labelMinWidth, rowWidth - othersIconOnlyWidth)))
+    }
+
     FontMetrics {
         id: normalLabelMetrics
         font.pixelSize: ThemeManager.fontSizeNormal
@@ -53,6 +66,14 @@ Item {
     readonly property real _sortMinButtonWidth: root._labelMinButtonWidth(
         sortIcon.implicitWidth,
         Math.ceil(normalLabelMetrics.advanceWidth(qsTr("Sort"))))
+    readonly property real _findIconOnlyWidth: root._iconOnlyButtonWidth(findIcon.implicitWidth)
+    // Graph and Sort share their half evenly, so they share one minimum.
+    readonly property real _graphSortIconOnlyWidth: Math.max(
+        root._iconOnlyButtonWidth(graphIcon.implicitWidth),
+        root._iconOnlyButtonWidth(sortIcon.implicitWidth))
+    readonly property real _topRowOthersIconOnlyWidth: ThemeManager.spacingSmall + root._findIconOnlyWidth
+    readonly property real _bottomRowOthersIconOnlyWidth: ThemeManager.spacingSmall * 2
+        + root._graphSortIconOnlyWidth * 2
     property double _lastResizeLogMs: 0
 
     function _debugLogResizeState(source) {
@@ -94,7 +115,8 @@ Item {
                 id: newPageButton
                 objectName: "desktopNewPageButton"
                 onWidthChanged: root._debugLogResizeState("newPageWidthChanged")
-                Layout.fillWidth: true
+                Layout.preferredWidth: root._primaryButtonWidth(
+                    root._newPageMinButtonWidth, root.width, root._topRowOthersIconOnlyWidth)
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
                 color: newPageMouse.containsMouse || newPageMouse.pressed ? ThemeManager.surfaceHover : ThemeManager.surface
@@ -142,6 +164,7 @@ Item {
                 objectName: "desktopFindButton"
                 onWidthChanged: root._debugLogResizeState("findWidthChanged")
                 Layout.fillWidth: true
+                Layout.minimumWidth: root._findIconOnlyWidth
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
                 color: findMouse.containsMouse || findMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
@@ -192,7 +215,8 @@ Item {
                 id: newNotebookButton
                 objectName: "desktopNewNotebookButton"
                 onWidthChanged: root._debugLogResizeState("newNotebookWidthChanged")
-                Layout.fillWidth: true
+                Layout.preferredWidth: root._primaryButtonWidth(
+                    root._newNotebookMinButtonWidth, root.width, root._bottomRowOthersIconOnlyWidth)
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
                 color: newNotebookMouse.containsMouse || newNotebookMouse.pressed ? ThemeManager.surfaceHover : ThemeManager.surface
@@ -239,6 +263,7 @@ Item {
             Item {
                 objectName: "desktopSortCollapseGroup"
                 Layout.fillWidth: true
+                Layout.minimumWidth: root._bottomRowOthersIconOnlyWidth - ThemeManager.spacingSmall
                 Layout.preferredHeight: root._buttonHeight
 
                 RowLayout {
@@ -250,6 +275,7 @@ Item {
                         objectName: "desktopGraphButton"
                         onWidthChanged: root._debugLogResizeState("graphWidthChanged")
                         Layout.fillWidth: true
+                        Layout.minimumWidth: root._graphSortIconOnlyWidth
                         Layout.preferredHeight: root._buttonHeight
                         radius: ThemeManager.radiusMedium
                         color: graphMouse.containsMouse || graphMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
@@ -294,6 +320,7 @@ Item {
                         objectName: "desktopSortButton"
                         onWidthChanged: root._debugLogResizeState("sortWidthChanged")
                         Layout.fillWidth: true
+                        Layout.minimumWidth: root._graphSortIconOnlyWidth
                         Layout.preferredHeight: root._buttonHeight
                         radius: ThemeManager.radiusMedium
                         color: sortMouse.containsMouse || sortMouse.pressed ? ThemeManager.surfaceHover : ThemeManager.surface

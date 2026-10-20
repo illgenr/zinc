@@ -162,11 +162,10 @@ Item {
     }
     Connections {
         target: root.syncController
-        function onDocumentCopyStatus(documentId, message) {
+        function onDocumentCopyStatus(documentId, message, kind) {
             if (root.summaryKind === "sending") return
-            // TODO(L2.1): these prefixes are SyncController's English text; give the signal a kind.
-            if (documentId === root.sentDocumentId || message.indexOf("Receiving copy") === 0
-                    || message.indexOf("Incoming copy") === 0) root.setSummary(message)
+            // Incoming copies always show; outgoing ones only for the document this pane sent.
+            if (kind === "incoming" || documentId === root.sentDocumentId) root.setSummary(message)
         }
         function onDocumentBatchStatus(message) { root.setSummary(message) }
         function onSyncingChanged() {

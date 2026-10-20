@@ -318,7 +318,7 @@ void Connection::onReadyRead() {
             if (sync_debug_enabled()) {
                 qInfo() << "SYNC: invalid header, disconnecting:" << QString::fromStdString(header_result.unwrap_err().message);
             }
-            emit error("Invalid message header");
+            emit error(tr("Invalid message header"));
             disconnect();
             return;
         }
@@ -341,12 +341,12 @@ void Connection::onReadyRead() {
                        << "peer_endpoint=" << endpoint_label(connect_host_, connect_host_name_,
                                                              connect_port_ != 0 ? connect_port_ : static_cast<uint16_t>(socket_ ? socket_->peerPort() : 0))
                        << "header_hex=" << bytes_to_hex(header_data);
-            emit error("Message too large");
+            emit error(tr("Message too large"));
             disconnect();
             return;
         }
         if (payload_size > (std::numeric_limits<size_t>::max() - MessageHeader::HEADER_SIZE)) {
-            emit error("Invalid message length");
+            emit error(tr("Invalid message length"));
             disconnect();
             return;
         }
@@ -390,7 +390,7 @@ void Connection::onReadyRead() {
             if (noise_ && noise_->is_transport_ready()) {
                 auto decrypted = noise_->decrypt(payload);
                 if (decrypted.is_err()) {
-                    emit error("Decryption failed");
+                    emit error(tr("Decryption failed"));
                     continue;
                 }
                 emit messageReceived(header.type, decrypted.unwrap());
@@ -401,7 +401,7 @@ void Connection::onReadyRead() {
 
 void Connection::processHandshake(MessageType type, const std::vector<uint8_t>& payload) {
     if (!noise_) {
-        emit error("Noise session not initialized");
+        emit error(tr("Noise session not initialized"));
         setState(State::Failed);
         socket_->disconnectFromHost();
         return;

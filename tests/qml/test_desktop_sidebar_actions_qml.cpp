@@ -10,7 +10,9 @@
 #include <QTest>
 #include <memory>
 #include <utility>
+#include "ui/LocaleManager.hpp"
 #include "ui/qml_types.hpp"
+#include <QLocale>
 
 namespace {
 
@@ -367,4 +369,62 @@ TEST_CASE("QML: tab strip scrolls and reveals the active tab", "[qml][tab-scroll
     QTest::qWait(30);
     CHECK_FALSE(left->isVisible());
     CHECK_FALSE(right->isVisible());
+}
+
+TEST_CASE("QML: primary sidebar labels fit the default width in every language", "[qml][sidebar][i18n]") {
+    zinc::ui::registerQmlTypes();
+    auto& manager = zinc::ui::LocaleManager::instance();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        Window {
+            width: 400; height: 100; visible: true
+            property alias actions: actions
+            DesktopSidebarActions { id: actions; width: ThemeManager.sidebarWidth; height: implicitHeight }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/SidebarLabelWidthHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(component.errorString().toStdString());
+    std::unique_ptr<QObject> window(component.create());
+    REQUIRE(window);
+    auto* actions = window->property("actions").value<QQuickItem*>();
+    REQUIRE(actions);
+
+    const auto label = [&](const char* button, const QString& text) -> QQuickItem* {
+        auto* item = actions->findChild<QQuickItem*>(QString::fromLatin1(button));
+        if (!item) return nullptr;
+        for (auto* child : item->findChildren<QQuickItem*>()) {
+            if (child->property("text").toString() == text) return child;
+        }
+        return nullptr;
+    };
+    const auto buttonWidth = [&](const char* button) {
+        auto* item = actions->findChild<QQuickItem*>(QString::fromLatin1(button));
+        return item ? item->width() : 0.0;
+    };
+
+    struct Expected { const char* lang; QString newPage; QString newNotebook; };
+    const Expected cases[] = {
+        {"en", QStringLiteral("New Page"), QStringLiteral("New Notebook")},
+        {"ja", QStringLiteral("新しいページ"), QStringLiteral("新しいノートブック")},
+    };
+    for (const auto& expected : cases) {
+        INFO(expected.lang);
+        manager.setLanguage(QString::fromLatin1(expected.lang));
+        engine.retranslate();
+        QTest::qWait(20);
+        auto* newPage = label("desktopNewPageButton", expected.newPage);
+        auto* newNotebook = label("desktopNewNotebookButton", expected.newNotebook);
+        REQUIRE(newPage);
+        REQUIRE(newNotebook);
+        CHECK(newPage->isVisible());
+        CHECK(newNotebook->isVisible());
+        // The secondary buttons give way but keep room for their icons.
+        CHECK(buttonWidth("desktopFindButton") >= 24);
+        CHECK(buttonWidth("desktopGraphButton") >= 24);
+        CHECK(buttonWidth("desktopSortButton") >= 24);
+    }
+    manager.setLanguage(QStringLiteral("en"));
+    QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
 }

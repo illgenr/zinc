@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "PagePaths.js" as PagePaths
+import "Placeholders.js" as Placeholders
 
 Popup {
     id: root
@@ -130,7 +131,7 @@ Popup {
                     spacing: ThemeManager.spacingTiny
                     
                     Text {
-                        text: model.pageTitle
+                        text: Placeholders.pageTitle(model.pageTitle)
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         font.weight: Font.Medium

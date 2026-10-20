@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import QtCore
 import zinc
+import "../../components/Placeholders.js" as Placeholders
 
 SettingsPage {
     id: page
@@ -38,7 +39,7 @@ SettingsPage {
             if (p.pageId) {
                 startupPagesModel.append({
                     pageId: p.pageId,
-                    title: prefix + (p.title || qsTr("Untitled"))
+                    title: prefix + Placeholders.pageTitle(p.title)
                 })
             }
         }

@@ -1,12 +1,18 @@
 .pragma library
+.import "../Placeholders.js" as Placeholders
 
 // Pure helpers for the recurring list block. A list is
 // { title, doneCollapsed, progressLabel, hideProgress, columns, items }
 // where items keep the invariant "unchecked items first, checked items after"; every helper
 // returns a new list and never mutates its input.
 
-const defaultColumns = ["Item", "Qty"]
+// Stored sentinel: the default label is never saved and shows in the UI language.
 const defaultProgressLabel = "to get"
+
+function displayProgressLabel(label) {
+    //: Words after the remaining-items count, e.g. "3 to get"
+    return label === defaultProgressLabel ? qsTranslate("RecurringList", "to get") : label
+}
 
 function cloneItem(item, columnCount) {
     const cells = (item && Array.isArray(item.cells) ? item.cells : [])
@@ -23,7 +29,7 @@ function normalize(parsed) {
     const source = parsed && typeof parsed === "object" ? parsed : {}
     const columns = Array.isArray(source.columns) && source.columns.length > 0
         ? source.columns.map(name => String(name === undefined || name === null ? "" : name))
-        : defaultColumns.slice()
+        : Placeholders.recurringListColumns()
     const items = Array.isArray(source.items) ? source.items.map(item => cloneItem(item, columns.length)) : []
     return {
         title: typeof source.title === "string" ? source.title : "",

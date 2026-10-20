@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import zinc
 import "LinkInteraction.js" as LinkInteraction
 import "ImeGuard.js" as ImeGuard
+import "../Placeholders.js" as Placeholders
 
 Item {
     id: root
@@ -46,7 +47,7 @@ Item {
     property int columnCount: 0
     property bool wrapColumns: true
     readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
-    property string boardName: "Kanban"
+    property string boardName: Placeholders.kanbanName
     property int contextColumnIndex: -1
     property string lastSerializedContent: ""
     property bool debugKanban: Qt.application.arguments.indexOf("--debug-kanban") !== -1 ||
@@ -628,13 +629,9 @@ Item {
 
     function normalizeBoard(parsed) {
         const parsedWrap = parsed && parsed.wrapColumns
-        const input = parsed && parsed.columns && parsed.columns.length > 0 ? parsed.columns : [
-            { title: "To Do", cards: ["Plan project"] }, // i18n-ignore: stored default board; not translated (L2.2)
-            { title: "Doing", cards: [] }, // i18n-ignore: stored default board; not translated (L2.2)
-            { title: "Done", cards: [] } // i18n-ignore: stored default board; not translated (L2.2)
-        ]
+        const input = parsed && parsed.columns && parsed.columns.length > 0 ? parsed.columns : Placeholders.kanbanBoard()
         return {
-            name: (parsed && typeof parsed.name === "string" && parsed.name.trim().length > 0) ? parsed.name.trim() : "Kanban",
+            name: (parsed && typeof parsed.name === "string" && parsed.name.trim().length > 0) ? parsed.name.trim() : Placeholders.kanbanName,
             columns: cloneColumns(input),
             wrapColumns: parsedWrap === undefined ? true : !!parsedWrap
         }
@@ -697,7 +694,7 @@ Item {
 
     function updateBoardName(name) {
         const next = String(name || "").trim()
-        const normalized = next.length > 0 ? next : "Kanban"
+        const normalized = next.length > 0 ? next : Placeholders.kanbanName
         if (boardName === normalized) return
         boardName = normalized
         lastEditMs = Date.now()
@@ -717,7 +714,7 @@ Item {
 
     function addColumn() {
         const cols = cloneColumns(boardColumns)
-        cols.push({ title: "New", cards: [""] }) // i18n-ignore: stored column title; not translated (L2.2)
+        cols.push({ title: Placeholders.kanbanColumnTitle(), cards: [""] })
         setBoard(cols)
     }
 
@@ -971,7 +968,7 @@ Item {
 
             TextField {
                 id: boardNameInput
-                text: root.boardName
+                text: Placeholders.editableKanbanName(root.boardName)
                 placeholderText: qsTr("Kanban")
                 activeFocusOnTab: false
                 color: ThemeManager.text
@@ -1838,7 +1835,7 @@ Item {
         parentPageId: (root.editor && ("pageId" in root.editor)) ? (root.editor.pageId || "") : ""
         onPageSelected: function(pageId, pageTitle) {
             if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0) return
-            const replacement = "[" + (pageTitle || "Untitled") + "](zinc://page/" + (pageId || "") + ")"
+            const replacement = "[" + (pageTitle || Placeholders.untitledPage) + "](zinc://page/" + (pageId || "") + ")"
             root.replaceCardContentRange(
                 root.pendingSlashCardColumn,
                 root.pendingSlashCardIndex,

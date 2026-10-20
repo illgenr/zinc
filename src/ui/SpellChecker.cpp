@@ -31,7 +31,7 @@ namespace {
 std::shared_ptr<nuspell::Dictionary> loadDictionary(const QString& affPath, const QString& dicPath) {
     QFile aff(affPath), dic(dicPath);
     if (!aff.open(QIODevice::ReadOnly) || !dic.open(QIODevice::ReadOnly))
-        throw nuspell::Dictionary_Loading_Error("Could not read both dictionary files.");
+        throw nuspell::Dictionary_Loading_Error(SpellChecker::tr("Could not read both dictionary files.").toStdString());
     std::istringstream affStream(aff.readAll().toStdString());
     std::istringstream dicStream(dic.readAll().toStdString());
     auto engine = std::make_shared<nuspell::Dictionary>();
@@ -166,7 +166,7 @@ bool SpellChecker::addWord(const QString& word) {
 }
 
 void SpellChecker::refreshDictionaries() {
-    QVariantList result{QVariantMap{{"id", "en_US"}, {"name", "English (US)"},
+    QVariantList result{QVariantMap{{"id", "en_US"}, {"name", tr("English (US)")},
                                    {"path", ":/zinc/dictionaries/en_US.aff"}}};
     QSet<QString> seen;
     auto directories = m_searchDirectories;
@@ -182,7 +182,7 @@ void SpellChecker::refreshDictionaries() {
             if (imported && name == "en_US") continue;
             seen.insert(canonical);
             const auto id = imported ? name : file.absoluteFilePath();
-            result.append(QVariantMap{{"id", id}, {"name", imported ? name : name + " (installed)"},
+            result.append(QVariantMap{{"id", id}, {"name", imported ? name : tr("%1 (installed)").arg(name)},
                                       {"path", file.absoluteFilePath()}});
         }
     }

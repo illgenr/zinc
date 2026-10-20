@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "../components/PagePaths.js" as PagePaths
+import "../components/Placeholders.js" as Placeholders
 
 Dialog {
     id: root
@@ -148,7 +149,7 @@ Dialog {
                     spacing: ThemeManager.spacingTiny
                     Text {
                         width: parent.width
-                        text: modelData.title
+                        text: Placeholders.pageTitle(modelData.title)
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         elide: Text.ElideRight

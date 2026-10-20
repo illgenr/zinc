@@ -10,6 +10,7 @@ import "dialogs"
 import "dialogs/settings" as SettingsPages
 import "sync" as Sync
 import "sync/ConflictQueue.js" as ConflictQueue
+import "components/Placeholders.js" as Placeholders
 
 ApplicationWindow {
     id: root
@@ -188,7 +189,7 @@ ApplicationWindow {
         if (id === "") return null
         return {
             id: id,
-            title: page.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
+            title: page.title || Placeholders.untitledPage,
             icon: page.icon || "📄",
             notebookId: page.notebookId || "",
             isReadOnly: !!page.isReadOnly,
@@ -210,7 +211,7 @@ ApplicationWindow {
         if (root.currentPage && root.currentPage.id === pageId) {
             root.currentPage = {
                 id: root.currentPage.id,
-                title: root.currentPage.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
+                title: root.currentPage.title || Placeholders.untitledPage,
                 icon: nextIcon,
                 notebookId: root.currentPage.notebookId || "",
                 isReadOnly: !!root.currentPage.isReadOnly,
@@ -1409,7 +1410,7 @@ ApplicationWindow {
 
                                         Text {
                                             Layout.fillWidth: true
-                                            text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                            text: root.pageTitleLabel(modelData.pageId, modelData.title)
                                             color: ThemeManager.text
                                             elide: Text.ElideRight
                                             font.pixelSize: ThemeManager.fontSizeSmall
@@ -1996,7 +1997,7 @@ ApplicationWindow {
                                         editorTabDragProxy.width = editorTabDelegate.width
                                         editorTabDragProxy.height = editorTabDelegate.height
                                         editorTabDragProxy.dragTabId = modelData.tabId
-                                        editorTabDragProxy.dragTitle = root.displayPageTitle(modelData.pageId, modelData.title)
+                                        editorTabDragProxy.dragTitle = root.pageTitleLabel(modelData.pageId, modelData.title)
                                         editorTabDragProxy.dragIcon = modelData.icon || "📄"
                                         root.draggingEditorTabIcon = editorTabDragProxy.dragIcon
                                         editorTabDragWindow.x = global.x - editorTabDelegate.width / 2
@@ -2071,7 +2072,7 @@ ApplicationWindow {
 
                                     Text {
                                         Layout.fillWidth: true
-                                        text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                        text: root.pageTitleLabel(modelData.pageId, modelData.title)
                                         color: ThemeManager.text
                                         elide: Text.ElideRight
                                         font.pixelSize: ThemeManager.fontSizeSmall
@@ -2965,7 +2966,7 @@ ApplicationWindow {
             minimumHeight: 360
             visible: true
             color: ThemeManager.background
-            title: activeTab ? qsTr("%1 - Zinc").arg(root.displayPageTitle(activeTab.pageId, activeTab.title)) : "Zinc" // i18n-ignore: product name
+            title: activeTab ? qsTr("%1 - Zinc").arg(root.pageTitleLabel(activeTab.pageId, activeTab.title)) : "Zinc" // i18n-ignore: product name
 
             onClosing: function(close) {
                 if (windowModel) {
@@ -3137,7 +3138,7 @@ ApplicationWindow {
                                                 onPressed: function(mouse) {
                                                     pressX = mouse.x
                                                     pressY = mouse.y
-                                                    root.draggingEditorTabTitle = root.displayPageTitle(modelData.pageId, modelData.title)
+                                                    root.draggingEditorTabTitle = root.pageTitleLabel(modelData.pageId, modelData.title)
                                                     root.draggingEditorTabIcon = modelData.icon || "📄"
                                                     poppedTabButton.draggingAfterThreshold = false
                                                 }
@@ -3205,7 +3206,7 @@ ApplicationWindow {
 
                                                 Text {
                                                     Layout.fillWidth: true
-                                                    text: root.displayPageTitle(modelData.pageId, modelData.title)
+                                                    text: root.pageTitleLabel(modelData.pageId, modelData.title)
                                                     color: ThemeManager.text
                                                     elide: Text.ElideRight
                                                     font.pixelSize: ThemeManager.fontSizeSmall
@@ -3499,7 +3500,7 @@ ApplicationWindow {
         
         onResultSelected: function(pageId, blockId, blockIndex) {
             const page = DataStore ? DataStore.getPage(pageId) : null
-            const title = page && page.title ? page.title : "Untitled" // model data; not translated (L2.2)
+            const title = page && page.title ? page.title : Placeholders.untitledPage
             if (root.debugSearchUi) {
                 console.log("SEARCHUI: onResultSelected pageId=", pageId,
                             "blockId=", blockId || "",
@@ -4027,7 +4028,7 @@ ApplicationWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: (deviceName !== "" ? deviceName + " · " : "") + root.shareAccessModeLabel(accessMode)
+                                text: (deviceName !== "" ? Placeholders.deviceName(deviceName) + " · " : "") + root.shareAccessModeLabel(accessMode)
                                 color: ThemeManager.textSecondary
                                 font.pixelSize: ThemeManager.fontSizeSmall
                                 elide: Text.ElideRight
@@ -4374,7 +4375,7 @@ ApplicationWindow {
                 text: {
                     const requester = incomingDirectShareDialog.userName !== ""
                         ? incomingDirectShareDialog.userName
-                        : incomingDirectShareDialog.deviceName
+                        : Placeholders.deviceName(incomingDirectShareDialog.deviceName)
                     return qsTr("%1 wants to share pages with you.").arg(requester)
                 }
                 color: ThemeManager.text
@@ -4385,7 +4386,7 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 visible: incomingDirectShareDialog.deviceName !== ""
-                text: incomingDirectShareDialog.deviceName
+                text: Placeholders.deviceName(incomingDirectShareDialog.deviceName)
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
@@ -4465,7 +4466,7 @@ ApplicationWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: incomingPairDialog.deviceName
+                    text: Placeholders.deviceName(incomingPairDialog.deviceName)
                     color: ThemeManager.text
                     font.pixelSize: ThemeManager.fontSizeLarge
                     font.weight: Font.Medium
@@ -4604,7 +4605,7 @@ ApplicationWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: incomingHostnamePairDialog.deviceName
+                    text: Placeholders.deviceName(incomingHostnamePairDialog.deviceName)
                     color: ThemeManager.text
                     font.pixelSize: ThemeManager.fontSizeLarge
                     font.weight: Font.Medium
@@ -4911,7 +4912,7 @@ ApplicationWindow {
         const newId = pageTree.createPageFromTemplate(editor.pageId, "", templatePageId, { selectAfterCreate: false })
         if (!newId || newId === "") return ""
         const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
-        const actualTitle = created && created.title ? created.title : "Untitled" // stored as link text; not translated (L2.2)
+        const actualTitle = created && created.title ? created.title : Placeholders.untitledPage
         if (editor.insertPageLinkAt) editor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
         if (GeneralPreferences.jumpToNewPageOnCreate) root.navigateToPage(newId, { focusTarget: "content" })
         return newId
@@ -5124,6 +5125,11 @@ ApplicationWindow {
         return preview !== "" ? preview : (fallbackTitle || "")
     }
 
+    // For labels only: editors get displayPageTitle, which keeps the stored "Untitled".
+    function pageTitleLabel(pageId, fallbackTitle) {
+        return Placeholders.pageTitle(root.displayPageTitle(pageId, fallbackTitle))
+    }
+
     // Editors mutate currentPage.title in place while typing, which bindings can't see;
     // reading the local preview makes header bindings re-evaluate on edit and on commit.
     //: shown in place of a missing device ID, workspace, host or version
@@ -5141,8 +5147,8 @@ ApplicationWindow {
 
     function currentPageDisplayTitle() {
         if (!root.currentPage) return ""
-        if (root.localTitlePreviewPageId === root.currentPage.id) return root.localTitlePreviewValue
-        return root.displayPageTitle(root.currentPage.id, root.currentPage.title)
+        if (root.localTitlePreviewPageId === root.currentPage.id) return Placeholders.pageTitle(root.localTitlePreviewValue)
+        return root.pageTitleLabel(root.currentPage.id, root.currentPage.title)
     }
 
     function tabLogTitle(tabOrTitle) {
@@ -5194,7 +5200,7 @@ ApplicationWindow {
         return {
             tabId: "tab-" + id + "-" + Date.now() + "-" + Math.floor(Math.random() * 1000000),
             pageId: id,
-            title: page.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
+            title: page.title || Placeholders.untitledPage,
             icon: page.icon || "📄",
             createdAt: page.createdAt || "",
             updatedAt: page.updatedAt || ""
@@ -5308,7 +5314,7 @@ ApplicationWindow {
         tabs[idx] = {
             tabId: current.tabId || root.editorTabForPage(page, pageId).tabId,
             pageId: pageId,
-            title: page.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
+            title: page.title || Placeholders.untitledPage,
             icon: page.icon || "📄",
             createdAt: page.createdAt || "",
             updatedAt: page.updatedAt || ""
@@ -5825,7 +5831,7 @@ ApplicationWindow {
                 out.push({
                     tabId: tab.tabId,
                     pageId: tab.pageId,
-                    title: page.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
+                    title: page.title || Placeholders.untitledPage,
                     icon: page.icon || "📄",
                     createdAt: page.createdAt || "",
                     updatedAt: page.updatedAt || ""
@@ -6419,7 +6425,7 @@ ApplicationWindow {
                 return
             }
             incomingHostnamePairDialog.deviceId = deviceId || ""
-            incomingHostnamePairDialog.deviceName = deviceName || "Unknown device" // saved with the pairing or contact; not translated (L2.2)
+            incomingHostnamePairDialog.deviceName = deviceName || "Unknown device" // stored sentinel, shown with Placeholders.deviceName
             incomingHostnamePairDialog.host = host || ""
             incomingHostnamePairDialog.port = port || 0
             incomingHostnamePairDialog.workspaceId = workspaceId || ""
@@ -6438,7 +6444,7 @@ ApplicationWindow {
                 return
             }
             incomingDirectShareDialog.deviceId = deviceId
-            incomingDirectShareDialog.deviceName = deviceName || "Unknown device" // saved with the pairing or contact; not translated (L2.2)
+            incomingDirectShareDialog.deviceName = deviceName || "Unknown device" // stored sentinel, shown with Placeholders.deviceName
             incomingDirectShareDialog.userName = userName || ""
             incomingDirectShareDialog.host = host || ""
             incomingDirectShareDialog.port = port || 0
@@ -6594,7 +6600,7 @@ ApplicationWindow {
             }
 
             incomingPairDialog.deviceId = id
-            incomingPairDialog.deviceName = deviceName || "Unknown device" // saved with the pairing or contact; not translated (L2.2)
+            incomingPairDialog.deviceName = deviceName || "Unknown device" // stored sentinel, shown with Placeholders.deviceName
             incomingPairDialog.host = host || ""
             incomingPairDialog.port = port || 0
             incomingPairDialog.open()

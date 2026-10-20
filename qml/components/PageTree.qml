@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
 import zinc
+import "Placeholders.js" as Placeholders
 
 Item {
     id: root
@@ -224,7 +225,7 @@ Item {
         root._inlineKind = "page"
         root._inlinePageId = pageId
         root._inlineNotebookId = ""
-        root._inlineText = title || ""
+        root._inlineText = Placeholders.editablePageTitle(title)
         scheduleLater(() => {
             if (root._activeRenameField) {
                 root._activeRenameField.forceActiveFocus()
@@ -239,7 +240,7 @@ Item {
         root._inlineKind = "notebook"
         root._inlinePageId = ""
         root._inlineNotebookId = notebookId
-        root._inlineText = title || ""
+        root._inlineText = Placeholders.editableNotebookName(title)
         scheduleLater(() => {
             if (root._activeRenameField) {
                 root._activeRenameField.forceActiveFocus()
@@ -1258,7 +1259,7 @@ Item {
                 pageList.currentIndex = importedIndex
             }
             const row = DataStore.getPage(firstImported)
-            const title = row && row.title ? row.title : "Untitled" // see L2.2 in docs/localization-spec.md
+            const title = row && row.title ? row.title : Placeholders.untitledPage
             root.pageSelected(firstImported, title)
         }
     }
@@ -2114,7 +2115,7 @@ Item {
         if (!root.databaseActive) return ""
         const requestedTitle = options && ("initialTitle" in options) && (options.initialTitle || "").trim() !== ""
             ? options.initialTitle
-            : "Untitled" // stored as the page title; see L2.2 in docs/localization-spec.md
+            : Placeholders.untitledPage
         let id = ""
         let depth = 0
         let insertIndex = pageModel.count
@@ -2433,6 +2434,13 @@ Item {
             }
         }
         return ""
+    }
+
+    // Pages and notebooks may hold a stored placeholder; section rows are labelled by the model.
+    function rowDisplayTitle(kind, title) {
+        if (kind === "page") return Placeholders.pageTitle(title)
+        if (kind === "notebook") return Placeholders.notebookName(title)
+        return title
     }
 
     function titleWithCursorSuffix(pageId, title) {
@@ -4436,8 +4444,9 @@ Item {
                             // down to O(cursor-page-switches).
                             const _rev = root._cursorPageSetRevision
                             const pid = model.pageId || ""
-                            if (!root._cursorPageSet[pid]) return model.title || ""
-                            return root.titleWithCursorSuffix(pid, model.title || "")
+                            const title = root.rowDisplayTitle(model.kind || "", model.title || "")
+                            if (!root._cursorPageSet[pid]) return title
+                            return root.titleWithCursorSuffix(pid, title)
                         }
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeSmall

@@ -78,7 +78,7 @@ public:
 
     QQuickTextureFactory *textureFactory() const override { return m_textureFactory; }
     QString errorString() const override {
-        return m_textureFactory ? QString() : QStringLiteral("Attachment image is unavailable");
+        return m_textureFactory ? QString() : QStringLiteral("Attachment image is unavailable"); // i18n-ignore: logged by the QML engine
     }
 
 private:

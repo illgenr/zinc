@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import zinc
 import "components"
+import "components/Placeholders.js" as Placeholders
 
 ApplicationWindow {
     id: root
@@ -89,7 +90,7 @@ ApplicationWindow {
     }
     function createNote() {
         if (!active || !flushEditor()) return
-        const pageId = DataStore.createPage("Untitled", "", "", 0, 0) // stored title; not translated (L2.2)
+        const pageId = DataStore.createPage(Placeholders.untitledPage, "", "", 0, 0)
         if (pageId) selectNote(pageId)
     }
     Component.onCompleted: {

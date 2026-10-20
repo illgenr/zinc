@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import Qt.labs.folderlistmodel
 import zinc
+import "../../components/Placeholders.js" as Placeholders
 
 SettingsPage {
     id: page
@@ -93,7 +94,7 @@ SettingsPage {
             if (!nb.notebookId) continue
             notebooksModel.append({
                 notebookId: nb.notebookId,
-                name: nb.name || qsTr("Untitled Notebook"),
+                name: Placeholders.notebookName(nb.name),
                 selected: true
             })
         }

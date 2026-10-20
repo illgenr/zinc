@@ -1,5 +1,7 @@
 #include "ui/graph/PageGraph.hpp"
 
+#include "ui/TextCollation.hpp"
+
 #include <QRegularExpression>
 #include <QtMath>
 
@@ -220,7 +222,7 @@ PageGraph buildLocalPageGraph(
     std::sort(ids.begin(), ids.end(), [&](const QString& a, const QString& b) {
         if (a == currentPageId) return true;
         if (b == currentPageId) return false;
-        return page_title_from(pagesById.value(a)).localeAwareCompare(page_title_from(pagesById.value(b))) < 0;
+        return compareUiText(page_title_from(pagesById.value(a)), page_title_from(pagesById.value(b))) < 0;
     });
 
     const auto outgoing = linksByPage.value(currentPageId);

@@ -44,7 +44,7 @@ TEST_CASE("QML: Available devices prefer paired device names", "[qml][settings][
     REQUIRE(settingsDialogQml.contains(QStringLiteral("pairedDeviceName: pairedNames[d.deviceId] ? pairedNames[d.deviceId] : \"\"")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairedDevicesChanged()")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("refreshAvailableDevices()")));
-    REQUIRE(devicesPageQml.contains(QStringLiteral("if (pairedName && pairedName !== \"\") return pairedName")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("if (pairedName && pairedName !== \"\") return Placeholders.deviceName(pairedName)")));
 }
 
 TEST_CASE("QML: Devices settings identifies shared user devices", "[qml][settings][devices][share]") {

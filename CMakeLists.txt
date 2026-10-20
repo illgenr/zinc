@@ -254,6 +254,8 @@ add_library(zinc_ui STATIC
     src/ui/logging.cpp
     src/ui/LocaleManager.hpp
     src/ui/LocaleManager.cpp
+    src/ui/TextCollation.hpp
+    src/ui/TextCollation.cpp
     src/ui/AutoUpdater.hpp
     src/ui/AutoUpdater.cpp
     src/ui/process_signals.hpp
@@ -481,6 +483,7 @@ set(ZINC_QML_FILES
     qml/components/BlockEditorEnterLogic.js
     qml/components/ScrollMath.js
     qml/components/PagePaths.js
+    qml/components/Placeholders.js
     qml/components/PageIconCatalog.js
 	    qml/components/Block.qml
 	    qml/components/SyncButtons.qml
@@ -566,12 +569,12 @@ qt_add_qml_module(appzinc
         src/ui/qml_types.cpp
 )
 
-# Translations: lupdate scans the app's QML and the C++ in zinc_ui; the .qm files are embedded in
-# zinc_ui under :/i18n so the app and the test runner share them.
+# Translations: lupdate scans the app's QML and the C++ in zinc_ui and zinc_network (sync errors);
+# the .qm files are embedded in zinc_ui under :/i18n so the app and the test runner share them.
 # Refresh i18n/*.ts with `update_translations`; `release_translations` builds the .qm files.
 qt_add_translations(
     TARGETS zinc_ui
-    SOURCE_TARGETS appzinc zinc_ui
+    SOURCE_TARGETS appzinc zinc_ui zinc_network
     TS_FILE_DIR i18n
     TS_FILE_BASE zinc
     RESOURCE_PREFIX /i18n
@@ -1021,6 +1024,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_auto_updater.cpp
                     tests/qml/test_developer_console_controller.cpp
                     tests/qml/test_locale_manager.cpp
+                    tests/qml/test_text_collation.cpp
 				    )
 
     qt_add_qml_module(zinc_qml_tests
@@ -1063,8 +1067,16 @@ if(ZINC_BUILD_TESTS)
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_untranslated_qml.sh
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
+        add_test(NAME zinc_i18n_cpp_lint
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_untranslated_cpp.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
         add_test(NAME zinc_i18n_lint_selftest
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_check_untranslated_qml.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        add_test(NAME zinc_i18n_cpp_lint_selftest
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_check_untranslated_cpp.sh
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
     endif()

@@ -27,8 +27,9 @@ TEST_CASE("QML: PageTree supports remote cursor title suffix", "[qml][cursor][sy
     REQUIRE(pageTreeQml.contains(QStringLiteral("function titleWithCursorSuffix(pageId, title)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("c.titlePreview")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("const _rev = root._cursorPageSetRevision")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("if (!root._cursorPageSet[pid]) return model.title || \"\"")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("return root.titleWithCursorSuffix(pid, model.title || \"\")")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("const title = root.rowDisplayTitle(model.kind || \"\", model.title || \"\")")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("if (!root._cursorPageSet[pid]) return title")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("return root.titleWithCursorSuffix(pid, title)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("property string titleDisplayMode: GeneralPreferences.pageTreeTitleDisplayMode")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("wrapMode: root.titleDisplayMode === \"truncate\" ? Text.NoWrap : Text.Wrap")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("elide: root.titleDisplayMode === \"truncate\" ? Text.ElideRight : Text.ElideNone")));

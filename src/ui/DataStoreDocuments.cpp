@@ -95,25 +95,25 @@ bool processDocumentEntry(const QString& source, const QString& destination, con
     if (cancelled.load()) return false;
     const QFileInfo info(source);
     if (info.isSymLink() || (!info.isDir() && !info.isFile())) {
-        error = "Remove symbolic links or unsupported entries before copying or checking: " + source;
+        error = DataStore::tr("Remove symbolic links or unsupported entries before copying or checking: %1").arg(source);
         return false;
     }
     if (walk.portable && (!documentNameAllowed(info.fileName()) || relative.size() > 1024 || relative.count('/') > 64)) {
-        error = "Rename \"" + relative + "\" before copying: synced workspace files need portable names "
+        error = DataStore::tr("Rename \"%1\" before copying: synced workspace files need portable names "
                 "(no < > : \" / \\ | ? * or control characters, reserved device names, or trailing dots or spaces) "
-                "and paths up to 1024 characters and 64 levels.";
+                "and paths up to 1024 characters and 64 levels.").arg(relative);
         return false;
     }
     addTreeEntry(hash, relative, info.isDir());
     if (info.isDir()) {
         if (!destination.isEmpty() && !QDir().mkdir(destination)) {
-            error = "Cannot create copied folder: " + destination;
+            error = DataStore::tr("Cannot create copied folder: %1").arg(destination);
             return false;
         }
         const auto children = QDir(source).entryInfoList(
             QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::Name);
         if (!info.isReadable()) {
-            error = "Cannot read source folder: " + source;
+            error = DataStore::tr("Cannot read source folder: %1").arg(source);
             return false;
         }
         QSet<QString> folded;
@@ -121,7 +121,7 @@ bool processDocumentEntry(const QString& source, const QString& destination, con
             if (zincOwnedName(child.fileName())) continue;
             const auto childRelative = relative + '/' + child.fileName();
             if (walk.portable && folded.contains(child.fileName().toCaseFolded())) {
-                error = "Rename files whose names differ only by letter case before copying: " + childRelative;
+                error = DataStore::tr("Rename files whose names differ only by letter case before copying: %1").arg(childRelative);
                 return false;
             }
             folded.insert(child.fileName().toCaseFolded());
@@ -129,14 +129,14 @@ bool processDocumentEntry(const QString& source, const QString& destination, con
                            childRelative, hash, error, cancelled, walk)) return false;
         }
         if (QFileInfo(source).lastModified() != info.lastModified()) {
-            error = "Folder changed while checking it; retry: " + source;
+            error = DataStore::tr("Folder changed while checking it; retry: %1").arg(source);
             return false;
         }
         return true;
     }
     if (walk.budget >= 0) {
         if (info.size() > walk.budget) {
-            error = "Document exceeds the transfer size limit: " + source;
+            error = DataStore::tr("Document exceeds the transfer size limit: %1").arg(source);
             return false;
         }
         walk.budget -= info.size();
@@ -144,7 +144,7 @@ bool processDocumentEntry(const QString& source, const QString& destination, con
     QFile input(source), output(destination);
     if (!input.open(QIODevice::ReadOnly)
         || (!destination.isEmpty() && !output.open(QIODevice::WriteOnly | QIODevice::NewOnly))) {
-        error = (destination.isEmpty() ? "Cannot read file: " : "Cannot copy file: ") + source;
+        error = (destination.isEmpty() ? DataStore::tr("Cannot read file: %1") : DataStore::tr("Cannot copy file: %1")).arg(source);
         return false;
     }
     QCryptographicHash fileHash(QCryptographicHash::Sha256);
@@ -152,15 +152,16 @@ bool processDocumentEntry(const QString& source, const QString& destination, con
         if (cancelled.load()) return false;
         const auto bytes = input.read(1024 * 1024);
         if (input.error() != QFileDevice::NoError || (!destination.isEmpty() && output.write(bytes) != bytes.size())) {
-            error = (destination.isEmpty() ? "Cannot finish reading file: " : "Cannot finish copying file: ") + source;
+            error = (destination.isEmpty() ? DataStore::tr("Cannot finish reading file: %1")
+                                            : DataStore::tr("Cannot finish copying file: %1")).arg(source);
             return false;
         }
         fileHash.addData(bytes);
     }
-    if (!destination.isEmpty() && !output.flush()) { error = "Cannot flush copied file: " + destination; return false; }
+    if (!destination.isEmpty() && !output.flush()) { error = DataStore::tr("Cannot flush copied file: %1").arg(destination); return false; }
     const QFileInfo after(source);
     if (after.isSymLink() || after.size() != info.size() || after.lastModified() != info.lastModified()) {
-        error = "File changed while checking it; retry: " + source;
+        error = DataStore::tr("File changed while checking it; retry: %1").arg(source);
         return false;
     }
     hash.addData(fileHash.result());
@@ -246,7 +247,7 @@ bool stagingDirectory(const WorkspaceDirectory& workspace, QString& path, QStrin
     path = QDir(workspace.rootPath()).filePath(".zinc/local/document-staging");
     const QFileInfo info(path);
     if (info.isSymLink() || (info.exists() && !info.isDir()) || !QDir().mkpath(path)) {
-        error = "Managed-document staging must be a writable local directory.";
+        error = DataStore::tr("Managed-document staging must be a writable local directory.");
         return false;
     }
     return true;
@@ -424,7 +425,7 @@ QString DataStore::currentDocumentHead(const QString& documentId) const {
 
 std::shared_ptr<DataStore::DocumentCopy> DataStore::prepareDocumentCopy(const QUrl& source) {
     if (documentImportBusy() || !m_workspace || !m_ready || !source.isLocalFile()) {
-        emit error("Open a workspace and select a local file or folder to copy.");
+        emit error(tr("Open a workspace and select a local file or folder to copy."));
         return {};
     }
     QString staging, failure;
@@ -438,7 +439,7 @@ std::shared_ptr<DataStore::DocumentCopy> DataStore::prepareDocumentCopy(const QU
         || path == root + "/files" || path == root + "/.zinc" || path == root + "/links"
         || path.startsWith(root + "/files/") || path.startsWith(root + "/.zinc/")
         || path.startsWith(root + "/links/")) {
-        emit error("Select a source outside Zinc-owned paths, without symbolic links or recursive workspace copies.");
+        emit error(tr("Select a source outside Zinc-owned paths, without symbolic links or recursive workspace copies."));
         return {};
     }
     const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -447,7 +448,7 @@ std::shared_ptr<DataStore::DocumentCopy> DataStore::prepareDocumentCopy(const QU
     collision.prepare("SELECT 1 FROM workspace_documents WHERE name = ? COLLATE NOCASE AND state != 'deleted'");
     collision.addBindValue(name);
     if (existing.exists() || existing.isSymLink() || !collision.exec() || collision.next()) {
-        emit error("A workspace file with that name already exists; nothing was overwritten.");
+        emit error(tr("A workspace file with that name already exists; nothing was overwritten."));
         return {};
     }
     const auto staged = QDir(staging).filePath(id);
@@ -458,7 +459,7 @@ std::shared_ptr<DataStore::DocumentCopy> DataStore::prepareDocumentCopy(const QU
     insert.addBindValue(name);
     insert.addBindValue(info.isDir());
     if (!insert.exec()) {
-        emit error("Cannot register this copy.");
+        emit error(tr("Cannot register this copy."));
         return {};
     }
     auto copy = std::make_shared<DocumentCopy>();
@@ -476,7 +477,7 @@ void DataStore::stageDocumentCopy(const std::shared_ptr<DocumentCopy>& copy) {
     if (!QDir().mkdir(copy->staged)
         || !processDocumentEntry(copy->source, QDir(copy->staged).filePath(copy->name), copy->name,
                       hash, copy->error, copy->cancelled, walk)) {
-        if (!copy->cancelled.load() && copy->error.isEmpty()) copy->error = "Cannot create document staging folder.";
+        if (!copy->cancelled.load() && copy->error.isEmpty()) copy->error = tr("Cannot create document staging folder.");
     } else {
         copy->hash = QString::fromLatin1(hash.result().toHex());
     }
@@ -504,14 +505,14 @@ QString DataStore::finishDocumentCopy(const std::shared_ptr<DocumentCopy>& copy)
     prepare.addBindValue(copy->hash);
     prepare.addBindValue(id);
     if (!prepare.exec() || !QDir().rename(staged, destination)) {
-        failure = "Cannot publish the copied document; existing destinations are never overwritten.";
+        failure = tr("Cannot publish the copied document; existing destinations are never overwritten.");
         return abort();
     }
     QSqlQuery ready(m_db);
     ready.prepare("UPDATE workspace_documents SET state = 'ready' WHERE id = ?");
     ready.addBindValue(id);
     if (!ready.exec()) {
-        emit error("The copy is saved; reopen the workspace to finish registering it.");
+        emit error(tr("The copy is saved; reopen the workspace to finish registering it."));
         return {};
     }
     recordDocumentStates(id, {copy->hash}, "ancestor");
@@ -549,7 +550,7 @@ bool DataStore::recoverDocumentImports() {
         const auto& trashEntry = row[5];
         if (!canonicalUuid(id) || name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.contains('\\')
             || (!trashEntry.isEmpty() && !canonicalUuid(trashEntry))) {
-            emit error("Invalid managed-document import record.");
+            emit error(tr("Invalid managed-document import record."));
             return false;
         }
         const auto staged = QDir(staging).filePath(id);
@@ -557,7 +558,7 @@ bool DataStore::recoverDocumentImports() {
         const auto trashed = trashEntry.isEmpty() ? QString() : QDir(trash).filePath(id + '/' + trashEntry);
         if (QFileInfo(staged).isSymLink() || QFileInfo(published).isSymLink() || QFileInfo(trash).isSymLink()
             || (!trashed.isEmpty() && QFileInfo(trashed).isSymLink())) {
-            emit error("Managed-document recovery refuses redirected import folders.");
+            emit error(tr("Managed-document recovery refuses redirected import folders."));
             return false;
         }
         bool ok = true;
@@ -565,7 +566,7 @@ bool DataStore::recoverDocumentImports() {
             const bool finish = state == "prepared" && !QFileInfo::exists(staged)
                 && QFileInfo::exists(QDir(published).filePath(name));
             if (!finish && QFileInfo::exists(staged) && !QDir(staged).removeRecursively()) {
-                emit error("Cannot clean an interrupted document copy; restore folder access and reopen.");
+                emit error(tr("Cannot clean an interrupted document copy; restore folder access and reopen."));
                 return false;
             }
             ok = finish ? update("UPDATE workspace_documents SET state = 'ready' WHERE id = ?", {id})
@@ -605,7 +606,7 @@ bool DataStore::recoverDocumentImports() {
             else ok = QDir(staged).removeRecursively();
         }
         if (!ok) {
-            emit error("Cannot finish an interrupted managed-document change; restore folder access and reopen.");
+            emit error(tr("Cannot finish an interrupted managed-document change; restore folder access and reopen."));
             return false;
         }
     }
@@ -663,14 +664,14 @@ QJsonObject DataStore::documentPayloadObject(const QString& documentId, bool all
         int byteCount = 0;
         if (source.isEmpty() || !collectDocument(source, name, entries, hash, byteCount, byteLimit)
             || workspaceFilePath(relative) != source) {
-            failure = "Cannot send this copy. Transfers support readable local documents up to 256 KiB (8 MiB with chunk support) and 512 entries, without links or unsupported names. Retry after files stop changing.";
+            failure = tr("Cannot send this copy. Transfers support readable local documents up to 256 KiB (8 MiB with chunk support) and 512 entries, without links or unsupported names. Retry after files stop changing.");
             return {};
         }
         QSet<QString> paths;
         for (const auto& value : entries) {
             const auto path = value.toObject().value("path").toString().toCaseFolded();
             if (paths.contains(path)) {
-                failure = "Rename files whose names differ only by letter case before sending this folder.";
+                failure = tr("Rename files whose names differ only by letter case before sending this folder.");
                 return {};
             }
             paths.insert(path);
@@ -692,7 +693,7 @@ QJsonObject DataStore::documentPayloadObject(const QString& documentId, bool all
     payload["ancestors"] = toJsonArray(states.ancestors);
     payload["preserved"] = toJsonArray(states.preserved);
     if (QJsonDocument(payload).toJson(QJsonDocument::Compact).size() > (allowLarge ? kChunkedDocumentPayloadLimit : documentPayloadLimit)) {
-        failure = "Document paths exceed the initial transfer size limit.";
+        failure = tr("Document paths exceed the initial transfer size limit.");
         return {};
     }
     return payload;
@@ -713,12 +714,12 @@ QString DataStore::applyIncomingDocument(const QByteArray& payload, const QStrin
     if (session.isEmpty() || session != m_attachmentSessionId || !m_workspace || !m_ready
         || payload.isEmpty() || payload.size() > payloadLimit) return {};
     if (documentImportBusy()) {
-        emit error("Finish or cancel the current file operation, then ask the sending device to retry the copy.");
+        emit error(tr("Finish or cancel the current file operation, then ask the sending device to retry the copy."));
         return {};
     }
     const auto parsed = QJsonDocument::fromJson(payload);
     if (!parsed.isObject()) {
-        emit error("Document copy rejected: invalid or incomplete content. Existing copies were retained.");
+        emit error(tr("Document copy rejected: invalid or incomplete content. Existing copies were retained."));
         return {};
     }
     const auto object = parsed.object();
@@ -732,7 +733,7 @@ QString DataStore::applyIncomingDocument(const QByteArray& payload, const QStrin
 QString DataStore::applyDocument(const QJsonObject& object, const QString& session, bool allowLarge, bool versionDedupe) {
     const int byteLimit = allowLarge ? kChunkedDocumentByteLimit : documentByteLimit;
     const auto reject = [this] {
-        emit error("Document copy rejected: invalid or incomplete content, or an existing document would be replaced. Existing copies were retained.");
+        emit error(tr("Document copy rejected: invalid or incomplete content, or an existing document would be replaced. Existing copies were retained."));
         return QString();
     };
     if (session != m_attachmentSessionId || !m_workspace || !m_ready) return {};
@@ -890,7 +891,7 @@ QString DataStore::applyDocument(const QJsonObject& object, const QString& sessi
     if (!insert.exec()) return reject();
     auto copy = std::make_shared<DocumentCopy>();
     copy->id = id; copy->name = name; copy->staged = staged; copy->destination = destination;
-    if (!stage(staged)) copy->error = "Incoming document verification failed; existing copies were retained.";
+    if (!stage(staged)) copy->error = tr("Incoming document verification failed; existing copies were retained.");
     copy->hash = head;
     if (finishDocumentCopy(copy).isEmpty()) return {};
     merge();
@@ -924,14 +925,14 @@ QString DataStore::replaceDocument(const QString& documentId, const QString& nam
         return QString();
     };
     if (trash.isEmpty() || !intent.exec() || intent.numRowsAffected() != 1) {
-        emit error("Cannot record the document update; existing copies were retained.");
+        emit error(tr("Cannot record the document update; existing copies were retained."));
         return {};
     }
     if (!priorDeleted && (!QDir().mkpath(QFileInfo(trashed).absolutePath()) || !QDir().rename(published, trashed)))
-        return undo("Cannot move the previous document version to workspace trash; existing copies were retained.");
+        return undo(tr("Cannot move the previous document version to workspace trash; existing copies were retained."));
     if (!QDir().rename(staged, published)) {
         if (!priorDeleted) QDir().rename(trashed, published);
-        return undo("Cannot publish the updated document; existing copies were retained.");
+        return undo(tr("Cannot publish the updated document; existing copies were retained."));
     }
     QSqlQuery ready(m_db);
     ready.prepare("UPDATE workspace_documents SET state = 'ready', content_hash = ?, pending_hash = '', trash_entry = '', "
@@ -941,7 +942,7 @@ QString DataStore::replaceDocument(const QString& documentId, const QString& nam
     ready.addBindValue(QFileInfo(QDir(published).filePath(name)).isDir());
     ready.addBindValue(documentId);
     if (!ready.exec()) {
-        emit error("The update is saved; reopen the workspace to finish registering it.");
+        emit error(tr("The update is saved; reopen the workspace to finish registering it."));
         return {};
     }
     recordDocumentStates(documentId, {head}, "ancestor");
@@ -962,7 +963,7 @@ bool DataStore::moveDocumentToTrash(const QString& documentId, const QString& he
     intent.addBindValue(entry);
     intent.addBindValue(documentId);
     if (trash.isEmpty() || QFileInfo(published).isSymLink() || !intent.exec() || intent.numRowsAffected() != 1) {
-        emit error("Cannot move this document to workspace trash; nothing was changed.");
+        emit error(tr("Cannot move this document to workspace trash; nothing was changed."));
         return false;
     }
     if (hasBytes && (!QDir().mkpath(QFileInfo(trashed).absolutePath()) || !QDir().rename(published, trashed))) {
@@ -970,7 +971,7 @@ bool DataStore::moveDocumentToTrash(const QString& documentId, const QString& he
         undo.prepare("UPDATE workspace_documents SET state = 'ready', pending_hash = '', trash_entry = '' WHERE id = ?");
         undo.addBindValue(documentId);
         undo.exec();
-        emit error("Cannot move this document to workspace trash; nothing was changed.");
+        emit error(tr("Cannot move this document to workspace trash; nothing was changed."));
         return false;
     }
     QSqlQuery deleted(m_db);
@@ -978,7 +979,7 @@ bool DataStore::moveDocumentToTrash(const QString& documentId, const QString& he
     deleted.addBindValue(head);
     deleted.addBindValue(documentId);
     if (!deleted.exec()) {
-        emit error("The document is in workspace trash; reopen the workspace to finish deleting it.");
+        emit error(tr("The document is in workspace trash; reopen the workspace to finish deleting it."));
         return false;
     }
     recordDocumentStates(documentId, {head}, "ancestor");
@@ -989,7 +990,7 @@ bool DataStore::moveDocumentToTrash(const QString& documentId, const QString& he
 
 bool DataStore::deleteWorkspaceDocument(const QString& documentId) {
     if (documentImportBusy() || !m_workspace || !m_ready || !canonicalUuid(documentId)) {
-        emit error("Open a workspace and finish or cancel the current file operation before deleting files.");
+        emit error(tr("Open a workspace and finish or cancel the current file operation before deleting files."));
         return false;
     }
     QSqlQuery row(m_db);
@@ -1010,7 +1011,7 @@ bool DataStore::deleteWorkspaceDocument(const QString& documentId) {
 
 bool DataStore::restoreWorkspaceDocument(const QString& documentId) {
     if (documentImportBusy() || !m_workspace || !m_ready || !canonicalUuid(documentId)) {
-        emit error("Open a workspace and finish or cancel the current file operation before restoring files.");
+        emit error(tr("Open a workspace and finish or cancel the current file operation before restoring files."));
         return false;
     }
     QSqlQuery row(m_db);
@@ -1025,14 +1026,14 @@ bool DataStore::restoreWorkspaceDocument(const QString& documentId) {
     const auto name = childName(trashed);
     if (!canonicalUuid(entry) || trash.isEmpty() || QFileInfo(trashed).isSymLink() || name.isEmpty()
         || !stagingDirectory(*m_workspace, staging, failure)) {
-        emit error("This document's trashed bytes are missing or redirected; nothing was restored.");
+        emit error(tr("This document's trashed bytes are missing or redirected; nothing was restored."));
         return false;
     }
     const auto staged = QDir(staging).filePath(documentId);
     const auto head = treeHashOf(QDir(trashed).filePath(name), name);
     if (head.isEmpty() || exists(staged) || exists(QDir(m_workspace->rootPath()).filePath("files/" + documentId))
         || !QDir().rename(trashed, staged)) {
-        emit error("Cannot restore this document; its trashed bytes were left unchanged.");
+        emit error(tr("Cannot restore this document; its trashed bytes were left unchanged."));
         return false;
     }
     if (replaceDocument(documentId, name, head, true).isEmpty()) {
@@ -1048,7 +1049,7 @@ bool DataStore::documentRefreshBusy() const { return m_documentCopy && m_documen
 
 bool DataStore::startDocumentRefresh() {
     if (documentImportBusy() || !m_workspace || !m_ready) {
-        emit error("Open a workspace and finish or cancel the current file operation before checking files.");
+        emit error(tr("Open a workspace and finish or cancel the current file operation before checking files."));
         return false;
     }
     auto copy = std::make_shared<DocumentCopy>();
@@ -1085,7 +1086,7 @@ void DataStore::hashDocuments(const std::shared_ptr<DocumentCopy>& copy) {
         if (!safePath(source)
             || !processDocumentEntry(source, {}, document.value("name").toString(), hash, copy->error, copy->cancelled, walk)
             || !safePath(source)) {
-            if (copy->error.isEmpty()) copy->error = "Cannot check a missing or redirected workspace file.";
+            if (copy->error.isEmpty()) copy->error = tr("Cannot check a missing or redirected workspace file.");
             return;
         }
         copy->hashes.insert(document.value("documentId").toString(), QString::fromLatin1(hash.result().toHex()));
@@ -1095,7 +1096,7 @@ void DataStore::hashDocuments(const std::shared_ptr<DocumentCopy>& copy) {
 int DataStore::finishDocumentRefresh(const std::shared_ptr<DocumentCopy>& copy) {
     if (copy->cancelled.load() || copy->session != m_attachmentSessionId) return -1;
     if (!copy->error.isEmpty()) { emit error(copy->error); return -1; }
-    if (!m_db.transaction()) { emit error("Cannot save file checks; retry."); return -1; }
+    if (!m_db.transaction()) { emit error(tr("Cannot save file checks; retry.")); return -1; }
     int changed = 0;
     QStringList changedIds;
     for (const auto& value : copy->documents) {
@@ -1105,7 +1106,7 @@ int DataStore::finishDocumentRefresh(const std::shared_ptr<DocumentCopy>& copy) 
         const auto path = workspaceFilePath(document.value("relativePath").toString());
         if (path.isEmpty() || !QFileInfo(path).exists() || !QFileInfo(path).isReadable() || hash.isEmpty()) {
             m_db.rollback();
-            emit error("A workspace file was redirected during checking; retry.");
+            emit error(tr("A workspace file was redirected during checking; retry."));
             return -1;
         }
         if (hash == document.value("contentHash").toString()) continue;
@@ -1116,7 +1117,7 @@ int DataStore::finishDocumentRefresh(const std::shared_ptr<DocumentCopy>& copy) 
         update.addBindValue(document.value("contentHash"));
         if (!update.exec() || update.numRowsAffected() != 1 || !recordDocumentStates(id, {hash}, "ancestor")) {
             m_db.rollback();
-            emit error("Cannot save file checks; no hashes were changed. Retry.");
+            emit error(tr("Cannot save file checks; no hashes were changed. Retry."));
             return -1;
         }
         ++changed;
@@ -1124,7 +1125,7 @@ int DataStore::finishDocumentRefresh(const std::shared_ptr<DocumentCopy>& copy) 
     }
     if (!m_db.commit()) {
         m_db.rollback();
-        emit error("Cannot save file checks; no hashes were changed. Retry.");
+        emit error(tr("Cannot save file checks; no hashes were changed. Retry."));
         return -1;
     }
     emit workspaceDocumentsChanged();
@@ -1222,7 +1223,7 @@ bool DataStore::openWorkspaceFile(const QString& relativePath) {
     const auto path = workspaceFilePath(relativePath);
     if (path.isEmpty() || !QFileInfo(path).isFile() || !QFileInfo(path).isReadable()
         || !QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
-        emit error("Cannot open this workspace file; it may be missing, redirected, or unsupported by the platform.");
+        emit error(tr("Cannot open this workspace file; it may be missing, redirected, or unsupported by the platform."));
         return false;
     }
     return true;
@@ -1250,16 +1251,16 @@ bool writeLink(const WorkspaceDirectory& workspace, const QString& id, const QJs
 
 QString DataStore::localLinkCapabilityError() const {
 #if defined(Q_OS_WIN) || defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
-    return "Native symbolic links are not supported by Zinc on this platform yet.";
+    return tr("Native symbolic links are not supported by Zinc on this platform yet.");
 #else
-    if (!m_workspace || !m_ready) return "Open a workspace before adding a symbolic link.";
+    if (!m_workspace || !m_ready) return tr("Open a workspace before adding a symbolic link.");
     QString failure;
     if (!m_workspace->validate(failure)) return failure;
     const auto probe = QDir(m_workspace->rootPath()).filePath("links/.probe-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
-    if (!QFile::link(m_workspace->rootPath(), probe)) return "This workspace does not permit native symbolic links.";
+    if (!QFile::link(m_workspace->rootPath(), probe)) return tr("This workspace does not permit native symbolic links.");
     const bool native = QFileInfo(probe).isSymLink();
-    if (!QFile::remove(probe)) return "Cannot remove the symbolic-link capability probe.";
-    return native ? QString() : QString("This filesystem does not create native symbolic links.");
+    if (!QFile::remove(probe)) return tr("Cannot remove the symbolic-link capability probe.");
+    return native ? QString() : tr("This filesystem does not create native symbolic links.");
 #endif
 }
 
@@ -1272,7 +1273,7 @@ QString DataStore::createLocalLink(const QUrl& source) {
     if (!source.isLocalFile() || path.isEmpty() || target.isSymLink()
         || (!target.isFile() && !target.isDir()) || path == root
         || path.startsWith(root + '/') || root.startsWith(path + '/')) {
-        emit error("Select an existing file or folder outside the workspace, without recursive links.");
+        emit error(tr("Select an existing file or folder outside the workspace, without recursive links."));
         return {};
     }
     const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -1280,7 +1281,7 @@ QString DataStore::createLocalLink(const QUrl& source) {
     QJsonObject record{{"state", "prepared"}, {"name", target.fileName()}, {"target", path},
         {"isDirectory", target.isDir()}};
     if (!writeLink(*m_workspace, id, record)) {
-        emit error("Cannot save local symbolic-link metadata.");
+        emit error(tr("Cannot save local symbolic-link metadata."));
         return {};
     }
     qInfo("DataStore: Local link metadata prepared");
@@ -1288,14 +1289,14 @@ QString DataStore::createLocalLink(const QUrl& source) {
         if (!QFileInfo(link).exists() && !QFileInfo(link).isSymLink())
             QFile::remove(linkMetadataPath(*m_workspace, id));
         emit localLinksChanged();
-        emit error("Cannot create a native symbolic link in this workspace.");
+        emit error(tr("Cannot create a native symbolic link in this workspace."));
         return {};
     }
     qInfo("DataStore: Local link created");
     record.insert("state", "ready");
     if (!writeLink(*m_workspace, id, record)) {
         emit localLinksChanged();
-        emit error("The local link is saved; reopen the workspace to finish registering it.");
+        emit error(tr("The local link is saved; reopen the workspace to finish registering it."));
         return {};
     }
     qInfo("DataStore: Local link registration committed");
@@ -1315,19 +1316,19 @@ void DataStore::recoverLocalLinks() {
         const auto displayName = record.value("name").toString();
         if (!QDir::isAbsolutePath(target) || displayName.isEmpty() || displayName == "." || displayName == ".."
             || displayName.contains('/') || displayName.contains('\\') || !record.value("isDirectory").isBool()) {
-            emit error("Invalid pending local-link metadata; no files were changed.");
+            emit error(tr("Invalid pending local-link metadata; no files were changed."));
             continue;
         }
         const QFileInfo link(QDir(m_workspace->rootPath()).filePath("links/" + id));
         if (!link.exists() && !link.isSymLink()) {
             if (!QFile::remove(linkMetadataPath(*m_workspace, id)))
-                emit error("Cannot discard an interrupted local-link registration; restore folder access and reopen.");
+                emit error(tr("Cannot discard an interrupted local-link registration; restore folder access and reopen."));
         } else if (link.isSymLink() && link.symLinkTarget() == target) {
             record.insert("state", "ready");
             if (!writeLink(*m_workspace, id, record))
-                emit error("Cannot finish local-link registration; restore folder access and reopen.");
+                emit error(tr("Cannot finish local-link registration; restore folder access and reopen."));
         } else {
-            emit error("An interrupted local link was replaced or redirected; no files were changed.");
+            emit error(tr("An interrupted local link was replaced or redirected; no files were changed."));
         }
     }
 }
@@ -1359,7 +1360,7 @@ bool DataStore::openLocalLink(const QString& id) {
         if (entry.value("linkId").toString() == id && entry.value("available").toBool())
             return QDesktopServices::openUrl(QUrl::fromLocalFile(entry.value("target").toString()));
     }
-    emit error("This local link is missing, inaccessible, or has been redirected.");
+    emit error(tr("This local link is missing, inaccessible, or has been redirected."));
     return false;
 }
 
@@ -1370,7 +1371,7 @@ bool DataStore::removeLocalLink(const QString& id) {
     const auto path = QDir(m_workspace->rootPath()).filePath("links/" + id);
     const QFileInfo link(path);
     if ((link.exists() || link.isSymLink()) && (!link.isSymLink() || !QFile::remove(path))) {
-        emit error("Cannot remove this local link; the target was left unchanged.");
+        emit error(tr("Cannot remove this local link; the target was left unchanged."));
         return false;
     }
     if (!QFile::remove(linkMetadataPath(*m_workspace, id))) return false;
@@ -1536,7 +1537,7 @@ bool DataStore::setFilePagePlacement(const QString& pageId, const QString& noteb
     const auto ref = parseFilePageId(pageId);
     if (!ref || ref->kind != "doc" || !ref->inner.isEmpty() || filePagePath(pageId).isEmpty()
         || !placementIdAllowed(notebookId) || !placementIdAllowed(parentId)) {
-        emit error("Only copied Markdown files can be placed in the page tree.");
+        emit error(tr("Only copied Markdown files can be placed in the page tree."));
         return false;
     }
     if (!parentId.isEmpty() && getPage(parentId).isEmpty()) return false;
@@ -1558,7 +1559,7 @@ bool DataStore::setFilePagePlacement(const QString& pageId, const QString& noteb
     update.addBindValue(updatedAt);
     update.addBindValue(ref->id);
     if (!update.exec() || update.numRowsAffected() != 1) {
-        emit error("Cannot save this file's place in the page tree.");
+        emit error(tr("Cannot save this file's place in the page tree."));
         return false;
     }
     emit pagesChanged();
@@ -1622,14 +1623,14 @@ bool DataStore::saveFilePage(const QString& pageId, const QString& markdown) {
     const auto path = filePagePath(pageId);
     QFile current(path);
     if (path.isEmpty() || QFileInfo(path).size() > kChunkedDocumentByteLimit || !current.open(QIODevice::ReadOnly)) {
-        emit error("Cannot save this file: it is missing, redirected, too large, or no longer Markdown.");
+        emit error(tr("Cannot save this file: it is missing, redirected, too large, or no longer Markdown."));
         return false;
     }
     const auto bytes = current.readAll();
     current.close();
     const auto decoded = decodeFileText(bytes);
     if (!decoded.valid) {
-        emit error("Cannot save this file: it is not UTF-8 text.");
+        emit error(tr("Cannot save this file: it is not UTF-8 text."));
         return false;
     }
     const auto state = m_filePages.value(pageId);
@@ -1637,7 +1638,7 @@ bool DataStore::saveFilePage(const QString& pageId, const QString& markdown) {
     if (state.hash == hash && state.editorText == markdown) return true;
     // Changed outside Zinc since the editor loaded it: keep that version recoverable before writing ours.
     if (!state.hash.isEmpty() && state.hash != hash && !backupExternalFileEdit(pageId, path, bytes)) {
-        emit error("This file changed outside Zinc and its version could not be kept; nothing was saved.");
+        emit error(tr("This file changed outside Zinc and its version could not be kept; nothing was saved."));
         return false;
     }
     const auto ref = parseFilePageId(pageId);
@@ -1647,7 +1648,7 @@ bool DataStore::saveFilePage(const QString& pageId, const QString& markdown) {
     if (output != bytes) {
         QSaveFile file(path);
         if (!file.open(QIODevice::WriteOnly) || file.write(output) != output.size() || !file.commit()) {
-            emit error("Cannot save this file: " + file.errorString());
+            emit error(tr("Cannot save this file: %1").arg(file.errorString()));
             return false;
         }
     }
@@ -1709,7 +1710,7 @@ bool DataStore::openFileReference(const QString& reference) {
         ? workspaceFilePath(ref->id + '/' + row.value(0).toString() + (ref->inner.isEmpty() ? QString() : '/' + ref->inner))
         : QString();
     if (path.isEmpty() || !QFileInfo::exists(path) || !QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
-        emit error("This workspace file is missing on this device or cannot be opened.");
+        emit error(tr("This workspace file is missing on this device or cannot be opened."));
         return false;
     }
     return true;
@@ -1718,7 +1719,7 @@ bool DataStore::openFileReference(const QString& reference) {
 bool DataStore::openFilePageExternally(const QString& pageId) {
     const auto path = filePagePath(pageId);
     if (path.isEmpty() || !QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
-        emit error("Cannot open this file in its default application.");
+        emit error(tr("Cannot open this file in its default application."));
         return false;
     }
     return true;

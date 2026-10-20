@@ -7,6 +7,7 @@ import "ScrollMath.js" as ScrollMath
 import "BlockEditorEnterLogic.js" as EnterLogic
 import "TextPosition.js" as TextPosition
 import "blocks/ImeGuard.js" as ImeGuard
+import "Placeholders.js" as Placeholders
 
 FocusScope {
     id: root
@@ -172,17 +173,11 @@ FocusScope {
     }
 
     function defaultKanbanContent() {
-        return JSON.stringify({
-            columns: [
-                { title: "To Do", cards: ["Plan project"] }, // i18n-ignore: stored default board; not translated (L2.2)
-                { title: "Doing", cards: [] }, // i18n-ignore: stored default board; not translated (L2.2)
-                { title: "Done", cards: [] } // i18n-ignore: stored default board; not translated (L2.2)
-            ]
-        })
+        return JSON.stringify({ columns: Placeholders.kanbanBoard() })
     }
 
     function defaultRecurringListContent() {
-        return JSON.stringify({ columns: ["Item", "Qty"], items: [] })
+        return JSON.stringify({ columns: Placeholders.recurringListColumns(), items: [] })
     }
 
     function defaultTableContent(rowCount, columnCount) {
@@ -687,9 +682,9 @@ FocusScope {
                                                item && item.inlineRuns ? (item.inlineRuns || []) : [],
                                                start,
                                                end,
-                                               pageTitle || "Untitled", // stored link text; not translated (L2.2)
+                                               pageTitle || Placeholders.untitledPage,
                                                href)
-        const nextText = next && ("text" in next) ? (next.text || "") : (pageTitle || "Untitled") // stored link text; not translated (L2.2)
+        const nextText = next && ("text" in next) ? (next.text || "") : (pageTitle || Placeholders.untitledPage)
         const nextRuns = next && ("runs" in next) ? (next.runs || []) : []
         const markup = InlineRichText.serialize(nextText, nextRuns)
 
@@ -2837,7 +2832,7 @@ FocusScope {
                         horizontalAlignment: TextEdit.AlignLeft
                         height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
 
-                    text: pageTitle
+                    text: Placeholders.editablePageTitle(pageTitle)
                     readOnly: root.readOnly || root.isFilePage
                     selectByMouse: !root.readOnly
                     textFormat: TextEdit.PlainText
@@ -2849,8 +2844,7 @@ FocusScope {
 
                     Text {
                         anchors.fill: parent
-                        //: Placeholder for an empty page title
-                        text: qsTr("Untitled")
+                        text: Placeholders.pageTitle("")
                         color: ThemeManager.textPlaceholder
                         font: parent.font
                         verticalAlignment: Text.AlignVCenter
@@ -2874,7 +2868,7 @@ FocusScope {
                                         "pageTitle=", pageTitle,
                                         "willEmit=", (text !== pageTitle))
                         }
-                        if (text !== pageTitle) {
+                        if (text !== Placeholders.editablePageTitle(pageTitle)) {
                             root.titleEdited(text)
                         }
                         if (activeFocus) {
@@ -3712,10 +3706,10 @@ FocusScope {
         const href = "zinc://page/" + (pageId || "")
         blockModel.setProperty(blockIndex,
                                "content",
-                               InlineRichText.serialize(pageTitle || "Untitled", // stored link text; not translated (L2.2)
+                               InlineRichText.serialize(pageTitle || Placeholders.untitledPage,
                                                         [{
                                                             start: 0,
-                                                            end: (pageTitle || "Untitled").length,
+                                                            end: (pageTitle || Placeholders.untitledPage).length,
                                                             attrs: { href: href }
                                                         }]))
         scheduleAutosave()

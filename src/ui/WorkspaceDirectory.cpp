@@ -32,19 +32,19 @@ QString validatedStorageId(const QDir& root, QString& error) {
     for (const auto& name : ownedDirectories) {
         const QFileInfo info(root.filePath(name));
         if (!info.isDir() || info.isSymLink() || !info.isWritable()) {
-            error = "Workspace directory is missing, redirected, or not writable: " + name;
+            error = WorkspaceDirectory::tr("Workspace directory is missing, redirected, or not writable: %1").arg(name);
             return {};
         }
     }
     QFile metadata(metadataPath);
     if (QFileInfo(metadataPath).isSymLink() || !metadata.open(QIODevice::ReadOnly)
         || (id = readStorageId(metadata.readAll())).isEmpty()) {
-        error = "Invalid or unsupported workspace metadata.";
+        error = WorkspaceDirectory::tr("Invalid or unsupported workspace metadata.");
         return {};
     }
     const QFileInfo database(root.filePath(".zinc/zinc.db"));
     if (database.isSymLink() || (database.exists() && (!database.isFile() || !database.isWritable()))) {
-        error = "Workspace database must be a writable local file.";
+        error = WorkspaceDirectory::tr("Workspace database must be a writable local file.");
         return {};
     }
     return id;
@@ -61,13 +61,13 @@ bool WorkspaceDirectory::validate(QString& error) const {
     error.clear();
     const QFileInfo selected(m_root);
     if (!selected.isDir() || !selected.isWritable()) {
-        error = "Select an existing writable local directory.";
+        error = tr("Select an existing writable local directory.");
         return false;
     }
     const auto id = validatedStorageId(QDir(m_root), error);
     if (id.isEmpty()) return false;
     if (id != m_storageId) {
-        error = "Workspace identity has changed; close the workspace before reopening it.";
+        error = tr("Workspace identity has changed; close the workspace before reopening it.");
         return false;
     }
     return true;
@@ -76,12 +76,12 @@ bool WorkspaceDirectory::validate(QString& error) const {
 std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::open(const QString& directory, QString& error, bool legacyMigration) {
     error.clear();
     if (!legacyMigration && exists(QDir(directory).filePath(".zinc-legacy-migration"))) {
-        error = "Legacy migration is incomplete; restart Zinc to retry it.";
+        error = tr("Legacy migration is incomplete; restart Zinc to retry it.");
         return nullptr;
     }
     const QFileInfo selected(directory);
     if (!selected.isDir() || !selected.isWritable()) {
-        error = "Select an existing writable local directory.";
+        error = tr("Select an existing writable local directory.");
         return nullptr;
     }
     const QDir root(selected.canonicalFilePath());
@@ -94,7 +94,7 @@ std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::open(const QString& dire
     } else {
         for (const auto& name : {".zinc", "files", "links"}) {
             if (exists(root.filePath(name))) {
-                error = "Workspace path already exists: " + QString(name);
+                error = tr("Workspace path already exists: %1").arg(QString(name));
                 return nullptr;
             }
         }
@@ -103,7 +103,7 @@ std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::open(const QString& dire
     auto lock = std::make_unique<QLockFile>(root.filePath(".zinc-workspace.lock"));
     lock->setStaleLockTime(0);
     if (!lock->tryLock()) {
-        error = "Cannot lock workspace; it may already be open in another Zinc process.";
+        error = tr("Cannot lock workspace; it may already be open in another Zinc process.");
         return nullptr;
     }
     if (!reopening) {
@@ -116,7 +116,7 @@ std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::open(const QString& dire
             // mkdir refuses collisions, including a competing creator after validation.
             if (!QDir().mkdir(root.filePath(name))) {
                 rollback();
-                error = "Cannot create workspace directory: " + name;
+                error = tr("Cannot create workspace directory: %1").arg(name);
                 return nullptr;
             }
             created.append(name);
@@ -127,7 +127,7 @@ std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::open(const QString& dire
         if (!metadata.open(QIODevice::WriteOnly) || metadata.write(bytes) != bytes.size() || !metadata.commit()) {
             metadata.cancelWriting();
             rollback();
-            error = "Cannot write workspace metadata.";
+            error = tr("Cannot write workspace metadata.");
             return nullptr;
         }
     }

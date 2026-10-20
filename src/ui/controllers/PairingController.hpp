@@ -44,7 +44,7 @@ private:
     std::unique_ptr<network::PairingSession> session_;
     QString status_;
     QString workspace_id_;
-    QString device_name_ = "This Device";
+    QString device_name_ = "This Device"; // i18n-ignore: advertised to peers
 };
 
 } // namespace zinc::ui

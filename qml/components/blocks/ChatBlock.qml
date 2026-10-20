@@ -58,7 +58,8 @@ Item {
     function displayStatus(value) {
         if (value === "Sending...") return qsTr("Sending...")
         if (value === "Streaming...") return qsTr("Streaming...")
-        return value
+        // LlmController failures are saved in English; untranslated text comes back unchanged.
+        return qsTranslate("LlmController", value)
     }
 
     function save(nextStatus) {

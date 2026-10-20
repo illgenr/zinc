@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import zinc
+import "Placeholders.js" as Placeholders
 
 Item {
     id: root
@@ -374,7 +375,7 @@ Item {
                         anchors.fill: parent
                         anchors.leftMargin: ThemeManager.spacingMedium
                         anchors.rightMargin: ThemeManager.spacingMedium
-                        text: node.title || qsTr("Untitled")
+                        text: Placeholders.pageTitle(node.title)
                         color: node.current ? (ThemeManager.isDark ? ThemeManager.text : ThemeManager.background) : ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeSmall
                         elide: Text.ElideRight

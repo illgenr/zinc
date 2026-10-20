@@ -141,7 +141,8 @@ public:
 
 signals:
     void documentTransferBusyChanged();
-    void documentCopyStatus(const QString& documentId, const QString& message);
+    // kind is "outgoing" (a copy this device sends) or "incoming"; message is translated.
+    void documentCopyStatus(const QString& documentId, const QString& message, const QString& kind);
     void documentBatchStatus(const QString& message);
     void syncingChanged();
     void dataStoreChanged();
@@ -325,9 +326,11 @@ private:
     void handleDocumentOffer(const Uuid& peer, const QByteArray& payload);
     bool sendOfferedDocument(const QString& token);
     void handleDocumentChunk(const Uuid& peer, const QByteArray& payload);
-    void finishIncomingDocumentTransfer(bool accepted, const QString& outcome, const QString& documentOutcome = {});
+    // status is the translated summary ("Incoming copy cancelled"); documentOutcome is the receipt code.
+    void finishIncomingDocumentTransfer(bool accepted, const QString& status, const QString& documentOutcome = {});
     QHash<QString, PendingDocumentReceipt> pending_document_receipts_;
-    void finishDocumentReceipt(const QString& transferId, const QString& outcome, const QString& detail = {});
+    // status is the translated summary ("Copy received"); detail is a receipt outcome code.
+    void finishDocumentReceipt(const QString& transferId, bool received, const QString& status, const QString& detail = {});
     quint64 snapshot_session_generation_ = 0;
     int pending_snapshot_parses_ = 0;
     bool sync_activity_hold_ = false;
