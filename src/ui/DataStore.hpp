@@ -232,9 +232,11 @@ public:
     // Profile received from a share peer; invalid fields are dropped. Emits sharedUsersChanged on change.
     Q_INVOKABLE void applySharedUserProfile(const QString& contactId, const QVariantMap& profile);
     Q_INVOKABLE QVariantMap sharedUserProfile(const QString& contactId) const;
+    // includeChildPages also grants every current descendant of pageId.
     Q_INVOKABLE void setPageShareAccess(const QString& pageId,
                                         const QString& contactId,
-                                        const QString& accessMode);
+                                        const QString& accessMode,
+                                        bool includeChildPages = false);
     Q_INVOKABLE void setNotebookShareAccess(const QString& notebookId,
                                             const QString& contactId,
                                             const QString& accessMode);
@@ -256,6 +258,9 @@ public:
     // Page sharing is deliberately separate from workspace sync. Incoming pages
     // retain their source id so later direct-share updates can target the copy.
     Q_INVOKABLE QVariantMap pageShareState(const QString& pageId) const;
+    // Resolves a zinc://page/ link target, including an owner's id for an incoming mirror.
+    // Returns { pageId, status } where status is "ok", "revoked" or "notShared".
+    Q_INVOKABLE QVariantMap resolvePageLink(const QString& pageId) const;
     Q_INVOKABLE void setIncomingPageShare(const QString& pageId,
                                           const QString& sourcePageId,
                                           const QString& ownerName,
@@ -475,6 +480,8 @@ private:
     void purgeExpiredTrash();
     void recoverLocalLinks();
     struct DocumentCopy;
+    // The local mirror page of an owner's shared page, or empty when none is active.
+    QVariantMap activeIncomingMirror(const QString& ownerContactId, const QString& sourcePageId);
     std::shared_ptr<DocumentCopy> m_documentCopy;
     std::shared_ptr<DocumentCopy> prepareDocumentCopy(const QUrl& source);
     void startDocumentWorker(const std::shared_ptr<DocumentCopy>& copy);

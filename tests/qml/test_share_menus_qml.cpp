@@ -140,3 +140,25 @@ TEST_CASE("QML: incoming share revocation evicts open editor pages",
         QStringLiteral("function onIncomingSharedPageRevoked(pageId)")));
     REQUIRE(main.contains(QStringLiteral("root.navigateToPage(replacementId")));
 }
+
+TEST_CASE("QML: Share Page dialog makes sharing child pages optional", "[qml][share][main]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!qml.isEmpty());
+    REQUIRE(qml.contains(QStringLiteral("property bool includeChildPages: false")));
+    REQUIRE(qml.contains(QStringLiteral("objectName: \"shareIncludeChildPagesCheckBox\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: \"Include child pages\"")));
+    REQUIRE(qml.contains(QStringLiteral("includeChildPages: includeChildPages")));
+    REQUIRE(qml.contains(QStringLiteral(
+        "DataStore.setPageShareAccess(target.id, contactId, target.accessMode, !!target.includeChildPages)")));
+}
+
+TEST_CASE("QML: page links to unshared pages show a notice", "[qml][share][main]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!qml.isEmpty());
+    REQUIRE(qml.contains(QStringLiteral("function openPageLink(targetPageId)")));
+    REQUIRE(qml.contains(QStringLiteral("DataStore.resolvePageLink(targetPageId)")));
+    REQUIRE(qml.contains(QStringLiteral("id: pageLinkNotice")));
+    REQUIRE(qml.contains(QStringLiteral("This page hasn't been shared with you.")));
+    REQUIRE(qml.contains(QStringLiteral("Your access to this page was revoked.")));
+    REQUIRE(qml.count(QStringLiteral("root.openPageLink(targetPageId)")) == 3);
+}

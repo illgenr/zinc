@@ -5821,11 +5821,30 @@ QVariantMap DataStore::sharedUserProfile(const QString& contactId) const {
 
 void DataStore::setPageShareAccess(const QString& pageId,
                                    const QString& contactId,
-                                   const QString& accessMode) {
+                                   const QString& accessMode,
+                                   bool includeChildPages) {
     if (!m_ready || pageId.trimmed().isEmpty() || contactId.trimmed().isEmpty()) return;
     const auto mode = accessMode.trimmed().toLower() == QStringLiteral("edit")
         ? QStringLiteral("edit")
         : QStringLiteral("view");
+
+    QStringList pageIds{pageId.trimmed()};
+    if (includeChildPages) {
+        QSqlQuery descendants(m_db);
+        descendants.prepare(R"SQL(
+            WITH RECURSIVE subtree(id) AS (
+                SELECT id FROM pages WHERE parent_id = ?
+                UNION
+                SELECT p.id FROM pages p JOIN subtree s ON p.parent_id = s.id
+            )
+            SELECT id FROM subtree
+        )SQL");
+        descendants.addBindValue(pageId.trimmed());
+        if (descendants.exec()) {
+            while (descendants.next()) pageIds.append(descendants.value(0).toString());
+        }
+    }
+
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
         INSERT INTO page_share_grants (page_id, contact_id, access_mode, updated_at)
@@ -5834,20 +5853,23 @@ void DataStore::setPageShareAccess(const QString& pageId,
             access_mode = excluded.access_mode,
             updated_at = excluded.updated_at
     )SQL");
-    query.addBindValue(pageId.trimmed());
-    query.addBindValue(contactId.trimmed());
-    query.addBindValue(mode);
-    query.addBindValue(now_timestamp_utc());
-    if (!query.exec()) {
-        qWarning() << "DataStore: Failed to save page share grant:" << query.lastError().text();
-        return;
-    }
     QSqlQuery clearRevocation(m_db);
     clearRevocation.prepare(
         "DELETE FROM pending_share_revocations WHERE contact_id = ? AND source_page_id = ?");
-    clearRevocation.addBindValue(contactId.trimmed());
-    clearRevocation.addBindValue(pageId.trimmed());
-    clearRevocation.exec();
+    const auto now = now_timestamp_utc();
+    for (const auto& id : std::as_const(pageIds)) {
+        query.bindValue(0, id);
+        query.bindValue(1, contactId.trimmed());
+        query.bindValue(2, mode);
+        query.bindValue(3, now);
+        if (!query.exec()) {
+            qWarning() << "DataStore: Failed to save page share grant:" << query.lastError().text();
+            return;
+        }
+        clearRevocation.bindValue(0, contactId.trimmed());
+        clearRevocation.bindValue(1, id);
+        clearRevocation.exec();
+    }
     emit pagesChanged();
 }
 
@@ -6236,7 +6258,13 @@ QVariantList DataStore::getSharePagesForContact(const QString& contactId) {
 void DataStore::applyIncomingSharedPages(const QString& contactId,
                                          const QVariantList& pages) {
     if (!m_ready || contactId.trimmed().isEmpty() || pages.isEmpty()) return;
-    for (const auto& entry : pages) {
+    // Parents first, so shared child pages can nest under an already-mirrored parent.
+    auto ordered = pages;
+    std::stable_sort(ordered.begin(), ordered.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap().value(QStringLiteral("depth")).toInt()
+            < b.toMap().value(QStringLiteral("depth")).toInt();
+    });
+    for (const auto& entry : std::as_const(ordered)) {
         auto incoming = entry.toMap();
         const auto sourcePageId = incoming.value(QStringLiteral("sourcePageId")).toString().trimmed();
         if (sourcePageId.isEmpty()) continue;
@@ -6388,9 +6416,18 @@ void DataStore::applyIncomingSharedPages(const QString& contactId,
                 incoming["depth"] = localMirror.value(QStringLiteral("depth"));
                 incoming["sortOrder"] = localMirror.value(QStringLiteral("sortOrder"));
             } else {
-                incoming["parentId"] = QString();
-                incoming["notebookId"] = ensureDefaultNotebook();
-                incoming["depth"] = 0;
+                const auto parentMirror = sourceParentPageId.isEmpty()
+                    ? QVariantMap()
+                    : activeIncomingMirror(contactId.trimmed(), sourceParentPageId);
+                if (!parentMirror.isEmpty()) {
+                    incoming["parentId"] = parentMirror.value(QStringLiteral("pageId"));
+                    incoming["notebookId"] = parentMirror.value(QStringLiteral("notebookId"));
+                    incoming["depth"] = parentMirror.value(QStringLiteral("depth")).toInt() + 1;
+                } else {
+                    incoming["parentId"] = QString();
+                    incoming["notebookId"] = ensureDefaultNotebook();
+                    incoming["depth"] = 0;
+                }
                 incoming["sortOrder"] = 0;
             }
             const auto remoteTime = parse_timestamp(normalize_timestamp(incoming.value(QStringLiteral("updatedAt"))));
@@ -6444,6 +6481,48 @@ QVariantMap DataStore::pageShareState(const QString& pageId) const {
     state["shareSourceNotebookName"] = query.value(4).toString();
     state["shareSourceParentPageId"] = query.value(5).toString();
     return state;
+}
+
+QVariantMap DataStore::activeIncomingMirror(const QString& ownerContactId,
+                                            const QString& sourcePageId) {
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT page_id FROM incoming_page_shares
+        WHERE owner_contact_id = ? AND source_page_id = ? AND state != 'revoked'
+        LIMIT 1
+    )SQL");
+    query.addBindValue(ownerContactId);
+    query.addBindValue(sourcePageId);
+    if (!query.exec() || !query.next()) return {};
+    return getPage(query.value(0).toString());
+}
+
+QVariantMap DataStore::resolvePageLink(const QString& pageId) const {
+    const auto id = pageId.trimmed();
+    const auto result = [](const QString& resolvedId, const QString& status) {
+        return QVariantMap{{QStringLiteral("pageId"), resolvedId},
+                           {QStringLiteral("status"), status}};
+    };
+    if (!m_ready || id.isEmpty()) return result(QString(), QStringLiteral("notShared"));
+
+    // Prefer the page itself, then a mirror of it shared by its owner; an active mirror wins.
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT p.id, COALESCE(s.state, 'local')
+        FROM pages p
+        LEFT JOIN incoming_page_shares s ON s.page_id = p.id
+        WHERE p.id = ? OR s.source_page_id = ?
+        ORDER BY (p.id = ?) DESC, (COALESCE(s.state, 'local') = 'revoked') ASC
+        LIMIT 1
+    )SQL");
+    query.addBindValue(id);
+    query.addBindValue(id);
+    query.addBindValue(id);
+    if (!query.exec() || !query.next()) return result(QString(), QStringLiteral("notShared"));
+    const auto resolvedId = query.value(0).toString();
+    return query.value(1).toString() == QStringLiteral("revoked")
+        ? result(resolvedId, QStringLiteral("revoked"))
+        : result(resolvedId, QStringLiteral("ok"));
 }
 
 void DataStore::setIncomingPageShare(const QString& pageId,

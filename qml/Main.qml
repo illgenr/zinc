@@ -1539,13 +1539,7 @@ ApplicationWindow {
                             }
 
                             onNavigateToPage: function(targetPageId) {
-                                if (!targetPageId || targetPageId === "") return
-                                root.navigateToPage(targetPageId, {
-                                    recordHistory: true,
-                                    syncSelection: true,
-                                    openMobileEditor: false,
-                                    focusTarget: "content"
-                                })
+                                root.openPageLink(targetPageId)
                             }
 
                             onCreateChildPageRequested: function(title, blockIndex) {
@@ -2675,13 +2669,7 @@ ApplicationWindow {
                                     }
 
                                     onNavigateToPage: function(targetPageId) {
-                                        if (!targetPageId || targetPageId === "") return
-                                        root.navigateToPage(targetPageId, {
-                                            recordHistory: true,
-                                            syncSelection: true,
-                                            openMobileEditor: false,
-                                            focusTarget: "content"
-                                        })
+                                        root.openPageLink(targetPageId)
                                     }
 
                                     onCreateChildPageRequested: function(title, blockIndex) {
@@ -2805,13 +2793,7 @@ ApplicationWindow {
                                 }
 
                                 onNavigateToPage: function(targetPageId) {
-                                    if (!targetPageId || targetPageId === "") return
-                                    root.navigateToPage(targetPageId, {
-                                        recordHistory: true,
-                                        syncSelection: true,
-                                        openMobileEditor: false,
-                                        focusTarget: "content"
-                                    })
+                                    root.openPageLink(targetPageId)
                                 }
 
                                 onCursorMoved: function(blockIndex, cursorPos) {
@@ -3671,7 +3653,7 @@ ApplicationWindow {
             DataStore.setNotebookShareAccess(target.id, contactId, target.accessMode)
             return
         }
-        DataStore.setPageShareAccess(target.id, contactId, target.accessMode)
+        DataStore.setPageShareAccess(target.id, contactId, target.accessMode, !!target.includeChildPages)
     }
 
     Instantiator {
@@ -3726,12 +3708,15 @@ ApplicationWindow {
         modal: true
         title: targetKind === "notebook" ? "Share Notebook" : "Share Page"
         standardButtons: Dialog.NoButton
+        width: Math.min(460, root.width * 0.9)
 
         property string targetKind: "page"
         property string targetId: ""
         property string targetTitle: ""
         property string statusText: ""
         property string accessMode: "view"
+        property bool includeChildPages: false
+        property bool targetHasChildPages: false
 
         function refreshSharedUsers() {
             sharedUsersModel.clear()
@@ -3747,23 +3732,32 @@ ApplicationWindow {
             targetTitle = title || ""
             statusText = ""
             accessMode = "view"
+            includeChildPages = false
+            targetHasChildPages = targetKind === "page" && !!DataStore && !!DataStore.getAllPages &&
+                (DataStore.getAllPages() || []).some(page => page && page.parentId === shareTargetDialog.targetId)
             refreshSharedUsers()
             open()
         }
 
         function grantAccess(user) {
             if (!user || !user.contactId) return
-            root.grantShareTarget({ kind: targetKind, id: targetId, accessMode: accessMode }, user.contactId)
-            shareTargetDialog.statusText = (targetKind === "notebook" ? "Notebook" : "Page") +
-                " shared with " + user.displayName + " (" + accessMode + ")"
+            root.grantShareTarget(shareTarget(), user.contactId)
+            const sharedWhat = targetKind === "notebook" ? "Notebook"
+                : (includeChildPages && targetHasChildPages ? "Page and child pages" : "Page")
+            shareTargetDialog.statusText = sharedWhat + " shared with " + user.displayName + " (" + accessMode + ")"
+        }
+
+        function shareTarget() {
+            return {
+                kind: targetKind,
+                id: targetId,
+                accessMode: accessMode,
+                includeChildPages: includeChildPages
+            }
         }
 
         function pairToShare() {
-            root.pendingShareTarget = {
-                kind: targetKind,
-                id: targetId,
-                accessMode: accessMode
-            }
+            root.pendingShareTarget = shareTarget()
             close()
             sharedUserPairingDialog.open()
         }
@@ -3804,6 +3798,15 @@ ApplicationWindow {
                 model: ["view", "edit"]
                 currentIndex: shareTargetDialog.accessMode === "edit" ? 1 : 0
                 onActivated: shareTargetDialog.accessMode = currentText
+            }
+
+            CheckBox {
+                objectName: "shareIncludeChildPagesCheckBox"
+                Layout.fillWidth: true
+                visible: shareTargetDialog.targetHasChildPages
+                text: "Include child pages"
+                checked: shareTargetDialog.includeChildPages
+                onToggled: shareTargetDialog.includeChildPages = checked
             }
 
             Text {
@@ -3852,6 +3855,49 @@ ApplicationWindow {
                     onClicked: shareTargetDialog.close()
                 }
             }
+        }
+    }
+
+    Popup {
+        id: pageLinkNotice
+        objectName: "pageLinkNotice"
+        parent: Overlay.overlay
+        x: Math.round((parent.width - width) / 2)
+        y: parent.height - height - ThemeManager.spacingXXLarge
+        width: Math.min(noticeText.implicitWidth + leftPadding + rightPadding, parent.width - 2 * ThemeManager.spacingLarge)
+        padding: ThemeManager.spacingMedium
+        modal: false
+        focus: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        property string message: ""
+
+        function show(text) {
+            message = text
+            open()
+            hideTimer.restart()
+        }
+
+        Timer {
+            id: hideTimer
+            interval: 3500
+            onTriggered: pageLinkNotice.close()
+        }
+
+        background: Rectangle {
+            color: ThemeManager.surface
+            border.width: 1
+            border.color: ThemeManager.warning
+            radius: ThemeManager.radiusLarge
+        }
+
+        contentItem: Text {
+            id: noticeText
+            text: pageLinkNotice.message
+            color: ThemeManager.text
+            font.pixelSize: ThemeManager.fontSizeNormal
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
         }
     }
 
@@ -5975,6 +6021,29 @@ ApplicationWindow {
 
     function canNavigateForwardInHistory() {
         return root.activeEditorTabHistory().forward.length > 0
+    }
+
+    // Opens a zinc://page/ link, mapping an owner's page id to its local shared mirror.
+    function openPageLink(targetPageId) {
+        if (!targetPageId || targetPageId === "") return false
+        const resolved = DataStore && DataStore.resolvePageLink
+            ? DataStore.resolvePageLink(targetPageId)
+            : ({ pageId: targetPageId, status: "ok" })
+        if (resolved.status === "ok") {
+            return root.navigateToPage(resolved.pageId, {
+                recordHistory: true,
+                syncSelection: true,
+                openMobileEditor: false,
+                focusTarget: "content"
+            })
+        }
+        const fromSharedPage = !!root.currentPage && !!DataStore && !!DataStore.pageShareState &&
+            !!DataStore.pageShareState(root.currentPage.id).isIncomingSharedPage
+        pageLinkNotice.show(resolved.status === "revoked"
+            ? "Your access to this page was revoked."
+            : (fromSharedPage ? "This page hasn't been shared with you."
+                              : "This linked page couldn't be found."))
+        return false
     }
 
     function navigateToPage(pageId, options) {

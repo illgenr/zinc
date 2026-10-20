@@ -11,6 +11,8 @@
 #include <QVariantMap>
 #include <QDateTime>
 #include <QCryptographicHash>
+#include <QSet>
+#include <algorithm>
 
 #include "ui/DataStore.hpp"
 #include "ui/MarkdownBlocks.hpp"
@@ -2410,4 +2412,107 @@ TEST_CASE("DataStore: routine sync reads do not log without sync debugging", "[q
 
     INFO(g_capturedLogLines.join(QLatin1Char('\n')).toStdString());
     REQUIRE(g_capturedLogLines.isEmpty());
+}
+
+TEST_CASE("DataStore: page share includes child pages only when requested", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Alice"));
+
+    const auto parentId = store.createPage(QStringLiteral("Parent"), QString(), QString(), 0, 0);
+    const auto childId = store.createPage(QStringLiteral("Child"), parentId, QString(), 1, 0);
+    const auto grandchildId = store.createPage(QStringLiteral("Grandchild"), childId, QString(), 2, 0);
+    const auto otherId = store.createPage(QStringLiteral("Other"), QString(), QString(), 0, 1);
+    REQUIRE_FALSE(grandchildId.isEmpty());
+    REQUIRE_FALSE(otherId.isEmpty());
+
+    const auto sharedSourceIds = [&store](const QString& contactId) {
+        QSet<QString> ids;
+        for (const auto& entry : store.getSharePagesForContact(contactId)) {
+            ids.insert(entry.toMap().value(QStringLiteral("sourcePageId")).toString());
+        }
+        return ids;
+    };
+
+    store.setPageShareAccess(parentId, QStringLiteral("only-parent"), QStringLiteral("view"));
+    REQUIRE(sharedSourceIds(QStringLiteral("only-parent")) == QSet<QString>{parentId});
+
+    store.setPageShareAccess(parentId, QStringLiteral("with-children"), QStringLiteral("edit"), true);
+    REQUIRE(sharedSourceIds(QStringLiteral("with-children"))
+            == QSet<QString>{parentId, childId, grandchildId});
+    for (const auto& entry : store.getSharePagesForContact(QStringLiteral("with-children"))) {
+        REQUIRE(entry.toMap().value(QStringLiteral("shareAccessMode")).toString() == QStringLiteral("edit"));
+    }
+}
+
+TEST_CASE("DataStore: incoming shared child pages nest under their shared parent", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Alice"));
+
+    const auto parentId = store.createPage(QStringLiteral("Parent"), QString(), QString(), 0, 0);
+    const auto childId = store.createPage(QStringLiteral("Child"), parentId, QString(), 1, 0);
+    store.setPageShareAccess(parentId, QStringLiteral("contact-alice"), QStringLiteral("view"), true);
+    auto outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    REQUIRE(outgoing.size() == 2);
+    // Deliver the child first; the receiver must still nest it under the parent mirror.
+    std::sort(outgoing.begin(), outgoing.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap().value(QStringLiteral("depth")).toInt() > b.toMap().value(QStringLiteral("depth")).toInt();
+    });
+
+    store.applyIncomingSharedPages(QStringLiteral("contact-bob"), outgoing);
+    // Owner and receiver share one store here, so find mirrors by their source id.
+    const auto mirrorOf = [&store](const QString& sourceId) {
+        for (const auto& entry : store.getAllPages()) {
+            const auto page = entry.toMap();
+            if (page.value(QStringLiteral("isIncomingSharedPage")).toBool() &&
+                page.value(QStringLiteral("sourcePageId")).toString() == sourceId) {
+                return page.value(QStringLiteral("pageId")).toString();
+            }
+        }
+        return QString();
+    };
+    const auto parentMirrorId = mirrorOf(parentId);
+    const auto childMirrorId = mirrorOf(childId);
+    REQUIRE_FALSE(parentMirrorId.isEmpty());
+    REQUIRE_FALSE(childMirrorId.isEmpty());
+    REQUIRE(store.getPage(childMirrorId).value(QStringLiteral("parentId")).toString() == parentMirrorId);
+}
+
+TEST_CASE("DataStore: resolvePageLink reports local, shared, revoked and unshared targets", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto localId = store.createPage(QStringLiteral("Local"), QString(), QString(), 0, 0);
+    auto resolved = store.resolvePageLink(localId);
+    REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("ok"));
+    REQUIRE(resolved.value(QStringLiteral("pageId")).toString() == localId);
+
+    resolved = store.resolvePageLink(QStringLiteral("11111111-2222-3333-4444-555555555555"));
+    REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("notShared"));
+    REQUIRE(resolved.value(QStringLiteral("pageId")).toString().isEmpty());
+
+    const auto sourceId = QStringLiteral("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    store.applyIncomingSharedPages(QStringLiteral("contact-bob"),
+                                   QVariantList{QVariantMap{
+                                       {QStringLiteral("sourcePageId"), sourceId},
+                                       {QStringLiteral("sharePayloadKind"), QStringLiteral("ownerShare")},
+                                       {QStringLiteral("title"), QStringLiteral("Shared")},
+                                       {QStringLiteral("shareAccessMode"), QStringLiteral("view")},
+                                       {QStringLiteral("shareOwnerName"), QStringLiteral("Bob")},
+                                       {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01T00:00:00.000Z")},
+                                   }});
+    resolved = store.resolvePageLink(sourceId);
+    REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("ok"));
+    const auto mirrorId = resolved.value(QStringLiteral("pageId")).toString();
+    REQUIRE_FALSE(mirrorId.isEmpty());
+    REQUIRE(mirrorId != sourceId);
+
+    store.revokeIncomingSharedPages(QStringLiteral("contact-bob"), QVariantList{sourceId});
+    resolved = store.resolvePageLink(sourceId);
+    REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("revoked"));
+    REQUIRE(store.resolvePageLink(mirrorId).value(QStringLiteral("status")).toString() == QStringLiteral("revoked"));
 }
