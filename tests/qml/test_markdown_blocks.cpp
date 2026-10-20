@@ -244,6 +244,23 @@ TEST_CASE("MarkdownBlocks: recurring lists serialize as GFM task tables", "[qml]
     REQUIRE(spans[1].toMap().value("blockType").toString() == QStringLiteral("paragraph"));
 }
 
+TEST_CASE("MarkdownBlocks: recurring list progress settings round-trip", "[qml][markdown][recurring]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    QVariantList blocks;
+    blocks.append(block("recurring",
+                        R"({"progressLabel":"left","hideProgress":true,"columns":["Item"],"items":[)"
+                        R"({"done":false,"cells":["Milk"]}]})"));
+    const auto md = codec.serializeContent(blocks);
+    REQUIRE(md.startsWith(QStringLiteral("<!-- zinc-recurring v1 {\"hideProgress\":true,\"progressLabel\":\"left\"} -->\n")));
+
+    const auto parsed = codec.parse(md);
+    REQUIRE(parsed.size() == 1);
+    const auto a = QJsonDocument::fromJson(blocks[0].toMap().value("content").toString().toUtf8()).object();
+    const auto b = QJsonDocument::fromJson(parsed[0].toMap().value("content").toString().toUtf8()).object();
+    REQUIRE(a == b);
+}
+
 TEST_CASE("MarkdownBlocks: recurring list parsing tolerates hand-edited tables", "[qml][markdown][recurring]") {
     zinc::ui::MarkdownBlocks codec;
 

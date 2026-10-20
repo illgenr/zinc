@@ -1,10 +1,12 @@
 .pragma library
 
-// Pure helpers for the recurring list block. A list is { title, doneCollapsed, columns, items }
+// Pure helpers for the recurring list block. A list is
+// { title, doneCollapsed, progressLabel, hideProgress, columns, items }
 // where items keep the invariant "unchecked items first, checked items after"; every helper
 // returns a new list and never mutates its input.
 
 const defaultColumns = ["Item", "Qty"]
+const defaultProgressLabel = "to get"
 
 function cloneItem(item, columnCount) {
     const cells = (item && Array.isArray(item.cells) ? item.cells : [])
@@ -26,6 +28,8 @@ function normalize(parsed) {
     return {
         title: typeof source.title === "string" ? source.title : "",
         doneCollapsed: !!source.doneCollapsed,
+        progressLabel: typeof source.progressLabel === "string" ? source.progressLabel : defaultProgressLabel,
+        hideProgress: !!source.hideProgress,
         columns: columns,
         items: partition(items)
     }
@@ -43,6 +47,8 @@ function serialize(list) {
     const out = {}
     if (list.title.length > 0) out.title = list.title
     if (list.doneCollapsed) out.doneCollapsed = true
+    if (list.progressLabel !== defaultProgressLabel) out.progressLabel = list.progressLabel
+    if (list.hideProgress) out.hideProgress = true
     out.columns = list.columns
     out.items = list.items
     return JSON.stringify(out)

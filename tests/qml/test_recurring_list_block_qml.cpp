@@ -218,6 +218,71 @@ TEST_CASE("QML: RecurringListBlock user columns can be added, renamed and remove
             == (QJsonArray{QStringLiteral("Milk"), QString()}));
 }
 
+TEST_CASE("QML: RecurringListBlock Backspace in an empty column title deletes the column",
+          "[qml][recurring]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    REQUIRE(QTest::qWaitForWindowExposed(window));
+    auto* block = blockOf(host.get());
+
+    // Backspace only edits a title that still has text.
+    auto* headerQty = itemNamed(host.get(), QStringLiteral("recurringListHeader_1"));
+    headerQty->forceActiveFocus();
+    headerQty->setProperty("cursorPosition", 3);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(20);
+    REQUIRE(contentOf(block).value(QStringLiteral("columns")).toArray().size() == 2);
+    REQUIRE(headerQty->property("text").toString() == QStringLiteral("Qt"));
+
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(20);
+    REQUIRE(contentOf(block).value(QStringLiteral("columns")).toArray().size() == 2);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(30);
+    const auto list = contentOf(block);
+    REQUIRE(list.value(QStringLiteral("columns")).toArray() == (QJsonArray{QStringLiteral("Item")}));
+    REQUIRE(list.value(QStringLiteral("items")).toArray().at(0).toObject().value(QStringLiteral("cells")).toArray()
+            == (QJsonArray{QStringLiteral("Milk")}));
+    auto* headerItem = itemNamed(host.get(), QStringLiteral("recurringListHeader_0"));
+    REQUIRE(headerItem->hasActiveFocus());
+
+    // The first column is permanent, even when its title is empty.
+    headerItem->setProperty("text", QString());
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(20);
+    REQUIRE(contentOf(block).value(QStringLiteral("columns")).toArray().size() == 1);
+}
+
+TEST_CASE("QML: RecurringListBlock focused column titles offer a remove button", "[qml][recurring]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    REQUIRE(QTest::qWaitForWindowExposed(window));
+    auto* block = blockOf(host.get());
+
+    auto* remove = itemNamed(host.get(), QStringLiteral("recurringListRemoveColumn_1"));
+    REQUIRE_FALSE(remove->isVisible());
+    REQUIRE_FALSE(findItem(host.get(), QStringLiteral("recurringListRemoveColumn_0")));
+
+    itemNamed(host.get(), QStringLiteral("recurringListHeader_0"))->forceActiveFocus();
+    QTest::qWait(20);
+    REQUIRE_FALSE(remove->isVisible());
+
+    itemNamed(host.get(), QStringLiteral("recurringListHeader_1"))->forceActiveFocus();
+    QTest::qWait(20);
+    REQUIRE(remove->isVisible());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      remove->mapToScene(QPointF(remove->width() / 2, remove->height() / 2)).toPoint());
+    QTest::qWait(30);
+    REQUIRE(contentOf(block).value(QStringLiteral("columns")).toArray() == (QJsonArray{QStringLiteral("Item")}));
+}
+
 TEST_CASE("QML: RecurringListBlock keyboard entry adds items and keeps focus for the next one",
           "[qml][recurring]") {
     registerTypesOnce();
@@ -257,6 +322,113 @@ TEST_CASE("QML: RecurringListBlock keyboard entry adds items and keeps focus for
     REQUIRE(itemNamed(host.get(), QStringLiteral("recurringListItem_0"))->hasActiveFocus());
 }
 
+TEST_CASE("QML: RecurringListBlock progress label is editable", "[qml][recurring]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine);
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    REQUIRE(QTest::qWaitForWindowExposed(window));
+    auto* block = blockOf(host.get());
+
+    // Lists without a saved label read "2 to get" and keep their stored content unchanged.
+    REQUIRE(itemNamed(host.get(), QStringLiteral("recurringListProgressCount"))->property("text").toString()
+            == QStringLiteral("2"));
+    auto* label = itemNamed(host.get(), QStringLiteral("recurringListProgressLabel"));
+    REQUIRE(label->property("text").toString() == QStringLiteral("to get"));
+    REQUIRE_FALSE(contentOf(block).contains(QStringLiteral("progressLabel")));
+
+    label->forceActiveFocus();
+    label->setProperty("text", QStringLiteral("left to buy"));
+    REQUIRE(QMetaObject::invokeMethod(label, "textEdited"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::qWait(20);
+    REQUIRE(contentOf(block).value(QStringLiteral("progressLabel")).toString() == QStringLiteral("left to buy"));
+    REQUIRE(itemNamed(host.get(), QStringLiteral("recurringListItem_0"))->hasActiveFocus());
+
+    // Restoring the default label drops it from the saved content again.
+    label->setProperty("text", QStringLiteral("to get"));
+    REQUIRE(QMetaObject::invokeMethod(label, "textEdited"));
+    REQUIRE(QMetaObject::invokeMethod(block, "emitContent"));
+    REQUIRE_FALSE(contentOf(block).contains(QStringLiteral("progressLabel")));
+}
+
+TEST_CASE("QML: RecurringListBlock progress can be hidden from the list menu", "[qml][recurring]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto host = createHost(engine);
+    REQUIRE(QTest::qWaitForWindowExposed(qobject_cast<QQuickWindow*>(host.get())));
+    auto* block = blockOf(host.get());
+    auto* progress = itemNamed(host.get(), QStringLiteral("recurringListProgress"));
+    auto* toggle = block->findChild<QObject*>(QStringLiteral("recurringListProgressToggle"));
+    REQUIRE(toggle);
+
+    REQUIRE(progress->isVisible());
+    REQUIRE(toggle->property("checked").toBool());
+
+    REQUIRE(QMetaObject::invokeMethod(toggle, "triggered"));
+    QTest::qWait(20);
+    REQUIRE(contentOf(block).value(QStringLiteral("hideProgress")).toBool());
+    REQUIRE_FALSE(progress->isVisible());
+    REQUIRE_FALSE(toggle->property("checked").toBool());
+
+    REQUIRE(QMetaObject::invokeMethod(toggle, "triggered"));
+    QTest::qWait(20);
+    REQUIRE_FALSE(contentOf(block).contains(QStringLiteral("hideProgress")));
+    REQUIRE(progress->isVisible());
+    REQUIRE(toggle->property("checked").toBool());
+}
+
+TEST_CASE("QML: RecurringListBlock undo in the editor restores a deleted column", "[qml][recurring][blockeditor]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        QByteArray(
+            "import QtQuick\n"
+            "import QtQuick.Controls\n"
+            "import zinc\n"
+            "ApplicationWindow {\n"
+            "    width: 900; height: 700; visible: true\n"
+            "    BlockEditor { id: editor; objectName: \"blockEditor\"; anchors.fill: parent }\n"
+            "    Component.onCompleted: {\n"
+            "        editor.blocksModel.clear()\n"
+            "        editor.blocksModel.append({ blockId: \"a\", blockType: \"recurring\", content: '") + kGroceries +
+            QByteArray("',\n"
+            "            depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+            "    }\n"
+            "}\n"),
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/RecurringListUndoHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(host.get());
+    REQUIRE(window);
+    REQUIRE(QTest::qWaitForWindowExposed(window));
+    QTest::qWait(100);
+    auto* blockModel = host->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(blockModel);
+    const auto listInModel = [&]() {
+        QVariantMap row;
+        REQUIRE(QMetaObject::invokeMethod(blockModel, "get", Q_RETURN_ARG(QVariantMap, row), Q_ARG(int, 0)));
+        return QJsonDocument::fromJson(row.value(QStringLiteral("content")).toString().toUtf8()).object();
+    };
+    const auto columnsInModel = [&]() { return listInModel().value(QStringLiteral("columns")).toArray(); };
+
+    auto* headerQty = itemNamed(host.get(), QStringLiteral("recurringListHeader_1"));
+    headerQty->forceActiveFocus();
+    headerQty->setProperty("text", QString());
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::qWait(30);
+    REQUIRE(columnsInModel() == (QJsonArray{QStringLiteral("Item")}));
+
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QTest::qWait(80);
+    REQUIRE(columnsInModel() == (QJsonArray{QStringLiteral("Item"), QStringLiteral("Qty")}));
+    REQUIRE(listInModel().value(QStringLiteral("items")).toArray().at(0).toObject().value(QStringLiteral("cells")).toArray()
+            == (QJsonArray{QStringLiteral("Milk"), QStringLiteral("2")}));
+    REQUIRE(findItem(host.get(), QStringLiteral("recurringListHeader_1")));
+}
+
 // TEMP-SCREENSHOT
 TEST_CASE("QML: RecurringListBlock fields keep placeholders inline on every style", "[qml][recurring]") {
     // Material (Android) floats placeholderText above filled TextFields; the Basic style hides it instead.
@@ -264,7 +436,7 @@ TEST_CASE("QML: RecurringListBlock fields keep placeholders inline on every styl
     REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
     const auto source = QString::fromUtf8(file.readAll());
     REQUIRE(source.contains(QStringLiteral("import QtQuick.Controls.Basic as Basic")));
-    REQUIRE(source.count(QStringLiteral("Basic.TextField {")) == 3);
+    REQUIRE(source.count(QStringLiteral("Basic.TextField {")) == 4);
     const QRegularExpression bareTextField(QStringLiteral(R"((^|[^.\w])TextField \{)"));
     REQUIRE_FALSE(source.contains(bareTextField));
 }

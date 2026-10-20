@@ -171,8 +171,46 @@ Item {
         })
     }
 
+    // Closes the editor's open typing step so the next edit can be undone on its own.
+    function sealUndoStep() {
+        if (commitTimer.running) emitContent()
+        if (root.editor && ("finalizeTypingMacro" in root.editor)) root.editor.finalizeTypingMacro()
+    }
+
+    // Applies a structural change as its own undo step.
+    function applyStep(next) {
+        sealUndoStep()
+        apply(next, false)
+        sealUndoStep()
+    }
+
     function removeColumn(column) {
-        apply(RecurringList.removeColumn(list, column), false)
+        const next = RecurringList.removeColumn(list, column)
+        if (next === list) return false
+        applyStep(next)
+        return true
+    }
+
+    function setProgressVisible(shown) {
+        applyStep(RecurringList.withFields(list, { hideProgress: !shown }))
+    }
+
+    function removeColumnAndFocus(column) {
+        if (!removeColumn(column)) return false
+        scheduleLater(function() {
+            const header = headerRepeater.itemAt(column - 1)
+            if (header) header.focusAtEnd()
+        })
+        return true
+    }
+
+    // Fields keep their own undo stacks, so route undo/redo to the editor's shared history.
+    function forwardUndoKey(event) {
+        const ctrl = !!(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+        if (!ctrl || (event.key !== Qt.Key_Z && event.key !== Qt.Key_Y)) return false
+        if (!root.editor || !("handleEditorKeyEvent" in root.editor)) return false
+        if (commitTimer.running) emitContent()
+        return root.editor.handleEditorKeyEvent(event)
     }
 
     function openColumnMenu(column, item, x, y) {
@@ -348,25 +386,75 @@ Item {
                             event.accepted = root.focusEntry(false)
                         } else if (event.key === Qt.Key_Up) {
                             event.accepted = root.leaveUp()
+                        } else {
+                            event.accepted = root.forwardUndoKey(event)
                         }
                     }
                 }
 
+                // "N to get": the count is live, the words after it are an editable label.
                 Rectangle {
+                    id: progressPill
                     objectName: "recurringListProgress"
-                    visible: root.list.items.length > 0
-                    implicitHeight: progressText.implicitHeight + ThemeManager.spacingTiny
-                    implicitWidth: progressText.implicitWidth + ThemeManager.spacingMedium
+                    readonly property bool allDone: root.activeCount === 0 && !progressLabelField.activeFocus
+                    visible: root.list.items.length > 0 && !root.list.hideProgress
+                    implicitHeight: progressRow.implicitHeight + ThemeManager.spacingTiny
+                    implicitWidth: progressRow.implicitWidth + ThemeManager.spacingMedium
                     radius: height / 2
-                    color: root.activeCount === 0 ? Qt.rgba(0.18, 0.63, 0.26, 0.16) : ThemeManager.accentLight
-                    Text {
-                        id: progressText
+                    color: allDone ? Qt.rgba(0.18, 0.63, 0.26, 0.16) : ThemeManager.accentLight
+
+                    Row {
+                        id: progressRow
                         anchors.centerIn: parent
-                        text: root.activeCount === 0 ? "All done" : (root.activeCount + " to get")
-                        color: root.activeCount === 0 ? ThemeManager.success : ThemeManager.accent
-                        font.family: ThemeManager.fontFamily
-                        font.pixelSize: ThemeManager.fontSizeSmall
-                        font.weight: Font.Medium
+                        spacing: 0
+
+                        Text {
+                            objectName: "recurringListProgressCount"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: progressPill.allDone ? "All done" : String(root.activeCount)
+                            color: progressPill.allDone ? ThemeManager.success : ThemeManager.accent
+                            font.family: ThemeManager.fontFamily
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            font.weight: Font.Medium
+                        }
+
+                        Basic.TextField {
+                            id: progressLabelField
+                            objectName: "recurringListProgressLabel"
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: !progressPill.allDone
+                            text: root.list.progressLabel
+                            placeholderText: activeFocus ? "label" : ""
+                            color: ThemeManager.accent
+                            placeholderTextColor: ThemeManager.textPlaceholder
+                            selectionColor: ThemeManager.accentLight
+                            selectedTextColor: ThemeManager.text
+                            font.family: ThemeManager.fontFamily
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            font.weight: Font.Medium
+                            leftPadding: text.length > 0 || activeFocus ? 3 : 0
+                            rightPadding: 0
+                            topPadding: 0
+                            bottomPadding: 0
+                            selectByMouse: true
+                            activeFocusOnTab: false
+                            background: Item {}
+                            onTextEdited: root.apply(RecurringList.withFields(root.list, { progressLabel: text }), true)
+                            onEditingFinished: if (commitTimer.running) root.emitContent()
+                            onActiveFocusChanged: if (activeFocus) root.blockFocused()
+                            Keys.onPressed: function(event) {
+                                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Down) {
+                                    if (commitTimer.running) root.emitContent()
+                                    event.accepted = root.focusEntry(false)
+                                } else if (event.key === Qt.Key_Escape) {
+                                    if (commitTimer.running) root.emitContent()
+                                    titleField.forceActiveFocus()
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = root.forwardUndoKey(event)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -402,6 +490,11 @@ Item {
                             headerField.selectAll()
                         }
 
+                        function focusAtEnd() {
+                            headerField.forceActiveFocus()
+                            headerField.cursorPosition = headerField.text.length
+                        }
+
                         Basic.TextField {
                             id: headerField
                             objectName: "recurringListHeader_" + headerCell.index
@@ -417,7 +510,7 @@ Item {
                             font.capitalization: Font.AllUppercase
                             font.letterSpacing: 0.6
                             leftPadding: ThemeManager.spacingTiny
-                            rightPadding: ThemeManager.spacingTiny
+                            rightPadding: ThemeManager.spacingTiny + (removeColumnButton.visible ? removeColumnButton.width : 0)
                             topPadding: 2
                             bottomPadding: 2
                             activeFocusOnTab: false
@@ -429,6 +522,45 @@ Item {
                             onEditingFinished: if (commitTimer.running) root.emitContent()
                             Keys.onReturnPressed: root.focusEntry(false)
                             Keys.onEnterPressed: root.focusEntry(false)
+                            Keys.onPressed: function(event) {
+                                if (event.key === Qt.Key_Backspace && headerCell.index > 0 && text.length === 0) {
+                                    event.accepted = root.removeColumnAndFocus(headerCell.index)
+                                } else {
+                                    event.accepted = root.forwardUndoKey(event)
+                                }
+                            }
+                        }
+
+                        // Shown while a removable title is being edited; never takes focus so a tap
+                        // does not hide it before the click lands.
+                        AbstractButton {
+                            id: removeColumnButton
+                            objectName: headerCell.index > 0 ? "recurringListRemoveColumn_" + headerCell.index : ""
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.round(ThemeManager.fontSizeSmall * 1.5)
+                            height: width
+                            visible: headerCell.index > 0 && (headerField.activeFocus || pressed)
+                            focusPolicy: Qt.NoFocus
+                            hoverEnabled: true
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: "Delete column"
+                            contentItem: Text {
+                                text: "−"
+                                color: removeColumnButton.hovered ? ThemeManager.text : ThemeManager.textSecondary
+                                font.family: ThemeManager.fontFamily
+                                font.pixelSize: ThemeManager.fontSizeNormal
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                radius: width / 2
+                                color: removeColumnButton.down ? ThemeManager.surfaceActive
+                                     : (removeColumnButton.hovered ? ThemeManager.surfaceHover : "transparent")
+                            }
+                            onClicked: root.removeColumnAndFocus(headerCell.index)
                         }
 
                         TapHandler {
@@ -518,6 +650,7 @@ Item {
                             } else if (event.key === Qt.Key_Backspace && column === 0 && field.text.length === 0) {
                                 root.removeItemAndFocus(index)
                             } else {
+                                event.accepted = root.forwardUndoKey(event)
                                 return
                             }
                             event.accepted = true
@@ -633,6 +766,7 @@ Item {
                         } else if (event.key === Qt.Key_Escape && text.length > 0) {
                             text = ""
                         } else {
+                            event.accepted = root.forwardUndoKey(event)
                             return
                         }
                         event.accepted = true
@@ -835,6 +969,17 @@ Item {
     Menu {
         id: listMenu
         MenuItem { text: "Add column"; onTriggered: root.addColumn() }
+        MenuItem {
+            objectName: "recurringListProgressToggle"
+            text: "Show progress"
+            checkable: true
+            checked: !root.list.hideProgress
+            // Driven by the list state, so a click never leaves `checked` out of sync.
+            onTriggered: {
+                root.setProgressVisible(root.list.hideProgress)
+                checked = Qt.binding(function() { return !root.list.hideProgress })
+            }
+        }
         MenuItem {
             text: "Re-add all checked items"
             enabled: root.doneCount > 0
