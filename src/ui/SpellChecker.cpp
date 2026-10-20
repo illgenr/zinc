@@ -1,5 +1,7 @@
 #include "ui/SpellChecker.hpp"
 
+#include "ui/TextAnalysis.hpp"
+
 #include <QFile>
 #include <QQuickTextDocument>
 #include <QRegularExpression>
@@ -69,9 +71,13 @@ QVariantList words(const QString& text) {
     auto matches = pattern.globalMatch(text);
     while (matches.hasNext()) {
         const auto match = matches.next();
-        if (!match.captured(1).isEmpty()) {
-            result.append(QVariantMap{{"start", match.capturedStart(1)},
-                                      {"length", match.capturedLength(1)}, {"text", match.captured(1)}});
+        if (match.captured(1).isEmpty()) continue;
+        // \p{L} includes Han and kana, which have no spaces between words and no dictionary here:
+        // check only the runs in other scripts ("hello" in "今日はhelloです").
+        const auto start = match.capturedStart(1);
+        for (const auto& run : nonCjkRuns(match.capturedView(1))) {
+            const auto word = text.mid(start + run.start, run.length);
+            result.append(QVariantMap{{"start", start + run.start}, {"length", run.length}, {"text", word}});
         }
     }
     return result;

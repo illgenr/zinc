@@ -7,6 +7,7 @@ import "ScrollMath.js" as ScrollMath
 import "BlockEditorEnterLogic.js" as EnterLogic
 import "TextPosition.js" as TextPosition
 import "blocks/ImeGuard.js" as ImeGuard
+import "blocks/InputTriggers.js" as InputTriggers
 import "Placeholders.js" as Placeholders
 
 FocusScope {
@@ -156,8 +157,8 @@ FocusScope {
     }
 
     function countWords(text) {
-        const trimmed = (text || "").trim()
-        return trimmed === "" ? 0 : trimmed.split(/\s+/).length
+        // Japanese and Chinese have no spaces between words; TextAnalysis counts them per character.
+        return TextAnalysis.wordCount(text)
     }
 
     function scheduleEditorStatsUpdate() {
@@ -399,23 +400,12 @@ FocusScope {
     property var pendingInlineDateInsert: null
 
     function slashTokenAt(text, cursorPos) {
-        const s = text || ""
-        const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
-        const prefix = s.substring(0, pos)
-        const lastSpace = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\n"), prefix.lastIndexOf("\t"))
-        const tokenStart = lastSpace + 1
-        if (tokenStart < 0 || tokenStart >= prefix.length) return null
-        if (prefix[tokenStart] !== "/") return null
-        if (tokenStart > 0) {
-            const prev = prefix[tokenStart - 1]
-            if (prev !== " " && prev !== "\n" && prev !== "\t") return null
-        }
-        const filter = prefix.substring(tokenStart + 1)
-        return { start: tokenStart, end: pos, filter: filter }
+        return InputTriggers.slashTokenAt(text, cursorPos)
     }
 
     function atNowShortcutRange(text, cursorPos) {
-        const s = text || ""
+        // Full-width ＠ｎｏｗ and the ideographic space count; positions match the original text.
+        const s = InputTriggers.normalize(text || "")
         const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
         if (pos < 5 || s[pos - 1] !== " ") return null
         const tokenEnd = pos - 1
@@ -547,7 +537,9 @@ FocusScope {
     }
 
     function leadingTodoMarker(text, cursorPos) {
-        const s = text || ""
+        const original = text || ""
+        // Match full-width markers (［ ］, －) too; the content keeps the characters as typed.
+        const s = InputTriggers.normalize(original)
         const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
         const patterns = [
             /^(\s*)-\s+\[([ xX])\](\s+)([\s\S]*)$/,
@@ -556,11 +548,10 @@ FocusScope {
         for (let i = 0; i < patterns.length; i++) {
             const m = s.match(patterns[i])
             if (!m) continue
-            const content = m[4] || ""
-            const markerEnd = s.length - content.length
+            const markerEnd = s.length - (m[4] || "").length
             if (pos < markerEnd) continue
             return {
-                content: content,
+                content: original.substring(markerEnd),
                 checked: m[2] === "x" || m[2] === "X",
                 cursorAfter: Math.max(0, pos - markerEnd)
             }

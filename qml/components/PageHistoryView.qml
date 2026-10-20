@@ -76,7 +76,7 @@ Drawer {
         }
         Text {
             Layout.fillWidth: true
-            text: root.retentionDays > 0 ? qsTr("Recording every 30 seconds · Keeping %n day(s)", "", root.retentionDays)
+            text: root.retentionDays > 0 ? qsTr("Recording every 30 seconds · Keeping %Ln day(s)", "", root.retentionDays)
                                         : qsTr("Recording is off. Retained revisions are available until they expire.")
             wrapMode: Text.Wrap
             color: ThemeManager.textMuted
@@ -118,8 +118,8 @@ Drawer {
                         contentItem: Text {
                             id: label
                             text: modelData.changeCount === 0 ? qsTr("Initial version") :
-                                Qt.formatDateTime(new Date(Number(modelData.recordedAt)), "MMM d, yyyy hh:mm:ss") +
-                                "\n" + qsTr("%n grouped change(s)", "", modelData.changeCount)
+                                LocaleManager.formatTimestamp(Number(modelData.recordedAt)) +
+                                "\n" + qsTr("%Ln grouped change(s)", "", modelData.changeCount)
                             color: ThemeManager.text
                             font.pixelSize: ThemeManager.fontSizeSmall
                             wrapMode: Text.Wrap

@@ -248,7 +248,7 @@ TEST_CASE("QML: PageTree drag emits debug-ui diagnostics", "[qml][pagetree][drag
 TEST_CASE("QML: PageTree keeps cursor suffix stable", "[qml][pagetree][cursor]") {
     const auto pageTreeQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/PageTree.qml"));
     REQUIRE(!pageTreeQml.isEmpty());
-    REQUIRE(pageTreeQml.contains(QStringLiteral("if (matches.length > 1) return qsTr(\" (%1 cursors)\").arg(matches.length)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("if (matches.length > 1) return qsTr(\" (%Ln cursors)\", \"\", matches.length)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("return qsTr(\" (cursor)\")")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("return \" (cursor \" + (block + 1) + \":\" + (pos + 1) + \")\"")));
 }

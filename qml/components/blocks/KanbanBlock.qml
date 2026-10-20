@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import zinc
 import "LinkInteraction.js" as LinkInteraction
 import "ImeGuard.js" as ImeGuard
+import "InputTriggers.js" as InputTriggers
 import "../Placeholders.js" as Placeholders
 
 Item {
@@ -539,15 +540,7 @@ Item {
     }
 
     function slashTokenAt(text, cursorPos) {
-        const s = text || ""
-        const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
-        const prefix = s.substring(0, pos)
-        const lastSpace = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\n"), prefix.lastIndexOf("\t"))
-        const tokenStart = lastSpace + 1
-        if (tokenStart < 0 || tokenStart >= prefix.length) return null
-        if (prefix[tokenStart] !== "/") return null
-        const filter = prefix.substring(tokenStart + 1)
-        return { start: tokenStart, end: pos, filter: filter }
+        return InputTriggers.slashTokenAt(text, cursorPos)
     }
 
     function closeCardSlashMenu() {

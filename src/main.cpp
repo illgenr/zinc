@@ -17,6 +17,7 @@
 #include "ui/qml_types.hpp"
 #include "ui/AttachmentAsyncImageProvider.hpp"
 #include "ui/DataStore.hpp"
+#include "ui/FontUtils.hpp"
 #include "ui/LocaleManager.hpp"
 #include "ui/cli/list_tree.hpp"
 #include "ui/cli/note.hpp"
@@ -417,6 +418,8 @@ int main(int argc, char *argv[])
     auto& localeManager = zinc::ui::LocaleManager::instance();
     localeManager.setPersistent(true);
     localeManager.loadPreference();
+    // Kanji and kana use Japanese fonts in every UI language (otherwise Windows may pick a Chinese font).
+    zinc::ui::installJapaneseFallbackFonts(QLocale::system());
 
     // Register QML types
     zinc::ui::registerQmlTypes();

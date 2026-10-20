@@ -51,6 +51,8 @@ public:
     void loadPreference();
 
     Q_INVOKABLE void setLanguage(const QString& preference);
+    // A UI timestamp with seconds (page history) in the default QLocale; see formatTimestamp().
+    Q_INVOKABLE QString formatTimestamp(double msecsSinceEpoch) const;
 
 signals:
     void languageChanged();

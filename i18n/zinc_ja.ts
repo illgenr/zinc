@@ -439,6 +439,11 @@
 <context>
     <name>DatePickerPopup</name>
     <message>
+        <source>MMMM yyyy</source>
+        <extracomment>Month and year above the date picker&apos;s calendar. A Qt date format: MMMM is the month name, M the month number, yyyy the year.</extracomment>
+        <translation>yyyy年M月</translation>
+    </message>
+    <message>
         <source>Pick a date</source>
         <translation>日付を選択</translation>
     </message>
@@ -2001,9 +2006,9 @@ Endpoint: %4:%5</source>
         <translation>閉じる</translation>
     </message>
     <message numerus="yes">
-        <source>Recording every 30 seconds · Keeping %n day(s)</source>
+        <source>Recording every 30 seconds · Keeping %Ln day(s)</source>
         <translation>
-            <numerusform>30 秒ごとに記録中 · %n 日間保持</numerusform>
+            <numerusform>30 秒ごとに記録中 · %Ln 日間保持</numerusform>
         </translation>
     </message>
     <message>
@@ -2019,9 +2024,9 @@ Endpoint: %4:%5</source>
         <translation>最初の版</translation>
     </message>
     <message numerus="yes">
-        <source>%n grouped change(s)</source>
+        <source>%Ln grouped change(s)</source>
         <translation>
-            <numerusform>%n 件の変更をまとめたもの</numerusform>
+            <numerusform>%Ln 件の変更をまとめたもの</numerusform>
         </translation>
     </message>
     <message>
@@ -3601,10 +3606,12 @@ Endpoint: %4:%5</source>
         <source>Trash</source>
         <translation>ゴミ箱</translation>
     </message>
-    <message>
-        <source> (%1 cursors)</source>
+    <message numerus="yes">
+        <source> (%Ln cursors)</source>
         <extracomment>Suffix after a page title when other users&apos; cursors are on the page</extracomment>
-        <translation> (カーソル %1 個)</translation>
+        <translation>
+            <numerusform> (カーソル %Ln 個)</numerusform>
+        </translation>
     </message>
     <message>
         <source> (cursor)</source>
@@ -5186,9 +5193,9 @@ This will delete all your notes.</source>
         <translation>リンクを削除できませんでした · リンク先はそのままです</translation>
     </message>
     <message numerus="yes">
-        <source>Copy queued for %n device(s) · awaiting receipt; older devices cannot confirm</source>
+        <source>Copy queued for %Ln device(s) · awaiting receipt; older devices cannot confirm</source>
         <translation>
-            <numerusform>%n 台のデバイスにコピーを送信待ち · 受領通知を待っています。古いデバイスは受領を確認できません</numerusform>
+            <numerusform>%Ln 台のデバイスにコピーを送信待ち · 受領通知を待っています。古いデバイスは受領を確認できません</numerusform>
         </translation>
     </message>
     <message>
@@ -5212,12 +5219,14 @@ This will delete all your notes.</source>
         <translation>変更を開始していません · 送信待ちを完了し、受領通知に対応したデバイスを接続してください</translation>
     </message>
     <message>
-        <source>Files checked · %1 updated</source>
-        <translation>ファイルをチェックしました · %1 件更新</translation>
-    </message>
-    <message>
         <source>File check incomplete</source>
         <translation>ファイルのチェックは完了していません</translation>
+    </message>
+    <message numerus="yes">
+        <source>Files checked · %Ln updated</source>
+        <translation>
+            <numerusform>ファイルをチェックしました · %Ln 件更新</numerusform>
+        </translation>
     </message>
     <message>
         <source>Copy unconfirmed (sync stopped)</source>

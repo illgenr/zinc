@@ -11,6 +11,13 @@ Popup {
     property bool includeTime: false
     property date viewDate: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
     readonly property bool debugLayout: Qt.application.arguments.indexOf("--debug-date-picker") !== -1
+    // The default locale follows the UI language; reading LocaleManager.language re-evaluates on a switch.
+    readonly property var uiLocale: {
+        LocaleManager.language
+        return Qt.locale()
+    }
+    //: Month and year above the date picker's calendar. A Qt date format: MMMM is the month name, M the month number, yyyy the year.
+    readonly property string monthTitle: viewDate.toLocaleDateString(uiLocale, qsTr("MMMM yyyy"))
     signal accepted(date selectedDate)
     signal canceled()
 
@@ -140,7 +147,7 @@ Popup {
             Text {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: monthGrid.title
+                text: root.monthTitle
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
             }
@@ -156,12 +163,16 @@ Popup {
         }
 
         Basic.DayOfWeekRow {
+            objectName: "datePickerDayOfWeekRow"
             Layout.fillWidth: true
+            locale: root.uiLocale
             spacing: ThemeManager.spacingMedium
         }
 
         Basic.MonthGrid {
             id: monthGrid
+            objectName: "datePickerMonthGrid"
+            locale: root.uiLocale
             Layout.fillWidth: true
             Layout.preferredHeight: topPadding + bottomPadding + (6 * cellHeight) + (5 * spacing)
             Layout.minimumHeight: Layout.preferredHeight

@@ -79,6 +79,25 @@ TEST_CASE("Nuspell detects words and returns UTF-16 ranges and suggestions", "[q
     REQUIRE(root->property("suggestions").toStringList().contains("spelling"));
 }
 
+TEST_CASE("Spellcheck skips Japanese, Chinese and Korean runs", "[qml][spellcheck][i18n]") {
+    QQmlEngine engine;
+    auto root = create(engine, R"(
+        Item {
+            property var mixed: SpellChecker.check("今日はhellloです")
+            property var cjk: SpellChecker.check("カタカナとひらがなと漢字、コンピューター。한국어 문장")
+            property var word: SpellChecker.wordAt("今日はhellloです", 1)
+            property var latin: SpellChecker.wordAt("今日はhellloです", 4)
+        }
+    )");
+    const auto mixed = root->property("mixed").toList();
+    REQUIRE(mixed.size() == 1);
+    CHECK(mixed[0].toMap().value("start").toInt() == 3);
+    CHECK(mixed[0].toMap().value("text").toString() == QStringLiteral("helllo"));
+    CHECK(root->property("cjk").toList().isEmpty());
+    CHECK(root->property("word").toMap().isEmpty());
+    CHECK(root->property("latin").toMap().value("text").toString() == QStringLiteral("helllo"));
+}
+
 TEST_CASE("Spellchecker loads its dictionary without blocking construction", "[qml][spellcheck]") {
     QTemporaryDir directory;
     REQUIRE(directory.isValid());

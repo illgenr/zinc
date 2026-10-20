@@ -1,5 +1,7 @@
 #include "ui/LocaleManager.hpp"
 
+#include "ui/LocaleFormat.hpp"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QLibraryInfo>
@@ -103,6 +105,10 @@ void LocaleManager::loadPreference() {
 void LocaleManager::setLanguage(const QString& preference) {
     apply(preference);
     if (m_persistent) QSettings().setValue(kSettingsKey, m_preference);
+}
+
+QString LocaleManager::formatTimestamp(double msecsSinceEpoch) const {
+    return zinc::ui::formatTimestamp(QDateTime::fromMSecsSinceEpoch(qint64(msecsSinceEpoch)));
 }
 
 void LocaleManager::apply(const QString& preference) {

@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import zinc
 import "TextPosition.js" as TextPosition
 import "blocks/ImeGuard.js" as ImeGuard
+import "blocks/InputTriggers.js" as InputTriggers
 import "Placeholders.js" as Placeholders
 
 Item {
@@ -135,8 +136,8 @@ Item {
     }
 
     function countWords(text) {
-        const trimmed = (text || "").trim()
-        return trimmed === "" ? 0 : trimmed.split(/\s+/).length
+        // Japanese and Chinese have no spaces between words; TextAnalysis counts them per character.
+        return TextAnalysis.wordCount(text)
     }
 
     function scheduleEditorStatsUpdate() {
@@ -152,7 +153,8 @@ Item {
     }
 
     function atNowShortcutRange(text, cursorPos) {
-        const s = text || ""
+        // Full-width ＠ｎｏｗ and the ideographic space count; positions match the original text.
+        const s = InputTriggers.normalize(text || "")
         const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
         if (pos < 5 || s[pos - 1] !== " ") return null
         const tokenEnd = pos - 1
@@ -794,9 +796,11 @@ Item {
                         interval: 1
                         repeat: false
                         onTriggered: {
-                            const line = currentLinePrefix()
+                            const rawLine = currentLinePrefix()
+                            // A Japanese IME may type ／ and the ideographic space.
+                            const line = InputTriggers.normalize(rawLine)
                             if (line.startsWith("/") && line.indexOf(" ") === -1) {
-                                slashMenu.filterText = line.substring(1)
+                                slashMenu.filterText = rawLine.substring(1)
                                 const t = textItem()
                                 if (t) {
                                     const r = t.cursorRectangle
@@ -1061,7 +1065,7 @@ Item {
             const raw = (b.raw || "").trim()
 
             let content = raw
-            if (content.startsWith("/")) content = ""
+            if (InputTriggers.normalize(content).startsWith("/")) content = ""
             // Remove leading markdown markers when transforming between block types.
             if (content.startsWith("#")) content = content.replace(/^#{1,3}\\s+/, "")
             if (content.startsWith("- [ ] ")) content = content.substring(6)

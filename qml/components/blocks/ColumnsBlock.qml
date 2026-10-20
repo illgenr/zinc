@@ -2,6 +2,7 @@ import QtQuick
 import zinc
 import "BlockRenderStyle.js" as BlockRenderStyle
 import "ImeGuard.js" as ImeGuard
+import "InputTriggers.js" as InputTriggers
 
 Item {
     id: root
@@ -73,15 +74,7 @@ Item {
     }
 
     function slashTokenAt(text, cursorPosition) {
-        const value = text || ""
-        const position = Math.max(0, Math.min(cursorPosition, value.length))
-        const prefix = value.substring(0, position)
-        const boundary = Math.max(prefix.lastIndexOf(" "),
-                                  prefix.lastIndexOf("\n"),
-                                  prefix.lastIndexOf("\t"))
-        const start = boundary + 1
-        if (start < 0 || start >= prefix.length || prefix[start] !== "/") return null
-        return { start: start, end: position, filter: prefix.substring(start + 1) }
+        return InputTriggers.slashTokenAt(text, cursorPosition)
     }
 
     function currentLineRange(text, position) {

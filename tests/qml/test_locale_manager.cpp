@@ -269,22 +269,26 @@ TEST_CASE("English plural forms are embedded", "[i18n][locale]") {
     const auto queued = [](int count) {
         return QCoreApplication::translate(
             "WorkspaceFilesPane",
-            "Copy queued for %n device(s) · awaiting receipt; older devices cannot confirm", nullptr, count);
+            "Copy queued for %Ln device(s) · awaiting receipt; older devices cannot confirm", nullptr, count);
     };
     CHECK(queued(1).startsWith(QStringLiteral("Copy queued for 1 device ·")));
     CHECK(queued(3).startsWith(QStringLiteral("Copy queued for 3 devices ·")));
+    const auto checked = QCoreApplication::translate("WorkspaceFilesPane", "Files checked · %Ln updated", nullptr, 1500);
+    CHECK(checked == QStringLiteral("Files checked · 1,500 updated"));
+    CHECK(QCoreApplication::translate("PageTree", " (%Ln cursors)", nullptr, 2) == QStringLiteral(" (2 cursors)"));
 
     const auto history = [](const char* source, int count) {
         return QCoreApplication::translate("PageHistoryView", source, nullptr, count);
     };
-    CHECK(history("%n grouped change(s)", 1) == QStringLiteral("1 grouped change"));
-    CHECK(history("%n grouped change(s)", 4) == QStringLiteral("4 grouped changes"));
-    CHECK(history("Recording every 30 seconds · Keeping %n day(s)", 1)
+    CHECK(history("%Ln grouped change(s)", 1) == QStringLiteral("1 grouped change"));
+    CHECK(history("%Ln grouped change(s)", 4) == QStringLiteral("4 grouped changes"));
+    CHECK(history("%Ln grouped change(s)", 1234) == QStringLiteral("1,234 grouped changes"));
+    CHECK(history("Recording every 30 seconds · Keeping %Ln day(s)", 1)
           == QStringLiteral("Recording every 30 seconds · Keeping 1 day"));
-    CHECK(history("Recording every 30 seconds · Keeping %n day(s)", 30)
+    CHECK(history("Recording every 30 seconds · Keeping %Ln day(s)", 30)
           == QStringLiteral("Recording every 30 seconds · Keeping 30 days"));
 
-    // Editor statistics use %Ln, so counts get the locale's digit grouping.
+    // Counts use %Ln, so they get the locale's digit grouping.
     const auto stats = [](const char* source, int count) {
         return QCoreApplication::translate("EditorStats", source, nullptr, count);
     };

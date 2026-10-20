@@ -38,27 +38,45 @@
 <context>
     <name>PageHistoryView</name>
     <message numerus="yes">
-        <source>Recording every 30 seconds · Keeping %n day(s)</source>
+        <source>Recording every 30 seconds · Keeping %Ln day(s)</source>
         <translation>
-            <numerusform>Recording every 30 seconds · Keeping %n day</numerusform>
-            <numerusform>Recording every 30 seconds · Keeping %n days</numerusform>
+            <numerusform>Recording every 30 seconds · Keeping %Ln day</numerusform>
+            <numerusform>Recording every 30 seconds · Keeping %Ln days</numerusform>
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n grouped change(s)</source>
+        <source>%Ln grouped change(s)</source>
         <translation>
-            <numerusform>%n grouped change</numerusform>
-            <numerusform>%n grouped changes</numerusform>
+            <numerusform>%Ln grouped change</numerusform>
+            <numerusform>%Ln grouped changes</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PageTree</name>
+    <message numerus="yes">
+        <source> (%Ln cursors)</source>
+        <extracomment>Suffix after a page title when other users&apos; cursors are on the page</extracomment>
+        <translation>
+            <numerusform> (%Ln cursor)</numerusform>
+            <numerusform> (%Ln cursors)</numerusform>
         </translation>
     </message>
 </context>
 <context>
     <name>WorkspaceFilesPane</name>
     <message numerus="yes">
-        <source>Copy queued for %n device(s) · awaiting receipt; older devices cannot confirm</source>
+        <source>Copy queued for %Ln device(s) · awaiting receipt; older devices cannot confirm</source>
         <translation>
-            <numerusform>Copy queued for %n device · awaiting receipt; older devices cannot confirm</numerusform>
-            <numerusform>Copy queued for %n devices · awaiting receipt; older devices cannot confirm</numerusform>
+            <numerusform>Copy queued for %Ln device · awaiting receipt; older devices cannot confirm</numerusform>
+            <numerusform>Copy queued for %Ln devices · awaiting receipt; older devices cannot confirm</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Files checked · %Ln updated</source>
+        <translation>
+            <numerusform>Files checked · %Ln updated</numerusform>
+            <numerusform>Files checked · %Ln updated</numerusform>
         </translation>
     </message>
 </context>

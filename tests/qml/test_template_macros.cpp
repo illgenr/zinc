@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include "ui/LocaleManager.hpp"
 #include "ui/TemplateMacros.hpp"
 
 using zinc::ui::TemplateMacroContext;
@@ -86,4 +87,26 @@ TEST_CASE("TemplateMacros: structured payloads stay valid JSON", "[template][mac
     // Macro values cannot split a table cell, so recurring lists keep their shape.
     CHECK(zinc::ui::expandTemplateMacrosInMarkdown(QStringLiteral("| [ ] | %title | a\\|b |"), context)
           == QStringLiteral(R"(| [ ] | Quote "and" \| pipe | a\|b |)"));
+}
+
+TEST_CASE("TemplateMacros: names follow the UI language, dates stay ISO", "[template][macros][i18n]") {
+    auto& manager = zinc::ui::LocaleManager::instance();
+    struct RestoreEnglish {
+        ~RestoreEnglish() {
+            zinc::ui::LocaleManager::instance().setLanguage(QStringLiteral("en"));
+            QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        }
+    } restore;
+    const auto expandNow = [](const QString& text) {
+        // A default context, as DataStore builds it, takes the default QLocale set by LocaleManager.
+        TemplateMacroContext context;
+        context.now = QDateTime(QDate(2026, 3, 7), QTime(9, 5, 4));
+        return zinc::ui::expandTemplateMacros(text, context);
+    };
+    const auto text = QStringLiteral("%dddd %mmmm %ddd %mmm | %date %datetime %time");
+
+    manager.setLanguage(QStringLiteral("ja"));
+    CHECK(expandNow(text) == QStringLiteral("土曜日 3月 土 3月 | 2026-03-07 2026-03-07 09:05 09:05"));
+    manager.setLanguage(QStringLiteral("en"));
+    CHECK(expandNow(text) == QStringLiteral("Saturday March Sat Mar | 2026-03-07 2026-03-07 09:05 09:05"));
 }

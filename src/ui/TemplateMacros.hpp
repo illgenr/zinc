@@ -10,6 +10,8 @@ namespace zinc::ui {
 // Values available to %macros when a page is instantiated from a template.
 struct TemplateMacroContext {
     QDateTime now = QDateTime::currentDateTime();
+    // Month and weekday names (%mmmm, %dddd, ...) use this locale. The default QLocale follows the
+    // UI language (LocaleManager). %date, %datetime, %yesterday and %tomorrow are ISO in every locale.
     QLocale locale;
     QString title;
     QString parentTitle;

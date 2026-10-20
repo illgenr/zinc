@@ -2411,7 +2411,7 @@ Item {
 
         if (matches.length === 0) return ""
         //: Suffix after a page title when other users' cursors are on the page
-        if (matches.length > 1) return qsTr(" (%1 cursors)").arg(matches.length)
+        if (matches.length > 1) return qsTr(" (%Ln cursors)", "", matches.length)
         //: Suffix after a page title when another user's cursor is on the page
         return qsTr(" (cursor)")
     }

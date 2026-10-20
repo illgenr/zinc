@@ -256,6 +256,10 @@ add_library(zinc_ui STATIC
     src/ui/LocaleManager.cpp
     src/ui/TextCollation.hpp
     src/ui/TextCollation.cpp
+    src/ui/LocaleFormat.hpp
+    src/ui/LocaleFormat.cpp
+    src/ui/TextAnalysis.hpp
+    src/ui/TextAnalysis.cpp
     src/ui/AutoUpdater.hpp
     src/ui/AutoUpdater.cpp
     src/ui/process_signals.hpp
@@ -494,6 +498,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/BlockRenderStyle.js
 	    qml/components/blocks/LinkInteraction.js
 	    qml/components/blocks/ImeGuard.js
+	    qml/components/blocks/InputTriggers.js
 	    qml/components/TextPosition.js
 	    qml/components/blocks/LinkHoverToolTip.qml
 	    qml/components/blocks/HeadingBlock.qml
@@ -1025,6 +1030,10 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_developer_console_controller.cpp
                     tests/qml/test_locale_manager.cpp
                     tests/qml/test_text_collation.cpp
+                    tests/qml/test_locale_format.cpp
+                    tests/qml/test_text_analysis.cpp
+                    tests/qml/test_input_triggers_qml.cpp
+                    tests/qml/test_font_fallback.cpp
 				    )
 
     qt_add_qml_module(zinc_qml_tests

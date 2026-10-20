@@ -78,7 +78,7 @@ Item {
         sentDocumentId = documentId
         const count = syncController.sendWorkspaceDocument(documentId, true)
         if (session === DataStore.attachmentSessionId)
-            setSummary(count > 0 ? qsTr("Copy queued for %n device(s) · awaiting receipt; older devices cannot confirm", "", count) : qsTr("Copy not sent"),
+            setSummary(count > 0 ? qsTr("Copy queued for %Ln device(s) · awaiting receipt; older devices cannot confirm", "", count) : qsTr("Copy not sent"),
                        count > 0 ? "copyQueued" : "")
         return count
     }
@@ -143,7 +143,7 @@ Item {
             root.finishReference(document ? "doc:" + documentId : "", document ? document.name : "")
         }
         function onDocumentRefreshFinished(success, changedCount) {
-            root.setSummary(success ? qsTr("Files checked · %1 updated").arg(changedCount) : qsTr("File check incomplete"))
+            root.setSummary(success ? qsTr("Files checked · %Ln updated", "", changedCount) : qsTr("File check incomplete"))
         }
         function onDatabasePathChanged() {
             filePicker.close()
