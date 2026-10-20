@@ -242,6 +242,8 @@ public:
                                             const QString& accessMode);
     Q_INVOKABLE QVariantList getPageShareGrants(const QString& pageId);
     Q_INVOKABLE QVariantList getNotebookShareGrants(const QString& notebookId);
+    // Every page and notebook this user shares out, one row per contact grant, for the page tree.
+    Q_INVOKABLE QVariantList getOutgoingShareGrants();
     Q_INVOKABLE void revokePageShareAccess(const QString& pageId,
                                            const QString& contactId);
     Q_INVOKABLE void revokeNotebookShareAccess(const QString& notebookId,

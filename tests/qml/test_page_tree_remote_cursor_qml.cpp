@@ -86,15 +86,18 @@ TEST_CASE("QML: PageTree drag uses a fixed compact chip hotspot", "[qml][pagetre
     REQUIRE(pageTreeQml.contains(QStringLiteral("property string _draggedPageId: \"\"")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("property string _dragSource: \"\"")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("property var _pendingDragVerification: null")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("Drag.hotSpot.x: root._dragActive ? root._dragHotSpotX : width / 2")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("Drag.hotSpot.y: root._dragActive ? root._dragHotSpotY : height / 2")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("Drag.hotSpot.x: root._dragHotSpotX")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("Drag.hotSpot.y: root._dragHotSpotY")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("const hotSpot = dragChip.mapFromItem(rowBackground,")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("const hotSpot = dragChip.mapFromItem(mobileDragHandle,")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("const activeDraggedPageId = root._draggedPageId")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("desktopDragHandler.centroid.pressPosition.x")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("mobileDragHandler.centroid.pressPosition.x")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("const draggedPageId = root._draggedPageId")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("function pageListDropTargetAtScene(sceneX, sceneY)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("function finishPageDragFromScene(draggedPageId, sceneX, sceneY, source)")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, \"desktopRelease\")")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, \"mobileRelease\")")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root.finishPageDragFromScene(draggedPageId, sceneX, sceneY, source + \"Release\")")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root.endPageDrag(\"desktop\", sceneX, sceneY)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("root.endPageDrag(\"mobile\", sceneX, sceneY)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("root.updateDragPlaceholderAtScene(")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("root._dragHotSpotX = desktopDragHandler.centroid.position.x")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("root._dragHotSpotY = desktopDragHandler.centroid.position.y")));
@@ -114,10 +117,13 @@ TEST_CASE("QML: PageTree drag lifts the node visual while held or dragged", "[qm
     REQUIRE(pageTreeQml.contains(QStringLiteral("id: dragChip")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property real chipX:")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property real chipWidth:")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("x: chipX + (rowBackground.draggingThisRow")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("+ (rowBackground.draggingThisRow")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("visible: rowBackground.rowLifted")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("z: root._dragActive && (model.pageId || \"\") === root._draggedPageId ? 100 : 0")));
+    // The in-row chip only shows a press-and-hold; a root overlay chip follows the pointer while dragging.
+    REQUIRE(pageTreeQml.contains(QStringLiteral("visible: rowBackground.rowLifted && !rowBackground.draggingThisRow")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("id: dragOverlayChip")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("x: root._dragPointerX - root._dragHotSpotX")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("y: root._dragPointerY - root._dragHotSpotY")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("opacity: delegateItem.rowIsDraggedSource ? 0 : 1")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("x: chipX + (rowBackground.draggingThisRow")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("opacity: rowBackground.rowLifted ? 0 : 1")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("border.width: 1")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("border.color: ThemeManager.accent")));
@@ -181,11 +187,17 @@ TEST_CASE("QML: PageTree gap drops resolve as sibling drops instead of page chil
     REQUIRE(desktopHandlerStart >= 0);
     REQUIRE(mobileHandlerStart > desktopHandlerStart);
     const auto desktopHandler = pageTreeQml.mid(desktopHandlerStart, mobileHandlerStart - desktopHandlerStart);
-    const auto desktopRelease = desktopHandler.indexOf(QStringLiteral("root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, \"desktopRelease\")"));
-    const auto clearDragActive = desktopHandler.indexOf(QStringLiteral("root._dragActive = false"));
-    REQUIRE(desktopRelease >= 0);
-    REQUIRE(clearDragActive > desktopRelease);
+    REQUIRE(desktopHandler.contains(QStringLiteral("root.endPageDrag(\"desktop\", sceneX, sceneY)")));
     REQUIRE(!desktopHandler.contains(QStringLiteral("root._dragActive = desktopDragHandler.active")));
+
+    // The drag stays active (placeholder open) until the release has been resolved.
+    const auto endDragStart = pageTreeQml.indexOf(QStringLiteral("function endPageDrag(source, sceneX, sceneY)"));
+    REQUIRE(endDragStart >= 0);
+    const auto endDrag = pageTreeQml.mid(endDragStart, pageTreeQml.indexOf(QStringLiteral("\n    }\n"), endDragStart) - endDragStart);
+    const auto release = endDrag.indexOf(QStringLiteral("root.finishPageDragFromScene("));
+    const auto reset = endDrag.indexOf(QStringLiteral("root.resetPageDragState()"));
+    REQUIRE(release >= 0);
+    REQUIRE(reset > release);
 }
 
 TEST_CASE("QML: PageTree drag emits debug-ui diagnostics", "[qml][pagetree][drag]") {

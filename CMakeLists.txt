@@ -977,6 +977,7 @@ if(ZINC_BUILD_TESTS)
 	                    tests/qml/test_page_tree_collapse_spacing_qml.cpp
                         tests/qml/test_page_tree_expansion_state_persistence_qml.cpp
                         tests/qml/test_page_tree_shared_only_qml.cpp
+                        tests/qml/test_page_tree_drag_qml.cpp
                         tests/qml/test_layout_padding_qml.cpp
                         tests/qml/test_user_profile.cpp
                         tests/qml/test_clipboard_image_urls.cpp

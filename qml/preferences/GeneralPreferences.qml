@@ -28,6 +28,8 @@ Item {
     property string pageTreeLeftClickFocusBehavior: "editor"
     // If enabled, page titles order numbers by value (9 before 42) instead of digit by digit.
     property bool pageTreeNumericTitleSort: false
+    // If enabled (default), the "Shared" section is listed above local pages in the page tree.
+    property bool pageTreeSharedPagesFirst: true
     // "left" (default) or "right"
     property string breadcrumbAlignment: "left"
     // If disabled, the application does not write diagnostic log messages.
@@ -61,6 +63,7 @@ Item {
             property string pageTreeTitleDisplayMode: "wrap"
             property string pageTreeLeftClickFocusBehavior: "editor"
             property bool pageTreeNumericTitleSort: false
+            property bool pageTreeSharedPagesFirst: true
             property string breadcrumbAlignment: "left"
             property bool loggingEnabled: true
             property int logSizeMb: 5
@@ -82,6 +85,7 @@ Item {
                 root.pageTreeTitleDisplayMode = item.pageTreeTitleDisplayMode === "truncate" ? "truncate" : "wrap"
                 root.pageTreeLeftClickFocusBehavior = item.pageTreeLeftClickFocusBehavior === "tree" ? "tree" : "editor"
                 root.pageTreeNumericTitleSort = item.pageTreeNumericTitleSort
+                root.pageTreeSharedPagesFirst = item.pageTreeSharedPagesFirst
                 root.breadcrumbAlignment = item.breadcrumbAlignment === "right" ? "right" : "left"
                 root.loggingEnabled = item.loggingEnabled
                 root.logSizeMb = item.logSizeMb
@@ -161,6 +165,12 @@ Item {
         function onPageTreeNumericTitleSortChanged() {
             if (root.pageTreeNumericTitleSort !== settingsLoader.item.pageTreeNumericTitleSort) {
                 root.pageTreeNumericTitleSort = settingsLoader.item.pageTreeNumericTitleSort
+            }
+        }
+
+        function onPageTreeSharedPagesFirstChanged() {
+            if (root.pageTreeSharedPagesFirst !== settingsLoader.item.pageTreeSharedPagesFirst) {
+                root.pageTreeSharedPagesFirst = settingsLoader.item.pageTreeSharedPagesFirst
             }
         }
 
@@ -279,6 +289,13 @@ Item {
             if (settingsLoader.item
                     && settingsLoader.item.pageTreeNumericTitleSort !== root.pageTreeNumericTitleSort) {
                 settingsLoader.item.pageTreeNumericTitleSort = root.pageTreeNumericTitleSort
+            }
+        }
+
+        function onPageTreeSharedPagesFirstChanged() {
+            if (settingsLoader.item
+                    && settingsLoader.item.pageTreeSharedPagesFirst !== root.pageTreeSharedPagesFirst) {
+                settingsLoader.item.pageTreeSharedPagesFirst = root.pageTreeSharedPagesFirst
             }
         }
 

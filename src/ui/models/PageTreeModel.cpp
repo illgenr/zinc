@@ -283,7 +283,23 @@ void PageTreeModel::rebuild(const QVariantList& pages,
                             const QVariantList& notebooks,
                             const QVariantMap& expandedStateByNodeKey,
                             const QString& sortMode,
-                            const QVariantList& workspaceRows) {
+                            const QVariantList& workspaceRows,
+                            const QVariantList& outgoingShares) {
+    // Outgoing share rows reference local pages and notebooks, which shared-only mode filters out below.
+    QHash<QString, QVariantMap> local_page_by_id;
+    QHash<QString, QVariantMap> notebook_by_id;
+    if (!outgoingShares.isEmpty()) {
+        for (const auto& value : pages) {
+            const auto map = value.toMap();
+            if (map.value(QStringLiteral("isIncomingSharedPage")).toBool()) continue;
+            local_page_by_id.insert(map.value(QStringLiteral("pageId")).toString(), map);
+        }
+        for (const auto& value : notebooks) {
+            const auto map = value.toMap();
+            notebook_by_id.insert(map.value(QStringLiteral("notebookId")).toString(), map);
+        }
+    }
+
     std::vector<TreeRow> page_rows;
     page_rows.reserve(static_cast<size_t>(pages.size()));
     for (const auto& value : pages) {
@@ -392,16 +408,49 @@ void PageTreeModel::rebuild(const QVariantList& pages,
                     notebook.notebook_id);
     }
 
+    // Outgoing grants grouped by contact; rows whose page or notebook no longer exists are dropped.
+    struct OutgoingContact {
+        QString name;
+        std::vector<QVariantMap> pages;
+        std::vector<QVariantMap> notebooks;
+    };
+    QHash<QString, OutgoingContact> outgoing_by_contact;
+    for (const auto& value : outgoingShares) {
+        const auto grant = value.toMap();
+        const auto contact_id = grant.value(QStringLiteral("contactId")).toString().trimmed();
+        const auto id = grant.value(QStringLiteral("id")).toString();
+        if (contact_id.isEmpty() || id.isEmpty()) continue;
+        const bool is_notebook = grant.value(QStringLiteral("kind")).toString() == QStringLiteral("notebook");
+        const auto& source = is_notebook ? notebook_by_id : local_page_by_id;
+        const auto it = source.constFind(id);
+        if (it == source.cend()) continue;
+        auto& contact = outgoing_by_contact[contact_id];
+        const auto name = grant.value(QStringLiteral("displayName")).toString().trimmed();
+        contact.name = name.isEmpty() ? contact_id : name;
+        (is_notebook ? contact.notebooks : contact.pages).push_back(*it);
+    }
+
+    const auto push_group_row = [&](const QString& kind, const QString& nodeId, const QString& title,
+                                    const QString& icon, int depth) {
+        TreeRow row;
+        row.kind = kind;
+        row.notebook_id = nodeId;
+        row.title = title;
+        row.icon = icon;
+        row.is_shared = true;
+        row.depth = depth;
+        row.expanded = expanded_for_node(kind, QString(), nodeId);
+        next_rows.push_back(std::move(row));
+    };
+
+    const auto shared_section_start = next_rows.size();
+    if (!shared_page_rows.empty() || !outgoing_by_contact.isEmpty()) {
+        push_group_row(QStringLiteral("shared-root"), QStringLiteral("shared-root"),
+                       QStringLiteral("Shared"), QStringLiteral("⇄"), 0);
+    }
     if (!shared_page_rows.empty()) {
-        TreeRow shared_root;
-        shared_root.kind = QStringLiteral("shared-root");
-        shared_root.notebook_id = QStringLiteral("shared-root");
-        shared_root.title = QStringLiteral("Shared Pages");
-        shared_root.icon = QStringLiteral("⇄");
-        shared_root.is_shared = true;
-        shared_root.depth = 0;
-        shared_root.expanded = expanded_for_node(shared_root.kind, QString(), shared_root.notebook_id);
-        next_rows.push_back(std::move(shared_root));
+        push_group_row(QStringLiteral("shared-direction"), QStringLiteral("shared-incoming"),
+                       QStringLiteral("Shared with me"), QStringLiteral("↘"), 1);
 
         QHash<QString, std::vector<TreeRow>> pages_by_owner;
         QHash<QString, QString> owner_names;
@@ -432,7 +481,7 @@ void PageTreeModel::rebuild(const QVariantList& pages,
             owner_row.title = owner_names.value(owner_key, QStringLiteral("Unknown User"));
             owner_row.icon = QStringLiteral("●");
             owner_row.is_shared = true;
-            owner_row.depth = 1;
+            owner_row.depth = 2;
             owner_row.expanded = expanded_for_node(owner_row.kind, QString(), owner_row.notebook_id);
             next_rows.push_back(std::move(owner_row));
 
@@ -481,7 +530,7 @@ void PageTreeModel::rebuild(const QVariantList& pages,
                 append_children(QString{}, depth_base);
             };
 
-            append_shared_pages(owner_pages_by_notebook.value(QString{}), 2);
+            append_shared_pages(owner_pages_by_notebook.value(QString{}), 3);
 
             auto notebook_ids = owner_pages_by_notebook.keys();
             notebook_ids.removeAll(QString{});
@@ -497,12 +546,89 @@ void PageTreeModel::rebuild(const QVariantList& pages,
                 notebook_row.title = notebook_names.value(notebook_id, QStringLiteral("Shared Notebook"));
                 notebook_row.icon = QStringLiteral("📁");
                 notebook_row.is_shared = true;
-                notebook_row.depth = 2;
+                notebook_row.depth = 3;
                 notebook_row.expanded = expanded_for_node(notebook_row.kind, QString(), notebook_row.notebook_id);
                 next_rows.push_back(std::move(notebook_row));
-                append_shared_pages(owner_pages_by_notebook.value(notebook_id), 3);
+                append_shared_pages(owner_pages_by_notebook.value(notebook_id), 4);
             }
         }
+    }
+
+    if (!outgoing_by_contact.isEmpty()) {
+        push_group_row(QStringLiteral("shared-direction"), QStringLiteral("shared-outgoing"),
+                       QStringLiteral("Shared by me"), QStringLiteral("↗"), 1);
+
+        auto contact_ids = outgoing_by_contact.keys();
+        std::sort(contact_ids.begin(), contact_ids.end(), [&](const QString& a, const QString& b) {
+            const auto by_name = QString::localeAwareCompare(outgoing_by_contact.value(a).name.toCaseFolded(),
+                                                             outgoing_by_contact.value(b).name.toCaseFolded());
+            return by_name != 0 ? by_name < 0 : a < b;
+        });
+
+        for (const auto& contact_id : contact_ids) {
+            const auto& contact = outgoing_by_contact[contact_id];
+            // The same local page can be shared with several contacts, so node ids are scoped per contact.
+            const auto scope = QStringLiteral("shared-out:") + contact_id + QLatin1Char(':');
+            push_group_row(QStringLiteral("shared-user"), QStringLiteral("shared-user-out:") + contact_id,
+                           contact.name, QStringLiteral("●"), 2);
+
+            std::vector<TreeRow> notebook_refs;
+            for (const auto& map : contact.notebooks) {
+                auto row = fromVariantMap(map);
+                row.kind = QStringLiteral("shared-out-notebook");
+                row.entry = QVariantMap{{QStringLiteral("notebookId"), row.notebook_id}};
+                row.notebook_id = scope + row.notebook_id;
+                row.page_id.clear();
+                row.parent_id.clear();
+                row.icon = QStringLiteral("📁");
+                row.is_shared = true;
+                notebook_refs.push_back(normalize(std::move(row)));
+            }
+            std::sort(notebook_refs.begin(), notebook_refs.end(), compare_rows_for_sort);
+            for (auto& row : notebook_refs) {
+                row.depth = 3;
+                row.expanded = expanded_for_node(row.kind, QString(), row.notebook_id);
+                next_rows.push_back(std::move(row));
+            }
+
+            // Nest each shared page under its nearest local parent that is shared with the same contact.
+            QSet<QString> shared_ids;
+            for (const auto& map : contact.pages) shared_ids.insert(map.value(QStringLiteral("pageId")).toString());
+            QHash<QString, std::vector<TreeRow>> children;
+            for (const auto& map : contact.pages) {
+                auto row = normalize(fromVariantMap(map));
+                QString parent = row.parent_id;
+                while (!parent.isEmpty() && !shared_ids.contains(parent)) {
+                    parent = local_page_by_id.value(parent).value(QStringLiteral("parentId")).toString();
+                }
+                row.kind = QStringLiteral("shared-out-page");
+                row.parent_id = parent;
+                row.entry = QVariantMap{{QStringLiteral("notebookId"), row.notebook_id}};
+                row.notebook_id = scope + row.page_id;
+                row.is_shared = true;
+                children[parent].push_back(std::move(row));
+            }
+            for (auto it = children.begin(); it != children.end(); ++it) {
+                std::sort(it.value().begin(), it.value().end(), compare_rows_for_sort);
+            }
+            std::function<void(const QString&, int)> append_outgoing;
+            append_outgoing = [&](const QString& parent_id, int depth) {
+                for (const auto& child : children.value(parent_id)) {
+                    auto row = child;
+                    row.depth = depth;
+                    row.expanded = expanded_for_node(row.kind, QString(), row.notebook_id);
+                    next_rows.push_back(std::move(row));
+                    append_outgoing(child.page_id, depth + 1);
+                }
+            };
+            append_outgoing(QString{}, 3);
+        }
+    }
+
+    if (shared_pages_first_) {
+        std::rotate(next_rows.begin(),
+                    next_rows.begin() + static_cast<std::ptrdiff_t>(shared_section_start),
+                    next_rows.end());
     }
 
     // Workspace file and trash rows arrive already ordered; only expansion is restored here.
@@ -577,6 +703,9 @@ PageTreeModel::TreeRow PageTreeModel::normalize(TreeRow row) {
         QStringLiteral("shared-root"),
         QStringLiteral("shared-user"),
         QStringLiteral("shared-notebook"),
+        QStringLiteral("shared-direction"),
+        QStringLiteral("shared-out-page"),
+        QStringLiteral("shared-out-notebook"),
         QStringLiteral("files-root"),
         QStringLiteral("file-folder"),
         QStringLiteral("file"),
@@ -688,6 +817,12 @@ void PageTreeModel::setSharedOnly(bool enabled) {
     if (shared_only_ == enabled) return;
     shared_only_ = enabled;
     emit sharedOnlyChanged();
+}
+
+void PageTreeModel::setSharedPagesFirst(bool enabled) {
+    if (shared_pages_first_ == enabled) return;
+    shared_pages_first_ = enabled;
+    emit sharedPagesFirstChanged();
 }
 
 int PageTreeModel::compareTitles(const QString& a, const QString& b) const {

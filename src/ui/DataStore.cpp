@@ -5908,6 +5908,39 @@ void DataStore::setNotebookShareAccess(const QString& notebookId,
     emit pagesChanged();
 }
 
+QVariantList DataStore::getOutgoingShareGrants() {
+    QVariantList grants;
+    if (!m_ready) return grants;
+
+    QSqlQuery query(m_db);
+    if (!query.exec(R"SQL(
+        SELECT 'page', g.page_id, g.contact_id,
+               COALESCE(NULLIF(u.display_name, ''), g.contact_id), g.access_mode
+        FROM page_share_grants g
+        JOIN pages p ON p.id = g.page_id
+        LEFT JOIN shared_users u ON u.contact_id = g.contact_id
+        UNION ALL
+        SELECT 'notebook', g.notebook_id, g.contact_id,
+               COALESCE(NULLIF(u.display_name, ''), g.contact_id), g.access_mode
+        FROM notebook_share_grants g
+        JOIN notebooks n ON n.id = g.notebook_id
+        LEFT JOIN shared_users u ON u.contact_id = g.contact_id
+    )SQL")) {
+        qWarning() << "DataStore: Failed to list outgoing share grants:" << query.lastError().text();
+        return grants;
+    }
+    while (query.next()) {
+        grants.append(QVariantMap{
+            {QStringLiteral("kind"), query.value(0).toString()},
+            {QStringLiteral("id"), query.value(1).toString()},
+            {QStringLiteral("contactId"), query.value(2).toString()},
+            {QStringLiteral("displayName"), query.value(3).toString()},
+            {QStringLiteral("accessMode"), query.value(4).toString()},
+        });
+    }
+    return grants;
+}
+
 QVariantList DataStore::getPageShareGrants(const QString& pageId) {
     QVariantList grants;
     if (!m_ready || pageId.trimmed().isEmpty()) return grants;

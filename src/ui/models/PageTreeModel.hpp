@@ -17,6 +17,8 @@ class PageTreeModel : public QAbstractListModel {
     Q_PROPERTY(bool numericTitleSort READ numericTitleSort WRITE setNumericTitleSort NOTIFY numericTitleSortChanged)
     // Limit rebuilds to incoming shared pages, dropping local pages, notebooks and workspace files.
     Q_PROPERTY(bool sharedOnly READ sharedOnly WRITE setSharedOnly NOTIFY sharedOnlyChanged)
+    // Place the "Shared" section above local pages and notebooks instead of after them.
+    Q_PROPERTY(bool sharedPagesFirst READ sharedPagesFirst WRITE setSharedPagesFirst NOTIFY sharedPagesFirstChanged)
 
 public:
     enum Roles {
@@ -51,6 +53,8 @@ public:
     void setNumericTitleSort(bool enabled);
     [[nodiscard]] bool sharedOnly() const { return shared_only_; }
     void setSharedOnly(bool enabled);
+    [[nodiscard]] bool sharedPagesFirst() const { return shared_pages_first_; }
+    void setSharedPagesFirst(bool enabled);
 
     Q_INVOKABLE QVariantMap get(int index) const;
     Q_INVOKABLE void setProperty(int index, const QString& property, const QVariant& value);
@@ -63,7 +67,8 @@ public:
                              const QVariantList& notebooks,
                              const QVariantMap& expandedStateByNodeKey,
                              const QString& sortMode,
-                             const QVariantList& workspaceRows = {});
+                             const QVariantList& workspaceRows = {},
+                             const QVariantList& outgoingShares = {});
     Q_INVOKABLE void refreshDerivedState();
     // Case-insensitive title comparison matching the alphabetical tree order.
     Q_INVOKABLE int compareTitles(const QString& a, const QString& b) const;
@@ -72,6 +77,7 @@ signals:
     void countChanged();
     void numericTitleSortChanged();
     void sharedOnlyChanged();
+    void sharedPagesFirstChanged();
 
 private:
     bool updateDerivedState();
@@ -107,6 +113,7 @@ private:
     std::vector<TreeRow> rows_;
     bool numeric_title_sort_ = false;
     bool shared_only_ = false;
+    bool shared_pages_first_ = false;
 
     static TreeRow normalize(TreeRow row);
     static TreeRow fromVariantMap(const QVariantMap& map);

@@ -72,6 +72,8 @@ TEST_CASE("QML: Page Tree settings owns page tree preferences", "[qml][settings]
     REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.pageTreeTypeaheadTimeoutMs")));
     REQUIRE(pageContents.contains(QStringLiteral("value + \" ms\"")));
     REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.pageTreeNumericTitleSort = currentIndex === 1")));
+    REQUIRE(pageContents.contains(QStringLiteral("Show shared pages at top")));
+    REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.pageTreeSharedPagesFirst = checked")));
 }
 
 TEST_CASE("QML: General preferences stores remember-window-position setting", "[qml][settings][window]") {

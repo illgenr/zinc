@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -2059,6 +2060,54 @@ TEST_CASE("DataStore: share ACL grants can be listed and revoked by item", "[qml
     REQUIRE(store.getPageShareGrants(directPage).isEmpty());
     REQUIRE(store.getPendingShareRevocations(QStringLiteral("contact-alice"))
             .contains(directPage));
+}
+
+TEST_CASE("DataStore: outgoing share grants are listed for the page tree", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    // Leave no grants behind for later tests that share this database.
+    const auto cleanup = qScopeGuard([&] { store.resetDatabase(); });
+
+    store.saveSharedContact(
+        QStringLiteral("contact-alice"), QStringLiteral("Alice"),
+        QStringLiteral("Alice Phone"), QStringLiteral("channel-alice"),
+        QStringLiteral("192.168.1.20"), 47888);
+    const auto notebookId = store.createNotebook(QStringLiteral("Team notes"));
+    const auto parentPage =
+        store.createPage(QStringLiteral("Shared Lists"), QString(), QString(), 0, 0);
+    const auto childPage = store.createPage(
+        QStringLiteral("Grocery List"), parentPage,
+        store.getPage(parentPage).value(QStringLiteral("notebookId")).toString(), 1, 0);
+
+    REQUIRE(store.getOutgoingShareGrants().isEmpty());
+
+    store.setPageShareAccess(
+        parentPage, QStringLiteral("contact-alice"), QStringLiteral("edit"), true);
+    store.setNotebookShareAccess(
+        notebookId, QStringLiteral("contact-alice"), QStringLiteral("view"));
+    // Grants for contacts that are no longer paired still list, named by their id.
+    store.setPageShareAccess(
+        childPage, QStringLiteral("contact-gone"), QStringLiteral("view"));
+
+    QStringList rows;
+    for (const auto& value : store.getOutgoingShareGrants()) {
+        const auto grant = value.toMap();
+        rows.append(grant.value(QStringLiteral("kind")).toString() + QLatin1Char(' ')
+                    + grant.value(QStringLiteral("id")).toString() + QLatin1Char(' ')
+                    + grant.value(QStringLiteral("contactId")).toString() + QLatin1Char(' ')
+                    + grant.value(QStringLiteral("displayName")).toString() + QLatin1Char(' ')
+                    + grant.value(QStringLiteral("accessMode")).toString());
+    }
+    rows.sort();
+    QStringList expected{
+        QStringLiteral("notebook ") + notebookId + QStringLiteral(" contact-alice Alice view"),
+        QStringLiteral("page ") + parentPage + QStringLiteral(" contact-alice Alice edit"),
+        QStringLiteral("page ") + childPage + QStringLiteral(" contact-alice Alice edit"),
+        QStringLiteral("page ") + childPage + QStringLiteral(" contact-gone contact-gone view"),
+    };
+    expected.sort();
+    REQUIRE(rows == expected);
 }
 
 TEST_CASE("DataStore: individual page shares do not disclose notebook metadata", "[qml][datastore][share][privacy]") {

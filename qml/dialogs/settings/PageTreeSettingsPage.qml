@@ -54,6 +54,17 @@ SettingsPage {
                 onActivated: GeneralPreferences.pageTreeNumericTitleSort = currentIndex === 1
             }
         }
+
+        SettingsRow {
+            label: "Show shared pages at top"
+
+            SettingsSwitch {
+                id: pageTreeSharedPagesFirstSwitch
+                objectName: "pageTreeSharedPagesFirstSwitch"
+                checked: GeneralPreferences.pageTreeSharedPagesFirst
+                onToggled: GeneralPreferences.pageTreeSharedPagesFirst = checked
+            }
+        }
     }
 
     SettingsSection {

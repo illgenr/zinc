@@ -47,6 +47,7 @@ Item {
     property int typeaheadTimeoutMs: GeneralPreferences.pageTreeTypeaheadTimeoutMs
     // Order digit runs in titles by value ("9" before "42") instead of character by character.
     property bool numericTitleSort: GeneralPreferences.pageTreeNumericTitleSort
+    property bool sharedPagesFirst: GeneralPreferences.pageTreeSharedPagesFirst
     // Show only incoming shared pages; local pages, notebooks and files are hidden, not removed.
     property bool sharedOnly: false
 
@@ -85,6 +86,22 @@ Item {
     property real _dragHotSpotX: 0
     property real _dragHotSpotY: 0
     property string _draggedPageId: ""
+    // Latest drag pointer, in scene coordinates and mapped into this item for the overlay chip.
+    property real _dragSceneX: 0
+    property real _dragSceneY: 0
+    property real _dragPointerX: 0
+    property real _dragPointerY: 0
+    // Snapshot of the lifted row shown by the overlay chip while a page drag is active.
+    property var _dragChip: ({ icon: "", title: "", titleWidth: 0, width: 0, height: 0, iconPixelSize: 0, titlePixelSize: 0 })
+    // Set once the list scrolls far mid-drag so the dragged row's delegate (which owns the pointer grab)
+    // is not recycled when it leaves the cache buffer.
+    property bool _dragKeepRowsAlive: false
+    property real _dragStartContentY: 0
+    // Edge auto-scroll while dragging a page: the band near each list edge where scrolling kicks in,
+    // the top speed reached at (and past) the edge, and the current smoothed velocity.
+    readonly property real _autoScrollZone: Math.max(36, Math.min(72, (pageList ? pageList.height : 0) * 0.2))
+    readonly property real _autoScrollMaxSpeed: 1600
+    property real _autoScrollVelocity: 0
     property string _dragSource: ""
     property int _dragPlaceholderIndex: -1
     property real _dragLastPlaceholderUpdateAtMs: 0
@@ -593,12 +610,17 @@ Item {
             || kind === "trash-root" || kind === "trash-item"
     }
 
+    // Group and reference rows of the "Shared" section; none of them can receive a dropped page.
+    function isSharedSectionKind(kind) {
+        return (kind || "").indexOf("shared-") === 0
+    }
+
     function workspaceRowHasMenu(kind, entry) {
         const e = entry || {}
         return kind === "file" || kind === "trash-item" || (kind === "file-folder" && !!e.documentId)
     }
 
-    // Copied files, local links and trashed documents as tree rows, grouped after pages and shared pages.
+    // Copied files, local links and trashed documents as tree rows, grouped after pages and the Shared section.
     // Markdown files under Files open as pages ("doc:<id>" or "link:<id>"); they are leaves.
     function isFilePageId(pageId) {
         return !!DataStore && !!pageId && DataStore.isFilePageId(pageId)
@@ -956,8 +978,8 @@ Item {
     }
 
     function gapDropTargetForRow(row, fallbackIndex) {
-        // Workspace file and trash rows are not page containers.
-        if (!row || isWorkspaceFileKind(row.kind)) {
+        // Workspace file, trash and shared-section rows are not page containers.
+        if (!row || isWorkspaceFileKind(row.kind) || isSharedSectionKind(row.kind) || row.isIncomingSharedPage) {
             return {
                 valid: false,
                 index: fallbackIndex,
@@ -1037,7 +1059,7 @@ Item {
 
         const row = pageModel.get(gapIndex)
         return {
-            valid: !!row && !isWorkspaceFileKind(row.kind),
+            valid: !!row && !isWorkspaceFileKind(row.kind) && !isSharedSectionKind(row.kind) && !row.isIncomingSharedPage,
             index: gapIndex,
             kind: insideGap ? "root" : (row ? (row.kind || "page") : "root"),
             pageId: insideGap ? "" : (row ? (row.pageId || "") : ""),
@@ -1051,6 +1073,96 @@ Item {
             contentIndex: contentIndex,
             viewportIndex: viewportIndex
         }
+    }
+
+    // The lifted chip is drawn by a root-level overlay positioned from the scene pointer. A chip inside
+    // the row drifts away from the cursor as the source row collapses, placeholders open above it, or
+    // the list scrolls underneath it.
+    function beginPageDrag(source, pageId, chip, sceneX, sceneY, hotSpotX, hotSpotY) {
+        root._dragActive = true
+        root._draggedPageId = pageId
+        root._dragSource = source
+        root._dragChip = chip
+        root._dragHotSpotX = hotSpotX
+        root._dragHotSpotY = hotSpotY
+        root._dragKeepRowsAlive = false
+        root._autoScrollVelocity = 0
+        root._dragStartContentY = pageList ? pageList.contentY : 0
+        root._dragLastPlaceholderUpdateAtMs = Date.now()
+        root.beginDragProfile(source, pageId)
+        root.updateDragPointerAtScene(sceneX, sceneY)
+        root.updateDragPlaceholderAtScene(sceneX, sceneY)
+    }
+
+    function updateDragPointerAtScene(sceneX, sceneY) {
+        root._dragSceneX = sceneX
+        root._dragSceneY = sceneY
+        const local = root.mapFromItem(null, sceneX, sceneY)
+        root._dragPointerX = local.x
+        root._dragPointerY = local.y
+    }
+
+    function resetPageDragState() {
+        root._dragActive = false
+        root._dragY = 0
+        root._dragHotSpotX = 0
+        root._dragHotSpotY = 0
+        root._draggedPageId = ""
+        root._dragSource = ""
+        root._dragPlaceholderIndex = -1
+        root._dragLastPlaceholderUpdateAtMs = 0
+        root._dragKeepRowsAlive = false
+        root._autoScrollVelocity = 0
+    }
+
+    function endPageDrag(source, sceneX, sceneY) {
+        const draggedPageId = root._draggedPageId
+        const finishes = draggedPageId !== "" && root._dragSource === source
+        // Keep the placeholder active until release hit testing can resolve gap drops.
+        if (finishes) root.finishPageDragFromScene(draggedPageId, sceneX, sceneY, source + "Release")
+        root.finishDragProfile(source, finishes ? "release" : "cancel")
+        root.resetPageDragState()
+    }
+
+    // Signed scroll speed (px/s) for a drag pointer at localY in a list of viewHeight: zero outside the
+    // edge bands, then a quadratic ramp so the first few pixels of a band nudge gently and the edge itself
+    // (or anywhere past it) runs at full speed.
+    function autoScrollTargetVelocity(localY, viewHeight) {
+        const zone = root._autoScrollZone
+        if (zone <= 0 || viewHeight <= 0) return 0
+        const intoTop = (zone - localY) / zone
+        const intoBottom = (localY - (viewHeight - zone)) / zone
+        const depth = Math.max(intoTop, intoBottom)
+        if (depth <= 0) return 0
+        const t = Math.min(1, depth)
+        const speed = root._autoScrollMaxSpeed * t * t
+        return intoTop >= intoBottom ? -speed : speed
+    }
+
+    function stepDragAutoScroll(frameSeconds) {
+        if (!root._dragActive || !pageList) return
+        const dt = Math.min(0.05, Math.max(0, frameSeconds))
+        const local = pageList.mapFromItem(null, root._dragSceneX, root._dragSceneY)
+        const overList = local.x >= 0 && local.x < pageList.width
+        const target = overList ? root.autoScrollTargetVelocity(local.y, pageList.height) : 0
+        // Ease toward the target so scrolling glides in and out instead of lurching.
+        let velocity = root._autoScrollVelocity + (target - root._autoScrollVelocity) * Math.min(1, dt * 14)
+        if (target === 0 && Math.abs(velocity) < 4) velocity = 0
+        const nextY = root.clampPageListContentY(pageList.contentY + velocity * dt)
+        // Settle at the ends of the list so the edge glow fades instead of pushing against the bound.
+        if (velocity !== 0 && Math.abs(nextY - pageList.contentY) < 0.01) velocity = 0
+        root._autoScrollVelocity = velocity
+        if (nextY !== pageList.contentY) pageList["contentY"] = nextY
+    }
+
+    // Re-resolve the drop target under a stationary pointer after the list scrolls beneath it.
+    function refreshDragAfterScroll() {
+        if (!root._dragActive) return
+        // Small shifts come from rows collapsing or placeholders opening; only real scrolling risks recycling.
+        if (!root._dragKeepRowsAlive && Math.abs(pageList.contentY - root._dragStartContentY) > 1000) {
+            root._dragKeepRowsAlive = true
+        }
+        root.updateDragPlaceholderAtScene(root._dragSceneX, root._dragSceneY)
     }
 
     function updateDragPlaceholderAtScene(sceneX, sceneY) {
@@ -1070,6 +1182,18 @@ Item {
 
     function finishPageDragFromScene(draggedPageId, sceneX, sceneY, source) {
         if (!draggedPageId || draggedPageId === "") return
+
+        const local = pageList ? pageList.mapFromItem(null, sceneX, sceneY) : null
+        if (!local || local.x < 0 || local.y < 0 || local.x >= pageList.width || local.y >= pageList.height) {
+            // Released outside the tree: leave the page where it was.
+            root.uiDebugPageTree("drag:releaseOutsideList", {
+                source: source || "",
+                draggedId: draggedPageId,
+                sceneX: Math.round(sceneX),
+                sceneY: Math.round(sceneY)
+            })
+            return
+        }
 
         const target = pageListDropTargetAtScene(sceneX, sceneY)
         root.uiDebugPageTree("drag:releaseResolved", {
@@ -1095,6 +1219,8 @@ Item {
             root.movePageTo(target.kind, target.pageId, target.notebookId, draggedPageId)
             return
         }
+        // A row that cannot hold pages (files, shared section) cancels; only empty space below the rows means root.
+        if (target.index >= 0 || target.gapDrop) return
 
         root.movePageTo("root", "", "", draggedPageId)
     }
@@ -1837,7 +1963,7 @@ Item {
 
     function sharedUserProfileForNode(nodeId) {
         void root._sharedUserProfileRevision
-        return DataStore.sharedUserProfile((nodeId || "").replace(/^shared-user:/, ""))
+        return DataStore.sharedUserProfile((nodeId || "").replace(/^shared-user(-out)?:/, ""))
     }
 
     Connections {
@@ -2931,8 +3057,10 @@ Item {
             }
             const includeSortTimestamps = preserveKeyboardCurrent && (root.sortMode === "updatedAt" || root.sortMode === "createdAt")
             const workspaceRows = root.workspaceTreeRows()
+            const outgoingShares = (DataStore && DataStore.getOutgoingShareGrants) ? DataStore.getOutgoingShareGrants() : []
             const snapshotKey = root.treeSnapshotKey(pages || [], notebooks || [], includeSortTimestamps)
                 + "|" + JSON.stringify(workspaceRows.map(row => [row.notebookId, row.title, row.depth]))
+                + "|" + JSON.stringify(outgoingShares.map(g => [g.kind, g.id, g.contactId, g.displayName]))
             if (snapshotKey !== root._lastTreeSnapshotKey) {
                 const expandedState = snapshotExpandedState()
                 const mergedExpandedState = {}
@@ -2952,7 +3080,7 @@ Item {
                 // Rebuild is not atomic from ListView's perspective: during rename/delete churn
                 // the view can briefly report only the first few realized rows. Keep the saved
                 // viewport authoritative until contentHeight stabilizes again.
-                rebuildModel(pages || [], notebooks || [], mergedExpandedState, workspaceRows)
+                rebuildModel(pages || [], notebooks || [], mergedExpandedState, workspaceRows, outgoingShares)
                 restoreExpandedState(mergedExpandedState)
                 persistExpandedState(snapshotExpandedState())
                 restorePageListViewport(viewportSnapshot)
@@ -3021,13 +3149,13 @@ Item {
         return false
     }
 
-    function rebuildModel(pages, notebooks, expandedStateByNodeKey, workspaceRows) {
+    function rebuildModel(pages, notebooks, expandedStateByNodeKey, workspaceRows, outgoingShares) {
         debugLogPageTreeStructure("rebuild:start", {
             pages: pages ? pages.length : 0,
             notebooks: notebooks ? notebooks.length : 0
         })
         pageModel.rebuild(pages || [], notebooks || [], expandedStateByNodeKey || {}, root.sortMode || "alphabetical",
-                          workspaceRows || [])
+                          workspaceRows || [], outgoingShares || [])
         debugLogPageTreeStructure("rebuild:done", {
             modelCount: pageModel.count
         })
@@ -3175,8 +3303,27 @@ Item {
         setExpandedForAllRows(true)
     }
 
+    // "Shared by me" rows stand in for local pages and notebooks: open the page or reveal the notebook.
+    function activateOutgoingShareRow(kind, pageId, notebookId, title) {
+        if (kind === "shared-out-page") {
+            root.selectedPageId = pageId
+            root.pageSelected(pageId, title)
+            return true
+        }
+        if (kind !== "shared-out-notebook") return false
+        const idx = pageModel.count > 0 ? indexOfNodeKey(nodeKeyForParts(kind, "", notebookId)) : -1
+        const entry = idx >= 0 ? (pageModel.get(idx).entry || {}) : {}
+        const notebookIndex = indexOfNotebookId(entry.notebookId || "")
+        if (notebookIndex >= 0) {
+            pageList.currentIndex = notebookIndex
+            pageList.positionViewAtIndex(notebookIndex, ListView.Contain)
+        }
+        return true
+    }
+
     function handleRowTap(kind, pageId, notebookId, title) {
         if (activateWorkspaceRow(kind, notebookId)) return
+        if (activateOutgoingShareRow(kind, pageId, notebookId, title)) return
         if (kind !== "page") {
             handleGroupTap(kind, notebookId)
             return
@@ -3208,6 +3355,7 @@ Item {
 
     function activateRow(kind, pageId, notebookId, title) {
         if (activateWorkspaceRow(kind, notebookId)) return
+        if (activateOutgoingShareRow(kind, pageId, notebookId, title)) return
         if (kind !== "page") {
             handleGroupTap(kind, notebookId)
             return
@@ -3374,6 +3522,13 @@ Item {
         id: pageModel
         numericTitleSort: root.numericTitleSort
         sharedOnly: root.sharedOnly
+        sharedPagesFirst: root.sharedPagesFirst
+        onSharedPagesFirstChanged: {
+            if (!root._componentReady) return
+            root._lastTreeSnapshotKey = ""
+            root.loadPagesFromStorage()
+            root.pagesChanged()
+        }
         onSharedOnlyChanged: {
             if (!root._componentReady) return
             root._lastTreeSnapshotKey = ""
@@ -3639,9 +3794,12 @@ Item {
             spacing: 0
             displayMarginBeginning: 400
             displayMarginEnd: 800
-            cacheBuffer: Math.max(height * 4, 2400)
+            cacheBuffer: root._dragKeepRowsAlive ? 1000000 : Math.max(height * 4, 2400)
             boundsBehavior: Flickable.StopAtBounds
-            onContentYChanged: root.rememberStableViewportMetrics()
+            onContentYChanged: {
+                root.rememberStableViewportMetrics()
+                root.refreshDragAfterScroll()
+            }
             onVisibleChanged: root.uiDebugPageTree("pageList.visibleChanged")
             onCountChanged: root.uiDebugPageTree("pageList.countChanged")
             onContentHeightChanged: {
@@ -3923,7 +4081,13 @@ Item {
 
                 height: rowIsVisible ? (rowIsDraggedSource ? 0 : (rowHeight + rowGap + dragPlaceholderGap)) : 0
                 visible: rowIsVisible
-                z: root._dragActive && (model.pageId || "") === root._draggedPageId ? 100 : 0
+                Component.onDestruction: {
+                    // The delegate owns the drag grab; losing it mid-drag must not leave a stale drag behind.
+                    if (root._dragActive && rowBackground.pageId !== "" && rowBackground.pageId === root._draggedPageId) {
+                        root.finishDragProfile(root._dragSource, "delegateDestroyed")
+                        root.resetPageDragState()
+                    }
+                }
                 Behavior on height {
                     enabled: root._dragActive
                     NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
@@ -3936,6 +4100,8 @@ Item {
                     height: delegateItem.rowHeight
                     y: delegateItem.dragPlaceholderGap
                     visible: delegateItem.visible
+                    // Hidden via opacity: an invisible item would drop the active drag grab.
+                    opacity: delegateItem.rowIsDraggedSource ? 0 : 1
                     radius: ThemeManager.radiusSmall
                     readonly property bool selected: root.isRowSelectedAtIndex(index)
                     readonly property bool keyboardCurrent: pageList.activeFocus && pageList.currentIndex === index
@@ -3958,41 +4124,18 @@ Item {
                         grabPermissions: PointerHandler.CanTakeOverFromAnything
 
                         onActiveChanged: {
-                            const releaseSceneX = desktopDragHandler.centroid.scenePosition.x
-                            const releaseSceneY = desktopDragHandler.centroid.scenePosition.y
-                            const draggedPageId = model.pageId || ""
-                            const activeDraggedPageId = root._draggedPageId
-                            const shouldFinishDrag = !desktopDragHandler.active
-                                && activeDraggedPageId !== ""
-                                && root._dragSource === "desktop"
+                            const sceneX = desktopDragHandler.centroid.scenePosition.x
+                            const sceneY = desktopDragHandler.centroid.scenePosition.y
                             if (desktopDragHandler.active) {
-                                root._dragActive = true
                                 delegateItem.rowPressHeld = false
-                                root._draggedPageId = draggedPageId
-                                root._dragSource = "desktop"
-                                root._dragLastPlaceholderUpdateAtMs = Date.now()
-                                root.beginDragProfile("desktop", draggedPageId)
+                                // Grab the chip where the row was pressed so it stays under the cursor.
                                 const hotSpot = dragChip.mapFromItem(rowBackground,
-                                                                     desktopDragHandler.centroid.position.x,
-                                                                     desktopDragHandler.centroid.position.y)
-                                root._dragHotSpotX = hotSpot.x
-                                root._dragHotSpotY = hotSpot.y
-                                root.updateDragPlaceholderAtScene(releaseSceneX, releaseSceneY)
-                            }
-                            if (shouldFinishDrag) {
-                                // Keep the placeholder active until release hit testing can resolve gap drops.
-                                root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, "desktopRelease")
-                            }
-                            if (!desktopDragHandler.active) {
-                                root.finishDragProfile("desktop", shouldFinishDrag ? "release" : "cancel")
-                                root._dragActive = false
-                                root._dragY = 0
-                                root._dragHotSpotX = 0
-                                root._dragHotSpotY = 0
-                                root._draggedPageId = ""
-                                root._dragSource = ""
-                                root._dragPlaceholderIndex = -1
-                                root._dragLastPlaceholderUpdateAtMs = 0
+                                                                     desktopDragHandler.centroid.pressPosition.x,
+                                                                     desktopDragHandler.centroid.pressPosition.y)
+                                root.beginPageDrag("desktop", model.pageId || "", dragChip.snapshot(),
+                                                   sceneX, sceneY, hotSpot.x, hotSpot.y)
+                            } else {
+                                root.endPageDrag("desktop", sceneX, sceneY)
                             }
                             root.uiDebugPageTree("drag:desktopActiveChanged",
                                                  delegateItem.dragDebugPayload("desktopActiveChanged"))
@@ -4000,6 +4143,8 @@ Item {
 
                         onCentroidChanged: {
                             if (!desktopDragHandler.active) return
+                            root.updateDragPointerAtScene(desktopDragHandler.centroid.scenePosition.x,
+                                                          desktopDragHandler.centroid.scenePosition.y)
                             const now = Date.now()
                             if (now - root._dragLastPlaceholderUpdateAtMs < root._desktopDragPlaceholderIntervalMs) {
                                 root.recordDragProfileSkippedMove("desktop")
@@ -4080,29 +4225,29 @@ Item {
                             treeRowIcon.implicitHeight,
                             collapsed ? 0 : titleText.paintedHeight) + 8)
 
-                        x: chipX + (rowBackground.draggingThisRow
-                            ? (root._isMobile ? mobileDragHandler.translation.x : desktopDragHandler.translation.x)
-                            : 0)
+                        // Shown in place for a press-and-hold; once dragging, the root overlay chip takes over.
+                        x: chipX
                         y: Math.max(0, (rowBackground.height - height) / 2)
-                            + (rowBackground.draggingThisRow
-                                ? (root._isMobile ? mobileDragHandler.translation.y : desktopDragHandler.translation.y)
-                                : 0)
                         width: chipWidth
                         height: Math.min(rowBackground.height, chipHeight)
-                        visible: rowBackground.rowLifted
+                        visible: rowBackground.rowLifted && !rowBackground.draggingThisRow
                         z: 20
                         radius: ThemeManager.radiusSmall
                         color: ThemeManager.surfaceActive
                         border.width: 1
                         border.color: ThemeManager.accent
 
-                        Drag.active: root._isMobile ? mobileDragHandler.active : desktopDragHandler.active
-                        Drag.supportedActions: Qt.MoveAction
-                        Drag.hotSpot.x: root._dragActive ? root._dragHotSpotX : width / 2
-                        Drag.hotSpot.y: root._dragActive ? root._dragHotSpotY : height / 2
-                        Drag.mimeData: (model.kind === "page" && model.pageId)
-                            ? ({ "application/x-zinc-page": model.pageId })
-                            : ({})
+                        function snapshot() {
+                            return {
+                                icon: treeRowIcon.text,
+                                title: collapsed ? "" : titleText.text,
+                                titleWidth: chipTitleWidth,
+                                width: width,
+                                height: height,
+                                iconPixelSize: treeRowIcon.font.pixelSize,
+                                titlePixelSize: titleText.font.pixelSize
+                            }
+                        }
 
                         Row {
                             anchors.fill: parent
@@ -4351,38 +4496,18 @@ Item {
                         grabPermissions: PointerHandler.CanTakeOverFromAnything
 
                         onActiveChanged: {
-                            const releaseSceneX = mobileDragHandler.centroid.scenePosition.x
-                            const releaseSceneY = mobileDragHandler.centroid.scenePosition.y
-                            const draggedPageId = model.pageId || ""
-                            const activeDraggedPageId = root._draggedPageId
-                            const shouldFinishDrag = !mobileDragHandler.active
-                                && activeDraggedPageId !== ""
-                                && root._dragSource === "mobile"
-                            root._dragActive = mobileDragHandler.active
+                            const sceneX = mobileDragHandler.centroid.scenePosition.x
+                            const sceneY = mobileDragHandler.centroid.scenePosition.y
                             if (mobileDragHandler.active) {
                                 delegateItem.rowPressHeld = false
-                                root._draggedPageId = draggedPageId
-                                root._dragSource = "mobile"
-                                root.beginDragProfile("mobile", draggedPageId)
                                 const hotSpot = dragChip.mapFromItem(mobileDragHandle,
-                                    mobileDragHandler.centroid.position.x,
-                                    mobileDragHandler.centroid.position.y
+                                    mobileDragHandler.centroid.pressPosition.x,
+                                    mobileDragHandler.centroid.pressPosition.y
                                 )
-                                root._dragHotSpotX = hotSpot.x
-                                root._dragHotSpotY = hotSpot.y
-                                root.updateDragPlaceholderAtScene(releaseSceneX, releaseSceneY)
-                            }
-                            if (shouldFinishDrag) {
-                                root.finishPageDragFromScene(activeDraggedPageId, releaseSceneX, releaseSceneY, "mobileRelease")
-                            }
-                            if (!mobileDragHandler.active) {
-                                root.finishDragProfile("mobile", shouldFinishDrag ? "release" : "cancel")
-                                root._dragY = 0
-                                root._dragHotSpotX = 0
-                                root._dragHotSpotY = 0
-                                root._draggedPageId = ""
-                                root._dragSource = ""
-                                root._dragPlaceholderIndex = -1
+                                root.beginPageDrag("mobile", model.pageId || "", dragChip.snapshot(),
+                                                   sceneX, sceneY, hotSpot.x, hotSpot.y)
+                            } else {
+                                root.endPageDrag("mobile", sceneX, sceneY)
                             }
                             root.uiDebugPageTree("drag:mobileActiveChanged",
                                                  delegateItem.dragDebugPayload("mobileActiveChanged"))
@@ -4390,6 +4515,8 @@ Item {
 
                         onCentroidChanged: {
                             if (!mobileDragHandler.active) return
+                            root.updateDragPointerAtScene(mobileDragHandler.centroid.scenePosition.x,
+                                                          mobileDragHandler.centroid.scenePosition.y)
                             root.updateDragPlaceholderAtScene(mobileDragHandler.centroid.scenePosition.x,
                                                               mobileDragHandler.centroid.scenePosition.y)
                         }
@@ -4922,6 +5049,97 @@ Item {
         createDefaultPages()
         if (pageModel.count > 0) {
             ensureInitialPage("")
+        }
+    }
+
+    FrameAnimation {
+        running: root._dragActive
+        onTriggered: root.stepDragAutoScroll(frameTime)
+    }
+
+    // Accent glow on the edge the list is auto-scrolling toward, brightening with speed. It follows the
+    // already-eased velocity, so it fades in and out with the scroll itself.
+    Item {
+        id: autoScrollGlow
+        readonly property real strength: Math.min(1, Math.abs(root._autoScrollVelocity) / root._autoScrollMaxSpeed)
+        // Sibling of the page tree's layout, laid over the list.
+        x: pageList.parent.x + pageList.x
+        y: pageList.parent.y + pageList.y
+        width: pageList.width
+        height: pageList.height
+        z: 50
+        visible: root._autoScrollVelocity !== 0
+
+        Rectangle {
+            objectName: root.objectName + "_autoScrollGlowTop"
+            width: parent.width
+            height: root._autoScrollZone * 0.9
+            opacity: root._autoScrollVelocity < 0 ? Math.sqrt(autoScrollGlow.strength) : 0
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.alpha(ThemeManager.accent, 0.28) }
+                GradientStop { position: 1; color: Qt.alpha(ThemeManager.accent, 0) }
+            }
+        }
+
+        Rectangle {
+            objectName: root.objectName + "_autoScrollGlowBottom"
+            y: parent.height - height
+            width: parent.width
+            height: root._autoScrollZone * 0.9
+            opacity: root._autoScrollVelocity > 0 ? Math.sqrt(autoScrollGlow.strength) : 0
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.alpha(ThemeManager.accent, 0) }
+                GradientStop { position: 1; color: Qt.alpha(ThemeManager.accent, 0.28) }
+            }
+        }
+    }
+
+    // Lifted page chip that follows the pointer during a page drag (see beginPageDrag).
+    Rectangle {
+        id: dragOverlayChip
+        objectName: root.objectName + "_dragOverlayChip"
+        visible: root._dragActive
+        x: root._dragPointerX - root._dragHotSpotX
+        y: root._dragPointerY - root._dragHotSpotY
+        z: 1000
+        width: root._dragChip.width || 0
+        height: root._dragChip.height || 0
+        radius: ThemeManager.radiusSmall
+        color: ThemeManager.surfaceActive
+        border.width: 1
+        border.color: ThemeManager.accent
+
+        Drag.active: root._dragActive
+        Drag.supportedActions: Qt.MoveAction
+        Drag.hotSpot.x: root._dragHotSpotX
+        Drag.hotSpot.y: root._dragHotSpotY
+        Drag.mimeData: root._draggedPageId !== ""
+            ? ({ "application/x-zinc-page": root._draggedPageId })
+            : ({})
+
+        Row {
+            anchors.fill: parent
+            anchors.leftMargin: ThemeManager.spacingSmall
+            anchors.rightMargin: ThemeManager.spacingSmall
+            spacing: ThemeManager.spacingSmall
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root._dragChip.icon || ""
+                font.pixelSize: root._dragChip.iconPixelSize || ThemeManager.fontSizeNormal
+                color: ThemeManager.text
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: root._dragChip.titleWidth || 0
+                visible: (root._dragChip.title || "") !== ""
+                text: root._dragChip.title || ""
+                color: ThemeManager.text
+                font.pixelSize: root._dragChip.titlePixelSize || ThemeManager.fontSizeNormal
+                elide: Text.ElideRight
+                wrapMode: Text.NoWrap
+            }
         }
     }
 }
