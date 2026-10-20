@@ -331,6 +331,11 @@ set(ZINC_DEFAULT_PAGE_FILES
     src/assets/default_pages/My_Notebook/Projects.md
     src/assets/default_pages/My_Notebook/Work_Project.md
     src/assets/default_pages/My_Notebook/Personal.md
+    # One folder per language with the same file names (L5.1).
+    src/assets/default_pages/ja/My_Notebook/Getting_Started.md
+    src/assets/default_pages/ja/My_Notebook/Projects.md
+    src/assets/default_pages/ja/My_Notebook/Work_Project.md
+    src/assets/default_pages/ja/My_Notebook/Personal.md
 )
 
 qt_add_resources(zinc_ui zinc_default_pages
@@ -586,6 +591,65 @@ qt_add_translations(
     LUPDATE_OPTIONS -no-obsolete -locations none
 )
 
+# L6.1: an accented, ~30% longer pseudo-locale (en_XA) for finding untranslated strings and
+# truncated layouts. Development only: it shows up in the Language combo when embedded.
+option(ZINC_PSEUDO_LOCALE "Embed the en_XA pseudo-locale (development builds only)" OFF)
+if(ZINC_PSEUDO_LOCALE)
+    find_program(ZINC_PERL_EXECUTABLE perl REQUIRED)
+    set(ZINC_PSEUDO_DIR "${CMAKE_CURRENT_BINARY_DIR}/i18n_pseudo")
+    set(ZINC_PSEUDO_QM "${ZINC_PSEUDO_DIR}/zinc_en_XA.qm")
+    list(GET QT_I18N_TRANSLATED_LANGUAGES 0 _zinc_pseudo_source_lang)
+    add_custom_command(
+        OUTPUT "${ZINC_PSEUDO_QM}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${ZINC_PSEUDO_DIR}"
+        COMMAND "${ZINC_PERL_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pseudo_translate.pl"
+            --sources "${CMAKE_CURRENT_SOURCE_DIR}/i18n/zinc_${_zinc_pseudo_source_lang}.ts"
+            --plurals "${CMAKE_CURRENT_SOURCE_DIR}/i18n/zinc_en.ts"
+            --language en_XA
+            --output "${ZINC_PSEUDO_DIR}/zinc_en_XA.ts"
+        COMMAND $<TARGET_FILE:Qt6::lrelease> -silent "${ZINC_PSEUDO_DIR}/zinc_en_XA.ts" -qm "${ZINC_PSEUDO_QM}"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pseudo_translate.pl"
+            "${CMAKE_CURRENT_SOURCE_DIR}/i18n/zinc_${_zinc_pseudo_source_lang}.ts"
+            "${CMAKE_CURRENT_SOURCE_DIR}/i18n/zinc_en.ts"
+        COMMENT "Generating the en_XA pseudo-locale"
+        VERBATIM
+    )
+    qt_add_resources(zinc_ui zinc_pseudo_locale
+        PREFIX "/i18n"
+        BASE "${ZINC_PSEUDO_DIR}"
+        FILES "${ZINC_PSEUDO_QM}"
+    )
+endif()
+
+# Qt's own catalogs (standard buttons, Qt Quick dialogs) are embedded beside the app's, so
+# no platform package needs a Qt translations folder (L5.3, L5.5). LocaleManager loads them
+# from :/i18n/qt and falls back to QLibraryInfo::TranslationsPath.
+set(ZINC_QT_TRANSLATIONS_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_TRANSLATIONS}")
+file(GLOB _zinc_qt_qm_files "${ZINC_QT_TRANSLATIONS_DIR}/qtbase_*.qm")
+if(QT_HOST_PATH AND NOT _zinc_qt_qm_files)
+    # Android and iOS kits may ship without translations; the host kit's are the same files.
+    set(ZINC_QT_TRANSLATIONS_DIR "${QT_HOST_PATH}/translations")
+endif()
+set(ZINC_QT_TRANSLATION_FILES)
+foreach(_zinc_lang IN LISTS QT_I18N_TRANSLATED_LANGUAGES)
+    foreach(_zinc_catalog IN ITEMS qtbase qtdeclarative)
+        set(_zinc_qm "${ZINC_QT_TRANSLATIONS_DIR}/${_zinc_catalog}_${_zinc_lang}.qm")
+        if(EXISTS "${_zinc_qm}")
+            list(APPEND ZINC_QT_TRANSLATION_FILES "${_zinc_qm}")
+        else()
+            message(WARNING "Qt translation not found, standard Qt texts stay English: ${_zinc_qm}")
+        endif()
+    endforeach()
+endforeach()
+if(ZINC_QT_TRANSLATION_FILES)
+    qt_add_resources(zinc_ui zinc_qt_translations
+        PREFIX "/i18n/qt"
+        BASE "${ZINC_QT_TRANSLATIONS_DIR}"
+        FILES ${ZINC_QT_TRANSLATION_FILES}
+    )
+endif()
+
 set_target_properties(appzinc PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
@@ -658,6 +722,34 @@ if(IOS)
         XCODE_ATTRIBUTE_INFOPLIST_KEY_UILaunchStoryboardName LaunchScreen
     )
 endif()
+
+if(APPLE)
+    # One <lang>.lproj per UI language, so iOS and macOS list the app's languages in per-app
+    # language settings; Resources/ is the bundle root on iOS (L5.4).
+    set(ZINC_APPLE_LANGUAGES ${QT_I18N_SOURCE_LANGUAGE} ${QT_I18N_TRANSLATED_LANGUAGES})
+    foreach(_zinc_lang IN LISTS ZINC_APPLE_LANGUAGES)
+        set(_zinc_strings "${CMAKE_CURRENT_SOURCE_DIR}/install/apple/${_zinc_lang}.lproj/InfoPlist.strings")
+        target_sources(appzinc PRIVATE "${_zinc_strings}")
+        set_source_files_properties("${_zinc_strings}"
+            PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/${_zinc_lang}.lproj")
+    endforeach()
+    add_custom_command(TARGET appzinc POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            "-DZINC_INFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:appzinc>/Info.plist"
+            "-DZINC_LANGUAGES=${ZINC_APPLE_LANGUAGES}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/set_bundle_localizations.cmake"
+        COMMENT "Writing CFBundleLocalizations"
+        VERBATIM
+    )
+endif()
+
+add_custom_target(zinc_apple_localizations_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+        "-DZINC_LANGUAGES=${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}"
+        -P ${CMAKE_SOURCE_DIR}/cmake/check_apple_localizations.cmake
+    COMMENT "Checking iOS/macOS bundle localizations"
+    VERBATIM
+)
 
   if(IOS AND ZINC_IOS_SIMULATOR)
       qt_import_plugins(appzinc
@@ -743,6 +835,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
         add_custom_target(zinc_linux_metadata_check
             COMMAND "${DESKTOP_FILE_VALIDATE_EXECUTABLE}" "${ZINC_LINUX_DESKTOP_FILE}"
             COMMAND "${APPSTREAMCLI_EXECUTABLE}" validate --no-net "${ZINC_LINUX_METAINFO_FILE}"
+            COMMAND ${CMAKE_COMMAND}
+                "-DZINC_DESKTOP_FILE=${ZINC_LINUX_DESKTOP_FILE}"
+                "-DZINC_METAINFO_FILE=${ZINC_LINUX_METAINFO_FILE}"
+                "-DZINC_LANGUAGES=${QT_I18N_TRANSLATED_LANGUAGES}"
+                -P "${CMAKE_SOURCE_DIR}/cmake/check_linux_metadata_i18n.cmake"
             DEPENDS appzinc
             COMMENT "Validating Linux desktop metadata"
             VERBATIM
@@ -753,6 +850,14 @@ endif()
 add_custom_target(zinc_android_icon_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_android_icons.cmake
     COMMENT "Checking Android launcher icons"
+    VERBATIM
+)
+
+add_custom_target(zinc_android_locales_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+        "-DZINC_LANGUAGES=${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}"
+        -P ${CMAKE_SOURCE_DIR}/cmake/check_android_locales.cmake
+    COMMENT "Checking Android per-app languages"
     VERBATIM
 )
 
@@ -1087,6 +1192,20 @@ if(ZINC_BUILD_TESTS)
         )
         add_test(NAME zinc_i18n_cpp_lint_selftest
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_check_untranslated_cpp.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        add_test(NAME zinc_i18n_pseudo_selftest
+            COMMAND ${CMAKE_COMMAND} -E env LRELEASE=$<TARGET_FILE:Qt6::lrelease>
+                ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_pseudo_translate.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        # L6.3: lupdate on copies of i18n/*.ts must not change them.
+        add_test(NAME zinc_i18n_ts_fresh
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_translations_fresh.sh
+                --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                --lupdate $<TARGET_FILE:Qt6::lupdate>
+                --lconvert $<TARGET_FILE:Qt6::lconvert>
+                --generator ${Qt6LinguistTools_DIR}/GenerateLUpdateProject.cmake
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
     endif()

@@ -35,6 +35,7 @@
 #include "core/three_way_merge.hpp"
 #include "network/sync_trace.hpp"
 #include "ui/Cmark.hpp"
+#include "ui/LocaleManager.hpp"
 #include "ui/PageSyncDelta.hpp"
 #include "ui/TemplateMacros.hpp"
 #include "ui/TextDiff.hpp"
@@ -108,7 +109,28 @@ QString normalize_page_icon(const QVariant& value) {
     return icon.isEmpty() ? kDefaultPageIcon : icon.left(16);
 }
 constexpr auto kDefaultNotebookId = "00000000-0000-0000-0000-000000000001";
-constexpr auto kDefaultNotebookName = "My Notebook"; // i18n-ignore: stored default data (L5.1)
+// Seed text in the UI language (decision 31): the user's to rename afterwards.
+QString default_notebook_name() {
+    //: Name of the notebook created on first run, which holds the default pages.
+    return DataStore::tr("My Notebook");
+}
+
+// The resource folder with the default pages for `language`: `default_pages/<language>/My_Notebook/`
+// when `languageFolders` has one, else the English `default_pages/My_Notebook/` (L5.1).
+QString default_pages_folder(const QString& language, const QStringList& languageFolders) {
+    QStringList available{QStringLiteral("en")};
+    available += languageFolders;
+    const auto match = resolveLanguage(language, {}, available);
+    return match == QStringLiteral("en")
+        ? QStringLiteral(":/zinc/default_pages/My_Notebook/")
+        : QStringLiteral(":/zinc/default_pages/%1/My_Notebook/").arg(match);
+}
+
+QString default_pages_folder_for_ui_language() {
+    auto folders = QDir(QStringLiteral(":/zinc/default_pages")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    folders.removeAll(QStringLiteral("My_Notebook"));
+    return default_pages_folder(LocaleManager::instance().language(), folders);
+}
 
 QString now_timestamp_utc() {
     return QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd HH:mm:ss.zzz");
@@ -225,10 +247,6 @@ QString read_utf8_text_file_or_empty(const QString& path) {
         bytes = bytes.mid(3);
     }
     return QString::fromUtf8(bytes);
-}
-
-QString default_page_resource_path(const char* relativePath) {
-    return QStringLiteral(":/zinc/") + QString::fromLatin1(relativePath);
 }
 
 QString default_notebook_id_if_exists(QSqlDatabase& db) {
@@ -6844,17 +6862,19 @@ bool DataStore::seedDefaultPages() {
         const char* id;
         const char* title;
         const char* parent;
-        const char* resourceRelativePath;
+        const char* fileName;
         int depth;
         int sortOrder;
     };
 
     static constexpr DefaultPage defaults[] = {
-        {"default-getting-started", "Getting Started", "", "default_pages/My_Notebook/Getting_Started.md", 0, 0}, // i18n-ignore: stored (L5.1)
-        {"default-projects", "Projects", "", "default_pages/My_Notebook/Projects.md", 0, 1},
-        {"default-work-project", "Work Project", "default-projects", "default_pages/My_Notebook/Work_Project.md", 1, 2}, // i18n-ignore: stored (L5.1)
-        {"default-personal", "Personal", "", "default_pages/My_Notebook/Personal.md", 0, 3},
+        {"default-getting-started", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Getting Started"), "", "Getting_Started.md", 0, 0},
+        {"default-projects", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Projects"), "", "Projects.md", 0, 1},
+        {"default-work-project", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Work Project"), "default-projects", "Work_Project.md", 1, 2},
+        {"default-personal", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Personal"), "", "Personal.md", 0, 3},
     };
+    // Titles and content are seed text in the UI language (decision 31).
+    const auto folder = default_pages_folder_for_ui_language();
 
     bool insertedAny = false;
     m_db.transaction();
@@ -6869,10 +6889,10 @@ bool DataStore::seedDefaultPages() {
     const auto notebookId = ensureDefaultNotebook();
     const auto seedTs = QString::fromLatin1(kDefaultPagesSeedTimestamp);
     for (const auto& page : defaults) {
-        const auto content = read_utf8_text_file_or_empty(default_page_resource_path(page.resourceRelativePath));
+        const auto content = read_utf8_text_file_or_empty(folder + QString::fromLatin1(page.fileName));
         insert.bindValue(0, QString::fromLatin1(page.id));
         insert.bindValue(1, notebookId);
-        insert.bindValue(2, QString::fromLatin1(page.title));
+        insert.bindValue(2, tr(page.title));
         insert.bindValue(3, QString::fromLatin1(page.parent));
         insert.bindValue(4, content);
         insert.bindValue(5, page.depth);
@@ -7856,7 +7876,7 @@ bool DataStore::runMigrations() {
                 updated_at = excluded.updated_at;
         )SQL");
         upsertDefault.addBindValue(QString::fromLatin1(kDefaultNotebookId));
-        upsertDefault.addBindValue(QString::fromLatin1(kDefaultNotebookName));
+        upsertDefault.addBindValue(default_notebook_name());
         upsertDefault.addBindValue(now);
         upsertDefault.addBindValue(now);
         upsertDefault.exec();
@@ -9573,7 +9593,7 @@ QString DataStore::ensureDefaultNotebook() {
     )SQL");
     const auto now = now_timestamp_utc();
     ensure.addBindValue(QString::fromLatin1(kDefaultNotebookId));
-    ensure.addBindValue(QString::fromLatin1(kDefaultNotebookName));
+    ensure.addBindValue(default_notebook_name());
     ensure.addBindValue(now);
     ensure.addBindValue(now);
     ensure.exec();

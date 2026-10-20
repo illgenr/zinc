@@ -46,7 +46,26 @@ bool isSystemPreference(const QString& preference) {
 QString nativeLanguageName(const QString& code) {
     if (code == QStringLiteral("en")) return QStringLiteral("English");
     if (code == QStringLiteral("ja")) return QString::fromUtf8("日本語");
+    if (code == QStringLiteral("en_XA")) return QStringLiteral("Pseudo (en-XA)"); // i18n-ignore: development-only pseudo-locale (L6.1)
     return QLocale(code).nativeLanguageName();
+}
+
+// Qt's catalogs for `language`: the ones embedded under :/i18n/qt (CMakeLists.txt), else the
+// `qt_<language>` meta catalog in Qt's translations folder.
+std::vector<std::unique_ptr<QTranslator>> loadQtTranslators(const QString& language) {
+    std::vector<std::unique_ptr<QTranslator>> translators;
+    for (const auto& catalog : {QStringLiteral("qtbase"), QStringLiteral("qtdeclarative")}) {
+        auto translator = std::make_unique<QTranslator>();
+        if (translator->load(QStringLiteral(":/i18n/qt/%1_%2.qm").arg(catalog, language))) {
+            translators.push_back(std::move(translator));
+        }
+    }
+    if (!translators.empty()) return translators;
+    auto translator = std::make_unique<QTranslator>();
+    if (translator->load(QStringLiteral("qt_%1").arg(language), QLibraryInfo::path(QLibraryInfo::TranslationsPath))) {
+        translators.push_back(std::move(translator));
+    }
+    return translators;
 }
 
 } // namespace
@@ -131,14 +150,9 @@ void LocaleManager::apply(const QString& preference) {
             qCDebug(zincLocaleLog) << "No app translation for" << language;
         }
         if (language != kSourceLanguage) {
-            auto qtTranslator = std::make_unique<QTranslator>();
-            if (qtTranslator->load(QStringLiteral("qt_%1").arg(language),
-                                   QLibraryInfo::path(QLibraryInfo::TranslationsPath))) {
-                QCoreApplication::installTranslator(qtTranslator.get());
-                m_qtTranslator = std::move(qtTranslator);
-            } else {
-                qCWarning(zincLocaleLog) << "Qt translations not found for" << language;
-            }
+            m_qtTranslators = loadQtTranslators(language);
+            for (const auto& translator : m_qtTranslators) QCoreApplication::installTranslator(translator.get());
+            if (m_qtTranslators.empty()) qCWarning(zincLocaleLog) << "Qt translations not found for" << language;
         }
     }
     qCInfo(zincLocaleLog) << "UI language" << m_language << "preference" << m_preference;
@@ -151,10 +165,10 @@ void LocaleManager::removeTranslators() {
     // instance() outlives the application object, which drops its translators itself.
     if (QCoreApplication::instance()) {
         if (m_appTranslator) QCoreApplication::removeTranslator(m_appTranslator.get());
-        if (m_qtTranslator) QCoreApplication::removeTranslator(m_qtTranslator.get());
+        for (const auto& translator : m_qtTranslators) QCoreApplication::removeTranslator(translator.get());
     }
     m_appTranslator.reset();
-    m_qtTranslator.reset();
+    m_qtTranslators.clear();
 }
 
 } // namespace zinc::ui

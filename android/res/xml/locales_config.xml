@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI languages offered in Android 13+ per-app language settings. Keep in sync with
+     I18N_TRANSLATED_LANGUAGES in CMakeLists.txt (checked by zinc_android_locales_check). -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="ja" />
+</locale-config>

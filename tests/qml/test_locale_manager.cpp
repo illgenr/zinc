@@ -111,6 +111,27 @@ TEST_CASE("LocaleManager switches language, default locale and Qt translations",
     CHECK(QCoreApplication::translate("QPlatformTheme", "Cancel") == QStringLiteral("Cancel"));
 }
 
+TEST_CASE("LocaleManager loads Qt's translations from the app's resources", "[i18n][locale]") {
+    RestoreEnglish restore;
+    // Embedded, so packages need no Qt translations folder (L5.3, L5.5).
+    for (const auto& language : LocaleManager::translatedLanguages()) {
+        // English and the en_XA pseudo-locale (L6.1) have no Qt catalogs.
+        if (language.startsWith(QStringLiteral("en"))) continue;
+        INFO(language.toStdString());
+        CHECK(QFile::exists(QStringLiteral(":/i18n/qt/qtbase_%1.qm").arg(language)));
+        CHECK(QFile::exists(QStringLiteral(":/i18n/qt/qtdeclarative_%1.qm").arg(language)));
+    }
+
+    LocaleManager manager;
+    manager.setLanguage(QStringLiteral("ja"));
+    CHECK(QCoreApplication::translate("QPlatformTheme", "Cancel") == QString::fromUtf8("キャンセル"));
+    CHECK(QCoreApplication::translate("QQmlPropertyValidator", "Invalid grouped property access")
+          != QStringLiteral("Invalid grouped property access"));
+    manager.setLanguage(QStringLiteral("en"));
+    CHECK(QCoreApplication::translate("QQmlPropertyValidator", "Invalid grouped property access")
+          == QStringLiteral("Invalid grouped property access"));
+}
+
 TEST_CASE("LocaleManager removes its translators when destroyed", "[i18n][locale]") {
     RestoreEnglish restore;
     {

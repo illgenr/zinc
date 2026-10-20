@@ -66,6 +66,19 @@ Refresh the `.ts` files after adding or changing strings (any configured build d
 ninja -C ./build/build-debug update_translations
 ```
 
+Check that the `.ts` files are up to date (ctest `zinc_i18n_ts_fresh`; runs lupdate on temporary copies, never edits `i18n/`):
+```bash
+ctest --test-dir ./build-tests -R zinc_i18n_ts_fresh --output-on-failure
+```
+
+Pseudo-locale for finding untranslated strings and truncated layouts (development only; adds "Pseudo (en-XA)" to the Language setting; needs `perl`):
+```bash
+cmake -S . -B ./build/build-pseudo -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=~/Qt/6.10.1/gcc_64/lib/cmake -DZINC_BUILD_TESTS=OFF -DZINC_PSEUDO_LOCALE=ON
+ninja -C ./build/build-pseudo
+```
+
+Qt's own `qtbase`/`qtdeclarative` translations for each language are embedded under `:/i18n/qt` at build time, so packages need no Qt `translations/` folder.
+
 Build the `.qm` files only:
 ```bash
 ninja -C ./build/build-debug release_translations
@@ -86,7 +99,11 @@ scripts/check_untranslated_cpp.sh --report   # list every finding as path:line: 
 ```
 Stored data, protocol text and file names stay English: mark them `// i18n-ignore: <reason>`.
 
-To add a language: add its code to `I18N_TRANSLATED_LANGUAGES` in `CMakeLists.txt`, run `update_translations`, translate the new `.ts`, and add its native name in `LocaleManager.cpp` (`nativeLanguageName`).
+To add a language: add its code to `I18N_TRANSLATED_LANGUAGES` in `CMakeLists.txt`, run `update_translations`, translate the new `.ts`, and add its native name in `LocaleManager.cpp` (`nativeLanguageName`). Then add the platform metadata: `Comment[<lang>]`/`GenericName[<lang>]` in `install/linux/zinc.desktop.in` and `xml:lang` entries in `install/linux/zinc.metainfo.xml.in`, the code in `android/res/xml/locales_config.xml`, and `install/apple/<lang>.lproj/InfoPlist.strings`. Optional: default pages in `src/assets/default_pages/<lang>/My_Notebook/` with the English file names (list them in `ZINC_DEFAULT_PAGE_FILES`). Checks (any host):
+```bash
+ninja -C ./build/build-debug zinc_android_locales_check zinc_apple_localizations_check
+cmake --build ./build/build-release --target zinc_linux_metadata_check
+```
 
 ## Linux AppImage
 
@@ -343,7 +360,7 @@ Appimage instruction
 
 ### Windows
 
-The build-release/bin directory can be zipped and deployed as a portable program.
+The build-release/bin directory can be zipped and deployed as a portable program. Qt's Japanese (and other UI language) translations are embedded in `zinc.exe`, so no `translations/` folder from `windeployqt` is required.
 
 The Windows installer uses the QT Installer Framework
 cd .\install\wininstaller

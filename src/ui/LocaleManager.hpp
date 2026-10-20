@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <memory>
+#include <vector>
 
 class QTranslator;
 
@@ -67,7 +68,7 @@ private:
     bool m_persistent = false;
     bool m_applied = false;
     std::unique_ptr<QTranslator> m_appTranslator;
-    std::unique_ptr<QTranslator> m_qtTranslator;
+    std::vector<std::unique_ptr<QTranslator>> m_qtTranslators;
 };
 
 } // namespace zinc::ui

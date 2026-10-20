@@ -3525,10 +3525,10 @@ Item {
             return
         }
         pageModel.clear()
-        pageModel.append({ kind: "page", pageId: "default-getting-started", notebookId: "", title: "Getting Started", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true }) // i18n-ignore: stored default page (L5.1)
-        pageModel.append({ kind: "page", pageId: "default-projects", notebookId: "", title: "Projects", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true }) // i18n-ignore: stored default page (L5.1)
-        pageModel.append({ kind: "page", pageId: "default-work-project", notebookId: "", title: "Work Project", parentId: "default-projects", expanded: true, depth: 1, hasChildren: false, rowVisible: true }) // i18n-ignore: stored default page (L5.1)
-        pageModel.append({ kind: "page", pageId: "default-personal", notebookId: "", title: "Personal", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true }) // i18n-ignore: stored default page (L5.1)
+        pageModel.append({ kind: "page", pageId: "default-getting-started", notebookId: "", title: qsTranslate("zinc::ui::DataStore", "Getting Started"), parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-projects", notebookId: "", title: qsTranslate("zinc::ui::DataStore", "Projects"), parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-work-project", notebookId: "", title: qsTranslate("zinc::ui::DataStore", "Work Project"), parentId: "default-projects", expanded: true, depth: 1, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-personal", notebookId: "", title: qsTranslate("zinc::ui::DataStore", "Personal"), parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
         refreshTreeDerivedState()
         savePagesToStorage()
     }

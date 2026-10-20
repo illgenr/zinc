@@ -5441,6 +5441,11 @@ This will delete all your notes.</source>
 <context>
     <name>zinc::ui::DataStore</name>
     <message>
+        <source>My Notebook</source>
+        <extracomment>Name of the notebook created on first run, which holds the default pages.</extracomment>
+        <translation>マイノートブック</translation>
+    </message>
+    <message>
         <source>Write failed</source>
         <translation>書き込みに失敗しました</translation>
     </message>
@@ -6261,6 +6266,22 @@ This will delete all your notes.</source>
     <message>
         <source>Cannot open this file in its default application.</source>
         <translation>このファイルを既定のアプリケーションで開けません。</translation>
+    </message>
+    <message>
+        <source>Getting Started</source>
+        <translation>はじめに</translation>
+    </message>
+    <message>
+        <source>Projects</source>
+        <translation>プロジェクト</translation>
+    </message>
+    <message>
+        <source>Work Project</source>
+        <translation>仕事のプロジェクト</translation>
+    </message>
+    <message>
+        <source>Personal</source>
+        <translation>個人</translation>
     </message>
 </context>
 <context>
