@@ -227,7 +227,7 @@ TEST_CASE("Developer console QML is wired into Main with tabs and F12 toggle", "
     REQUIRE(main.contains(QStringLiteral("developerConsoleVisible = !developerConsoleVisible")));
     REQUIRE(main.contains(QStringLiteral("DeveloperConsolePane")));
     REQUIRE(main.contains(QStringLiteral("Window {")));
-    REQUIRE(main.contains(QStringLiteral("title: \"Zinc Developer Console\"")));
+    REQUIRE(main.contains(QStringLiteral("title: qsTr(\"Zinc Developer Console\")")));
     REQUIRE(main.contains(QStringLiteral("visible: root.developerConsoleVisible && root.developerConsolePoppedOut")));
     REQUIRE(main.contains(QStringLiteral("developerConsoleEnabled: root.developerConsoleVisible")));
     REQUIRE(main.contains(QStringLiteral("onDeveloperConsoleToggleRequested")));

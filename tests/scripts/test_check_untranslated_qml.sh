@@ -29,6 +29,12 @@ Item {
     text: qsTr("Saved") + " now"                            // FLAG
     text: count + " words"                                  // FLAG
     readonly property var items: [{ label: "Text", value: "paragraph" }] // FLAG
+    text: collapsed
+        ? "Expand"                                          // FLAG
+        //: translator comment between continuation lines
+        : "Collapse"                                        // FLAG
+    ToolTip.text: qsTr("Saved")
+        + " just now"                                       // FLAG
 }
 EOF
 
@@ -58,10 +64,27 @@ Item {
     property int label: 3
     ToolButton { text: "B"; onClicked: root.bold() }
     text: "\u2194"
+    text: collapsed
+        ? qsTr("Expand")
+        : qsTr("Collapse")
+    color: dark
+        ? "#e6e6e6"
+        : "#1a1a1a"
+    text: hasShortcut
+        ? qsTr("Expand (%1)").arg("Ctrl+\\")  // i18n-ignore: shortcut
+        : qsTr("Expand")
+    text: folder.toString().replace("file://", "")
+    text: hasFolder
+        ? folder.toString().replace("file://", "")
+        : qsTr("No folder selected")
+    width: 10
+    property string mode: dark
+        ? "dark"
+        : "light"
 }
 EOF
 
-expected_flagged=11
+expected_flagged=14
 
 # --report lists findings and always exits 0.
 report="$("${lint}" --root "${work}" --report)" || fail "--report exited non-zero"

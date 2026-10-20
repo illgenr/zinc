@@ -4,7 +4,7 @@ import zinc
 
 Menu {
     id: root
-    title: "Spelling"
+    title: qsTr("Spelling")
     property var textControl: null
     property var word: ({})
     readonly property bool spellCheckEnabled: GeneralPreferences.spellCheckEnabled
@@ -45,7 +45,7 @@ Menu {
 
     MenuItem {
         objectName: "addWordToDictionaryAction"
-        text: "Add to dictionary"
+        text: qsTr("Add to dictionary")
         enabled: root.enabled
         onTriggered: {
             if (SpellChecker.addWord(root.word.text) && root.textControl)

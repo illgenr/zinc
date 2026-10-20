@@ -80,9 +80,9 @@ TEST_CASE("QML: PairingDialog pairs from available devices", "[qml]") {
 
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(main.contains(QStringLiteral("id: incomingHostnamePairDialog")));
-    REQUIRE(main.contains(QStringLiteral("text: \"Accept\"")));
-    REQUIRE(main.contains(QStringLiteral("text: \"Don't Accept\"")));
-    REQUIRE(main.contains(QStringLiteral("text: \"Block Device\"")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Accept\")")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Don't Accept\")")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Block Device\")")));
 
     const auto devicesPage =
         readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));

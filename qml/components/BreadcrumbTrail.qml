@@ -74,7 +74,7 @@ Item {
 
     function pageLabel(page, fallbackTitle) {
         const title = fallbackTitle || (page ? (page.title || "") : "")
-        return title === "" ? "Untitled" : title
+        return title === "" ? qsTr("Untitled") : title
     }
 
     function findPage(pages, id) {
@@ -127,7 +127,7 @@ Item {
             tokens.push({
                 kind: "page",
                 pageId: source[i].pageId || "",
-                text: source[i].title || "Untitled",
+                text: source[i].title || qsTr("Untitled"),
                 current: !!source[i].current
             })
         }

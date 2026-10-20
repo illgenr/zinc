@@ -39,7 +39,7 @@ Item {
         visible: root.overflowing
         enabled: viewport.contentX > 0
         text: "‹"
-        Accessible.name: "Scroll tabs left"
+        Accessible.name: qsTr("Scroll tabs left")
         contentItem: Text {
             text: parent.text
             color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted
@@ -84,7 +84,7 @@ Item {
         visible: root.overflowing
         enabled: viewport.contentX + viewport.width < viewport.contentWidth
         text: "›"
-        Accessible.name: "Scroll tabs right"
+        Accessible.name: qsTr("Scroll tabs right")
         contentItem: Text {
             text: parent.text
             color: parent.enabled ? ThemeManager.text : ThemeManager.textMuted

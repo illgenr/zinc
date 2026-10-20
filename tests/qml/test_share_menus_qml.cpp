@@ -54,8 +54,8 @@ TEST_CASE("QML: Main routes page tree and editor share actions", "[qml][share][m
     REQUIRE(qml.contains(QStringLiteral("objectName: \"desktopEditorSharedWithMenuItem\"")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"mobileEditorSharedWithMenuItem\"")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"poppedEditorSharedWithMenuItem\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Share Page\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Shared With…\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Share Page\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Shared With…\")")));
     REQUIRE(qml.contains(QStringLiteral("sharedUserPairingDialog.open()")));
     REQUIRE(qml.contains(QStringLiteral("onPairUserRequested:")));
     REQUIRE(pairing.contains(QStringLiteral("syncController.discoveredPeers")));
@@ -71,9 +71,9 @@ TEST_CASE("QML: direct share requests require an explicit remote decision", "[qm
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!qml.isEmpty());
     REQUIRE(qml.contains(QStringLiteral("id: incomingDirectShareDialog")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Accept\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Don't Accept\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Block User\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Accept\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Don't Accept\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Block User\")")));
     REQUIRE(qml.contains(QStringLiteral("respondToDirectShare(")));
     REQUIRE(qml.contains(QStringLiteral("DataStore.addUnpairedDevice(")));
     REQUIRE(qml.contains(QStringLiteral("DataStore.removeSharedContact(")));
@@ -146,10 +146,19 @@ TEST_CASE("QML: Share Page dialog makes sharing child pages optional", "[qml][sh
     REQUIRE(!qml.isEmpty());
     REQUIRE(qml.contains(QStringLiteral("property bool includeChildPages: false")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"shareIncludeChildPagesCheckBox\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Include child pages\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Include child pages\")")));
     REQUIRE(qml.contains(QStringLiteral("includeChildPages: includeChildPages")));
     REQUIRE(qml.contains(QStringLiteral(
         "DataStore.setPageShareAccess(target.id, contactId, target.accessMode, !!target.includeChildPages)")));
+}
+
+TEST_CASE("QML: Share dialog stores the access mode key instead of its translated label", "[qml][share][main][i18n]") {
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!qml.isEmpty());
+    REQUIRE(qml.contains(QStringLiteral("{ value: \"edit\", text: root.shareAccessModeLabel(\"edit\") }")));
+    REQUIRE(qml.contains(QStringLiteral("onActivated: shareTargetDialog.accessMode = currentValue")));
+    REQUIRE_FALSE(qml.contains(QStringLiteral("accessMode = currentText")));
+    REQUIRE(qml.contains(QStringLiteral("root.shareAccessModeLabel(accessMode)")));
 }
 
 TEST_CASE("QML: page links to unshared pages show a notice", "[qml][share][main]") {

@@ -313,8 +313,8 @@ TEST_CASE("QML: header tabs are compact and mode labels have tooltips", "[qml][c
         CHECK(main.mid(start, main.indexOf(QStringLiteral("Repeater {"), start) - start)
                   .contains(QStringLiteral("spacing: 0")));
     }
-    CHECK(main.contains(QStringLiteral("return root.editorMode === 1 ? \"Hy\" : \"MD\"")));
-    CHECK(main.count(QStringLiteral("ToolTip.text: root.editorMode === 1 ? \"Hybrid\" : \"Markdown\"")) == 2);
+    CHECK(main.contains(QStringLiteral("return root.editorMode === 1 ? qsTr(\"Hy\") : qsTr(\"MD\")")));
+    CHECK(main.count(QStringLiteral("ToolTip.text: root.editorMode === 1 ? qsTr(\"Hybrid\") : qsTr(\"Markdown\")")) == 2);
 }
 
 TEST_CASE("QML: tab strip scrolls and reveals the active tab", "[qml][tab-scroll]") {

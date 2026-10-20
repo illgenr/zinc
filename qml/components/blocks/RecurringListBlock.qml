@@ -165,7 +165,7 @@ Item {
     }
 
     function addColumn() {
-        apply(RecurringList.addColumn(list, "Column " + (columnCount + 1)), false)
+        apply(RecurringList.addColumn(list, "Column " + (columnCount + 1)), false) // stored column name; not translated (L2.2)
         scheduleLater(function() {
             const header = headerRepeater.itemAt(root.columnCount - 1)
             if (header) header.beginEdit()

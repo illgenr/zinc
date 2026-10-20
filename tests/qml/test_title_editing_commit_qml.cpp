@@ -122,7 +122,7 @@ TEST_CASE("QML: Mobile header and window title follow local title edits", "[qml]
     // depend on the local preview to notice edits and their commit.
     REQUIRE(main.contains(QStringLiteral("function currentPageDisplayTitle()")));
     REQUIRE(main.contains(QStringLiteral("if (root.localTitlePreviewPageId === root.currentPage.id) return root.localTitlePreviewValue")));
-    REQUIRE(main.contains(QStringLiteral("title: currentPage ? (root.currentPageDisplayTitle() + \" - Zinc\") : \"Zinc\"")));
-    REQUIRE(main.contains(QStringLiteral("text: root.currentPage ? (root.currentPageIcon() + \" \" + root.currentPageDisplayTitle()) : \"📄 Note\"")));
+    REQUIRE(main.contains(QStringLiteral("title: currentPage ? qsTr(\"%1 - Zinc\").arg(root.currentPageDisplayTitle()) : \"Zinc\"")));
+    REQUIRE(main.contains(QStringLiteral("text: root.currentPage ? (root.currentPageIcon() + \" \" + root.currentPageDisplayTitle()) : \"📄 \" + qsTr(\"Note\")")));
     REQUIRE(!main.contains(QStringLiteral("root.currentPageIcon() + \" \" + root.displayPageTitle(root.currentPage.id, root.currentPage.title)")));
 }

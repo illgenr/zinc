@@ -6,7 +6,8 @@ Menu {
     id: root
     property string pageId: ""
     readonly property string mode: EditorPreferences.tableHeaderMode(pageId)
-    title: "Table designators"
+    //: row and column header labels (A, B, 1, 2) shown around a table
+    title: qsTr("Table designators")
     enabled: pageId !== ""
     palette.window: ThemeManager.surface
     palette.text: ThemeManager.text
@@ -16,7 +17,7 @@ Menu {
 
     MenuItem {
         objectName: "tableDesignatorsNever"
-        text: "Never show"
+        text: qsTr("Never show")
         checkable: true
         autoExclusive: true
         checked: root.mode === "never"
@@ -24,7 +25,7 @@ Menu {
     }
     MenuItem {
         objectName: "tableDesignatorsFocus"
-        text: "Show on table focus"
+        text: qsTr("Show on table focus")
         checkable: true
         autoExclusive: true
         checked: root.mode === "focus"
@@ -32,7 +33,7 @@ Menu {
     }
     MenuItem {
         objectName: "tableDesignatorsAlways"
-        text: "Always show"
+        text: qsTr("Always show")
         checkable: true
         autoExclusive: true
         checked: root.mode === "always"

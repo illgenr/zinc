@@ -6,14 +6,16 @@
 # A literal counts when it contains a letter and is not an argument of qsTr, qsTranslate,
 # qsTrId, QT_TR_NOOP, QT_TRANSLATE_NOOP or QT_TRID_NOOP. Add "// i18n-ignore" to a line
 # to skip it (product names, test-only text). Not counted: one-character literals (glyph
-# labels such as "B" or "v"), operands of ==/!=/===/!== and keys declared as a
-# non-string property type ("property color text: ..."). Only the first line of a
-# multi-line expression is scanned.
+# labels such as "B" or "v"), URL schemes ("file://"), operands of ==/!=/===/!== and keys declared as a
+# non-string property type ("property color text: ..."). A checked key's value is
+# followed onto continuation lines that start with ?, :, +, || or && (a ternary or
+# concatenation split over lines); other multi-line expressions are scanned on their
+# first line only.
 #
 # The baseline file (scripts/i18n_untranslated_baseline.txt) holds "<count> <path>" per
 # file still being wrapped. The lint fails when a file has more findings than its
 # baseline (a new untranslated string) or fewer (the baseline is stale: run with
-# --update-baseline and commit it). Remove files from it as Phase 1 areas land.
+# --update-baseline and commit it). Since L1.5 the baseline is empty, so any bare literal fails.
 #
 # Usage: check_untranslated_qml.sh [--root DIR] [--baseline FILE] [--report | --update-baseline]
 set -euo pipefail
@@ -28,7 +30,7 @@ while (( $# > 0 )); do
     --baseline) baseline="$2"; shift 2 ;;
     --report) mode="report"; shift ;;
     --update-baseline) mode="update"; shift ;;
-    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -42,6 +44,7 @@ scan() {
       $call = qr/\b(?:qsTr|qsTranslate|qsTrId|QT_TR_NOOP|QT_TRANSLATE_NOOP|QT_TRID_NOOP)\s*(\((?:[^()"\x27]++|$str|(?-1))*\))/;
       $key  = qr/(?<![\w.])(?:text|title|label|placeholderText|ToolTip\.text|Accessible\.name|Accessible\.description|description|dialogTitle|emptyText|searchPlaceholderText)\s*:(?!:)/;
     }
+    if ($ARGV ne $file) { $file = $ARGV; $pending = 0; }
     close ARGV if eof;    # resets $. per file
     next if /i18n-ignore/;
     my $line = $_;
@@ -51,15 +54,26 @@ scan() {
     $line =~ s/$call/qsTr()/g;
     $line =~ s/(?:$str)\s*[!=]==?|[!=]==?\s*(?:$str)/ /g;
     $line =~ s/\bproperty\s+(?!string\b|var\b)[\w.<>]+\s+$key//g;
-    while ($line =~ /$key/g) {
-      my $rest = substr($line, pos($line));
-      # The value ends at a top-level comma, semicolon or closing bracket.
+    # The value ends at a top-level comma, semicolon or closing bracket.
+    my $report = sub {
+      my ($rest) = @_;
       my ($value) = $rest =~ /^((?:$str|[^,;(){}\[\]"\x27]|(\((?:[^()"\x27]++|$str|(?-1))*\))|\[(?:[^\[\]"\x27]++|$str)*\])*)/;
       while ($value =~ /($str)/g) {
         my $lit = $1;
         (my $plain = substr($lit, 1, -1)) =~ s/\\(?:u\{?[0-9a-fA-F]+\}?|x[0-9a-fA-F]{2}|.)/\x{FFFD}/g;
+        next if $plain =~ m{^[a-z][a-z0-9+.-]*://?$};    # a URL scheme such as "file://"
         print "$ARGV:$.: $lit\n" if $plain =~ /\p{L}/ && length($plain) > 1;
       }
+    };
+    # A continuation line of a checked key: "? ...", ": ...", "+ ...", "|| ...", "&& ...".
+    if ($line =~ /^\s*(?:\?|:(?!:)|\+|\|\||&&)/) {
+      $report->(substr($line, $+[0])) if $pending;
+      next;
+    }
+    $pending = 0;
+    while ($line =~ /$key/g) {
+      $pending = 1;
+      $report->(substr($line, pos($line)));
     }
   ')
 }

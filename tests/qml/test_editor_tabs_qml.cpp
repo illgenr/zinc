@@ -466,7 +466,7 @@ TEST_CASE("QML: editor exposes open-tab shortcut and menu actions", "[qml][edito
     REQUIRE(main.contains(QStringLiteral("onActivated: root.openCurrentPageInActiveWindow()")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorOpenTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorOpenTabMenuItem\"")));
-    REQUIRE(main.contains(QStringLiteral("text: \"New tab\"")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"New tab\")")));
     REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: qsTr(\"Open current page in new tab\") }")));
 }
 

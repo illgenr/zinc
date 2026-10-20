@@ -28,7 +28,7 @@ Flow {
         id: mode
         objectName: "historyRetentionMode"
         width: Math.min(190, root.width)
-        model: root.globalDefault ? ["Off", "Keep for days"] : ["Use default", "Off", "Keep for days"]
+        model: root.globalDefault ? [qsTr("Off"), qsTr("Keep for days")] : [qsTr("Use default"), qsTr("Off"), qsTr("Keep for days")]
         currentIndex: root.globalDefault ? (root.retentionDays > 0 ? 1 : 0)
                                         : (root.retentionDays < 0 ? 0 : root.retentionDays === 0 ? 1 : 2)
         onActivated: {
@@ -58,7 +58,8 @@ Flow {
     }
     Text {
         visible: days.visible
-        text: "days"
+        //: unit after the retention number field
+        text: qsTr("days")
         height: mode.height
         verticalAlignment: Text.AlignVCenter
         color: ThemeManager.text

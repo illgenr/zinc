@@ -112,7 +112,22 @@
     </message>
 </context>
 <context>
+    <name>BreadcrumbTrail</name>
+    <message>
+        <source>Untitled</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>ChatBlock</name>
+    <message>
+        <source>Sending...</source>
+        <translation>送信中...</translation>
+    </message>
+    <message>
+        <source>Streaming...</source>
+        <translation>受信中...</translation>
+    </message>
     <message>
         <source>Ask about this page...</source>
         <translation type="unfinished"></translation>
@@ -1049,6 +1064,50 @@
         <source>Formatting</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Black</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Gray</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Purple</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>InlinePagePickerPopup</name>
+    <message>
+        <source>Page…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Untitled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Create &quot;%1&quot; as child page</source>
+        <extracomment>%1 is the page title the user typed</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>KanbanBlock</name>
@@ -1226,6 +1285,14 @@
     </message>
 </context>
 <context>
+    <name>LinkInteraction</name>
+    <message>
+        <source>%1+click to edit</source>
+        <extracomment>%1 is the modifier key, &quot;Ctrl&quot; or &quot;Cmd&quot;</extracomment>
+        <translation>%1+クリックで編集</translation>
+    </message>
+</context>
+<context>
     <name>LlmSettingsPage</name>
     <message>
         <source>LLM</source>
@@ -1242,6 +1309,494 @@
     </message>
     <message>
         <source>Create next input after completion</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>Main</name>
+    <message>
+        <source>%1 - Zinc</source>
+        <extracomment>window title; %1 is the page title</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Workspace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No workspace open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Workspace…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation type="unfinished">設定</translation>
+    </message>
+    <message>
+        <source>Zinc menu</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shared</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>My Notes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Expand actions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collapse actions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sync in progress</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Forward</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show formatting bar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide formatting bar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full-width view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New tab</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share Page</source>
+        <translation>ページを共有</translation>
+    </message>
+    <message>
+        <source>Shared With…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workspace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close Workspace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy File to Workspace…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy Folder to Workspace…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add File Symbolic Link to Workspace…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Folder Symbolic Link to Workspace…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sync Files Now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Refresh Files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>View</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show page tree</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide page tree</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Help</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show keyboard shortcuts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>About Zinc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hybrid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Markdown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Editor options</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open in new tab</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pop tab out</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Expand page tree</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Expand page tree (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Expand sidebar (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collapse sidebar (%1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Expand sidebar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collapse sidebar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Zinc Developer Console</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pop tab in</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close editor window</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share Notebook</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Notebook shared with %1 (%2)</source>
+        <extracomment>%1 is the user&apos;s name, %2 the access mode (&quot;view&quot; or &quot;edit&quot;)</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Page and child pages shared with %1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Page shared with %1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Include child pages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Choose a previously paired user.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No users have been paired for sharing yet.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pair to Share</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shared With</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Access revoked for %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Notebook</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Page</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This item is not explicitly shared with anyone.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update available</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A newer version of Zinc is available on Google Play.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A newer Zinc desktop client is available.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Current version: %1
+Latest version: %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Don&apos;t remind me</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Update check failed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Zinc is up to date</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Current version: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Re-pair Required</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This device and the peer are not in the same workspace or the peer was reset. Re-pairing is required.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Devices</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove Pairing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use Peer Workspace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share Request</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not send the response</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 wants to share pages with you.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Accept</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Don&apos;t Accept</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Block User</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allow Sync Connection?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Endpoint: %1:%2</source>
+        <extracomment>%1 is a host name, %2 a port number</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Endpoint: unknown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This device is requesting to sync with your workspace.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reject</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allow</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Device Pairing Request</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workspace: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workspace: unknown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This will pair this device into the requested workspace.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Block Device</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hy</source>
+        <extracomment>two-letter button labels for the Hybrid and Markdown editor modes</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>MD</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cancel or finish the current file operation before changing workspaces.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>unknown</source>
+        <extracomment>shown in place of a missing device ID, workspace, host or version</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <extracomment>%1 is a device ID, %2 the device name</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>edit</source>
+        <extracomment>share access mode, shown lowercase after a user name</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Your access to this page was revoked.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This page hasn&apos;t been shared with you.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This linked page couldn&apos;t be found.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This paired device was reset/reinstalled.
+
+Expected deviceId: %1
+Actual deviceId: %2
+Endpoint: %3:%4
+
+Remove the old pairing and pair again.</source>
+        <extracomment>%1 and %2 are device IDs, %3:%4 the host and port</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This device is not in the same workspace as the peer.
+
+Peer: %1
+Peer workspace: %2
+This workspace: %3
+Endpoint: %4:%5
+
+Re-pair the devices to get back into the same workspace.</source>
+        <extracomment>%1 is the peer (device ID and name), %2 and %3 workspace IDs, %4:%5 the host and port</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sync Blocked</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sync was blocked because the database schema versions do not match.
+
+Peer: %1
+Peer schema: v%2
+This schema: v%3
+Endpoint: %4:%5
+
+Update both devices to compatible Zinc versions before syncing.</source>
+        <extracomment>%1 is the peer (device ID and name), %2 and %3 schema version numbers, %4:%5 the host and port</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sync Warning</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The connected devices are running different Zinc versions. Sync will continue, but behavior may differ.
+
+Peer: %1
+Peer version: %2
+This version: %3
+Endpoint: %4:%5</source>
+        <extracomment>%1 is the peer (device ID and name), %2 and %3 app versions, %4:%5 the host and port</extracomment>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1359,6 +1914,63 @@
     </message>
     <message>
         <source>Reset</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>PageHistoryMenu</name>
+    <message>
+        <source>Page history</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>View page history</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Retention: use default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Retention: off</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>Retention: %Ln day(s)…</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Retention: keep for days…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Page history retention</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Off stops recording. Existing revisions remain until their retention period expires.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>PageHistoryRetention</name>
+    <message>
+        <source>Off</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep for days</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use default</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>days</source>
+        <extracomment>unit after the retention number field</extracomment>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -2945,6 +3557,13 @@
     </message>
 </context>
 <context>
+    <name>PagePaths</name>
+    <message>
+        <source>Untitled</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>PagePickerDialog</name>
     <message>
         <source>Link to Page</source>
@@ -3381,6 +4000,37 @@ Use Open Workspace to choose an available folder.</source>
     </message>
     <message>
         <source>Rename column</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ScrollableTabStrip</name>
+    <message>
+        <source>Scroll tabs left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Scroll tabs right</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>SearchDialog</name>
+    <message>
+        <source>Find...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ESC</source>
+        <extracomment>key cap label for the Escape key</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No results found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Type to search...</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4131,6 +4781,17 @@ This will delete all your notes.</source>
     </message>
 </context>
 <context>
+    <name>SpellCheckMenu</name>
+    <message>
+        <source>Spelling</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add to dictionary</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>SyncConflictDialog</name>
     <message>
         <source>%1 / %2</source>
@@ -4285,6 +4946,26 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>Unfreeze rows</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>TableDesignatorsMenu</name>
+    <message>
+        <source>Table designators</source>
+        <extracomment>row and column header labels (A, B, 1, 2) shown around a table</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Never show</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show on table focus</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Always show</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4499,6 +5180,49 @@ This will delete all your notes.</source>
     </message>
     <message>
         <source>Copying…</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>WorkspacePreview</name>
+    <message>
+        <source>Zinc Workspace Preview</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Workspace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No workspace open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workspace preview · Local notes only · Sync and external documents are pending</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open Workspace…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Close Workspace</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Create or select a note.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open a folder to create or resume a workspace.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

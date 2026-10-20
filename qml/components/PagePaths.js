@@ -18,7 +18,7 @@ function duplicatePaths(pages, notebooks) {
         let ancestor = p
         while (ancestor && !visited[ancestor.pageId]) {
             visited[ancestor.pageId] = true
-            parts.unshift(ancestor.title || "Untitled")
+            parts.unshift(ancestor.title || qsTranslate("PagePaths", "Untitled"))
             ancestor = byId[ancestor.parentId]
         }
         if (notebookNames[p.notebookId]) parts.unshift(notebookNames[p.notebookId])

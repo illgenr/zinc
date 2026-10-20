@@ -25,7 +25,8 @@ ApplicationWindow {
     minimumWidth: 400
     minimumHeight: 600
     visible: true
-    title: currentPage ? (root.currentPageDisplayTitle() + " - Zinc") : "Zinc"
+    //: window title; %1 is the page title
+    title: currentPage ? qsTr("%1 - Zinc").arg(root.currentPageDisplayTitle()) : "Zinc" // i18n-ignore: product name
     color: ThemeManager.background
     
     property var currentPage: null
@@ -36,7 +37,7 @@ ApplicationWindow {
 
     FolderDialog {
         id: workspacePicker
-        title: "Open Workspace"
+        title: qsTr("Open Workspace")
         onAccepted: root.openWorkspace(selectedFolder)
     }
     header: Column {
@@ -58,16 +59,16 @@ ApplicationWindow {
         Column {
             anchors.centerIn: parent
             spacing: ThemeManager.spacingSmall
-            Label { text: "No workspace open"; color: ThemeManager.text }
+            Label { text: qsTr("No workspace open"); color: ThemeManager.text }
             Button {
                 objectName: "closedWorkspaceOpenButton"
-                text: "Open Workspace…"
+                text: qsTr("Open Workspace…")
                 palette.button: ThemeManager.surface
                 palette.buttonText: ThemeManager.text
                 onClicked: workspacePicker.open()
             }
             Button {
-                text: "Settings"
+                text: qsTr("Settings")
                 palette.button: ThemeManager.surface
                 palette.buttonText: ThemeManager.text
                 onClicked: settingsDialog.open()
@@ -187,7 +188,7 @@ ApplicationWindow {
         if (id === "") return null
         return {
             id: id,
-            title: page.title || "Untitled",
+            title: page.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
             icon: page.icon || "📄",
             notebookId: page.notebookId || "",
             isReadOnly: !!page.isReadOnly,
@@ -209,7 +210,7 @@ ApplicationWindow {
         if (root.currentPage && root.currentPage.id === pageId) {
             root.currentPage = {
                 id: root.currentPage.id,
-                title: root.currentPage.title || "Untitled",
+                title: root.currentPage.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
                 icon: nextIcon,
                 notebookId: root.currentPage.notebookId || "",
                 isReadOnly: !!root.currentPage.isReadOnly,
@@ -877,7 +878,7 @@ ApplicationWindow {
                         Layout.alignment: Qt.AlignVCenter
                         Layout.leftMargin: ThemeManager.spacingSmall
                         padding: 0
-                        Accessible.name: "Zinc menu"
+                        Accessible.name: qsTr("Zinc menu")
                         background: Rectangle {
                             radius: ThemeManager.radiusSmall
                             color: mobileZincMenuButton.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
@@ -896,7 +897,7 @@ ApplicationWindow {
                     
                     Text {
                         Layout.fillWidth: true
-                        text: mobileSharedOnly ? "Shared" : "My Notes"
+                        text: mobileSharedOnly ? qsTr("Shared") : qsTr("My Notes")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeXLarge
                         font.weight: Font.Medium
@@ -927,9 +928,9 @@ ApplicationWindow {
                         }
 
                         ToolTip.visible: pressed
-                        ToolTip.text: mobileSidebarActionsCollapsed ? "Expand actions" : "Collapse actions"
+                        ToolTip.text: mobileSidebarActionsCollapsed ? qsTr("Expand actions") : qsTr("Collapse actions")
 
-                        Accessible.name: mobileSidebarActionsCollapsed ? "Expand actions" : "Collapse actions"
+                        Accessible.name: mobileSidebarActionsCollapsed ? qsTr("Expand actions") : qsTr("Collapse actions")
 
                         onClicked: mobileSidebarActionsCollapsed = !mobileSidebarActionsCollapsed
                     }
@@ -953,7 +954,7 @@ ApplicationWindow {
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
 
-                        Accessible.name: "Sync in progress"
+                        Accessible.name: qsTr("Sync in progress")
 
                         RotationAnimator on rotation {
                             from: 0
@@ -1216,7 +1217,7 @@ ApplicationWindow {
                     
                     Text {
                         Layout.fillWidth: true
-                        text: root.currentPage ? (root.currentPageIcon() + " " + root.currentPageDisplayTitle()) : "📄 Note"
+                        text: root.currentPage ? (root.currentPageIcon() + " " + root.currentPageDisplayTitle()) : "📄 " + qsTr("Note")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeLarge
                         font.weight: Font.Medium
@@ -1247,7 +1248,7 @@ ApplicationWindow {
                         objectName: "mobileEditorHistoryBackButton"
                         text: "←"
                         enabled: root.databaseActive && root.currentPage !== null && root.canNavigateBackInHistory()
-                        Accessible.name: "Back"
+                        Accessible.name: qsTr("Back")
                         contentItem: Text {
                             text: parent.text
                             color: parent.enabled ? ThemeManager.text : ThemeManager.textSecondary
@@ -1261,14 +1262,14 @@ ApplicationWindow {
                         }
                         onClicked: root.navigateBackInHistory()
                         ToolTip.visible: hovered
-                        ToolTip.text: "Back"
+                        ToolTip.text: qsTr("Back")
                     }
 
                     ToolButton {
                         objectName: "mobileEditorHistoryForwardButton"
                         text: "→"
                         enabled: root.databaseActive && root.currentPage !== null && root.canNavigateForwardInHistory()
-                        Accessible.name: "Forward"
+                        Accessible.name: qsTr("Forward")
                         contentItem: Text {
                             text: parent.text
                             color: parent.enabled ? ThemeManager.text : ThemeManager.textSecondary
@@ -1282,7 +1283,7 @@ ApplicationWindow {
                         }
                         onClicked: root.navigateForwardInHistory()
                         ToolTip.visible: hovered
-                        ToolTip.text: "Forward"
+                        ToolTip.text: qsTr("Forward")
                     }
 
                     ToolButton {
@@ -1312,14 +1313,14 @@ ApplicationWindow {
                             MenuItem {
                                 objectName: "mobileEditorFormattingBarMenuItem"
                                 text: ThemeManager.mobileFormattingBarHidden
-                                    ? "Show formatting bar" : "Hide formatting bar"
+                                    ? qsTr("Show formatting bar") : qsTr("Hide formatting bar")
                                 enabled: root.editorMode === 0 && !root.pageGraphVisible
                                 onTriggered: ThemeManager.mobileFormattingBarHidden = !ThemeManager.mobileFormattingBarHidden
                             }
 
                             MenuItem {
                                 objectName: "mobileEditorFullWidthMenuItem"
-                                text: "Full-width view"
+                                text: qsTr("Full-width view")
                                 checkable: true
                                 enabled: root.canSetPageFullWidth(root.currentPage ? root.currentPage.id : "")
                                 checked: root.pageFullWidth(root.currentPage ? root.currentPage.id : "")
@@ -1328,14 +1329,14 @@ ApplicationWindow {
 
                             MenuItem {
                                 objectName: "mobileEditorOpenTabMenuItem"
-                                text: "New tab"
+                                text: qsTr("New tab")
                                 enabled: root.currentPage !== null
                                 onTriggered: root.openCurrentPageInNewTab()
                             }
 
                             MenuItem {
                                 objectName: "mobileEditorSharePageMenuItem"
-                                text: "Share Page"
+                                text: qsTr("Share Page")
                                 enabled: root.currentPage !== null
                                 onTriggered: root.openShareDialog("page",
                                                                   root.currentPage ? root.currentPage.id : "",
@@ -1344,7 +1345,7 @@ ApplicationWindow {
 
                             MenuItem {
                                 objectName: "mobileEditorSharedWithMenuItem"
-                                text: "Shared With…"
+                                text: qsTr("Shared With…")
                                 enabled: root.currentPage !== null
                                 onTriggered: root.openSharedWithDialog(
                                                  "page",
@@ -1667,7 +1668,7 @@ ApplicationWindow {
                 Layout.maximumHeight: 28
                 padding: 0
                 Layout.alignment: Qt.AlignVCenter
-                Accessible.name: "Zinc menu"
+                Accessible.name: qsTr("Zinc menu")
                 contentItem: Text {
                     text: "Z"
                     color: "white"
@@ -1717,14 +1718,14 @@ ApplicationWindow {
                     }
 
                     Menu {
-                        title: "Workspace"
+                        title: qsTr("Workspace")
                         Material.theme: zincMenu.Material.theme
                         Material.background: zincMenu.Material.background
                         Material.foreground: zincMenu.Material.foreground
                         Material.accent: zincMenu.Material.accent
-                        MenuItem { text: "Open Workspace…"; onTriggered: workspacePicker.open() }
+                        MenuItem { text: qsTr("Open Workspace…"); onTriggered: workspacePicker.open() }
                         MenuItem {
-                            text: "Close Workspace"
+                            text: qsTr("Close Workspace")
                             enabled: root.databaseActive && !root.workspaceChanging
                             onTriggered: root.closeWorkspace()
                         }
@@ -1733,7 +1734,7 @@ ApplicationWindow {
                     Menu {
                         id: zincFileMenu
                         objectName: "zincFileMenu"
-                        title: "File"
+                        title: qsTr("File")
                         Material.theme: zincMenu.Material.theme
                         Material.background: zincMenu.Material.background
                         Material.foreground: zincMenu.Material.foreground
@@ -1742,13 +1743,13 @@ ApplicationWindow {
                         implicitWidth: Math.max(240, zincAddFolderLinkMenuItem.implicitWidth) + leftPadding + rightPadding
                         MenuItem {
                             objectName: "zincCopyFileMenuItem"
-                            text: "Copy File to Workspace…"
+                            text: qsTr("Copy File to Workspace…")
                             enabled: !!root.activeFilesPane && !root.activeFilesPane.filesBusy
                             onTriggered: root.activeFilesPane.showPicker(false)
                         }
                         MenuItem {
                             objectName: "zincCopyFolderMenuItem"
-                            text: "Copy Folder to Workspace…"
+                            text: qsTr("Copy Folder to Workspace…")
                             enabled: !!root.activeFilesPane && !root.activeFilesPane.filesBusy
                             onTriggered: root.activeFilesPane.showPicker(true)
                         }
@@ -1757,7 +1758,7 @@ ApplicationWindow {
                             readonly property bool available: !root.isMobile || root.activeFilesPane?.linkCapabilityError === ""
                             visible: available
                             height: available ? implicitHeight : 0
-                            text: "Add File Symbolic Link to Workspace…"
+                            text: qsTr("Add File Symbolic Link to Workspace…")
                             enabled: root.activeFilesPane?.linkCapabilityError === ""
                             onTriggered: root.activeFilesPane.showPicker(false, true)
                         }
@@ -1767,20 +1768,20 @@ ApplicationWindow {
                             readonly property bool available: !root.isMobile || root.activeFilesPane?.linkCapabilityError === ""
                             visible: available
                             height: available ? implicitHeight : 0
-                            text: "Add Folder Symbolic Link to Workspace…"
+                            text: qsTr("Add Folder Symbolic Link to Workspace…")
                             enabled: root.activeFilesPane?.linkCapabilityError === ""
                             onTriggered: root.activeFilesPane.showPicker(true, true)
                         }
                         MenuSeparator {}
                         MenuItem {
                             objectName: "zincSendChangesMenuItem"
-                            text: "Sync Files Now"
+                            text: qsTr("Sync Files Now")
                             enabled: !!root.activeFilesPane && root.activeFilesPane.canSendChanges
                             onTriggered: root.activeFilesPane.sendChanges()
                         }
                         MenuItem {
                             objectName: "zincRefreshFilesMenuItem"
-                            text: "Refresh Files"
+                            text: qsTr("Refresh Files")
                             enabled: !!root.activeFilesPane && !root.activeFilesPane.filesBusy
                             onTriggered: root.activeFilesPane.refreshFiles()
                         }
@@ -1789,7 +1790,7 @@ ApplicationWindow {
                     Menu {
                         id: zincViewMenu
                         objectName: "zincViewMenu"
-                        title: "View"
+                        title: qsTr("View")
                         Material.theme: zincMenu.Material.theme
                         Material.background: zincMenu.Material.background
                         Material.foreground: zincMenu.Material.foreground
@@ -1800,7 +1801,7 @@ ApplicationWindow {
                             id: zincFormattingBarMenuItem
                             objectName: "zincFormattingBarMenuItem"
                             text: root.blockEditor && root.blockEditor.formattingBarCollapsed
-                                ? "Show formatting bar" : "Hide formatting bar"
+                                ? qsTr("Show formatting bar") : qsTr("Hide formatting bar")
                             enabled: root.editorMode === 0 && !root.pageGraphVisible && !!root.blockEditor
                             contentItem: Text {
                                 text: root.menuShortcutLabel(parent.text, ShortcutPreferences.toggleFormatBarShortcut)
@@ -1814,7 +1815,7 @@ ApplicationWindow {
                             objectName: "zincPageTreeMenuItem"
                             visible: !root.isMobile
                             height: root.isMobile ? 0 : implicitHeight
-                            text: root.sidebarCollapsed ? "Show page tree" : "Hide page tree"
+                            text: root.sidebarCollapsed ? qsTr("Show page tree") : qsTr("Hide page tree")
                             contentItem: Text {
                                 text: root.menuShortcutLabel(parent.text, ShortcutPreferences.toggleSidebarShortcut)
                                 font: parent.font
@@ -1829,7 +1830,7 @@ ApplicationWindow {
                     MenuItem {
                         id: zincSettingsMenuItem
                         objectName: "zincSettingsMenuItem"
-                        text: "Settings"
+                        text: qsTr("Settings")
                         contentItem: Text {
                             text: root.menuShortcutLabel(parent.text, ShortcutPreferences.openSettingsShortcut)
                             font: parent.font
@@ -1839,7 +1840,7 @@ ApplicationWindow {
                     }
                     Menu {
                         objectName: "zincHelpMenu"
-                        title: "Help"
+                        title: qsTr("Help")
                         Material.theme: zincMenu.Material.theme
                         Material.background: zincMenu.Material.background
                         Material.foreground: zincMenu.Material.foreground
@@ -1848,7 +1849,7 @@ ApplicationWindow {
                         MenuItem {
                             id: zincKeyboardShortcutsMenuItem
                             objectName: "zincKeyboardShortcutsMenuItem"
-                            text: "Show keyboard shortcuts"
+                            text: qsTr("Show keyboard shortcuts")
                             contentItem: Text {
                                 text: root.menuShortcutLabel(parent.text, ShortcutPreferences.showShortcutHelpShortcut)
                                 font: parent.font
@@ -1858,7 +1859,7 @@ ApplicationWindow {
                         }
                         MenuItem {
                             objectName: "zincAboutMenuItem"
-                            text: "About Zinc"
+                            text: qsTr("About Zinc")
                             contentItem: Text {
                                 text: parent.text
                                 font: parent.font
@@ -2118,7 +2119,7 @@ ApplicationWindow {
                     width: 32
                     height: 32
                     text: "⚙"
-                    Accessible.name: "Settings"
+                    Accessible.name: qsTr("Settings")
                     contentItem: Text {
                         text: parent.text
                         color: ThemeManager.text
@@ -2133,7 +2134,7 @@ ApplicationWindow {
                     }
                     onClicked: settingsDialog.open()
                     ToolTip.visible: hovered
-                    ToolTip.text: "Settings"
+                    ToolTip.text: qsTr("Settings")
                 }
 
                 ToolButton {
@@ -2157,7 +2158,7 @@ ApplicationWindow {
                     }
                     onClicked: root.navigateBackInHistory()
                     ToolTip.visible: hovered
-                    ToolTip.text: "Back"
+                    ToolTip.text: qsTr("Back")
                 }
 
                 ToolButton {
@@ -2181,7 +2182,7 @@ ApplicationWindow {
                     }
                     onClicked: root.navigateForwardInHistory()
                     ToolTip.visible: hovered
-                    ToolTip.text: "Forward"
+                    ToolTip.text: qsTr("Forward")
                 }
 
                 ToolButton {
@@ -2205,7 +2206,7 @@ ApplicationWindow {
                     }
                     onClicked: root.switchEditorMode()
                     ToolTip.visible: hovered
-                    ToolTip.text: root.editorMode === 1 ? "Hybrid" : "Markdown"
+                    ToolTip.text: root.editorMode === 1 ? qsTr("Hybrid") : qsTr("Markdown")
                 }
 
                 ToolButton {
@@ -2230,7 +2231,7 @@ ApplicationWindow {
                     }
                     onClicked: desktopEditorOptionsMenu.popup()
                     ToolTip.visible: hovered
-                    ToolTip.text: "Editor options"
+                    ToolTip.text: qsTr("Editor options")
 
                     Menu {
                         id: desktopEditorOptionsMenu
@@ -2252,7 +2253,7 @@ ApplicationWindow {
 
                         MenuItem {
                             objectName: "desktopEditorFullWidthMenuItem"
-                            text: "Full-width view"
+                            text: qsTr("Full-width view")
                             checkable: true
                             enabled: root.canSetPageFullWidth(root.currentPage ? root.currentPage.id : "")
                             checked: root.pageFullWidth(root.currentPage ? root.currentPage.id : "")
@@ -2261,14 +2262,14 @@ ApplicationWindow {
 
                         MenuItem {
                             objectName: "desktopEditorOpenTabMenuItem"
-                            text: "Open in new tab"
+                            text: qsTr("Open in new tab")
                             enabled: root.currentPage !== null
                             onTriggered: root.openCurrentPageInNewTab()
                         }
 
                         MenuItem {
                             objectName: "desktopEditorSharePageMenuItem"
-                            text: "Share Page"
+                            text: qsTr("Share Page")
                             enabled: root.currentPage !== null
                             onTriggered: root.openShareDialog("page",
                                                               root.currentPage ? root.currentPage.id : "",
@@ -2277,7 +2278,7 @@ ApplicationWindow {
 
                         MenuItem {
                             objectName: "desktopEditorSharedWithMenuItem"
-                            text: "Shared With…"
+                            text: qsTr("Shared With…")
                             enabled: root.currentPage !== null
                             onTriggered: root.openSharedWithDialog(
                                              "page",
@@ -2287,7 +2288,7 @@ ApplicationWindow {
 
                         MenuItem {
                             objectName: "desktopEditorPopOutTabMenuItem"
-                            text: "Pop tab out"
+                            text: qsTr("Pop tab out")
                             enabled: root.currentPage !== null
                             onTriggered: root.popOutActiveEditorTab()
                         }
@@ -2316,7 +2317,7 @@ ApplicationWindow {
         z: 1
         visible: !root.isMobile && root.sidebarCollapsed
         text: "☰"
-        Accessible.name: "Expand page tree"
+        Accessible.name: qsTr("Expand page tree")
 
         contentItem: Text {
             text: parent.text
@@ -2335,7 +2336,7 @@ ApplicationWindow {
             border.color: ThemeManager.border
         }
         ToolTip.visible: hovered
-        ToolTip.text: "Expand page tree (Ctrl+\\)"
+        ToolTip.text: qsTr("Expand page tree (%1)").arg("Ctrl+\\") // i18n-ignore: shortcut
         onClicked: {
             root.sidebarCollapsed = false
             sidebar.forceActiveFocus()
@@ -2387,7 +2388,7 @@ ApplicationWindow {
                     
                     Text {
                         Layout.fillWidth: true
-                        text: "My Notes"
+                        text: qsTr("My Notes")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         font.weight: Font.Medium
@@ -2424,10 +2425,10 @@ ApplicationWindow {
 
 	                        ToolTip.visible: hovered
 	                        ToolTip.text: sidebarCollapsed
-	                            ? "Expand sidebar (Ctrl+\\)"
-	                            : "Collapse sidebar (Ctrl+\\)"
+	                            ? qsTr("Expand sidebar (%1)").arg("Ctrl+\\") // i18n-ignore: shortcut
+	                            : qsTr("Collapse sidebar (%1)").arg("Ctrl+\\") // i18n-ignore: shortcut
 
-	                        Accessible.name: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+	                        Accessible.name: sidebarCollapsed ? qsTr("Expand sidebar") : qsTr("Collapse sidebar")
 
 	                        onClicked: sidebarCollapsed = !sidebarCollapsed
 	                    }
@@ -2453,12 +2454,12 @@ ApplicationWindow {
 
 	                        ToolTip.visible: hovered
 	                        ToolTip.text: sidebarActionsCollapsed
-	                            ? "Expand actions"
-	                            : "Collapse actions"
+	                            ? qsTr("Expand actions")
+	                            : qsTr("Collapse actions")
 
 	                        Accessible.name: sidebarActionsCollapsed
-	                            ? "Expand actions"
-	                            : "Collapse actions"
+	                            ? qsTr("Expand actions")
+	                            : qsTr("Collapse actions")
 
 	                        onClicked: sidebarActionsCollapsed = !sidebarActionsCollapsed
 	                    }
@@ -2860,7 +2861,7 @@ ApplicationWindow {
 
     Window {
         id: developerConsoleWindow
-        title: "Zinc Developer Console"
+        title: qsTr("Zinc Developer Console")
         width: 900
         height: 520
         minimumWidth: 520
@@ -2964,7 +2965,7 @@ ApplicationWindow {
             minimumHeight: 360
             visible: true
             color: ThemeManager.background
-            title: activeTab ? root.displayPageTitle(activeTab.pageId, activeTab.title) + " - Zinc" : "Zinc"
+            title: activeTab ? qsTr("%1 - Zinc").arg(root.displayPageTitle(activeTab.pageId, activeTab.title)) : "Zinc" // i18n-ignore: product name
 
             onClosing: function(close) {
                 if (windowModel) {
@@ -3244,7 +3245,7 @@ ApplicationWindow {
                                 }
                                 onClicked: poppedEditorWindow.switchPoppedEditorMode()
                                 ToolTip.visible: hovered
-                                ToolTip.text: root.editorMode === 1 ? "Hybrid" : "Markdown"
+                                ToolTip.text: root.editorMode === 1 ? qsTr("Hybrid") : qsTr("Markdown")
                             }
 
                             ToolButton {
@@ -3282,7 +3283,7 @@ ApplicationWindow {
 
                                     MenuItem {
                                         objectName: "poppedEditorFullWidthMenuItem"
-                                        text: "Full-width view"
+                                        text: qsTr("Full-width view")
                                         checkable: true
                                         enabled: root.canSetPageFullWidth(poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : "")
                                         checked: root.pageFullWidth(poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : "")
@@ -3291,14 +3292,14 @@ ApplicationWindow {
 
                                     MenuItem {
                                         objectName: "poppedEditorOpenTabMenuItem"
-                                        text: "Open in new tab"
+                                        text: qsTr("Open in new tab")
                                         enabled: poppedEditorWindow.activeTab && poppedEditorWindow.activeTab.pageId !== ""
                                         onTriggered: root.openPoppedPageInNewTab(poppedEditorWindow.activeTab.pageId, poppedEditorWindow.windowModel.windowId)
                                     }
 
                                     MenuItem {
                                         objectName: "poppedEditorSharePageMenuItem"
-                                        text: "Share Page"
+                                        text: qsTr("Share Page")
                                         enabled: poppedEditorWindow.activeTab && poppedEditorWindow.activeTab.pageId !== ""
                                         onTriggered: root.openShareDialog("page",
                                                                           poppedEditorWindow.activeTab ? poppedEditorWindow.activeTab.pageId : "",
@@ -3307,7 +3308,7 @@ ApplicationWindow {
 
                                     MenuItem {
                                         objectName: "poppedEditorSharedWithMenuItem"
-                                        text: "Shared With…"
+                                        text: qsTr("Shared With…")
                                         enabled: poppedEditorWindow.activeTab &&
                                                  poppedEditorWindow.activeTab.pageId !== ""
                                         onTriggered: root.openSharedWithDialog(
@@ -3320,14 +3321,14 @@ ApplicationWindow {
 
                                     MenuItem {
                                         objectName: "poppedEditorPopInMenuItem"
-                                        text: "Pop tab in"
+                                        text: qsTr("Pop tab in")
                                         enabled: !!poppedEditorWindow.activeTab
                                         onTriggered: root.popInEditorTab(poppedEditorWindow.activeTab.tabId)
                                     }
 
                                     MenuItem {
                                         objectName: "poppedEditorCloseWindowMenuItem"
-                                        text: "Close editor window"
+                                        text: qsTr("Close editor window")
                                         enabled: !!poppedEditorWindow.windowModel
                                         onTriggered: root.closePoppedEditorWindow(poppedEditorWindow.windowModel.windowId)
                                     }
@@ -3498,7 +3499,7 @@ ApplicationWindow {
         
         onResultSelected: function(pageId, blockId, blockIndex) {
             const page = DataStore ? DataStore.getPage(pageId) : null
-            const title = page && page.title ? page.title : "Untitled"
+            const title = page && page.title ? page.title : "Untitled" // model data; not translated (L2.2)
             if (root.debugSearchUi) {
                 console.log("SEARCHUI: onResultSelected pageId=", pageId,
                             "blockId=", blockId || "",
@@ -3706,7 +3707,7 @@ ApplicationWindow {
         id: shareTargetDialog
         parent: Overlay.overlay
         modal: true
-        title: targetKind === "notebook" ? "Share Notebook" : "Share Page"
+        title: targetKind === "notebook" ? qsTr("Share Notebook") : qsTr("Share Page")
         standardButtons: Dialog.NoButton
         width: Math.min(460, root.width * 0.9)
 
@@ -3742,9 +3743,11 @@ ApplicationWindow {
         function grantAccess(user) {
             if (!user || !user.contactId) return
             root.grantShareTarget(shareTarget(), user.contactId)
-            const sharedWhat = targetKind === "notebook" ? "Notebook"
-                : (includeChildPages && targetHasChildPages ? "Page and child pages" : "Page")
-            shareTargetDialog.statusText = sharedWhat + " shared with " + user.displayName + " (" + accessMode + ")"
+            const mode = root.shareAccessModeLabel(accessMode)
+            //: %1 is the user's name, %2 the access mode ("view" or "edit")
+            shareTargetDialog.statusText = targetKind === "notebook" ? qsTr("Notebook shared with %1 (%2)").arg(user.displayName).arg(mode)
+                : includeChildPages && targetHasChildPages ? qsTr("Page and child pages shared with %1 (%2)").arg(user.displayName).arg(mode)
+                : qsTr("Page shared with %1 (%2)").arg(user.displayName).arg(mode)
         }
 
         function shareTarget() {
@@ -3795,16 +3798,21 @@ ApplicationWindow {
 
             ComboBox {
                 Layout.fillWidth: true
-                model: ["view", "edit"]
+                model: [
+                    { value: "view", text: root.shareAccessModeLabel("view") }, // i18n-ignore: stored value
+                    { value: "edit", text: root.shareAccessModeLabel("edit") } // i18n-ignore: stored value
+                ]
+                textRole: "text"
+                valueRole: "value"
                 currentIndex: shareTargetDialog.accessMode === "edit" ? 1 : 0
-                onActivated: shareTargetDialog.accessMode = currentText
+                onActivated: shareTargetDialog.accessMode = currentValue
             }
 
             CheckBox {
                 objectName: "shareIncludeChildPagesCheckBox"
                 Layout.fillWidth: true
                 visible: shareTargetDialog.targetHasChildPages
-                text: "Include child pages"
+                text: qsTr("Include child pages")
                 checked: shareTargetDialog.includeChildPages
                 onToggled: shareTargetDialog.includeChildPages = checked
             }
@@ -3812,8 +3820,8 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 text: sharedUsersModel.count > 0
-                      ? "Choose a previously paired user."
-                      : "No users have been paired for sharing yet."
+                      ? qsTr("Choose a previously paired user.")
+                      : qsTr("No users have been paired for sharing yet.")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
@@ -3846,12 +3854,12 @@ ApplicationWindow {
                 spacing: ThemeManager.spacingSmall
 
                 Button {
-                    text: "Pair to Share"
+                    text: qsTr("Pair to Share")
                     onClicked: shareTargetDialog.pairToShare()
                 }
 
                 Button {
-                    text: "Close"
+                    text: qsTr("Close")
                     onClicked: shareTargetDialog.close()
                 }
             }
@@ -3905,7 +3913,7 @@ ApplicationWindow {
         id: sharedWithDialog
         parent: Overlay.overlay
         modal: true
-        title: "Shared With"
+        title: qsTr("Shared With")
         standardButtons: Dialog.NoButton
         width: Math.min(460, root.width * 0.9)
 
@@ -3939,7 +3947,7 @@ ApplicationWindow {
             } else {
                 DataStore.revokePageShareAccess(targetId, contactId)
             }
-            statusText = "Access revoked for " + displayName
+            statusText = qsTr("Access revoked for %1").arg(displayName)
             refreshGrants()
         }
 
@@ -3961,7 +3969,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 text: sharedWithDialog.targetTitle !== ""
                       ? sharedWithDialog.targetTitle
-                      : (sharedWithDialog.targetKind === "notebook" ? "Notebook" : "Page")
+                      : (sharedWithDialog.targetKind === "notebook" ? qsTr("Notebook") : qsTr("Page"))
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 font.weight: Font.Medium
@@ -3971,7 +3979,7 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 visible: grantsModel.count === 0
-                text: "This item is not explicitly shared with anyone."
+                text: qsTr("This item is not explicitly shared with anyone.")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
@@ -4019,7 +4027,7 @@ ApplicationWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: (deviceName !== "" ? deviceName + " · " : "") + accessMode
+                                text: (deviceName !== "" ? deviceName + " · " : "") + root.shareAccessModeLabel(accessMode)
                                 color: ThemeManager.textSecondary
                                 font.pixelSize: ThemeManager.fontSizeSmall
                                 elide: Text.ElideRight
@@ -4029,7 +4037,7 @@ ApplicationWindow {
                         Button {
                             width: 88
                             height: 32
-                            text: "Remove"
+                            text: qsTr("Remove")
                             onClicked: sharedWithDialog.revoke(contactId, displayName)
                         }
                     }
@@ -4058,7 +4066,7 @@ ApplicationWindow {
                 spacing: ThemeManager.spacingSmall
 
                 Button {
-                    text: "Close"
+                    text: qsTr("Close")
                     onClicked: sharedWithDialog.close()
                 }
             }
@@ -4097,7 +4105,7 @@ ApplicationWindow {
         id: updateAvailableDialog
         parent: Overlay.overlay
         modal: true
-        title: "Update available"
+        title: qsTr("Update available")
         standardButtons: Dialog.NoButton
         anchors.centerIn: parent
         width: Math.min(parent ? parent.width - ThemeManager.spacingLarge * 2 : 420, 420)
@@ -4116,8 +4124,8 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 text: Qt.platform.os === "android"
-                      ? "A newer version of Zinc is available on Google Play."
-                      : "A newer Zinc desktop client is available."
+                      ? qsTr("A newer version of Zinc is available on Google Play.")
+                      : qsTr("A newer Zinc desktop client is available.")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -4126,7 +4134,7 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 visible: Qt.platform.os !== "android"
-                text: "Current version: " + AutoUpdater.currentVersion + "\nLatest version: " + AutoUpdater.latestVersion
+                text: qsTr("Current version: %1\nLatest version: %2").arg(AutoUpdater.currentVersion).arg(AutoUpdater.latestVersion)
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
@@ -4137,7 +4145,7 @@ ApplicationWindow {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsPages.SettingsButton {
-                    text: "Not now"
+                    text: qsTr("Not now")
                     onClicked: {
                         AutoUpdater.askLater()
                         updateAvailableDialog.close()
@@ -4145,7 +4153,7 @@ ApplicationWindow {
                 }
 
                 SettingsPages.SettingsButton {
-                    text: "Don't remind me"
+                    text: qsTr("Don't remind me")
                     onClicked: {
                         AutoUpdater.ignoreLatestVersion()
                         updateAvailableDialog.close()
@@ -4153,7 +4161,7 @@ ApplicationWindow {
                 }
 
                 SettingsPages.SettingsButton {
-                    text: "Update"
+                    text: qsTr("Update")
                     textColor: ThemeManager.accent
                     onClicked: {
                         AutoUpdater.downloadAndInstall()
@@ -4168,7 +4176,7 @@ ApplicationWindow {
         id: noUpdateDialog
         parent: Overlay.overlay
         modal: true
-        title: AutoUpdater.errorString.length > 0 ? "Update check failed" : "Zinc is up to date"
+        title: AutoUpdater.errorString.length > 0 ? qsTr("Update check failed") : qsTr("Zinc is up to date")
         standardButtons: Dialog.Ok
         width: Math.min(parent ? parent.width - ThemeManager.spacingLarge * 2 : 380, 380)
 
@@ -4176,7 +4184,7 @@ ApplicationWindow {
             width: parent.width
             text: AutoUpdater.errorString.length > 0
                   ? AutoUpdater.errorString
-                  : "Current version: " + AutoUpdater.currentVersion
+                  : qsTr("Current version: %1").arg(AutoUpdater.currentVersion)
             color: ThemeManager.text
             font.pixelSize: ThemeManager.fontSizeNormal
             wrapMode: Text.Wrap
@@ -4205,14 +4213,14 @@ ApplicationWindow {
         standardButtons: Dialog.NoButton
 
         property string pairedDeviceId: ""
-        property string titleText: "Re-pair Required"
+        property string titleText: qsTr("Re-pair Required")
         property string details: ""
         property bool canRemovePairing: false
         property string suggestedWorkspaceName: ""
 
         onClosed: {
             pairedDeviceId = ""
-            titleText = "Re-pair Required"
+            titleText = qsTr("Re-pair Required")
             details = ""
             canRemovePairing = false
             suggestedWorkspaceName = ""
@@ -4244,7 +4252,7 @@ ApplicationWindow {
                     Text {
                         width: repairDetailsScroll.availableWidth
                         text: repairRequiredDialog.details !== "" ? repairRequiredDialog.details
-                                                              : "This device and the peer are not in the same workspace or the peer was reset. Re-pairing is required."
+                                                              : qsTr("This device and the peer are not in the same workspace or the peer was reset. Re-pairing is required.")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         wrapMode: Text.Wrap
@@ -4256,7 +4264,7 @@ ApplicationWindow {
                     spacing: ThemeManager.spacingSmall
 
                     Button {
-                        text: "Open Devices"
+                        text: qsTr("Open Devices")
                         onClicked: {
                             clearRepairRejection(repairRequiredDialog.pairedDeviceId)
                             if (settingsDialog) {
@@ -4268,7 +4276,7 @@ ApplicationWindow {
                     }
 
                     Button {
-                        text: "Remove Pairing"
+                        text: qsTr("Remove Pairing")
                         visible: repairRequiredDialog.canRemovePairing && DataStore && repairRequiredDialog.pairedDeviceId !== ""
                         onClicked: {
                             rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)
@@ -4280,7 +4288,7 @@ ApplicationWindow {
                     }
 
                     Button {
-                        text: "Use Peer Workspace"
+                        text: qsTr("Use Peer Workspace")
                         visible: repairRequiredDialog.suggestedWorkspaceName !== ""
                         onClicked: {
                             adoptPeerWorkspaceAndRepair(
@@ -4292,7 +4300,7 @@ ApplicationWindow {
                     }
 
                     Button {
-                        text: "Close"
+                        text: qsTr("Close")
                         onClicked: {
                             rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)
                             repairRequiredDialog.close()
@@ -4307,7 +4315,7 @@ ApplicationWindow {
         id: incomingDirectShareDialog
         parent: Overlay.overlay
         modal: true
-        title: "Share Request"
+        title: qsTr("Share Request")
         standardButtons: Dialog.NoButton
         width: Math.min(420, root.width * 0.9)
 
@@ -4325,7 +4333,7 @@ ApplicationWindow {
                 deviceId, shareChannelId, DataStore.currentUserName(),
                 accepted, blocked, reason)
             if (!sent) {
-                statusMessage = "Could not send the response"
+                statusMessage = qsTr("Could not send the response")
                 return
             }
             if (accepted) {
@@ -4367,7 +4375,7 @@ ApplicationWindow {
                     const requester = incomingDirectShareDialog.userName !== ""
                         ? incomingDirectShareDialog.userName
                         : incomingDirectShareDialog.deviceName
-                    return requester + " wants to share pages with you."
+                    return qsTr("%1 wants to share pages with you.").arg(requester)
                 }
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
@@ -4397,23 +4405,23 @@ ApplicationWindow {
                 spacing: ThemeManager.spacingSmall
 
                 Button {
-                    text: "Accept"
+                    text: qsTr("Accept")
                     width: Math.min(130, Math.max(100, parent.width))
                     onClicked: incomingDirectShareDialog.respond(true, false, "")
                 }
 
                 Button {
-                    text: "Don't Accept"
+                    text: qsTr("Don't Accept")
                     width: Math.min(130, Math.max(100, parent.width))
                     onClicked: incomingDirectShareDialog.respond(
-                                   false, false, "The request was not accepted")
+                                   false, false, "The request was not accepted") // i18n-ignore: reason sent to the peer; not translated (L2.1)
                 }
 
                 Button {
-                    text: "Block User"
+                    text: qsTr("Block User")
                     width: Math.min(130, Math.max(100, parent.width))
                     onClicked: incomingDirectShareDialog.respond(
-                                   false, true, "The user blocked this request")
+                                   false, true, "The user blocked this request") // i18n-ignore: reason sent to the peer; not translated (L2.1)
                 }
             }
         }
@@ -4423,7 +4431,7 @@ ApplicationWindow {
         id: incomingPairDialog
         parent: Overlay.overlay
         modal: true
-        title: "Allow Sync Connection?"
+        title: qsTr("Allow Sync Connection?")
         standardButtons: Dialog.NoButton
 
         property string deviceId: ""
@@ -4467,8 +4475,9 @@ ApplicationWindow {
                 Text {
                     Layout.fillWidth: true
                     text: (incomingPairDialog.host && incomingPairDialog.host !== "" && incomingPairDialog.port > 0)
-                        ? ("Endpoint: " + incomingPairDialog.host + ":" + incomingPairDialog.port)
-                        : "Endpoint: unknown"
+                        //: %1 is a host name, %2 a port number
+                        ? qsTr("Endpoint: %1:%2").arg(incomingPairDialog.host).arg(incomingPairDialog.port)
+                        : qsTr("Endpoint: unknown")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
@@ -4476,7 +4485,7 @@ ApplicationWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "This device is requesting to sync with your workspace."
+                    text: qsTr("This device is requesting to sync with your workspace.")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
@@ -4488,7 +4497,7 @@ ApplicationWindow {
 
                     Button {
                         Layout.fillWidth: true
-                        text: "Reject"
+                        text: qsTr("Reject")
                         background: Rectangle {
                             radius: ThemeManager.radiusSmall
                             color: parent.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
@@ -4513,7 +4522,7 @@ ApplicationWindow {
 
                     Button {
                         Layout.fillWidth: true
-                        text: "Allow"
+                        text: qsTr("Allow")
                         background: Rectangle {
                             radius: ThemeManager.radiusSmall
                             color: parent.pressed ? ThemeManager.accentHover : ThemeManager.accent
@@ -4533,7 +4542,7 @@ ApplicationWindow {
                             if (DataStore && id !== "") {
                                 const name = incomingPairDialog.deviceName && incomingPairDialog.deviceName !== ""
                                     ? incomingPairDialog.deviceName
-                                    : "Paired device"
+                                    : "Paired device" // stored device name; not translated
                                 const ws = appSyncController ? appSyncController.workspaceId : ""
                                 if (ws && ws !== "") {
                                     DataStore.savePairedDevice(id, name, ws)
@@ -4559,7 +4568,7 @@ ApplicationWindow {
         id: incomingHostnamePairDialog
         parent: Overlay.overlay
         modal: true
-        title: "Device Pairing Request"
+        title: qsTr("Device Pairing Request")
         standardButtons: Dialog.NoButton
 
         property string deviceId: ""
@@ -4605,8 +4614,9 @@ ApplicationWindow {
                 Text {
                     Layout.fillWidth: true
                     text: (incomingHostnamePairDialog.host && incomingHostnamePairDialog.host !== "" && incomingHostnamePairDialog.port > 0)
-                        ? ("Endpoint: " + incomingHostnamePairDialog.host + ":" + incomingHostnamePairDialog.port)
-                        : "Endpoint: unknown"
+                        //: %1 is a host name, %2 a port number
+                        ? qsTr("Endpoint: %1:%2").arg(incomingHostnamePairDialog.host).arg(incomingHostnamePairDialog.port)
+                        : qsTr("Endpoint: unknown")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
@@ -4615,8 +4625,8 @@ ApplicationWindow {
                 Text {
                     Layout.fillWidth: true
                     text: incomingHostnamePairDialog.workspaceId && incomingHostnamePairDialog.workspaceId !== ""
-                        ? ("Workspace: " + incomingHostnamePairDialog.workspaceId)
-                        : "Workspace: unknown"
+                        ? qsTr("Workspace: %1").arg(incomingHostnamePairDialog.workspaceId)
+                        : qsTr("Workspace: unknown")
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                     wrapMode: Text.Wrap
@@ -4624,7 +4634,7 @@ ApplicationWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "This will pair this device into the requested workspace."
+                    text: qsTr("This will pair this device into the requested workspace.")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
@@ -4636,7 +4646,7 @@ ApplicationWindow {
 
                     Button {
                         width: Math.min(130, Math.max(100, parent.width))
-                        text: "Accept"
+                        text: qsTr("Accept")
                         onClicked: {
                             const session = DataStore.attachmentSessionId
                             const id = incomingHostnamePairDialog.deviceId
@@ -4650,7 +4660,7 @@ ApplicationWindow {
                             if (DataStore && id !== "" && ws !== "") {
                                 const name = incomingHostnamePairDialog.deviceName && incomingHostnamePairDialog.deviceName !== ""
                                     ? incomingHostnamePairDialog.deviceName
-                                    : "Paired device"
+                                    : "Paired device" // stored device name; not translated
                                 DataStore.savePairedDevice(id, name, ws)
                                 if (DataStore.attachmentSessionId !== session) return
                                 if (incomingHostnamePairDialog.host && incomingHostnamePairDialog.host !== "" && incomingHostnamePairDialog.port > 0) {
@@ -4681,14 +4691,14 @@ ApplicationWindow {
 
                     Button {
                         width: Math.min(130, Math.max(100, parent.width))
-                        text: "Don't Accept"
+                        text: qsTr("Don't Accept")
                         onClicked: {
                             const id = incomingHostnamePairDialog.deviceId
                             const ws = incomingHostnamePairDialog.workspaceId
                             if (appSyncController && id !== "" && ws !== "" &&
                                     appSyncController.sendPairingResponse) {
                                 appSyncController.sendPairingResponse(
-                                    id, false, "The request was not accepted", ws)
+                                    id, false, "The request was not accepted", ws) // reason sent to the peer; not translated (L2.1)
                             }
                             incomingHostnamePairDialog.close()
                         }
@@ -4696,14 +4706,14 @@ ApplicationWindow {
 
                     Button {
                         width: Math.min(130, Math.max(100, parent.width))
-                        text: "Block Device"
+                        text: qsTr("Block Device")
                         onClicked: {
                             const id = incomingHostnamePairDialog.deviceId
                             const ws = incomingHostnamePairDialog.workspaceId
                             if (appSyncController && id !== "" && ws !== "" &&
                                     appSyncController.sendPairingResponse) {
                                 appSyncController.sendPairingResponse(
-                                    id, false, "This device is blocked", ws)
+                                    id, false, "This device is blocked", ws) // reason sent to the peer; not translated (L2.1)
                             }
                             if (DataStore && id !== "") {
                                 DataStore.addUnpairedDevice(
@@ -4861,7 +4871,8 @@ ApplicationWindow {
     }
 
     function editorModeToggleLabel() {
-        return root.editorMode === 1 ? "Hy" : "MD"
+        //: two-letter button labels for the Hybrid and Markdown editor modes
+        return root.editorMode === 1 ? qsTr("Hy") : qsTr("MD")
     }
 
     function workspaceEditorCaches() {
@@ -4900,7 +4911,7 @@ ApplicationWindow {
         const newId = pageTree.createPageFromTemplate(editor.pageId, "", templatePageId, { selectAfterCreate: false })
         if (!newId || newId === "") return ""
         const created = DataStore && DataStore.getPage ? DataStore.getPage(newId) : null
-        const actualTitle = created && created.title ? created.title : "Untitled"
+        const actualTitle = created && created.title ? created.title : "Untitled" // stored as link text; not translated (L2.2)
         if (editor.insertPageLinkAt) editor.insertPageLinkAt(blockIndex, replaceStart, replaceEnd, newId, actualTitle)
         if (GeneralPreferences.jumpToNewPageOnCreate) root.navigateToPage(newId, { focusTarget: "content" })
         return newId
@@ -4939,7 +4950,7 @@ ApplicationWindow {
 
     function changeWorkspace(folder, closing, storageChange) {
         if (DataStore.documentImportBusy) {
-            root.workspaceError = "Cancel or finish the current file operation before changing workspaces."
+            root.workspaceError = qsTr("Cancel or finish the current file operation before changing workspaces.")
             return false
         }
         if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
@@ -5115,6 +5126,19 @@ ApplicationWindow {
 
     // Editors mutate currentPage.title in place while typing, which bindings can't see;
     // reading the local preview makes header bindings re-evaluate on edit and on commit.
+    //: shown in place of a missing device ID, workspace, host or version
+    function unknownValueLabel() { return qsTr("unknown") }
+
+    function peerLabel(deviceId, deviceName) {
+        //: %1 is a device ID, %2 the device name
+        return deviceName ? qsTr("%1 (%2)").arg(deviceId).arg(deviceName) : deviceId
+    }
+
+    function shareAccessModeLabel(mode) {
+        //: share access mode, shown lowercase after a user name
+        return mode === "edit" ? qsTr("edit") : qsTr("view")
+    }
+
     function currentPageDisplayTitle() {
         if (!root.currentPage) return ""
         if (root.localTitlePreviewPageId === root.currentPage.id) return root.localTitlePreviewValue
@@ -5170,7 +5194,7 @@ ApplicationWindow {
         return {
             tabId: "tab-" + id + "-" + Date.now() + "-" + Math.floor(Math.random() * 1000000),
             pageId: id,
-            title: page.title || "Untitled",
+            title: page.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
             icon: page.icon || "📄",
             createdAt: page.createdAt || "",
             updatedAt: page.updatedAt || ""
@@ -5284,7 +5308,7 @@ ApplicationWindow {
         tabs[idx] = {
             tabId: current.tabId || root.editorTabForPage(page, pageId).tabId,
             pageId: pageId,
-            title: page.title || "Untitled",
+            title: page.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
             icon: page.icon || "📄",
             createdAt: page.createdAt || "",
             updatedAt: page.updatedAt || ""
@@ -5801,7 +5825,7 @@ ApplicationWindow {
                 out.push({
                     tabId: tab.tabId,
                     pageId: tab.pageId,
-                    title: page.title || "Untitled",
+                    title: page.title || "Untitled", // i18n-ignore: model data that editors write back; not translated (L2.2)
                     icon: page.icon || "📄",
                     createdAt: page.createdAt || "",
                     updatedAt: page.updatedAt || ""
@@ -6040,9 +6064,9 @@ ApplicationWindow {
         const fromSharedPage = !!root.currentPage && !!DataStore && !!DataStore.pageShareState &&
             !!DataStore.pageShareState(root.currentPage.id).isIncomingSharedPage
         pageLinkNotice.show(resolved.status === "revoked"
-            ? "Your access to this page was revoked."
-            : (fromSharedPage ? "This page hasn't been shared with you."
-                              : "This linked page couldn't be found."))
+            ? qsTr("Your access to this page was revoked.")
+            : (fromSharedPage ? qsTr("This page hasn't been shared with you.")
+                              : qsTr("This linked page couldn't be found.")))
         return false
     }
 
@@ -6390,12 +6414,12 @@ ApplicationWindow {
             }
             if (isRepairRejected(deviceId)) {
                 if (appSyncController && deviceId && workspaceId && appSyncController.sendPairingResponse) {
-                    appSyncController.sendPairingResponse(deviceId, false, "Repair was rejected on this device", workspaceId)
+                    appSyncController.sendPairingResponse(deviceId, false, "Repair was rejected on this device", workspaceId) // reason sent to the peer; not translated (L2.1)
                 }
                 return
             }
             incomingHostnamePairDialog.deviceId = deviceId || ""
-            incomingHostnamePairDialog.deviceName = deviceName || "Unknown device"
+            incomingHostnamePairDialog.deviceName = deviceName || "Unknown device" // saved with the pairing or contact; not translated (L2.2)
             incomingHostnamePairDialog.host = host || ""
             incomingHostnamePairDialog.port = port || 0
             incomingHostnamePairDialog.workspaceId = workspaceId || ""
@@ -6410,11 +6434,11 @@ ApplicationWindow {
             if (DataStore && DataStore.isDeviceUnpaired(deviceId)) {
                 appSyncController.respondToDirectShare(
                     deviceId, shareChannelId, DataStore.currentUserName(),
-                    false, true, "This user is blocked")
+                    false, true, "This user is blocked") // reason sent to the peer; not translated (L2.1)
                 return
             }
             incomingDirectShareDialog.deviceId = deviceId
-            incomingDirectShareDialog.deviceName = deviceName || "Unknown device"
+            incomingDirectShareDialog.deviceName = deviceName || "Unknown device" // saved with the pairing or contact; not translated (L2.2)
             incomingDirectShareDialog.userName = userName || ""
             incomingDirectShareDialog.host = host || ""
             incomingDirectShareDialog.port = port || 0
@@ -6445,15 +6469,17 @@ ApplicationWindow {
             repairPromptedUntilByDeviceId[expectedDeviceId] = Date.now() + 60000
 
             repairRequiredDialog.pairedDeviceId = expectedDeviceId
-            repairRequiredDialog.titleText = "Re-pair Required"
+            repairRequiredDialog.titleText = qsTr("Re-pair Required")
             repairRequiredDialog.canRemovePairing = true
             repairRequiredDialog.suggestedWorkspaceName = ""
-            repairRequiredDialog.details =
-                "This paired device was reset/reinstalled.\n\n" +
-                "Expected deviceId: " + expectedDeviceId + "\n" +
-                "Actual deviceId: " + (actualDeviceId || "unknown") + "\n" +
-                "Endpoint: " + (host || "unknown") + ":" + (port || 0) + "\n\n" +
-                "Remove the old pairing and pair again."
+            //: %1 and %2 are device IDs, %3:%4 the host and port
+            repairRequiredDialog.details = qsTr("This paired device was reset/reinstalled.\n\n"
+                                                + "Expected deviceId: %1\n"
+                                                + "Actual deviceId: %2\n"
+                                                + "Endpoint: %3:%4\n\n"
+                                                + "Remove the old pairing and pair again.")
+                .arg(expectedDeviceId).arg(actualDeviceId || root.unknownValueLabel())
+                .arg(host || root.unknownValueLabel()).arg(port || 0)
             repairRequiredDialog.open()
         }
 
@@ -6472,16 +6498,18 @@ ApplicationWindow {
             repairPromptedUntilByDeviceId[deviceId] = Date.now() + 60000
 
             repairRequiredDialog.pairedDeviceId = deviceId
-            repairRequiredDialog.titleText = "Re-pair Required"
+            repairRequiredDialog.titleText = qsTr("Re-pair Required")
             repairRequiredDialog.canRemovePairing = true
             repairRequiredDialog.suggestedWorkspaceName = remoteWorkspaceId || ""
-            repairRequiredDialog.details =
-                "This device is not in the same workspace as the peer.\n\n" +
-                "Peer: " + deviceId + (deviceName ? (" (" + deviceName + ")") : "") + "\n" +
-                "Peer workspace: " + (remoteWorkspaceId || "unknown") + "\n" +
-                "This workspace: " + (localWorkspaceId || "unknown") + "\n" +
-                "Endpoint: " + (host || "unknown") + ":" + (port || 0) + "\n\n" +
-                "Re-pair the devices to get back into the same workspace."
+            //: %1 is the peer (device ID and name), %2 and %3 workspace IDs, %4:%5 the host and port
+            repairRequiredDialog.details = qsTr("This device is not in the same workspace as the peer.\n\n"
+                                                + "Peer: %1\n"
+                                                + "Peer workspace: %2\n"
+                                                + "This workspace: %3\n"
+                                                + "Endpoint: %4:%5\n\n"
+                                                + "Re-pair the devices to get back into the same workspace.")
+                .arg(root.peerLabel(deviceId, deviceName)).arg(remoteWorkspaceId || root.unknownValueLabel())
+                .arg(localWorkspaceId || root.unknownValueLabel()).arg(host || root.unknownValueLabel()).arg(port || 0)
             repairRequiredDialog.open()
         }
 
@@ -6495,16 +6523,18 @@ ApplicationWindow {
             repairPromptedUntilByDeviceId[deviceId] = Date.now() + 60000
 
             repairRequiredDialog.pairedDeviceId = deviceId
-            repairRequiredDialog.titleText = "Sync Blocked"
+            repairRequiredDialog.titleText = qsTr("Sync Blocked")
             repairRequiredDialog.canRemovePairing = false
             repairRequiredDialog.suggestedWorkspaceName = ""
-            repairRequiredDialog.details =
-                "Sync was blocked because the database schema versions do not match.\n\n" +
-                "Peer: " + deviceId + (deviceName ? (" (" + deviceName + ")") : "") + "\n" +
-                "Peer schema: v" + remoteDbSchemaVersion + "\n" +
-                "This schema: v" + localDbSchemaVersion + "\n" +
-                "Endpoint: " + (host || "unknown") + ":" + (port || 0) + "\n\n" +
-                "Update both devices to compatible Zinc versions before syncing."
+            //: %1 is the peer (device ID and name), %2 and %3 schema version numbers, %4:%5 the host and port
+            repairRequiredDialog.details = qsTr("Sync was blocked because the database schema versions do not match.\n\n"
+                                                + "Peer: %1\n"
+                                                + "Peer schema: v%2\n"
+                                                + "This schema: v%3\n"
+                                                + "Endpoint: %4:%5\n\n"
+                                                + "Update both devices to compatible Zinc versions before syncing.")
+                .arg(root.peerLabel(deviceId, deviceName)).arg(remoteDbSchemaVersion).arg(localDbSchemaVersion)
+                .arg(host || root.unknownValueLabel()).arg(port || 0)
             repairRequiredDialog.open()
         }
 
@@ -6517,15 +6547,17 @@ ApplicationWindow {
             repairPromptedUntilByDeviceId[promptKey] = Date.now() + 60000
 
             repairRequiredDialog.pairedDeviceId = ""
-            repairRequiredDialog.titleText = "Sync Warning"
+            repairRequiredDialog.titleText = qsTr("Sync Warning")
             repairRequiredDialog.canRemovePairing = false
             repairRequiredDialog.suggestedWorkspaceName = ""
-            repairRequiredDialog.details =
-                "The connected devices are running different Zinc versions. Sync will continue, but behavior may differ.\n\n" +
-                "Peer: " + deviceId + (deviceName ? (" (" + deviceName + ")") : "") + "\n" +
-                "Peer version: " + (remoteClientVersion || "unknown") + "\n" +
-                "This version: " + (localClientVersion || "unknown") + "\n" +
-                "Endpoint: " + (host || "unknown") + ":" + (port || 0)
+            //: %1 is the peer (device ID and name), %2 and %3 app versions, %4:%5 the host and port
+            repairRequiredDialog.details = qsTr("The connected devices are running different Zinc versions. Sync will continue, but behavior may differ.\n\n"
+                                                + "Peer: %1\n"
+                                                + "Peer version: %2\n"
+                                                + "This version: %3\n"
+                                                + "Endpoint: %4:%5")
+                .arg(root.peerLabel(deviceId, deviceName)).arg(remoteClientVersion || root.unknownValueLabel())
+                .arg(localClientVersion || root.unknownValueLabel()).arg(host || root.unknownValueLabel()).arg(port || 0)
             repairRequiredDialog.open()
         }
 
@@ -6562,7 +6594,7 @@ ApplicationWindow {
             }
 
             incomingPairDialog.deviceId = id
-            incomingPairDialog.deviceName = deviceName || "Unknown device"
+            incomingPairDialog.deviceName = deviceName || "Unknown device" // saved with the pairing or contact; not translated (L2.2)
             incomingPairDialog.host = host || ""
             incomingPairDialog.port = port || 0
             incomingPairDialog.open()

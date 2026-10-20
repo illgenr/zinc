@@ -687,9 +687,9 @@ FocusScope {
                                                item && item.inlineRuns ? (item.inlineRuns || []) : [],
                                                start,
                                                end,
-                                               pageTitle || "Untitled",
+                                               pageTitle || "Untitled", // stored link text; not translated (L2.2)
                                                href)
-        const nextText = next && ("text" in next) ? (next.text || "") : (pageTitle || "Untitled")
+        const nextText = next && ("text" in next) ? (next.text || "") : (pageTitle || "Untitled") // stored link text; not translated (L2.2)
         const nextRuns = next && ("runs" in next) ? (next.runs || []) : []
         const markup = InlineRichText.serialize(nextText, nextRuns)
 
@@ -3712,7 +3712,7 @@ FocusScope {
         const href = "zinc://page/" + (pageId || "")
         blockModel.setProperty(blockIndex,
                                "content",
-                               InlineRichText.serialize(pageTitle || "Untitled",
+                               InlineRichText.serialize(pageTitle || "Untitled", // stored link text; not translated (L2.2)
                                                         [{
                                                             start: 0,
                                                             end: (pageTitle || "Untitled").length,

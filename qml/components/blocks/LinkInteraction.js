@@ -21,7 +21,8 @@ function modifierLabel(os) {
 }
 
 function hoverText(os) {
-    return modifierLabel(os) + "+click to edit"
+    //: %1 is the modifier key, "Ctrl" or "Cmd"
+    return qsTranslate("LinkInteraction", "%1+click to edit").arg(modifierLabel(os))
 }
 
 // Picks the run carrying href closest to approxPos. Rendered HTML positions differ from the

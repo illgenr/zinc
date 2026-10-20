@@ -92,9 +92,9 @@ TEST_CASE("QML: About settings exposes update check", "[qml][settings][updates]"
     REQUIRE(mainContents.contains(QStringLiteral("AutoUpdater.downloadAndInstall()")));
     REQUIRE(mainContents.contains(QStringLiteral("AutoUpdater.ignoreLatestVersion()")));
     REQUIRE(mainContents.contains(QStringLiteral("AutoUpdater.checkForUpdates(false)")));
-    REQUIRE(mainContents.contains(QStringLiteral("text: \"Not now\"")));
-    REQUIRE(mainContents.contains(QStringLiteral("text: \"Don't remind me\"")));
-    REQUIRE(mainContents.contains(QStringLiteral("text: \"Update\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("text: qsTr(\"Not now\")")));
+    REQUIRE(mainContents.contains(QStringLiteral("text: qsTr(\"Don't remind me\")")));
+    REQUIRE(mainContents.contains(QStringLiteral("text: qsTr(\"Update\")")));
     REQUIRE(mainContents.contains(QStringLiteral("SettingsPages.SettingsButton")));
     REQUIRE(mainContents.contains(QStringLiteral("Qt.platform.os === \"android\"")));
 }

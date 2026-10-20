@@ -9,7 +9,7 @@ ApplicationWindow {
     width: 1100
     height: 760
     visible: true
-    title: "Zinc Workspace Preview"
+    title: qsTr("Zinc Workspace Preview")
     color: ThemeManager.background
     palette.window: ThemeManager.background
     palette.windowText: ThemeManager.text
@@ -89,7 +89,7 @@ ApplicationWindow {
     }
     function createNote() {
         if (!active || !flushEditor()) return
-        const pageId = DataStore.createPage("Untitled", "", "", 0, 0)
+        const pageId = DataStore.createPage("Untitled", "", "", 0, 0) // stored title; not translated (L2.2)
         if (pageId) selectNote(pageId)
     }
     Component.onCompleted: {
@@ -105,7 +105,7 @@ ApplicationWindow {
     }
     FolderDialog {
         id: picker
-        title: "Open Workspace"
+        title: qsTr("Open Workspace")
         onAccepted: root.openWorkspace(selectedFolder)
     }
     Column {
@@ -114,13 +114,13 @@ ApplicationWindow {
         spacing: 8
         Label {
             width: parent.width
-            text: root.active ? DataStore.workspaceFolder.toString() : "No workspace open"
+            text: root.active ? DataStore.workspaceFolder.toString() : qsTr("No workspace open")
             color: ThemeManager.text
             wrapMode: Text.WrapAnywhere
         }
         Label {
             width: parent.width
-            text: "Workspace preview · Local notes only · Sync and external documents are pending"
+            text: qsTr("Workspace preview · Local notes only · Sync and external documents are pending")
             color: ThemeManager.textSecondary
             wrapMode: Text.Wrap
         }
@@ -128,10 +128,10 @@ ApplicationWindow {
             id: actions
             width: parent.width
             spacing: 8
-            Button { text: "Open Workspace…"; onClicked: picker.open() }
-            Button { text: "Close Workspace"; enabled: root.active; onClicked: root.closeWorkspace() }
-            Button { text: "New Note"; enabled: root.active; onClicked: root.createNote() }
-            Button { text: "Pages"; visible: root.narrow && root.showEditor; onClicked: root.showEditor = false }
+            Button { text: qsTr("Open Workspace…"); onClicked: picker.open() }
+            Button { text: qsTr("Close Workspace"); enabled: root.active; onClicked: root.closeWorkspace() }
+            Button { text: qsTr("New Note"); enabled: root.active; onClicked: root.createNote() }
+            Button { text: qsTr("Pages"); visible: root.narrow && root.showEditor; onClicked: root.showEditor = false }
         }
         Label {
             id: errorLabel
@@ -164,7 +164,7 @@ ApplicationWindow {
                     wrapMode: Text.Wrap
                     color: ThemeManager.textSecondary
                     visible: !root.currentPageId
-                    text: root.active ? "Create or select a note." : "Open a folder to create or resume a workspace."
+                    text: root.active ? qsTr("Create or select a note.") : qsTr("Open a folder to create or resume a workspace.")
                 }
                 BlockEditor {
                     id: editor

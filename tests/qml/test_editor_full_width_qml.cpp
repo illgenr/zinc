@@ -29,7 +29,7 @@ TEST_CASE("QML: editor ellipsis menus expose full-width view toggle", "[qml][edi
     REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorMenuButton\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorFullWidthMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorFullWidthMenuItem\"")));
-    REQUIRE(main.contains(QStringLiteral("text: \"Full-width view\"")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Full-width view\")")));
     REQUIRE(main.contains(QStringLiteral("checked: root.pageFullWidth(root.currentPage ? root.currentPage.id : \"\")")));
     REQUIRE(main.contains(QStringLiteral("onTriggered: root.togglePageFullWidth(root.currentPage ? root.currentPage.id : \"\")")));
     REQUIRE_FALSE(main.contains(QStringLiteral("root.editorFullWidth")));

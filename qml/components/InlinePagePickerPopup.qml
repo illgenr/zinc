@@ -17,7 +17,7 @@ Popup {
     property string parentPageId: ""
     // When false the picker only selects existing entries (e.g. templates) and never offers creation.
     property bool allowCreate: true
-    property string placeholderText: "Page…"
+    property string placeholderText: qsTr("Page…")
 
     signal pageSelected(string pageId, string pageTitle)
     signal createPageRequested(string title)
@@ -59,7 +59,7 @@ Popup {
         if (matches.length > 0) {
             const m = matches[currentIndex]
             if (m && m.pageId) {
-                pageSelected(m.pageId, m.title || "Untitled")
+                pageSelected(m.pageId, m.title || "Untitled") // stored as link text; not translated (L2.2)
                 close()
                 return
             }
@@ -138,7 +138,7 @@ Popup {
 
                     Text {
                         width: parent.width
-                        text: modelData.title || "Untitled"
+                        text: modelData.title || qsTr("Untitled")
                         color: ThemeManager.text
                         elide: Text.ElideRight
                     }
@@ -158,7 +158,7 @@ Popup {
                     hoverEnabled: true
                     onEntered: root.currentIndex = index
                     onClicked: {
-                        root.pageSelected(modelData.pageId, modelData.title || "Untitled")
+                        root.pageSelected(modelData.pageId, modelData.title || "Untitled") // stored as link text; not translated (L2.2)
                         root.close()
                     }
                 }
@@ -173,7 +173,8 @@ Popup {
         Button {
             Layout.fillWidth: true
             visible: root.allowCreate && (root.queryText || "").trim().length > 0
-            text: "Create \"" + ((root.queryText || "").trim()) + "\" as child page"
+            //: %1 is the page title the user typed
+            text: qsTr("Create \"%1\" as child page").arg((root.queryText || "").trim())
 
             background: Rectangle {
                 radius: ThemeManager.radiusSmall

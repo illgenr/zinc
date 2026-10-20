@@ -57,7 +57,7 @@ Popup {
                     
                     Layout.fillWidth: true
                     
-                    placeholderText: "Find..."
+                    placeholderText: qsTr("Find...")
                     color: ThemeManager.text
                     font.pixelSize: ThemeManager.fontSizeNormal
                     
@@ -87,7 +87,8 @@ Popup {
                 }
                 
                 Text {
-                    text: "ESC"
+                    //: key cap label for the Escape key
+                    text: qsTr("ESC")
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                     
@@ -184,7 +185,7 @@ Popup {
             // Empty state
             Text {
                 anchors.centerIn: parent
-                text: searchField.text.length > 0 ? "No results found" : "Type to search..."
+                text: searchField.text.length > 0 ? qsTr("No results found") : qsTr("Type to search...")
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeNormal
                 visible: resultsModel.count === 0

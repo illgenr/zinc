@@ -54,6 +54,13 @@ Item {
         })
     }
 
+    // status is saved in the block, so the two progress values stay English and are translated here.
+    function displayStatus(value) {
+        if (value === "Sending...") return qsTr("Sending...")
+        if (value === "Streaming...") return qsTr("Streaming...")
+        return value
+    }
+
     function save(nextStatus) {
         status = nextStatus === undefined ? status : nextStatus
         root.contentEdited(serialized(status))
@@ -224,7 +231,7 @@ Item {
                 objectName: "chatStatusText"
                 Layout.fillWidth: true
                 visible: root.status !== ""
-                text: root.status
+                text: root.displayStatus(root.status)
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 readOnly: true

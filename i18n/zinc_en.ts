@@ -26,6 +26,16 @@
     </message>
 </context>
 <context>
+    <name>PageHistoryMenu</name>
+    <message numerus="yes">
+        <source>Retention: %Ln day(s)…</source>
+        <translation>
+            <numerusform>Retention: %Ln day…</numerusform>
+            <numerusform>Retention: %Ln days…</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>PageHistoryView</name>
     <message numerus="yes">
         <source>Recording every 30 seconds · Keeping %n day(s)</source>

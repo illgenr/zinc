@@ -471,13 +471,13 @@ Item {
 
         Instantiator {
             model: [
-                colorMenu.item("Black", "#000000"),
-                colorMenu.item("Gray", "#6b7280"),
-                colorMenu.item("Red", "#dc2626"),
-                colorMenu.item("Orange", "#ea580c"),
-                colorMenu.item("Green", "#16a34a"),
-                colorMenu.item("Blue", "#2563eb"),
-                colorMenu.item("Purple", "#7c3aed")
+                colorMenu.item(qsTr("Black"), "#000000"),
+                colorMenu.item(qsTr("Gray"), "#6b7280"),
+                colorMenu.item(qsTr("Red"), "#dc2626"),
+                colorMenu.item(qsTr("Orange"), "#ea580c"),
+                colorMenu.item(qsTr("Green"), "#16a34a"),
+                colorMenu.item(qsTr("Blue"), "#2563eb"),
+                colorMenu.item(qsTr("Purple"), "#7c3aed")
             ]
             delegate: MenuItem {
                 text: modelData.label

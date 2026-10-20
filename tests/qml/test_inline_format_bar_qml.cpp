@@ -381,7 +381,7 @@ TEST_CASE("QML: mobile formatting bar can be hidden from the editor menu", "[qml
     REQUIRE(menuStart >= 0);
     REQUIRE(itemStart > menuStart);
     const auto item = mainQml.mid(itemStart, 600);
-    REQUIRE(item.contains(QStringLiteral("\"Show formatting bar\" : \"Hide formatting bar\"")));
+    REQUIRE(item.contains(QStringLiteral("qsTr(\"Show formatting bar\") : qsTr(\"Hide formatting bar\")")));
     // The mobile editor isn't root.blockEditor (that is the desktop cache), so toggle the shared setting.
     REQUIRE(item.contains(QStringLiteral("ThemeManager.mobileFormattingBarHidden = !ThemeManager.mobileFormattingBarHidden")));
 }

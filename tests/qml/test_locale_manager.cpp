@@ -290,6 +290,12 @@ TEST_CASE("English plural forms are embedded", "[i18n][locale]") {
     CHECK(stats("%Ln word(s)", 1234) == QStringLiteral("1,234 words"));
     CHECK(stats("%Ln character(s)", 1) == QStringLiteral("1 character"));
     CHECK(stats("%Ln character(s)", 0) == QStringLiteral("0 characters"));
+
+    const auto retention = [](int count) {
+        return QCoreApplication::translate("PageHistoryMenu", "Retention: %Ln day(s)…", nullptr, count);
+    };
+    CHECK(retention(1) == QStringLiteral("Retention: 1 day…"));
+    CHECK(retention(7) == QStringLiteral("Retention: 7 days…"));
 }
 
 TEST_CASE("QML: block labels from data arrays follow the UI language live", "[qml][i18n][locale]") {
@@ -325,6 +331,50 @@ TEST_CASE("QML: block labels from data arrays follow the UI language live", "[qm
     manager.setLanguage(QStringLiteral("en"));
     engine.retranslate();
     CHECK(topBorder->property("text").toString() == QStringLiteral("Top border"));
+}
+
+TEST_CASE("QML: script helpers and stored statuses translate at display time", "[qml][i18n][locale]") {
+    RestoreEnglish restore;
+    zinc::ui::registerQmlTypes();
+    auto& manager = LocaleManager::instance();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        import "qrc:/qt/qml/zinc/qml/components/blocks"
+        import "qrc:/qt/qml/zinc/qml/components/blocks/LinkInteraction.js" as LinkInteraction
+        Item {
+            property string help: LinkInteraction.hoverText("linux")
+            property alias chat: chat
+            ChatBlock {
+                id: chat
+                width: 600; height: 200
+                content: '{"prompt":"Hi","status":"Sending..."}'
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/DisplayTimeTranslationHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+    auto* chat = qvariant_cast<QObject*>(host->property("chat"));
+    REQUIRE(chat);
+    auto* status = chat->findChild<QObject*>(QStringLiteral("chatStatusText"));
+    REQUIRE(status);
+    REQUIRE(host->property("help").toString() == QStringLiteral("Ctrl+click to edit"));
+    REQUIRE(status->property("text").toString() == QStringLiteral("Sending..."));
+
+    manager.setLanguage(QStringLiteral("ja"));
+    engine.retranslate();
+    CHECK(host->property("help").toString() == QStringLiteral("Ctrl+クリックで編集"));
+    CHECK(status->property("text").toString() == QStringLiteral("送信中..."));
+    // The block keeps the English value it saves.
+    CHECK(chat->property("status").toString() == QStringLiteral("Sending..."));
+
+    manager.setLanguage(QStringLiteral("en"));
+    engine.retranslate();
+    CHECK(host->property("help").toString() == QStringLiteral("Ctrl+click to edit"));
+    CHECK(status->property("text").toString() == QStringLiteral("Sending..."));
 }
 
 TEST_CASE("QML: slash commands show and match in both English and the UI language", "[qml][i18n][locale][slashmenu]") {
