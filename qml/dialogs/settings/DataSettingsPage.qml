@@ -93,7 +93,7 @@ SettingsPage {
             if (!nb.notebookId) continue
             notebooksModel.append({
                 notebookId: nb.notebookId,
-                name: nb.name || "Untitled Notebook",
+                name: nb.name || qsTr("Untitled Notebook"),
                 selected: true
             })
         }
@@ -241,16 +241,16 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Page history"
+        title: qsTr("Page history")
         visible: !page.isMobile
         SettingsRow {
-            label: "Default retention"
+            label: qsTr("Default retention")
             controlWidth: Math.min(330, width * 0.65)
             PageHistoryRetention { globalDefault: true; width: parent.width }
         }
         Text {
             Layout.fillWidth: true
-            text: "History is local to this database and device. Off stops recording; choose days to keep revisions. Pages can override this default in their … menu."
+            text: qsTr("History is local to this database and device. Off stops recording; choose days to keep revisions. Pages can override this default in their … menu.")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap
@@ -259,10 +259,10 @@ SettingsPage {
 
     SettingsSection {
         objectName: "trashRetentionSection"
-        title: "Trash"
+        title: qsTr("Trash")
         visible: DataStore && DataStore.workspaceMode
         SettingsRow {
-            label: "Retention"
+            label: qsTr("Retention")
             controlWidth: Math.min(330, width * 0.65)
             Flow {
                 width: parent.width
@@ -271,7 +271,7 @@ SettingsPage {
                     id: trashRetentionMode
                     objectName: "trashRetentionMode"
                     width: Math.min(190, parent.width)
-                    model: ["Delete after", "Keep forever"]
+                    model: [qsTr("Delete after"), qsTr("Keep forever")]
                     currentIndex: DataStore && DataStore.trashRetentionDays > 0 ? 0 : 1
                     onActivated: DataStore.trashRetentionDays = currentIndex === 0
                         ? Math.max(1, parseInt(trashRetentionDays.text, 10) || 7) : 0
@@ -297,7 +297,7 @@ SettingsPage {
                 }
                 Text {
                     visible: trashRetentionDays.visible
-                    text: "days"
+                    text: qsTr("days")
                     height: trashRetentionMode.height
                     verticalAlignment: Text.AlignVCenter
                     color: ThemeManager.text
@@ -308,7 +308,7 @@ SettingsPage {
         Text {
             objectName: "trashRetentionExplanation"
             Layout.fillWidth: true
-            text: "Deleted files and replaced file versions stay in this workspace's trash so they can be restored. Items older than the retention period are permanently deleted when Zinc opens."
+            text: qsTr("Deleted files and replaced file versions stay in this workspace's trash so they can be restored. Items older than the retention period are permanently deleted when Zinc opens.")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap
@@ -316,18 +316,18 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Database"
+        title: qsTr("Database")
 
         Text {
             Layout.fillWidth: true
-            text: "Path: " + (DataStore ? DataStore.databasePath : "N/A")
+            text: qsTr("Path: %1").arg(DataStore ? DataStore.databasePath : qsTr("N/A"))
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.WrapAnywhere
         }
         
         Text {
-            text: "Schema: " + (DataStore && DataStore.schemaVersion >= 0 ? ("v" + DataStore.schemaVersion) : "N/A")
+            text: qsTr("Schema: %1").arg(DataStore && DataStore.schemaVersion >= 0 ? ("v" + DataStore.schemaVersion) : qsTr("N/A"))
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeSmall
         }
@@ -344,7 +344,7 @@ SettingsPage {
         SettingsButton {
             id: moveDatabaseButton
             Layout.fillWidth: true
-            text: "Move Database…"
+            text: qsTr("Move Database…")
             enabled: DataStore && !DataStore.workspaceMode
 
             background: Rectangle {
@@ -372,7 +372,7 @@ SettingsPage {
 
         SettingsButton {
             Layout.fillWidth: true
-            text: "Create New Database…"
+            text: qsTr("Create New Database…")
             enabled: DataStore && !DataStore.workspaceMode
 
             background: Rectangle {
@@ -403,7 +403,7 @@ SettingsPage {
 
         SettingsButton {
             Layout.fillWidth: true
-            text: "Open Database…"
+            text: qsTr("Open Database…")
             enabled: DataStore && !DataStore.workspaceMode
 
             background: Rectangle {
@@ -431,7 +431,7 @@ SettingsPage {
 
         SettingsButton {
             Layout.fillWidth: true
-            text: "Close Database"
+            text: qsTr("Close Database")
             enabled: DataStore && DataStore.schemaVersion >= 0 && !DataStore.workspaceMode
 
             background: Rectangle {
@@ -453,14 +453,14 @@ SettingsPage {
             onClicked: {
                 if (!DataStore) return
                 databaseSucceeded = page.changeDatabase ? page.changeDatabase("close", "", "") : false
-                databaseStatus = databaseSucceeded ? "Database closed."
-                                                   : "Could not close database. Page history could not be saved."
+                databaseStatus = databaseSucceeded ? qsTr("Database closed.")
+                                                   : qsTr("Could not close database. Page history could not be saved.")
             }
         }
         
         SettingsButton {
             Layout.fillWidth: true
-            text: "Run Migrations"
+            text: qsTr("Run Migrations")
             enabled: page.databaseActive
             
             background: Rectangle {
@@ -488,12 +488,12 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Export"
+        title: qsTr("Export")
         enabled: page.databaseActive
 
         SettingsButton {
             Layout.fillWidth: true
-            text: "Export Notebooks…"
+            text: qsTr("Export Notebooks…")
 
             background: Rectangle {
                 implicitHeight: 40
@@ -522,12 +522,12 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Import"
+        title: qsTr("Import")
         enabled: page.databaseActive
 
         SettingsButton {
             Layout.fillWidth: true
-            text: "Import Notebooks…"
+            text: qsTr("Import Notebooks…")
 
             background: Rectangle {
                 implicitHeight: 40
@@ -555,12 +555,12 @@ SettingsPage {
     }
     
     SettingsSection {
-        title: "⚠️ Danger Zone"
+        title: qsTr("⚠️ Danger Zone")
         enabled: page.databaseActive
         
         SettingsButton {
             Layout.fillWidth: true
-            text: "Reset All Data"
+            text: qsTr("Reset All Data")
             
             background: Rectangle {
                 implicitHeight: 44
@@ -584,7 +584,7 @@ SettingsPage {
 
     property Dialog _exportDialog: Dialog {
         id: exportDialog
-        title: "Export Notebooks"
+        title: qsTr("Export Notebooks")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.NoButton
@@ -603,28 +603,28 @@ SettingsPage {
             spacing: ThemeManager.spacingMedium
 
             SettingsRow {
-                label: "Format"
+                label: qsTr("Format")
                 SettingsComboBox {
                     width: parent.width
-                    model: ["Markdown (.md)", "HTML (.html)"]
+                    model: [qsTr("Markdown (.md)"), qsTr("HTML (.html)")]
                     currentIndex: exportFormatIndex
                     onCurrentIndexChanged: exportFormatIndex = currentIndex
                 }
             }
 
             SettingsRow {
-                label: "Notebooks"
+                label: qsTr("Notebooks")
                 CheckBox {
-                    text: "All notebooks"
+                    text: qsTr("All notebooks")
                     checked: exportAllNotebooks
                     onToggled: exportAllNotebooks = checked
                 }
             }
 
             SettingsRow {
-                label: "Attachments"
+                label: qsTr("Attachments")
                 CheckBox {
-                    text: "Include attachments"
+                    text: qsTr("Include attachments")
                     checked: exportIncludeAttachments
                     onToggled: exportIncludeAttachments = checked
                 }
@@ -656,7 +656,7 @@ SettingsPage {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsButton {
-                    text: "Choose Folder…"
+                    text: qsTr("Choose Folder…")
                     onClicked: {
                         exportStatus = ""
                         exportSucceeded = false
@@ -668,7 +668,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: exportDestinationFolder && exportDestinationFolder !== ""
                         ? exportDestinationFolder.toString().replace("file://", "")
-                        : "No folder selected"
+                        : qsTr("No folder selected")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeSmall
                     elide: Text.ElideMiddle
@@ -691,12 +691,12 @@ SettingsPage {
                 Item { Layout.fillWidth: true }
 
                 SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: exportDialog.close()
                 }
 
                 SettingsButton {
-                    text: "Export"
+                    text: qsTr("Export")
                     enabled: canExport()
                     onClicked: {
                         if (!DataStore) return
@@ -708,7 +708,7 @@ SettingsPage {
                         const ok = DataStore.exportNotebooks(ids, exportDestinationFolder, fmt, exportIncludeAttachments)
                         if (ok) {
                             exportSucceeded = true
-                            exportStatus = "Export complete."
+                            exportStatus = qsTr("Export complete.")
                         }
                     }
                 }
@@ -718,7 +718,7 @@ SettingsPage {
 
     property Dialog _importDialog: Dialog {
         id: importDialog
-        title: "Import Notebooks"
+        title: qsTr("Import Notebooks")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.NoButton
@@ -737,28 +737,28 @@ SettingsPage {
             spacing: ThemeManager.spacingMedium
 
             SettingsRow {
-                label: "Format"
+                label: qsTr("Format")
                 SettingsComboBox {
                     width: parent.width
-                    model: ["Auto", "Markdown (.md)", "HTML (.html)", "Notion"]
+                    model: [qsTr("Auto"), qsTr("Markdown (.md)"), qsTr("HTML (.html)"), qsTr("Notion")]
                     currentIndex: importFormatIndex
                     onCurrentIndexChanged: importFormatIndex = currentIndex
                 }
             }
 
             SettingsRow {
-                label: "Behavior"
+                label: qsTr("Behavior")
                 CheckBox {
-                    text: "Replace existing data"
+                    text: qsTr("Replace existing data")
                     checked: importReplaceExisting
                     onToggled: importReplaceExisting = checked
                 }
             }
 
             SettingsRow {
-                label: "Progress"
+                label: qsTr("Progress")
                 CheckBox {
-                    text: "Show detailed progress"
+                    text: qsTr("Show detailed progress")
                     checked: importDetailedProgress
                     onToggled: importDetailedProgress = checked
                 }
@@ -767,7 +767,7 @@ SettingsPage {
             Text {
                 Layout.fillWidth: true
                 visible: importReplaceExisting
-                text: "Replacing existing data will erase your current notebooks and attachments before importing."
+                text: qsTr("Replacing existing data will erase your current notebooks and attachments before importing.")
                 color: ThemeManager.danger
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
@@ -778,7 +778,7 @@ SettingsPage {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsButton {
-                    text: "Choose Folder…"
+                    text: qsTr("Choose Folder…")
                     onClicked: {
                         importStatus = ""
                         importSucceeded = false
@@ -790,7 +790,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: importSourceFolder && importSourceFolder !== ""
                         ? importSourceFolder.toString().replace("file://", "")
-                        : "No folder selected"
+                        : qsTr("No folder selected")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeSmall
                     elide: Text.ElideMiddle
@@ -813,12 +813,12 @@ SettingsPage {
                 Item { Layout.fillWidth: true }
 
                 SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: importDialog.close()
                 }
 
                 SettingsButton {
-                    text: "Import"
+                    text: qsTr("Import")
                     enabled: page.databaseActive && importSourceFolder && importSourceFolder !== ""
                     onClicked: {
                         if (!DataStore) return
@@ -830,7 +830,7 @@ SettingsPage {
                         const ok = DataStore.importNotebooks(importSourceFolder, fmt, importReplaceExisting)
                         if (ok) {
                             importSucceeded = true
-                            importStatus = "Import complete."
+                            importStatus = qsTr("Import complete.")
                         }
                     }
                 }
@@ -840,7 +840,7 @@ SettingsPage {
 
     property Dialog _exportFolderPickerDialog: Dialog {
         id: exportFolderPickerDialog
-        title: "Choose Export Folder"
+        title: qsTr("Choose Export Folder")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.NoButton
@@ -864,7 +864,7 @@ SettingsPage {
 	                    spacing: ThemeManager.spacingSmall
 
 	                    SettingsButton {
-	                        text: "Up"
+	                        text: qsTr("Up")
                     enabled: DataStore && folderPickerCurrentFolder !== "" &&
                         DataStore.parentFolder(folderPickerCurrentFolder).toString() !== folderPickerCurrentFolder.toString()
                     onClicked: {
@@ -876,7 +876,7 @@ SettingsPage {
 	                    }
 
 	                    SettingsButton {
-	                        text: "New Folder…"
+	                        text: qsTr("New Folder…")
 	                        enabled: folderPickerCurrentFolder && folderPickerCurrentFolder !== ""
 	                        onClicked: {
 	                            newFolderName = ""
@@ -889,7 +889,7 @@ SettingsPage {
                     TextField {
                         objectName: "exportFolderPickerPathField"
 	                        Layout.fillWidth: true
-                        placeholderText: "Path"
+                        placeholderText: qsTr("Path")
                         text: exportFolderPickerPathText
                         selectByMouse: true
                         onTextChanged: exportFolderPickerPathText = text
@@ -980,8 +980,8 @@ SettingsPage {
 	                    Text {
                     Layout.fillWidth: true
                     text: folderPickerSelectedFolder && folderPickerSelectedFolder !== ""
-                        ? ("Selected: " + folderPickerSelectedFolder.toString().replace("file://", ""))
-                        : "Selected: (current folder)"
+                        ? qsTr("Selected: %1").arg(folderPickerSelectedFolder.toString().replace("file://", ""))
+                        : qsTr("Selected: (current folder)")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeSmall
                     elide: Text.ElideMiddle
@@ -1004,12 +1004,12 @@ SettingsPage {
                 Item { Layout.fillWidth: true }
 
                 SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: exportFolderPickerDialog.close()
                 }
 
                 SettingsButton {
-                    text: "Export"
+                    text: qsTr("Export")
                     enabled: page.databaseActive && folderPickerCurrentFolder && folderPickerCurrentFolder !== ""
                     onClicked: {
                         const chosen = (folderPickerSelectedFolder && folderPickerSelectedFolder !== "")
@@ -1026,7 +1026,7 @@ SettingsPage {
 
     property Dialog _databaseFolderPickerDialog: Dialog {
         id: databaseFolderPickerDialog
-        title: "Choose Database Folder"
+        title: qsTr("Choose Database Folder")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.NoButton
@@ -1050,7 +1050,7 @@ SettingsPage {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsButton {
-                    text: "Up"
+                    text: qsTr("Up")
                     enabled: DataStore && databaseFolderPickerCurrentFolder !== "" &&
                         DataStore.parentFolder(databaseFolderPickerCurrentFolder).toString() !== databaseFolderPickerCurrentFolder.toString()
                     onClicked: {
@@ -1062,7 +1062,7 @@ SettingsPage {
                 }
 
                 SettingsButton {
-                    text: "New Folder…"
+                    text: qsTr("New Folder…")
                     enabled: databaseFolderPickerCurrentFolder && databaseFolderPickerCurrentFolder !== ""
                     onClicked: {
                         newFolderName = ""
@@ -1075,7 +1075,7 @@ SettingsPage {
                 TextField {
                     objectName: "databaseFolderPickerPathField"
                     Layout.fillWidth: true
-                    placeholderText: "Path"
+                    placeholderText: qsTr("Path")
                     text: databaseFolderPickerPathText
                     selectByMouse: true
                     onTextChanged: databaseFolderPickerPathText = text
@@ -1165,8 +1165,8 @@ SettingsPage {
                 Text {
                     Layout.fillWidth: true
                     text: databaseFolderPickerSelectedFolder && databaseFolderPickerSelectedFolder !== ""
-                        ? ("Selected: " + databaseFolderPickerSelectedFolder.toString().replace("file://", ""))
-                        : "Selected: (current folder)"
+                        ? qsTr("Selected: %1").arg(databaseFolderPickerSelectedFolder.toString().replace("file://", ""))
+                        : qsTr("Selected: (current folder)")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeSmall
                     elide: Text.ElideMiddle
@@ -1189,12 +1189,12 @@ SettingsPage {
                 Item { Layout.fillWidth: true }
 
                 SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: databaseFolderPickerDialog.close()
                 }
 
                 SettingsButton {
-                    text: databaseFolderPickerMode === "move" ? "Move Here" : "Choose"
+                    text: databaseFolderPickerMode === "move" ? qsTr("Move Here") : qsTr("Choose")
                     enabled: databaseFolderPickerCurrentFolder && databaseFolderPickerCurrentFolder !== ""
                     onClicked: {
                         if (!DataStore) return
@@ -1206,7 +1206,7 @@ SettingsPage {
                             const ok = page.changeDatabase ? page.changeDatabase("move", chosen, "") : false
                             if (ok) {
                                 databaseSucceeded = true
-                                databaseStatus = "Database moved."
+                                databaseStatus = qsTr("Database moved.")
                                 refreshNotebooks()
                                 databaseFolderPickerDialog.close()
                             }
@@ -1222,7 +1222,7 @@ SettingsPage {
 
     property Dialog _newFolderDialog: Dialog {
         id: newFolderDialog
-        title: "New Folder"
+        title: qsTr("New Folder")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.NoButton
@@ -1242,7 +1242,7 @@ SettingsPage {
 
             TextField {
                 Layout.fillWidth: true
-                placeholderText: "Folder name"
+                placeholderText: qsTr("Folder name")
                 text: newFolderName
                 onTextChanged: newFolderName = text
             }
@@ -1254,12 +1254,12 @@ SettingsPage {
                 Item { Layout.fillWidth: true }
 
                 SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: newFolderDialog.close()
                 }
 
 	                    SettingsButton {
-	                        text: "Create"
+	                        text: qsTr("Create")
 	                        enabled: newFolderName && newFolderName.trim().length > 0
 	                        onClicked: {
 	                            if (!DataStore) return
@@ -1292,7 +1292,7 @@ SettingsPage {
                                     exportFolderPickerPathText = _localPathFromUrl(folderPickerCurrentFolder)
 	                                }
 	                            } else {
-	                                const msg = "Could not create folder."
+	                                const msg = qsTr("Could not create folder.")
 	                                if (newFolderTarget === "import") importFolderPickerStatus = msg
 	                                else if (newFolderTarget === "db") {
 	                                    if (databaseFilePickerDialog && databaseFilePickerDialog.visible) databaseFilePickerStatus = msg
@@ -1309,7 +1309,7 @@ SettingsPage {
 
     property Dialog _createDatabaseDialog: Dialog {
         id: createDatabaseDialog
-        title: "Create New Database"
+        title: qsTr("Create New Database")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.NoButton
@@ -1328,9 +1328,9 @@ SettingsPage {
             spacing: ThemeManager.spacingMedium
 
             SettingsRow {
-                label: "Folder"
+                label: qsTr("Folder")
                 SettingsButton {
-                    text: "Choose Folder…"
+                    text: qsTr("Choose Folder…")
                     onClicked: {
                         databaseFolderPickerStatus = ""
                         openDatabaseCreateFolderPicker()
@@ -1342,17 +1342,17 @@ SettingsPage {
                 Layout.fillWidth: true
                 text: databaseCreateFolder && databaseCreateFolder !== ""
                     ? databaseCreateFolder.toString().replace("file://", "")
-                    : "(not selected)"
+                    : qsTr("(not selected)")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 elide: Text.ElideMiddle
             }
 
             SettingsRow {
-                label: "File name"
+                label: qsTr("File name")
                 TextField {
                     Layout.fillWidth: true
-                    placeholderText: "zinc.db"
+                    placeholderText: "zinc.db" // i18n-ignore
                     text: newDbFileName
                     onTextChanged: newDbFileName = text
                 }
@@ -1383,12 +1383,12 @@ SettingsPage {
                 Item { Layout.fillWidth: true }
 
                 SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: createDatabaseDialog.close()
                 }
 
                 SettingsButton {
-                    text: "Create"
+                    text: qsTr("Create")
                     enabled: databaseCreateFolder && databaseCreateFolder !== "" && newDbFileName && newDbFileName.trim().length > 0
                     onClicked: {
                         if (!DataStore) return
@@ -1397,7 +1397,7 @@ SettingsPage {
                         const ok = page.changeDatabase ? page.changeDatabase("create", databaseCreateFolder, newDbFileName) : false
                         if (ok) {
                             databaseSucceeded = true
-                            databaseStatus = "Database created."
+                            databaseStatus = qsTr("Database created.")
                             refreshNotebooks()
                             createDatabaseDialog.close()
                         }
@@ -1409,7 +1409,7 @@ SettingsPage {
 
     property Dialog _databaseFilePickerDialog: Dialog {
         id: databaseFilePickerDialog
-        title: "Open Database"
+        title: qsTr("Open Database")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.NoButton
@@ -1433,7 +1433,7 @@ SettingsPage {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsButton {
-                    text: "Up"
+                    text: qsTr("Up")
                     enabled: DataStore && databaseFilePickerCurrentFolder !== "" &&
                         DataStore.parentFolder(databaseFilePickerCurrentFolder).toString() !== databaseFilePickerCurrentFolder.toString()
                     onClicked: {
@@ -1445,7 +1445,7 @@ SettingsPage {
                 }
 
                 SettingsButton {
-                    text: "New Folder…"
+                    text: qsTr("New Folder…")
                     enabled: databaseFilePickerCurrentFolder && databaseFilePickerCurrentFolder !== ""
                     onClicked: {
                         newFolderName = ""
@@ -1461,7 +1461,7 @@ SettingsPage {
                 TextField {
                     objectName: "databaseFilePickerPathField"
                     Layout.fillWidth: true
-                    placeholderText: "Path (folder or database file)"
+                    placeholderText: qsTr("Path (folder or database file)")
                     text: databaseFilePickerPathText
                     selectByMouse: true
                     onTextChanged: databaseFilePickerPathText = text
@@ -1562,8 +1562,8 @@ SettingsPage {
             Text {
                 Layout.fillWidth: true
                 text: databaseFilePickerSelectedFile && databaseFilePickerSelectedFile !== ""
-                    ? ("Selected: " + databaseFilePickerSelectedFile.toString().replace("file://", ""))
-                    : "Selected: (none)"
+                    ? qsTr("Selected: %1").arg(databaseFilePickerSelectedFile.toString().replace("file://", ""))
+                    : qsTr("Selected: (none)")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 elide: Text.ElideMiddle
@@ -1585,12 +1585,12 @@ SettingsPage {
                 Item { Layout.fillWidth: true }
 
                 SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: databaseFilePickerDialog.close()
                 }
 
                 SettingsButton {
-                    text: "Open"
+                    text: qsTr("Open")
                     enabled: databaseFilePickerSelectedFile && databaseFilePickerSelectedFile !== "" && !databaseFilePickerSelectedFile.toString().endsWith("/")
                     onClicked: {
                         if (!DataStore) return
@@ -1598,7 +1598,7 @@ SettingsPage {
                         const ok = page.changeDatabase ? page.changeDatabase("open", databaseFilePickerSelectedFile, "") : false
                         if (ok) {
                             databaseSucceeded = true
-                            databaseStatus = "Database opened."
+                            databaseStatus = qsTr("Database opened.")
                             refreshNotebooks()
                             databaseFilePickerDialog.close()
                         }
@@ -1610,7 +1610,7 @@ SettingsPage {
 
     property Dialog _importFolderPickerDialog: Dialog {
         id: importFolderPickerDialog
-        title: "Choose Import Folder"
+        title: qsTr("Choose Import Folder")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.NoButton
@@ -1633,7 +1633,7 @@ SettingsPage {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsButton {
-                    text: "Up"
+                    text: qsTr("Up")
                     enabled: DataStore && importFolderPickerCurrentFolder && importFolderPickerCurrentFolder !== "" &&
                              DataStore.parentFolder(importFolderPickerCurrentFolder).toString() !== importFolderPickerCurrentFolder.toString()
                     onClicked: {
@@ -1645,7 +1645,7 @@ SettingsPage {
 	                    }
 
 	                    SettingsButton {
-	                        text: "New Folder…"
+	                        text: qsTr("New Folder…")
 	                        enabled: importFolderPickerCurrentFolder && importFolderPickerCurrentFolder !== ""
 	                        onClicked: {
 	                            newFolderName = ""
@@ -1658,7 +1658,7 @@ SettingsPage {
 	                    TextField {
                         objectName: "importFolderPickerPathField"
 	                        Layout.fillWidth: true
-                        placeholderText: "Path"
+                        placeholderText: qsTr("Path")
                         text: importFolderPickerPathText
                         selectByMouse: true
                         onTextChanged: importFolderPickerPathText = text
@@ -1747,8 +1747,8 @@ SettingsPage {
 	                    Text {
                     Layout.fillWidth: true
                     text: importFolderPickerSelectedFolder && importFolderPickerSelectedFolder !== ""
-                        ? ("Selected: " + importFolderPickerSelectedFolder.toString().replace("file://", ""))
-                        : "Selected: (current folder)"
+                        ? qsTr("Selected: %1").arg(importFolderPickerSelectedFolder.toString().replace("file://", ""))
+                        : qsTr("Selected: (current folder)")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeSmall
                     elide: Text.ElideMiddle
@@ -1771,12 +1771,12 @@ SettingsPage {
                 Item { Layout.fillWidth: true }
 
                 SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: importFolderPickerDialog.close()
                 }
 
                 SettingsButton {
-                    text: "Choose"
+                    text: qsTr("Choose")
                     enabled: importFolderPickerCurrentFolder && importFolderPickerCurrentFolder !== ""
                     onClicked: {
                         const chosen = (importFolderPickerSelectedFolder && importFolderPickerSelectedFolder !== "")

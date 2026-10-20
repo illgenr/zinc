@@ -193,3 +193,198 @@ TEST_CASE("QML: Language setting calls LocaleManager", "[qml][i18n][settings]") 
     CHECK(manager.language() == QStringLiteral("en"));
     CHECK(root->property("mirrored").toString() == QStringLiteral("en"));
 }
+
+TEST_CASE("QML: dialog strings follow the UI language live", "[qml][i18n][locale]") {
+    RestoreEnglish restore;
+    zinc::ui::registerQmlTypes();
+    auto& manager = LocaleManager::instance();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 500; height: 650
+            ShortcutsDialog { objectName: "target" }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/DialogLanguageHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* dialog = root->findChild<QObject*>(QStringLiteral("target"));
+    REQUIRE(dialog);
+    const auto firstShortcut = [&] {
+        return dialog->property("shortcuts").toList().value(0).toMap().value(QStringLiteral("desc")).toString();
+    };
+    REQUIRE(dialog->property("title").toString() == QStringLiteral("Keyboard shortcuts"));
+    REQUIRE(firstShortcut() == QStringLiteral("New page"));
+
+    manager.setLanguage(QStringLiteral("ja"));
+    engine.retranslate();
+    CHECK(dialog->property("title").toString() == QStringLiteral("キーボードショートカット"));
+    CHECK(firstShortcut() == QStringLiteral("新しいページ"));
+    CHECK(QCoreApplication::translate("SettingsDialog", "Settings") == QStringLiteral("設定"));
+
+    manager.setLanguage(QStringLiteral("en"));
+    engine.retranslate();
+    CHECK(dialog->property("title").toString() == QStringLiteral("Keyboard shortcuts"));
+    CHECK(firstShortcut() == QStringLiteral("New page"));
+}
+
+TEST_CASE("QML: page icons search in both English and the UI language", "[qml][i18n][locale][pageicons]") {
+    RestoreEnglish restore;
+    auto& manager = LocaleManager::instance();
+    manager.setLanguage(QStringLiteral("ja"));
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQml
+        import "qrc:/qt/qml/zinc/qml/components/PageIconCatalog.js" as Catalog
+        QtObject {
+            property var byName: Catalog.search("ロケット").map(i => i.icon)
+            property var byKeyword: Catalog.search("発射").map(i => i.icon)
+            property var byEnglish: Catalog.search("launch").map(i => i.icon)
+            property string name: Catalog.iconName("🚀")
+            property string untranslated: Catalog.iconName("📄")
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageIconLanguageHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    CHECK(root->property("byName").toStringList().contains(QStringLiteral("🚀")));
+    CHECK(root->property("byKeyword").toStringList().contains(QStringLiteral("🚀")));
+    CHECK(root->property("byEnglish").toStringList().contains(QStringLiteral("🚀")));
+    CHECK(root->property("name").toString() == QStringLiteral("ロケット"));
+    // Untranslated entries fall back to the English name.
+    CHECK(root->property("untranslated").toString() == QStringLiteral("Page"));
+    manager.setLanguage(QStringLiteral("en"));
+}
+
+TEST_CASE("English plural forms are embedded", "[i18n][locale]") {
+    const auto queued = [](int count) {
+        return QCoreApplication::translate(
+            "WorkspaceFilesPane",
+            "Copy queued for %n device(s) · awaiting receipt; older devices cannot confirm", nullptr, count);
+    };
+    CHECK(queued(1).startsWith(QStringLiteral("Copy queued for 1 device ·")));
+    CHECK(queued(3).startsWith(QStringLiteral("Copy queued for 3 devices ·")));
+
+    const auto history = [](const char* source, int count) {
+        return QCoreApplication::translate("PageHistoryView", source, nullptr, count);
+    };
+    CHECK(history("%n grouped change(s)", 1) == QStringLiteral("1 grouped change"));
+    CHECK(history("%n grouped change(s)", 4) == QStringLiteral("4 grouped changes"));
+    CHECK(history("Recording every 30 seconds · Keeping %n day(s)", 1)
+          == QStringLiteral("Recording every 30 seconds · Keeping 1 day"));
+    CHECK(history("Recording every 30 seconds · Keeping %n day(s)", 30)
+          == QStringLiteral("Recording every 30 seconds · Keeping 30 days"));
+
+    // Editor statistics use %Ln, so counts get the locale's digit grouping.
+    const auto stats = [](const char* source, int count) {
+        return QCoreApplication::translate("EditorStats", source, nullptr, count);
+    };
+    CHECK(stats("%Ln block(s)", 1) == QStringLiteral("1 block"));
+    CHECK(stats("%Ln block(s)", 2) == QStringLiteral("2 blocks"));
+    CHECK(stats("%Ln word(s)", 1) == QStringLiteral("1 word"));
+    CHECK(stats("%Ln word(s)", 1234) == QStringLiteral("1,234 words"));
+    CHECK(stats("%Ln character(s)", 1) == QStringLiteral("1 character"));
+    CHECK(stats("%Ln character(s)", 0) == QStringLiteral("0 characters"));
+}
+
+TEST_CASE("QML: block labels from data arrays follow the UI language live", "[qml][i18n][locale]") {
+    RestoreEnglish restore;
+    zinc::ui::registerQmlTypes();
+    auto& manager = LocaleManager::instance();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        import "qrc:/qt/qml/zinc/qml/components/blocks"
+        TableBlock {
+            width: 600; height: 300
+            content: '{"rows":[["A","B"],["1","2"]]}'
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/TableBlockLanguageHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> table(component.create());
+    REQUIRE(table);
+    auto* bordersMenu = table->findChild<QObject*>(QStringLiteral("tableBordersMenu"));
+    REQUIRE(bordersMenu);
+    // The objectName keys on the side, not on its (translated) label.
+    auto* topBorder = bordersMenu->findChild<QObject*>(QStringLiteral("tableBordersTop"));
+    REQUIRE(topBorder);
+    REQUIRE(topBorder->property("text").toString() == QStringLiteral("Top border"));
+
+    manager.setLanguage(QStringLiteral("ja"));
+    engine.retranslate();
+    CHECK(topBorder->property("text").toString() == QStringLiteral("上の罫線"));
+    CHECK(bordersMenu->property("title").toString() == QStringLiteral("セルの罫線"));
+
+    manager.setLanguage(QStringLiteral("en"));
+    engine.retranslate();
+    CHECK(topBorder->property("text").toString() == QStringLiteral("Top border"));
+}
+
+TEST_CASE("QML: slash commands show and match in both English and the UI language", "[qml][i18n][locale][slashmenu]") {
+    RestoreEnglish restore;
+    zinc::ui::registerQmlTypes();
+    auto& manager = LocaleManager::instance();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 800; height: 600; visible: false
+            property alias menu: menu
+            function firstMatch(filter) {
+                menu.filterText = filter
+                const first = menu.filteredCommands[0]
+                return first ? first.type + (first.level ? first.level : "") : ""
+            }
+            SlashMenu { id: menu; objectName: "slashMenu" }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/SlashMenuLanguageHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* menu = root->findChild<QObject*>(QStringLiteral("slashMenu"));
+    REQUIRE(menu);
+    const auto firstMatch = [&](const QString& filter) {
+        QVariant result;
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "firstMatch", Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, filter)));
+        return result.toString();
+    };
+    const auto label = [&](const QVariantMap& command) {
+        QVariant result;
+        REQUIRE(QMetaObject::invokeMethod(menu, "displayLabel", Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, command)));
+        return result.toString();
+    };
+    const QVariantMap heading1{{QStringLiteral("type"), QStringLiteral("heading")},
+                               {QStringLiteral("label"), QStringLiteral("Heading 1")}};
+
+    CHECK(label(heading1) == QStringLiteral("Heading 1"));
+    CHECK(firstMatch(QStringLiteral("photo")) == QStringLiteral("image"));
+
+    manager.setLanguage(QStringLiteral("ja"));
+    engine.retranslate();
+    // Labels stay English in the data and are translated for display (ColumnsBlock shares the context).
+    CHECK(label(heading1) == QStringLiteral("見出し1"));
+    CHECK(firstMatch(QStringLiteral("見出し")) == QStringLiteral("heading1"));
+    CHECK(firstMatch(QStringLiteral("みだし")) == QStringLiteral("heading1"));
+    CHECK(firstMatch(QStringLiteral("表")) == QStringLiteral("table"));
+    CHECK(firstMatch(QStringLiteral("ひょう")) == QStringLiteral("table"));
+    // English names, types and aliases keep working in every language.
+    CHECK(firstMatch(QStringLiteral("table")) == QStringLiteral("table"));
+    CHECK(firstMatch(QStringLiteral("todo")) == QStringLiteral("todo"));
+    CHECK(firstMatch(QStringLiteral("h2")) == QStringLiteral("heading2"));
+    CHECK(firstMatch(QStringLiteral("shopping")) == QStringLiteral("recurring"));
+
+    manager.setLanguage(QStringLiteral("en"));
+    engine.retranslate();
+    CHECK(label(heading1) == QStringLiteral("Heading 1"));
+    CHECK(firstMatch(QStringLiteral("みだし")).isEmpty());
+}

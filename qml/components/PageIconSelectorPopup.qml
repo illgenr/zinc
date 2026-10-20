@@ -19,15 +19,15 @@ Popup {
     readonly property int cellSize: 40
     readonly property bool searching: searchText.trim() !== ""
     readonly property var tabs: (recents.length > 0
-            ? [{ id: "recent", name: "Recent", glyph: "🕘" }]
-            : []).concat(Catalog.categories.map(c => ({ id: c.id, name: c.name, glyph: c.glyph })))
+            ? [{ id: "recent", name: qsTr("Recent"), glyph: "🕘" }]
+            : []).concat(Catalog.categories.map(c => ({ id: c.id, name: Catalog.displayName(c.name), glyph: c.glyph })))
     readonly property var visibleIcons: searching
         ? Catalog.search(searchText)
         : selectedCategory === "recent"
             ? recents.map(icon => ({ icon: icon, name: Catalog.iconName(icon), keywords: "" }))
             : Catalog.categoryById(selectedCategory).icons
     readonly property string sectionTitle: searching
-        ? (visibleIcons.length > 0 ? "Results" : "")
+        ? (visibleIcons.length > 0 ? qsTr("Results") : "")
         : (tabs.find(t => t.id === selectedCategory) || tabs[0]).name
     readonly property string previewIcon: hoveredIcon !== "" ? hoveredIcon : currentIcon
 
@@ -125,7 +125,7 @@ Popup {
                 objectName: "pageIconSearchField"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 34
-                placeholderText: "Search icons…"
+                placeholderText: qsTr("Search icons…")
                 placeholderTextColor: ThemeManager.textPlaceholder
                 text: root.searchText
                 color: ThemeManager.text
@@ -180,7 +180,7 @@ Popup {
                 hoverEnabled: true
                 onClicked: root.choose(Catalog.defaultIcon)
                 contentItem: Text {
-                    text: "Reset"
+                    text: qsTr("Reset")
                     color: resetButton.hovered ? ThemeManager.text : ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeSmall
                     verticalAlignment: Text.AlignVCenter
@@ -313,7 +313,7 @@ Popup {
             Text {
                 anchors.centerIn: parent
                 visible: grid.count === 0
-                text: root.searching ? "No icons match “" + root.searchText.trim() + "”" : "Nothing here yet"
+                text: root.searching ? qsTr("No icons match “%1”").arg(root.searchText.trim()) : qsTr("Nothing here yet")
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeNormal
             }
@@ -344,7 +344,7 @@ Popup {
 
             Text {
                 Layout.fillWidth: true
-                text: Catalog.iconName(root.previewIcon) || "Custom icon"
+                text: Catalog.iconName(root.previewIcon) || qsTr("Custom icon")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 font.weight: Font.Medium
@@ -352,7 +352,7 @@ Popup {
             }
 
             Text {
-                text: root.hoveredIcon !== "" ? "Click to apply" : "Current"
+                text: root.hoveredIcon !== "" ? qsTr("Click to apply") : qsTr("Current")
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }

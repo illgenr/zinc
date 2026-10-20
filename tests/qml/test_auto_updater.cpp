@@ -84,7 +84,7 @@ TEST_CASE("QML: About settings exposes update check", "[qml][settings][updates]"
         readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/AboutSettingsPage.qml"));
     REQUIRE(!aboutContents.isEmpty());
     REQUIRE(aboutContents.contains(QStringLiteral("AutoUpdater.checkForUpdates(true)")));
-    REQUIRE(aboutContents.contains(QStringLiteral("text: AutoUpdater.checking ? \"Checking...\" : \"Check for updates\"")));
+    REQUIRE(aboutContents.contains(QStringLiteral("text: AutoUpdater.checking ? qsTr(\"Checking...\") : qsTr(\"Check for updates\")")));
 
     const auto mainContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!mainContents.isEmpty());

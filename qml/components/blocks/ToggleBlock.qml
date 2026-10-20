@@ -126,7 +126,7 @@ Item {
             // Placeholder
             Text {
                 anchors.fill: parent
-                text: "Toggle"
+                text: qsTr("Toggle")
                 color: ThemeManager.textPlaceholder
                 font: parent.font
                 visible: parent.text.length === 0 && !parent.activeFocus

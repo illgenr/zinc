@@ -6,7 +6,7 @@ import zinc
 Dialog {
     id: root
 
-    title: "Keyboard shortcuts"
+    title: qsTr("Keyboard shortcuts")
     anchors.centerIn: parent
     modal: true
     standardButtons: Dialog.Close
@@ -18,30 +18,30 @@ Dialog {
     onOpened: Qt.callLater(() => shortcutSearch.forceActiveFocus())
 
     readonly property var shortcuts: [
-        { key: ShortcutPreferences.newPageShortcut, desc: "New page" },
-        { key: ShortcutPreferences.findShortcut, desc: "Find" },
-        { key: ShortcutPreferences.increaseLayoutSizeShortcut, desc: "Increase layout size" },
-        { key: ShortcutPreferences.decreaseLayoutSizeShortcut, desc: "Decrease layout size" },
-        { key: ShortcutPreferences.toggleSidebarShortcut, desc: "Toggle sidebar" },
-        { key: ShortcutPreferences.focusPageTreeShortcut, desc: "Show/hide page tree" },
-        { key: ShortcutPreferences.openZincMenuShortcut, desc: "Open Zinc menu" },
-        { key: ShortcutPreferences.openSettingsShortcut, desc: "Open settings" },
-        { key: ShortcutPreferences.focusConsoleShortcut, desc: "Toggle console / focus command input" },
-        { key: ShortcutPreferences.navigateBackShortcut, desc: "Navigate back" },
-        { key: ShortcutPreferences.navigateForwardShortcut, desc: "Navigate forward" },
-        { key: ShortcutPreferences.navigateParentShortcut, desc: "Go to parent page" },
-        { key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: "Open current page in new tab" },
-        { key: ShortcutPreferences.closeEditorTabShortcut, desc: "Close tab" },
-        { key: ShortcutPreferences.reopenClosedEditorTabShortcut, desc: "Reopen last closed tab" },
-        { key: ShortcutPreferences.previousEditorTabShortcut + " / " + ShortcutPreferences.nextEditorTabShortcut, desc: "Cycle tabs" },
-        { key: ShortcutPreferences.boldShortcut, desc: "Bold (hybrid editor)" },
-        { key: ShortcutPreferences.italicShortcut, desc: "Italic (hybrid editor)" },
-        { key: ShortcutPreferences.underlineShortcut, desc: "Underline (hybrid editor)" },
-        { key: ShortcutPreferences.linkShortcut, desc: "Insert link (hybrid editor)" },
-        { key: ShortcutPreferences.toggleFormatBarShortcut, desc: "Toggle formatting bar (hybrid editor)" },
-        { key: ShortcutPreferences.showShortcutHelpShortcut, desc: "Show this screen" },
-        { key: "Shift+Enter", desc: "Insert newline in text blocks" },
-        { key: "Alt+↑ / Alt+↓", desc: "Move block up/down" }
+        { key: ShortcutPreferences.newPageShortcut, desc: qsTr("New page") },
+        { key: ShortcutPreferences.findShortcut, desc: qsTr("Find") },
+        { key: ShortcutPreferences.increaseLayoutSizeShortcut, desc: qsTr("Increase layout size") },
+        { key: ShortcutPreferences.decreaseLayoutSizeShortcut, desc: qsTr("Decrease layout size") },
+        { key: ShortcutPreferences.toggleSidebarShortcut, desc: qsTr("Toggle sidebar") },
+        { key: ShortcutPreferences.focusPageTreeShortcut, desc: qsTr("Show/hide page tree") },
+        { key: ShortcutPreferences.openZincMenuShortcut, desc: qsTr("Open Zinc menu") },
+        { key: ShortcutPreferences.openSettingsShortcut, desc: qsTr("Open settings") },
+        { key: ShortcutPreferences.focusConsoleShortcut, desc: qsTr("Toggle console / focus command input") },
+        { key: ShortcutPreferences.navigateBackShortcut, desc: qsTr("Navigate back") },
+        { key: ShortcutPreferences.navigateForwardShortcut, desc: qsTr("Navigate forward") },
+        { key: ShortcutPreferences.navigateParentShortcut, desc: qsTr("Go to parent page") },
+        { key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: qsTr("Open current page in new tab") },
+        { key: ShortcutPreferences.closeEditorTabShortcut, desc: qsTr("Close tab") },
+        { key: ShortcutPreferences.reopenClosedEditorTabShortcut, desc: qsTr("Reopen last closed tab") },
+        { key: ShortcutPreferences.previousEditorTabShortcut + " / " + ShortcutPreferences.nextEditorTabShortcut, desc: qsTr("Cycle tabs") },
+        { key: ShortcutPreferences.boldShortcut, desc: qsTr("Bold (hybrid editor)") },
+        { key: ShortcutPreferences.italicShortcut, desc: qsTr("Italic (hybrid editor)") },
+        { key: ShortcutPreferences.underlineShortcut, desc: qsTr("Underline (hybrid editor)") },
+        { key: ShortcutPreferences.linkShortcut, desc: qsTr("Insert link (hybrid editor)") },
+        { key: ShortcutPreferences.toggleFormatBarShortcut, desc: qsTr("Toggle formatting bar (hybrid editor)") },
+        { key: ShortcutPreferences.showShortcutHelpShortcut, desc: qsTr("Show this screen") },
+        { key: "Shift+Enter", desc: qsTr("Insert newline in text blocks") },
+        { key: "Alt+↑ / Alt+↓", desc: qsTr("Move block up/down") }
     ]
 
     readonly property var filteredShortcuts: {
@@ -64,7 +64,7 @@ Dialog {
             id: shortcutSearch
             objectName: "shortcutSearch"
             Layout.fillWidth: true
-            placeholderText: "Search shortcuts"
+            placeholderText: qsTr("Search shortcuts")
             color: ThemeManager.text
             placeholderTextColor: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeNormal
@@ -79,7 +79,7 @@ Dialog {
 
         Text {
             visible: root.filteredShortcuts.length === 0
-            text: "No shortcuts found"
+            text: qsTr("No shortcuts found")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeNormal
         }

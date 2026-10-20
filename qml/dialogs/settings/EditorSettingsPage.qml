@@ -17,10 +17,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Layout"
+        title: qsTr("Layout")
 
         SettingsRow {
-            label: "Display line numbers"
+            label: qsTr("Display line numbers")
 
             SettingsSwitch {
                 objectName: "showLineNumbersSwitch"
@@ -30,7 +30,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Gutter position (px)"
+            label: qsTr("Gutter position (px)")
 
             TextField {
                 id: gutterPositionField
@@ -70,7 +70,7 @@ SettingsPage {
 
         Text {
             Layout.fillWidth: true
-            text: "Positive values move the gutter right; negative values move it left."
+            text: qsTr("Positive values move the gutter right; negative values move it left.")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap
@@ -78,10 +78,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "To Do behavior"
+        title: qsTr("To Do behavior")
 
         SettingsRow {
-            label: "Grey out checked items"
+            label: qsTr("Grey out checked items")
 
             SettingsSwitch {
                 id: todoGreyCheckedItemsSwitch
@@ -91,7 +91,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Strikethrough checked items"
+            label: qsTr("Strikethrough checked items")
 
             SettingsSwitch {
                 id: todoStrikethroughCheckedItemsSwitch
@@ -102,16 +102,16 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Statistics"
+        title: qsTr("Statistics")
 
         SettingsRow {
-            label: "Status bar location"
+            label: qsTr("Status bar location")
 
             SettingsComboBox {
                 id: statsBarLocationCombo
                 model: [
-                    { text: "Under page title", value: "title" },
-                    { text: "Bottom", value: "bottom" }
+                    { text: qsTr("Under page title"), value: "title" },
+                    { text: qsTr("Bottom"), value: "bottom" }
                 ]
                 textRole: "text"
                 valueRole: "value"
@@ -130,7 +130,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Display block count"
+            label: qsTr("Display block count")
 
             SettingsSwitch {
                 checked: EditorPreferences.showBlockCount
@@ -139,7 +139,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Display word count"
+            label: qsTr("Display word count")
 
             SettingsSwitch {
                 checked: EditorPreferences.showWordCount
@@ -148,7 +148,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Display character count"
+            label: qsTr("Display character count")
 
             SettingsSwitch {
                 checked: EditorPreferences.showCharacterCount
@@ -157,7 +157,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Display created date/time"
+            label: qsTr("Display created date/time")
 
             SettingsSwitch {
                 checked: EditorPreferences.showCreatedDateTime
@@ -166,7 +166,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Display last updated date/time"
+            label: qsTr("Display last updated date/time")
 
             SettingsSwitch {
                 checked: EditorPreferences.showUpdatedDateTime

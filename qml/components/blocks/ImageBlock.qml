@@ -295,7 +295,8 @@ Item {
 
         Text {
             Layout.fillWidth: true
-            text: "Paste an image (Ctrl+V) or use /image to upload"
+            //: "/image" is a slash command; keep it as is
+            text: qsTr("Paste an image (Ctrl+V) or use /image to upload")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.WordWrap
@@ -360,7 +361,7 @@ Item {
     Menu {
         id: contextMenu
         MenuItem {
-            text: "Delete"
+            text: qsTr("Delete")
             onTriggered: {
                 if (root.editor && root.editor.deleteBlockAt) {
                     root.editor.deleteBlockAt(root.blockIndex)
@@ -368,7 +369,7 @@ Item {
             }
         }
         MenuItem {
-            text: "Reset size"
+            text: qsTr("Reset size")
             enabled: root.desiredHeight > 0 || root.desiredWidth > 0
             onTriggered: {
                 root.desiredWidth = 0

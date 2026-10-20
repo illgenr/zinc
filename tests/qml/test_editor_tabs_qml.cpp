@@ -467,7 +467,7 @@ TEST_CASE("QML: editor exposes open-tab shortcut and menu actions", "[qml][edito
     REQUIRE(main.contains(QStringLiteral("objectName: \"desktopEditorOpenTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("objectName: \"mobileEditorOpenTabMenuItem\"")));
     REQUIRE(main.contains(QStringLiteral("text: \"New tab\"")));
-    REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: \"Open current page in new tab\" }")));
+    REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.openCurrentPageInNewTabShortcut, desc: qsTr(\"Open current page in new tab\") }")));
 }
 
 TEST_CASE("QML: PageTree context menu can open pages in a new tab", "[qml][pagetree][tabs]") {
@@ -478,7 +478,7 @@ TEST_CASE("QML: PageTree context menu can open pages in a new tab", "[qml][paget
 
     REQUIRE(pageTree.contains(QStringLiteral("signal openPageInNewTabRequested(string pageId)")));
     REQUIRE(pageTree.contains(QStringLiteral("objectName: \"pageTreeOpenInNewTabMenuItem\"")));
-    REQUIRE(pageTree.contains(QStringLiteral("text: \"Open in new tab\"")));
+    REQUIRE(pageTree.contains(QStringLiteral("text: qsTr(\"Open in new tab\")")));
     REQUIRE(pageTree.contains(QStringLiteral("root.openPageInNewTabRequested(pageContextMenu.targetPageId)")));
     REQUIRE(main.contains(QStringLiteral("onOpenPageInNewTabRequested: function(pageId)")));
     REQUIRE(main.contains(QStringLiteral("root.openPageInNewTab(pageId)")));
@@ -653,8 +653,8 @@ TEST_CASE("QML: editor exposes tab close and cycle shortcuts", "[qml][editor][ta
     REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.nextEditorTabShortcut")));
     REQUIRE(main.contains(QStringLiteral("function closeActiveEditorTab()")));
     REQUIRE(main.contains(QStringLiteral("function cycleEditorTabs(direction)")));
-    REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.closeEditorTabShortcut, desc: \"Close tab\" }")));
-    REQUIRE(settingsPage.contains(QStringLiteral("{ key: \"closeEditorTabShortcut\", label: \"Close tab\" }")));
+    REQUIRE(shortcutDialog.contains(QStringLiteral("{ key: ShortcutPreferences.closeEditorTabShortcut, desc: qsTr(\"Close tab\") }")));
+    REQUIRE(settingsPage.contains(QStringLiteral("{ key: \"closeEditorTabShortcut\", label: qsTr(\"Close tab\") }")));
 }
 
 TEST_CASE("QML: desktop editor tab close button stays above tab drag handler", "[qml][editor][tabs]") {
@@ -743,8 +743,8 @@ TEST_CASE("QML: reopen closed tab shortcut appears in shortcut help and settings
     const auto settings = readAllText(":/qt/qml/zinc/qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml");
     REQUIRE(prefs.contains("property string reopenClosedEditorTabShortcut: \"Ctrl+Shift+T\""));
     REQUIRE(main.contains("sequence: ShortcutPreferences.reopenClosedEditorTabShortcut"));
-    REQUIRE(help.contains("key: ShortcutPreferences.reopenClosedEditorTabShortcut, desc: \"Reopen last closed tab\""));
-    REQUIRE(settings.contains("key: \"reopenClosedEditorTabShortcut\", label: \"Reopen last closed tab\""));
+    REQUIRE(help.contains("key: ShortcutPreferences.reopenClosedEditorTabShortcut, desc: qsTr(\"Reopen last closed tab\")"));
+    REQUIRE(settings.contains("key: \"reopenClosedEditorTabShortcut\", label: qsTr(\"Reopen last closed tab\")"));
 }
 
 TEST_CASE("QML: keyboard tab cycling focuses the active editor", "[qml][editor][tabs][keyboard-regression]") {

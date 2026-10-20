@@ -242,9 +242,9 @@ TEST_CASE("QML: BlockEditor defines multi-block context menu actions", "[qml][bl
     REQUIRE(!qml.isEmpty());
 
     REQUIRE(qml.contains(QStringLiteral("id: multiBlockContextMenu")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Cut\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Copy\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Delete\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Cut\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Copy\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Delete\")")));
     REQUIRE(qml.contains(QStringLiteral("function cutCrossBlockSelectionToClipboard()")));
     REQUIRE(qml.contains(QStringLiteral("function deleteCrossBlockSelection()")));
 }
@@ -258,10 +258,10 @@ TEST_CASE("QML: BlockEditor defines text editing context menu actions", "[qml][b
     REQUIRE(qml.contains(QStringLiteral("function openTextContextMenuForBlock")));
     REQUIRE(qml.contains(QStringLiteral("function openTextContextMenuForFocusedBlock")));
     REQUIRE(qml.contains(QStringLiteral("textEditContextMenu.popup")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Cut\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Copy\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Paste\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Select all\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Cut\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Copy\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Paste\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Select all\")")));
 }
 
 TEST_CASE("QML: BlockEditor handles keyboard context menu key", "[qml][blockeditor][contextmenu]") {

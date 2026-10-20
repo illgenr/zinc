@@ -28,10 +28,10 @@ FocusScope {
     property var cellBorderMasks: ({})
     // Top, bottom, left and right are independent bits; old tables retain their grid.
     readonly property var borderSides: [
-        { label: "Top", bit: 1, opposite: 2, row: -1, column: 0 },
-        { label: "Bottom", bit: 2, opposite: 1, row: 1, column: 0 },
-        { label: "Left", bit: 4, opposite: 8, row: 0, column: -1 },
-        { label: "Right", bit: 8, opposite: 4, row: 0, column: 1 }
+        { key: "Top", label: QT_TR_NOOP("Top border"), bit: 1, opposite: 2, row: -1, column: 0 },
+        { key: "Bottom", label: QT_TR_NOOP("Bottom border"), bit: 2, opposite: 1, row: 1, column: 0 },
+        { key: "Left", label: QT_TR_NOOP("Left border"), bit: 4, opposite: 8, row: 0, column: -1 },
+        { key: "Right", label: QT_TR_NOOP("Right border"), bit: 8, opposite: 4, row: 0, column: 1 }
     ]
 
     function cellBorders(row, column) {
@@ -814,7 +814,7 @@ FocusScope {
                             model: root.borderSides
                             delegate: Rectangle {
                                 required property var modelData
-                                objectName: "tableBorder_" + modelData.label
+                                objectName: "tableBorder_" + modelData.key
                                 visible: !!(cellFrame.borderMask & modelData.bit)
                                 color: ThemeManager.border
                                 x: modelData.bit === 8 ? cellFrame.width - 1 : 0
@@ -1071,21 +1071,21 @@ FocusScope {
 
             TableActionButton {
                 objectName: "tableAddRowButton"
-                text: "+ Row"
+                text: qsTr("+ Row")
                 onClicked: root.addRow()
             }
             TableActionButton {
                 objectName: "tableAddColumnButton"
-                text: "+ Column"
+                text: qsTr("+ Column")
                 onClicked: root.addColumn()
             }
             TableActionButton {
-                text: "− Row"
+                text: qsTr("− Row")
                 enabled: root.rowCount > 1
                 onClicked: root.removeLastRow()
             }
             TableActionButton {
-                text: "− Column"
+                text: qsTr("− Column")
                 enabled: root.columnCount > 1
                 onClicked: root.removeLastColumn()
             }
@@ -1101,16 +1101,16 @@ FocusScope {
         Menu {
             id: cellBordersMenu
             objectName: "tableBordersMenu"
-            title: "Cell borders"
+            title: qsTr("Cell borders")
             palette: designatorsMenu.palette
             MenuItem {
                 objectName: "tableBordersAll"
-                text: "All borders"
+                text: qsTr("All borders")
                 onTriggered: root.setSelectedBorders(15)
             }
             MenuItem {
                 objectName: "tableBordersNone"
-                text: "No borders"
+                text: qsTr("No borders")
                 onTriggered: root.setSelectedBorders(0)
             }
             MenuSeparator {}
@@ -1120,8 +1120,8 @@ FocusScope {
                 onObjectRemoved: function(index, object) { cellBordersMenu.removeItem(object) }
                 delegate: MenuItem {
                     required property var modelData
-                    objectName: "tableBorders" + modelData.label
-                    text: modelData.label + " border"
+                    objectName: "tableBorders" + modelData.key
+                    text: qsTr(modelData.label)
                     checkable: true
                     checked: root.selectionHasBorder(modelData.bit)
                     onTriggered: root.toggleSelectedBorder(modelData.bit)
@@ -1131,7 +1131,7 @@ FocusScope {
         MenuSeparator {}
         MenuItem {
             objectName: "tableFreezeRows"
-            text: "Freeze selected top rows"
+            text: qsTr("Freeze selected top rows")
             enabled: root.canFreezeSelection
             onTriggered: {
                 root.frozenRowCount = root.selectionBottom + 1
@@ -1140,7 +1140,7 @@ FocusScope {
         }
         MenuItem {
             objectName: "tableUnfreezeRows"
-            text: "Unfreeze rows"
+            text: qsTr("Unfreeze rows")
             enabled: root.frozenRowCount > 0
             onTriggered: {
                 root.frozenRowCount = 0

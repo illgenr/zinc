@@ -16,10 +16,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Developer Tools"
+        title: qsTr("Developer Tools")
 
         SettingsRow {
-            label: "Developer console"
+            label: qsTr("Developer console")
 
             SettingsSwitch {
                 id: developerConsoleSwitch
@@ -30,10 +30,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Log Viewer"
+        title: qsTr("Log Viewer")
 
         SettingsRow {
-            label: "Read whole log file"
+            label: qsTr("Read whole log file")
 
             SettingsSwitch {
                 id: readWholeLogSwitch
@@ -43,7 +43,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Tail lines"
+            label: qsTr("Tail lines")
             visible: !GeneralPreferences.developerConsoleReadWholeLogFile
 
             SpinBox {

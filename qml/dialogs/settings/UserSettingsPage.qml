@@ -10,12 +10,13 @@ SettingsPage {
     signal pairUser()
 
     property string statusMessage: ""
+    property bool statusIsError: false
     property var profile: DataStore ? DataStore.currentUserProfile() : ({})
     property string profileMessage: ""
 
     property FileDialog avatarDialog: FileDialog {
-        title: "Choose profile picture"
-        nameFilters: ["Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)", "All files (*)"]
+        title: qsTr("Choose profile picture")
+        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)"), qsTr("All files (*)")]
         onAccepted: page.setAvatarFromFile(selectedFile)
     }
 
@@ -26,7 +27,7 @@ SettingsPage {
     function setAvatarFromFile(fileUrl) {
         const dataUrl = Clipboard.importAvatarImage(fileUrl)
         profileMessage = dataUrl !== "" && DataStore.setCurrentUserAvatar(dataUrl)
-            ? "" : "Could not use that image"
+            ? "" : qsTr("Could not use that image")
     }
 
     property Connections profileConnections: Connections {
@@ -41,12 +42,14 @@ SettingsPage {
     function saveUsername() {
         const name = userNameField.text.trim()
         if (name === "") {
-            statusMessage = "Username is required"
+            statusMessage = qsTr("Username is required")
+            statusIsError = true
             return
         }
         DataStore.setCurrentUserName(name)
         userNameField.text = DataStore.currentUserName()
-        statusMessage = "Username saved"
+        statusMessage = qsTr("Username saved")
+        statusIsError = false
     }
 
     function focusFirstControl() {
@@ -59,7 +62,7 @@ SettingsPage {
     Component.onCompleted: refreshUserName()
 
     SettingsSection {
-        title: "User"
+        title: qsTr("User")
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -67,7 +70,7 @@ SettingsPage {
 
             Text {
                 Layout.fillWidth: true
-                text: "Displayed username"
+                text: qsTr("Displayed username")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -78,7 +81,7 @@ SettingsPage {
                 objectName: "userNameField"
                 Layout.fillWidth: true
                 selectByMouse: true
-                placeholderText: "Username"
+                placeholderText: qsTr("Username")
                 color: ThemeManager.text
                 placeholderTextColor: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeNormal
@@ -98,7 +101,7 @@ SettingsPage {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsButton {
-                    text: "Save Username"
+                    text: qsTr("Save Username")
                     width: Math.min(180, Math.max(140, page.width - ThemeManager.spacingLarge * 2))
                     enabled: userNameField.text.trim().length > 0
                     onClicked: page.saveUsername()
@@ -109,7 +112,7 @@ SettingsPage {
                 Layout.fillWidth: true
                 text: page.statusMessage
                 visible: page.statusMessage !== ""
-                color: page.statusMessage === "Username saved" ? ThemeManager.success : ThemeManager.danger
+                color: page.statusIsError ? ThemeManager.danger : ThemeManager.success
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
             }
@@ -117,7 +120,7 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Profile Picture"
+        title: qsTr("Profile Picture")
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -137,7 +140,7 @@ SettingsPage {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Shown to people you share pages with."
+                    text: qsTr("Shown to people you share pages with.")
                     color: ThemeManager.textSecondary
                     font.pixelSize: ThemeManager.fontSizeNormal
                     wrapMode: Text.Wrap
@@ -150,14 +153,14 @@ SettingsPage {
 
                 SettingsButton {
                     objectName: "chooseProfilePictureButton"
-                    text: "Choose Picture"
+                    text: qsTr("Choose Picture")
                     width: Math.min(180, Math.max(140, page.width - ThemeManager.spacingLarge * 2))
                     onClicked: page.avatarDialog.open()
                 }
 
                 SettingsButton {
                     objectName: "removeProfilePictureButton"
-                    text: "Remove Picture"
+                    text: qsTr("Remove Picture")
                     enabled: !!page.profile.avatar
                     width: Math.min(180, Math.max(140, page.width - ThemeManager.spacingLarge * 2))
                     onClicked: DataStore.setCurrentUserAvatar("")
@@ -175,7 +178,7 @@ SettingsPage {
 
             Text {
                 Layout.fillWidth: true
-                text: "Color (used when there is no picture)"
+                text: qsTr("Color (used when there is no picture)")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -195,7 +198,7 @@ SettingsPage {
                         objectName: "profileColorSwatch_" + index
                         width: 32
                         height: 32
-                        Accessible.name: "Profile color " + modelData
+                        Accessible.name: qsTr("Profile color %1").arg(modelData)
                         onClicked: DataStore.setCurrentUserColor(modelData)
 
                         background: Rectangle {
@@ -211,14 +214,14 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Shared Users"
+        title: qsTr("Shared Users")
 
         Flow {
             Layout.fillWidth: true
             spacing: ThemeManager.spacingSmall
 
             SettingsButton {
-                text: "Pair"
+                text: qsTr("Pair")
                 enabled: DataStore && DataStore.schemaVersion >= 0
                 width: Math.min(180, Math.max(140, page.width - ThemeManager.spacingLarge * 2))
                 onClicked: page.pairUser()

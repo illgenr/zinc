@@ -39,8 +39,8 @@ Drawer {
                before[before.length - tail - 1] === after[after.length - tail - 1]) ++tail
         const result = []
         if (version.previousTitle !== version.title) {
-            result.push({removed: true, oldLine: 0, newLine: 0, text: "Title: " + version.previousTitle})
-            result.push({removed: false, oldLine: 0, newLine: 0, text: "Title: " + version.title})
+            result.push({removed: true, oldLine: 0, newLine: 0, text: qsTr("Title: %1").arg(version.previousTitle)})
+            result.push({removed: false, oldLine: 0, newLine: 0, text: qsTr("Title: %1").arg(version.title)})
         }
         return result.concat(before.slice(first, before.length - tail).map((line, index) => ({removed: true, oldLine: first + index + 1, newLine: 0, text: line})),
                              after.slice(first, after.length - tail).map((line, index) => ({removed: false, oldLine: 0, newLine: first + index + 1, text: line})))
@@ -67,16 +67,16 @@ Drawer {
             Layout.fillWidth: true
             spacing: ThemeManager.spacingMedium
             Text {
-                text: "Page history"
+                text: qsTr("Page history")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeH2
             }
-            SettingsButton { text: "Close"; onClicked: root.close() }
+            SettingsButton { text: qsTr("Close"); onClicked: root.close() }
         }
         Text {
             Layout.fillWidth: true
-            text: root.retentionDays > 0 ? "Recording every 30 seconds · Keeping " + root.retentionDays + " days"
-                                        : "Recording is off. Retained revisions are available until they expire."
+            text: root.retentionDays > 0 ? qsTr("Recording every 30 seconds · Keeping %n day(s)", "", root.retentionDays)
+                                        : qsTr("Recording is off. Retained revisions are available until they expire.")
             wrapMode: Text.Wrap
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
@@ -84,7 +84,7 @@ Drawer {
         Text {
             Layout.fillWidth: true
             visible: root.versions.length === 0
-            text: "No page history yet. Enable retention in the page menu or Settings → Data to record future changes."
+            text: qsTr("No page history yet. Enable retention in the page menu or Settings → Data to record future changes.")
             wrapMode: Text.Wrap
             color: ThemeManager.textMuted
         }
@@ -116,9 +116,9 @@ Drawer {
                         }
                         contentItem: Text {
                             id: label
-                            text: modelData.changeCount === 0 ? "Initial version" :
+                            text: modelData.changeCount === 0 ? qsTr("Initial version") :
                                 Qt.formatDateTime(new Date(Number(modelData.recordedAt)), "MMM d, yyyy hh:mm:ss") +
-                                "\n" + modelData.changeCount + " grouped changes"
+                                "\n" + qsTr("%n grouped change(s)", "", modelData.changeCount)
                             color: ThemeManager.text
                             font.pixelSize: ThemeManager.fontSizeSmall
                             wrapMode: Text.Wrap
@@ -131,7 +131,7 @@ Drawer {
                     spacing: ThemeManager.spacingSmall
                     Text {
                         width: parent.width
-                        text: root.selectedVersion.title || "Untitled"
+                        text: root.selectedVersion.title || qsTr("Untitled")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeH2
                         wrapMode: Text.Wrap
@@ -139,8 +139,8 @@ Drawer {
                     Flow {
                         width: parent.width
                         spacing: ThemeManager.spacingSmall
-                        SettingsButton { text: "Version"; onClicked: root.showChanges = false }
-                        SettingsButton { text: "Changes"; onClicked: root.showChanges = true }
+                        SettingsButton { text: qsTr("Version"); onClicked: root.showChanges = false }
+                        SettingsButton { text: qsTr("Changes"); onClicked: root.showChanges = true }
                     }
                     ScrollView {
                         id: previewScroll
@@ -173,14 +173,16 @@ Drawer {
                                     spacing: ThemeManager.spacingSmall
                                     Text {
                                         width: 42
-                                        text: "Old"
+                                        //: Column header for the previous version in the page history diff
+                                        text: qsTr("Old")
                                         horizontalAlignment: Text.AlignRight
                                         color: ThemeManager.textMuted
                                         font.pixelSize: ThemeManager.fontSizeSmall
                                     }
                                     Text {
                                         width: 42
-                                        text: "New"
+                                        //: Column header for the newer version in the page history diff
+                                        text: qsTr("New")
                                         horizontalAlignment: Text.AlignRight
                                         color: ThemeManager.textMuted
                                         font.pixelSize: ThemeManager.fontSizeSmall

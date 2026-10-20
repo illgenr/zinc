@@ -79,8 +79,8 @@ TEST_CASE("QML: ShortcutsDialog lists history navigation shortcuts", "[qml][shor
     const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/ShortcutsDialog.qml"));
     REQUIRE(!contents.isEmpty());
 
-    REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.navigateBackShortcut, desc: \"Navigate back\" }")));
-    REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.navigateForwardShortcut, desc: \"Navigate forward\" }")));
+    REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.navigateBackShortcut, desc: qsTr(\"Navigate back\") }")));
+    REQUIRE(contents.contains(QStringLiteral("{ key: ShortcutPreferences.navigateForwardShortcut, desc: qsTr(\"Navigate forward\") }")));
 }
 
 TEST_CASE("QML: Main accepts shifted slash shortcut for keyboard shortcut help", "[qml][shortcuts]") {

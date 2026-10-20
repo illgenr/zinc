@@ -147,7 +147,7 @@ Item {
                         : promptRow.width
                     implicitHeight: Math.max(44, contentHeight + topPadding + bottomPadding)
                     text: root.prompt
-                    placeholderText: "Ask about this page..."
+                    placeholderText: qsTr("Ask about this page...")
                     wrapMode: TextEdit.Wrap
                     color: ThemeManager.text
                     placeholderTextColor: ThemeManager.textMuted
@@ -197,7 +197,7 @@ Item {
 
                 Button {
                     id: sendButton
-                    text: "Send"
+                    text: qsTr("Send")
                     visible: root.controlsActive
                     width: root.narrowLayout ? promptRow.width : implicitWidth
                     enabled: promptText.text.trim().length > 0 && root.status !== "Sending..." && root.status !== "Streaming..."

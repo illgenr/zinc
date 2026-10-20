@@ -233,8 +233,8 @@ TEST_CASE("Developer console QML is wired into Main with tabs and F12 toggle", "
     REQUIRE(main.contains(QStringLiteral("onDeveloperConsoleToggleRequested")));
     REQUIRE(main.contains(QStringLiteral("root.developerConsoleVisible = enabled")));
     REQUIRE(pane.contains(QStringLiteral("TabButton")));
-    REQUIRE(pane.contains(QStringLiteral("text: \"Console\"")));
-    REQUIRE(pane.contains(QStringLiteral("text: \"Log\"")));
+    REQUIRE(pane.contains(QStringLiteral("text: qsTr(\"Console\")")));
+    REQUIRE(pane.contains(QStringLiteral("text: qsTr(\"Log\")")));
     REQUIRE(pane.contains(QStringLiteral("Flow {")));
     REQUIRE(pane.contains(QStringLiteral("width: 140")));
     REQUIRE(pane.contains(QStringLiteral("visible: tabBar.currentIndex === 1")));
@@ -252,7 +252,7 @@ TEST_CASE("Developer console QML is wired into Main with tabs and F12 toggle", "
     REQUIRE(pane.contains(QStringLiteral("Qt.Key_Home")));
     REQUIRE(pane.contains(QStringLiteral("Qt.Key_End")));
     REQUIRE(pane.contains(QStringLiteral("CheckBox")));
-    REQUIRE(pane.contains(QStringLiteral("text: \"Auto-refresh\"")));
+    REQUIRE(pane.contains(QStringLiteral("text: qsTr(\"Auto-refresh\")")));
     REQUIRE(pane.contains(QStringLiteral("Debug flags")));
     REQUIRE(pane.contains(QStringLiteral("debugFlagsExpanded")));
     REQUIRE(pane.contains(QStringLiteral("initializeDebugFlagsFromArguments(Qt.application.arguments)")));
@@ -268,7 +268,7 @@ TEST_CASE("Developer console QML is wired into Main with tabs and F12 toggle", "
     REQUIRE(developerPageFile.open(QIODevice::ReadOnly | QIODevice::Text));
     const auto developerPage = QString::fromUtf8(developerPageFile.readAll());
 
-    REQUIRE(settingsDialog.contains(QStringLiteral("{ label: \"Developer\"")));
+    REQUIRE(settingsDialog.contains(QStringLiteral("label: qsTr(\"Developer\")")));
     REQUIRE(settingsDialog.contains(QStringLiteral("SettingsPages.DeveloperSettingsPage")));
     REQUIRE(developerPage.contains(QStringLiteral("SettingsSwitch")));
     REQUIRE(developerPage.contains(QStringLiteral("developerConsoleToggleRequested")));

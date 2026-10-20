@@ -13,17 +13,18 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "LLM"
+        //: Settings section for large language model integration
+        title: qsTr("LLM")
 
         SettingsRow {
-            label: "API URL"
+            label: qsTr("API URL")
 
             TextField {
                 id: apiUrlField
                 objectName: "llmApiUrlField"
                 Layout.fillWidth: true
                 text: LlmPreferences.apiUrl
-                placeholderText: "http://localhost:11434/v1"
+                placeholderText: "http://localhost:11434/v1" // i18n-ignore
                 color: ThemeManager.text
                 placeholderTextColor: ThemeManager.textMuted
                 selectByMouse: true
@@ -32,14 +33,14 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Model"
+            label: qsTr("Model")
 
             TextField {
                 id: modelField
                 objectName: "llmModelField"
                 Layout.fillWidth: true
                 text: LlmPreferences.model
-                placeholderText: "llama3.2"
+                placeholderText: "llama3.2" // i18n-ignore
                 color: ThemeManager.text
                 placeholderTextColor: ThemeManager.textMuted
                 selectByMouse: true
@@ -48,7 +49,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Create next input after completion"
+            label: qsTr("Create next input after completion")
 
             SettingsSwitch {
                 id: autoCreateInputSwitch

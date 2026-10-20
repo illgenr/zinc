@@ -114,7 +114,7 @@ TEST_CASE("QML: General settings expose editor breadcrumb alignment", "[qml][set
 
     REQUIRE(generalContents.contains(QStringLiteral("Breadcrumb alignment")));
     REQUIRE(generalContents.contains(QStringLiteral("breadcrumbAlignment")));
-    REQUIRE(generalContents.contains(QStringLiteral("\"Left\", \"Right\"")));
+    REQUIRE(generalContents.contains(QStringLiteral("qsTr(\"Left\"), qsTr(\"Right\")")));
 
     REQUIRE(preferencesContents.contains(QStringLiteral("property string breadcrumbAlignment: \"left\"")));
     REQUIRE(preferencesContents.contains(QStringLiteral("item.breadcrumbAlignment === \"right\" ? \"right\" : \"left\"")));
@@ -332,6 +332,7 @@ TEST_CASE("QML: block count follows editor content and statistics location", "[q
         REQUIRE(QMetaObject::invokeMethod(host.get(), "showCount", Q_ARG(QVariant, true)));
         QTest::qWait(30);
         CHECK(editor->property("bodyBlockCount").toInt() == 2);
+        CHECK(host->findChild<QQuickItem*>("titleBlockCount")->property("text").toString() == "2 blocks");
         auto* titleCount = host->findChild<QQuickItem*>("titleBlockCount");
         auto* bottomCount = host->findChild<QQuickItem*>("bottomBlockCount");
         REQUIRE(titleCount);
@@ -344,7 +345,7 @@ TEST_CASE("QML: block count follows editor content and statistics location", "[q
         CHECK(bottomCount->isVisible());
         REQUIRE(QMetaObject::invokeMethod(host.get(), "populate", Q_ARG(QVariant, "One")));
         QTest::qWait(30);
-        CHECK(bottomCount->property("text").toString() == "1 blocks");
+        CHECK(bottomCount->property("text").toString() == "1 block");
         REQUIRE(QMetaObject::invokeMethod(host.get(), "showCount", Q_ARG(QVariant, false)));
         CHECK_FALSE(editor->property("editorStatsVisible").toBool());
     }

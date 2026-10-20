@@ -280,7 +280,7 @@ Item {
                     onClicked: root.strike()
                 }
                 ToolButton {
-                    text: "Link"
+                    text: qsTr("Link")
                     height: fullFlow.controlHeight
                     font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
@@ -301,7 +301,7 @@ Item {
                 }
 
                 ToolButton {
-                    text: "Color"
+                    text: qsTr("Color")
                     height: fullFlow.controlHeight
                     font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
@@ -385,7 +385,7 @@ Item {
                 height: root._mobileRowHeight
 
                 Label {
-                    text: "Formatting"
+                    text: qsTr("Formatting")
                     color: ThemeManager.text
                     font.pixelSize: ThemeManager.fontSizeNormal
                     verticalAlignment: Text.AlignVCenter
@@ -414,7 +414,7 @@ Item {
                 ToolButton { text: "S"; font.pixelSize: ThemeManager.fontSizeNormal; focusPolicy: Qt.NoFocus; height: root._mobileRowHeight; onClicked: root.strike() }
 
                 ToolButton {
-                    text: "Color"
+                    text: qsTr("Color")
                     font.pixelSize: ThemeManager.fontSizeNormal
                     focusPolicy: Qt.NoFocus
                     height: root._mobileRowHeight

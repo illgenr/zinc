@@ -368,7 +368,7 @@ Item {
                     objectName: "recurringListTitle"
                     Layout.fillWidth: true
                     text: root.list.title
-                    placeholderText: "Recurring list"
+                    placeholderText: qsTr("Recurring list")
                     color: ThemeManager.text
                     placeholderTextColor: ThemeManager.textMuted
                     font.family: ThemeManager.fontFamily
@@ -416,7 +416,7 @@ Item {
                         Text {
                             objectName: "recurringListProgressCount"
                             anchors.verticalCenter: parent.verticalCenter
-                            text: progressPill.allDone ? "All done" : String(root.activeCount)
+                            text: progressPill.allDone ? qsTr("All done") : String(root.activeCount)
                             color: progressPill.allDone ? ThemeManager.success : ThemeManager.accent
                             font.family: ThemeManager.fontFamily
                             font.pixelSize: ThemeManager.fontSizeSmall
@@ -429,7 +429,8 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: !progressPill.allDone
                             text: root.list.progressLabel
-                            placeholderText: activeFocus ? "label" : ""
+                            //: Placeholder for the word after the remaining-items count, e.g. "3 to get"
+                            placeholderText: activeFocus ? qsTr("label") : ""
                             color: ThemeManager.accent
                             placeholderTextColor: ThemeManager.textPlaceholder
                             selectionColor: ThemeManager.accentLight
@@ -509,7 +510,7 @@ Item {
                             objectName: "recurringListHeader_" + headerCell.index
                             anchors.fill: parent
                             text: root.list.columns[headerCell.index] || ""
-                            placeholderText: headerCell.index === 0 ? "Item" : "Column"
+                            placeholderText: headerCell.index === 0 ? qsTr("Item") : qsTr("Column")
                             horizontalAlignment: headerCell.index === 0 ? Text.AlignLeft : Text.AlignHCenter
                             color: ThemeManager.textSecondary
                             placeholderTextColor: ThemeManager.textPlaceholder
@@ -570,7 +571,7 @@ Item {
                             hoverEnabled: true
                             ToolTip.visible: hovered
                             ToolTip.delay: 500
-                            ToolTip.text: "Delete column"
+                            ToolTip.text: qsTr("Delete column")
                             contentItem: Text {
                                 text: "−"
                                 color: removeColumnButton.hovered ? ThemeManager.text : ThemeManager.textSecondary
@@ -607,7 +608,7 @@ Item {
                     text: "+"
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
-                    ToolTip.text: "Add column"
+                    ToolTip.text: qsTr("Add column")
                     onClicked: root.addColumn()
                 }
             }
@@ -723,7 +724,7 @@ Item {
                                 objectName: "recurringListItem_" + activeRow.index
                                 Layout.fillWidth: true
                                 text: activeRow.item.cells[0] || ""
-                                placeholderText: "Item"
+                                placeholderText: qsTr("Item")
                                 onTextEdited: root.setCell(activeRow.index, 0, text)
                                 Keys.onPressed: function(event) {
                                     if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
@@ -790,7 +791,7 @@ Item {
                     id: addField
                     objectName: "recurringListAddField"
                     Layout.fillWidth: true
-                    placeholderText: root.doneCount > 0 ? "Add item or re-add a checked one" : "Add item"
+                    placeholderText: root.doneCount > 0 ? qsTr("Add item or re-add a checked one") : qsTr("Add item")
                     Keys.onPressed: function(event) {
                         if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
                             event.accepted = true
@@ -874,7 +875,7 @@ Item {
                             color: ThemeManager.textMuted
                         }
                         Text {
-                            text: "Checked"
+                            text: qsTr("Checked")
                             color: collapseButton.hovered ? ThemeManager.text : ThemeManager.textSecondary
                             font.family: ThemeManager.fontFamily
                             font.pixelSize: ThemeManager.fontSizeSmall
@@ -904,7 +905,7 @@ Item {
 
                 GhostButton {
                     objectName: "recurringListUncheckAll"
-                    text: "Re-add all"
+                    text: qsTr("Re-add all")
                     tint: ThemeManager.accent
                     onClicked: root.apply(RecurringList.uncheckAll(root.list), false)
                 }
@@ -959,7 +960,7 @@ Item {
                                 leftPadding: ThemeManager.spacingTiny
                                 topPadding: ThemeManager.spacingTiny
                                 bottomPadding: ThemeManager.spacingTiny
-                                text: doneRow.item.cells[0] || "Untitled"
+                                text: doneRow.item.cells[0] || qsTr("Untitled")
                                 color: ThemeManager.textMuted
                                 font.family: ThemeManager.fontFamily
                                 font.pixelSize: ThemeManager.fontSizeNormal
@@ -997,7 +998,7 @@ Item {
                                 }
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 500
-                                ToolTip.text: "Add back to list"
+                                ToolTip.text: qsTr("Add back to list")
                                 onClicked: root.toggleDone(doneRow.itemIndex)
                             }
                         }
@@ -1009,10 +1010,10 @@ Item {
 
     Menu {
         id: listMenu
-        MenuItem { text: "Add column"; onTriggered: root.addColumn() }
+        MenuItem { text: qsTr("Add column"); onTriggered: root.addColumn() }
         MenuItem {
             objectName: "recurringListProgressToggle"
-            text: "Show progress"
+            text: qsTr("Show progress")
             checkable: true
             checked: !root.list.hideProgress
             // Driven by the list state, so a click never leaves `checked` out of sync.
@@ -1022,12 +1023,12 @@ Item {
             }
         }
         MenuItem {
-            text: "Re-add all checked items"
+            text: qsTr("Re-add all checked items")
             enabled: root.doneCount > 0
             onTriggered: root.apply(RecurringList.uncheckAll(root.list), false)
         }
         MenuItem {
-            text: "Delete checked items"
+            text: qsTr("Delete checked items")
             enabled: root.doneCount > 0
             onTriggered: root.apply(RecurringList.clearDone(root.list), false)
         }
@@ -1036,15 +1037,15 @@ Item {
     Menu {
         id: columnMenu
         MenuItem {
-            text: "Rename column"
+            text: qsTr("Rename column")
             onTriggered: {
                 const header = headerRepeater.itemAt(root.contextColumn)
                 if (header) header.beginEdit()
             }
         }
-        MenuItem { text: "Add column"; onTriggered: root.addColumn() }
+        MenuItem { text: qsTr("Add column"); onTriggered: root.addColumn() }
         MenuItem {
-            text: "Delete column"
+            text: qsTr("Delete column")
             enabled: root.contextColumn > 0
             onTriggered: root.removeColumn(root.contextColumn)
         }

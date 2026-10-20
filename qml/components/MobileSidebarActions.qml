@@ -49,7 +49,7 @@ Item {
                     }
 
                     Text {
-                        text: "New Page"
+                        text: qsTr("New Page")
                         color: "white"
                         font.pixelSize: ThemeManager.fontSizeNormal
                         font.weight: Font.Medium
@@ -57,7 +57,7 @@ Item {
                     }
                 }
 
-                Accessible.name: "New Page"
+                Accessible.name: qsTr("New Page")
 
                 MouseArea {
                     id: newPageMouse
@@ -84,7 +84,7 @@ Item {
                     }
 
                     Text {
-                        text: "Find"
+                        text: qsTr("Find")
                         color: ThemeManager.text
                         font.weight: Font.Medium
                         font.pixelSize: ThemeManager.fontSizeNormal
@@ -92,7 +92,7 @@ Item {
                     }
                 }
 
-                Accessible.name: "Find"
+                Accessible.name: qsTr("Find")
 
                 MouseArea {
                     id: findMouse
@@ -129,7 +129,7 @@ Item {
                     }
 
                     Text {
-                        text: "New Notebook"
+                        text: qsTr("New Notebook")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         font.weight: Font.Medium
@@ -137,7 +137,7 @@ Item {
                     }
                 }
 
-                Accessible.name: "New Notebook"
+                Accessible.name: qsTr("New Notebook")
 
                 MouseArea {
                     id: newNotebookMouse
@@ -176,7 +176,7 @@ Item {
                             }
 
                             Text {
-                                text: "Sort"
+                                text: qsTr("Sort")
                                 color: ThemeManager.text
                                 font.pixelSize: ThemeManager.fontSizeNormal
                                 font.weight: Font.Medium
@@ -184,7 +184,7 @@ Item {
                             }
                         }
 
-                        Accessible.name: "Sort"
+                        Accessible.name: qsTr("Sort")
 
                         MouseArea {
                             id: sortMouse
@@ -197,19 +197,19 @@ Item {
                             modal: true
 
                             MenuItem {
-                                text: "Alphabetical"
+                                text: qsTr("Alphabetical")
                                 checkable: true
                                 checked: root.sortMode === "alphabetical"
                                 onTriggered: root.sortModeRequested("alphabetical")
                             }
                             MenuItem {
-                                text: "Updated at"
+                                text: qsTr("Updated at")
                                 checkable: true
                                 checked: root.sortMode === "updatedAt"
                                 onTriggered: root.sortModeRequested("updatedAt")
                             }
                             MenuItem {
-                                text: "Created at"
+                                text: qsTr("Created at")
                                 checkable: true
                                 checked: root.sortMode === "createdAt"
                                 onTriggered: root.sortModeRequested("createdAt")
@@ -239,7 +239,7 @@ Item {
                             }
 
                             Text {
-                                text: "Shared"
+                                text: qsTr("Shared")
                                 color: root.sharedOnly ? ThemeManager.accent : ThemeManager.text
                                 font.pixelSize: ThemeManager.fontSizeNormal
                                 font.weight: Font.Medium
@@ -248,7 +248,7 @@ Item {
                         }
 
                         Accessible.role: Accessible.CheckBox
-                        Accessible.name: "Shared only"
+                        Accessible.name: qsTr("Shared only")
                         Accessible.checked: root.sharedOnly
 
                         MouseArea {

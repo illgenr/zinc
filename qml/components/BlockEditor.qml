@@ -174,9 +174,9 @@ FocusScope {
     function defaultKanbanContent() {
         return JSON.stringify({
             columns: [
-                { title: "To Do", cards: ["Plan project"] },
-                { title: "Doing", cards: [] },
-                { title: "Done", cards: [] }
+                { title: "To Do", cards: ["Plan project"] }, // i18n-ignore: stored default board; not translated (L2.2)
+                { title: "Doing", cards: [] }, // i18n-ignore: stored default board; not translated (L2.2)
+                { title: "Done", cards: [] } // i18n-ignore: stored default board; not translated (L2.2)
             ]
         })
     }
@@ -2849,7 +2849,8 @@ FocusScope {
 
                     Text {
                         anchors.fill: parent
-                        text: "Untitled"
+                        //: Placeholder for an empty page title
+                        text: qsTr("Untitled")
                         color: ThemeManager.textPlaceholder
                         font: parent.font
                         verticalAlignment: Text.AlignVCenter
@@ -2941,35 +2942,35 @@ FocusScope {
                 Text {
                     objectName: "titleBlockCount"
                     visible: EditorPreferences.showBlockCount
-                    text: root.bodyBlockCount + " blocks"
+                    text: qsTranslate("EditorStats", "%Ln block(s)", "", root.bodyBlockCount)
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
                 Text {
                     visible: EditorPreferences.showWordCount
-                    text: bodyWordCount + " words"
+                    text: qsTranslate("EditorStats", "%Ln word(s)", "", root.bodyWordCount)
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
                 Text {
                     visible: EditorPreferences.showCharacterCount
-                    text: bodyCharacterCount + " characters"
+                    text: qsTranslate("EditorStats", "%Ln character(s)", "", root.bodyCharacterCount)
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
                 Text {
                     visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
-                    text: "Created " + root.formatPageTimestamp(root.pageCreatedAt)
+                    text: qsTranslate("EditorStats", "Created %1").arg(root.formatPageTimestamp(root.pageCreatedAt))
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
                 Text {
                     visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
-                    text: "Updated " + root.formatPageTimestamp(root.pageUpdatedAt)
+                    text: qsTranslate("EditorStats", "Updated %1").arg(root.formatPageTimestamp(root.pageUpdatedAt))
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
@@ -3160,7 +3161,7 @@ FocusScope {
                         }
                         
                         Text {
-                            text: "Add a block"
+                            text: qsTr("Add a block")
                             color: ThemeManager.textMuted
                             font.pixelSize: ThemeManager.fontSizeNormal
                             visible: addBlockMouse.containsMouse
@@ -3226,35 +3227,35 @@ FocusScope {
             Text {
                 objectName: "bottomBlockCount"
                 visible: EditorPreferences.showBlockCount
-                text: root.bodyBlockCount + " blocks"
+                text: qsTranslate("EditorStats", "%Ln block(s)", "", root.bodyBlockCount)
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
 
             Text {
                 visible: EditorPreferences.showWordCount
-                text: bodyWordCount + " words"
+                text: qsTranslate("EditorStats", "%Ln word(s)", "", root.bodyWordCount)
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
 
             Text {
                 visible: EditorPreferences.showCharacterCount
-                text: bodyCharacterCount + " characters"
+                text: qsTranslate("EditorStats", "%Ln character(s)", "", root.bodyCharacterCount)
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
 
             Text {
                 visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
-                text: "Created " + root.formatPageTimestamp(root.pageCreatedAt)
+                text: qsTranslate("EditorStats", "Created %1").arg(root.formatPageTimestamp(root.pageCreatedAt))
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
 
             Text {
                 visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
-                text: "Updated " + root.formatPageTimestamp(root.pageUpdatedAt)
+                text: qsTranslate("EditorStats", "Updated %1").arg(root.formatPageTimestamp(root.pageUpdatedAt))
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
@@ -3313,13 +3314,13 @@ FocusScope {
         objectName: "multiBlockContextMenu"
 
         MenuItem {
-            text: "Cut"
+            text: qsTr("Cut")
             enabled: root.hasCrossBlockSelection
             onTriggered: root.cutCrossBlockSelectionToClipboard()
         }
 
         MenuItem {
-            text: "Copy"
+            text: qsTr("Copy")
             enabled: root.hasCrossBlockSelection
             onTriggered: root.copyCrossBlockSelectionToClipboard()
         }
@@ -3327,7 +3328,7 @@ FocusScope {
         MenuSeparator {}
 
         MenuItem {
-            text: "Delete"
+            text: qsTr("Delete")
             enabled: root.hasCrossBlockSelection
             onTriggered: root.deleteCrossBlockSelection()
         }
@@ -3352,7 +3353,7 @@ FocusScope {
         readonly property bool hasSelection: root.textControlHasSelection(root.textEditContextTarget)
 
         MenuItem {
-            text: "Cut"
+            text: qsTr("Cut")
             palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
             palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
             enabled: textEditContextMenu.hasTarget && textEditContextMenu.hasSelection
@@ -3364,7 +3365,7 @@ FocusScope {
         }
 
         MenuItem {
-            text: "Copy"
+            text: qsTr("Copy")
             palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
             palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
             enabled: textEditContextMenu.hasTarget && textEditContextMenu.hasSelection
@@ -3376,7 +3377,7 @@ FocusScope {
         }
 
         MenuItem {
-            text: "Paste"
+            text: qsTr("Paste")
             enabled: textEditContextMenu.hasTarget
             onTriggered: {
                 root.pasteIntoTextContextTarget()
@@ -3386,7 +3387,7 @@ FocusScope {
         MenuSeparator {}
 
         MenuItem {
-            text: "Select all"
+            text: qsTr("Select all")
             enabled: textEditContextMenu.hasTarget
             onTriggered: {
                 if (root.textEditContextTarget && "selectAll" in root.textEditContextTarget) {
@@ -3573,7 +3574,7 @@ FocusScope {
         id: pageSyncLoadingIndicator
         objectName: "pageSyncLoadingIndicator"
         active: root.showContentLoading
-        text: "Checking your other devices…"
+        text: qsTr("Checking your other devices…")
         anchors.horizontalCenter: flickable.horizontalCenter
         anchors.verticalCenter: flickable.verticalCenter
         anchors.verticalCenterOffset: -flickable.height * 0.1
@@ -3586,7 +3587,7 @@ FocusScope {
         parent: root
         z: 20000
         allowCreate: false
-        placeholderText: "Template…"
+        placeholderText: qsTr("Template…")
         parentPageId: root.pageId || ""
 
         property int _blockIndex: -1
@@ -3636,17 +3637,16 @@ FocusScope {
         }
     }
 
-    function openImageFileDialog() {
+    function ensureImageFileDialog() {
         if (!imageFileDialog) {
             imageFileDialog = Qt.createQmlObject(
-                "import QtQuick\\n" +
-                "import QtQuick.Dialogs\\n" +
-                "FileDialog {\\n" +
-                "  title: \\\"Select an image\\\"\\n" +
-                "  nameFilters: [\\\"Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)\\\", \\\"All files (*)\\\"]\\n" +
-                "}",
+                "import QtQuick\n" +
+                "import QtQuick.Dialogs\n" +
+                "FileDialog {}",
                 root,
                 "imageFileDialog")
+            imageFileDialog.title = qsTr("Select an image")
+            imageFileDialog.nameFilters = [qsTr("Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)"), qsTr("All files (*)")]
 
             imageFileDialog.accepted.connect(function() {
                 const dataUrl = Clipboard.importImageFile(imageFileDialog.selectedFile)
@@ -3675,8 +3675,11 @@ FocusScope {
                 pendingImageUploadBlockIndex = -1
             })
         }
+        return imageFileDialog
+    }
 
-        imageFileDialog.open()
+    function openImageFileDialog() {
+        ensureImageFileDialog().open()
     }
 
     property var imageFileDialog: null

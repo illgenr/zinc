@@ -56,7 +56,7 @@ TEST_CASE("QML: Page Tree settings owns page tree preferences", "[qml][settings]
         QDir::cleanPath(QDir::currentPath() + QStringLiteral("/../qml/dialogs/SettingsDialog.qml"))
     });
     REQUIRE(!pageContents.isEmpty());
-    REQUIRE(dialogContents.contains(QStringLiteral("{ label: \"Page Tree\"")));
+    REQUIRE(dialogContents.contains(QStringLiteral("label: qsTr(\"Page Tree\")")));
     REQUIRE(dialogContents.count(QStringLiteral("SettingsPages.PageTreeSettingsPage {}")) == 2);
 
     for (const auto* moved : {"Autohide page tree when unfocused", "Jump to new page on creation",
@@ -70,7 +70,7 @@ TEST_CASE("QML: Page Tree settings owns page tree preferences", "[qml][settings]
     REQUIRE(pageContents.contains(QStringLiteral("\"Wrap\"")));
     REQUIRE(pageContents.contains(QStringLiteral("\"Truncate with ellipses\"")));
     REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.pageTreeTypeaheadTimeoutMs")));
-    REQUIRE(pageContents.contains(QStringLiteral("value + \" ms\"")));
+    REQUIRE(pageContents.contains(QStringLiteral("qsTr(\"%1 ms\").arg(value)")));
     REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.pageTreeNumericTitleSort = currentIndex === 1")));
     REQUIRE(pageContents.contains(QStringLiteral("Show shared pages at top")));
     REQUIRE(pageContents.contains(QStringLiteral("GeneralPreferences.pageTreeSharedPagesFirst = checked")));

@@ -28,7 +28,7 @@ TEST_CASE("QML: SettingsDialog exposes keyboard shortcuts settings page", "[qml]
     const auto dialogContents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/SettingsDialog.qml"));
     REQUIRE(!dialogContents.isEmpty());
 
-    REQUIRE(dialogContents.contains(QStringLiteral("{ label: \"Shortcuts\"")));
+    REQUIRE(dialogContents.contains(QStringLiteral("label: qsTr(\"Shortcuts\")")));
     REQUIRE(dialogContents.contains(QStringLiteral("SettingsPages.KeyboardShortcutsSettingsPage {}")));
 }
 
@@ -42,8 +42,8 @@ TEST_CASE("QML: Keyboard shortcuts settings page supports modal key capture", "[
     REQUIRE(pageContents.contains(QStringLiteral("ThemeManager.borderLight")));
     REQUIRE(pageContents.contains(QStringLiteral("Qt.Key_Escape")));
     REQUIRE(pageContents.contains(QStringLiteral("shortcutCaptureDialog.close()")));
-    REQUIRE(pageContents.contains(QStringLiteral("text: \"Set\"")));
-    REQUIRE(pageContents.contains(QStringLiteral("text: \"Cancel\"")));
+    REQUIRE(pageContents.contains(QStringLiteral("text: qsTr(\"Set\")")));
+    REQUIRE(pageContents.contains(QStringLiteral("text: qsTr(\"Cancel\")")));
     REQUIRE(pageContents.contains(QStringLiteral("ShortcutPreferences")));
 }
 
@@ -58,8 +58,8 @@ TEST_CASE("QML: Keyboard shortcuts settings lists history navigation shortcuts",
     const auto pageContents =
         readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml"));
     REQUIRE(!pageContents.isEmpty());
-    REQUIRE(pageContents.contains(QStringLiteral("{ key: \"navigateBackShortcut\", label: \"Navigate back\" }")));
-    REQUIRE(pageContents.contains(QStringLiteral("{ key: \"navigateForwardShortcut\", label: \"Navigate forward\" }")));
+    REQUIRE(pageContents.contains(QStringLiteral("{ key: \"navigateBackShortcut\", label: qsTr(\"Navigate back\") }")));
+    REQUIRE(pageContents.contains(QStringLiteral("{ key: \"navigateForwardShortcut\", label: qsTr(\"Navigate forward\") }")));
     REQUIRE(pageContents.contains(QStringLiteral("case \"navigateBackShortcut\": return ShortcutPreferences.navigateBackShortcut")));
     REQUIRE(pageContents.contains(QStringLiteral("case \"navigateForwardShortcut\": return ShortcutPreferences.navigateForwardShortcut")));
     REQUIRE(pageContents.contains(QStringLiteral("case \"navigateBackShortcut\": ShortcutPreferences.navigateBackShortcut = sequence; break")));
@@ -118,8 +118,8 @@ TEST_CASE("QML: Zinc menu shortcut is configurable and listed", "[qml][settings]
     REQUIRE(prefs.count(QStringLiteral("property string openZincMenuShortcut: \"Alt+F\"")) == 2);
     REQUIRE(prefs.contains(QStringLiteral("root.openZincMenuShortcut = item.openZincMenuShortcut")));
     REQUIRE(prefs.count(QStringLiteral("function onOpenZincMenuShortcutChanged()")) == 2);
-    REQUIRE(help.contains(QStringLiteral("{ key: ShortcutPreferences.openZincMenuShortcut, desc: \"Open Zinc menu\" }")));
-    REQUIRE(settings.contains(QStringLiteral("{ key: \"openZincMenuShortcut\", label: \"Open Zinc menu\" }")));
+    REQUIRE(help.contains(QStringLiteral("{ key: ShortcutPreferences.openZincMenuShortcut, desc: qsTr(\"Open Zinc menu\") }")));
+    REQUIRE(settings.contains(QStringLiteral("{ key: \"openZincMenuShortcut\", label: qsTr(\"Open Zinc menu\") }")));
     REQUIRE(settings.contains(QStringLiteral("case \"openZincMenuShortcut\": return ShortcutPreferences.openZincMenuShortcut")));
     REQUIRE(settings.contains(QStringLiteral("case \"openZincMenuShortcut\": ShortcutPreferences.openZincMenuShortcut = sequence; break")));
 }

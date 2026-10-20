@@ -389,7 +389,7 @@ Item {
         // Placeholder
         Text {
             anchors.fill: parent
-            text: "Heading " + level
+            text: qsTr("Heading %1").arg(level)
             color: ThemeManager.textPlaceholder
             font: parent.font
             visible: parent.text.length === 0 && !parent.activeFocus
@@ -513,13 +513,13 @@ Item {
         id: linkContextMenu
 
         MenuItem {
-            text: "Follow link"
+            text: qsTr("Follow link")
             enabled: root.currentLinkHref !== ""
             onTriggered: root.activateLink({ href: root.currentLinkHref })
         }
 
         MenuItem {
-            text: "Edit link"
+            text: qsTr("Edit link")
             enabled: root.currentLinkHref !== ""
             onTriggered: root.editLinkAt(textEdit.cursorPosition)
         }

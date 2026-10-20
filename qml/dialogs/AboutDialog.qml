@@ -5,7 +5,7 @@ import zinc
 
 Dialog {
     id: root
-    title: "About Zinc"
+    title: qsTr("About Zinc")
     anchors.centerIn: parent
     modal: true
     standardButtons: Dialog.Close
@@ -31,14 +31,14 @@ Dialog {
 
         Label {
             Layout.fillWidth: true
-            text: "Zinc Notes · Version " + AutoUpdater.currentVersion
+            text: qsTr("Zinc Notes · Version %1").arg(AutoUpdater.currentVersion)
             color: ThemeManager.text
             font.pixelSize: ThemeManager.fontSizeLarge
             wrapMode: Text.Wrap
         }
         Label {
             Layout.fillWidth: true
-            text: "Zinc is a local-first note-taking app for desktop and mobile. Organize notes in notebooks and nested pages, write with Markdown and rich content blocks, and find ideas with search and linked pages. Peer-to-peer sync and real-time collaboration keep your notes connected across devices."
+            text: qsTr("Zinc is a local-first note-taking app for desktop and mobile. Organize notes in notebooks and nested pages, write with Markdown and rich content blocks, and find ideas with search and linked pages. Peer-to-peer sync and real-time collaboration keep your notes connected across devices.")
             color: ThemeManager.textSecondary
             wrapMode: Text.Wrap
         }
@@ -46,7 +46,7 @@ Dialog {
             Layout.fillWidth: true
             spacing: ThemeManager.spacingSmall
             Label {
-                text: "Licenses"
+                text: qsTr("Licenses")
                 color: ThemeManager.text
                 height: licenseSelector.height
                 verticalAlignment: Text.AlignVCenter
@@ -55,7 +55,7 @@ Dialog {
                 id: licenseSelector
                 objectName: "aboutLicenseSelector"
                 width: Math.min(300, parent.width)
-                model: ["Zinc — Copyright and license", "GNU General Public License v3"]
+                model: [qsTr("Zinc — Copyright and license"), qsTr("GNU General Public License v3")]
             }
         }
         ScrollView {

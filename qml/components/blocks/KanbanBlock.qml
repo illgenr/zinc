@@ -629,9 +629,9 @@ Item {
     function normalizeBoard(parsed) {
         const parsedWrap = parsed && parsed.wrapColumns
         const input = parsed && parsed.columns && parsed.columns.length > 0 ? parsed.columns : [
-            { title: "To Do", cards: ["Plan project"] },
-            { title: "Doing", cards: [] },
-            { title: "Done", cards: [] }
+            { title: "To Do", cards: ["Plan project"] }, // i18n-ignore: stored default board; not translated (L2.2)
+            { title: "Doing", cards: [] }, // i18n-ignore: stored default board; not translated (L2.2)
+            { title: "Done", cards: [] } // i18n-ignore: stored default board; not translated (L2.2)
         ]
         return {
             name: (parsed && typeof parsed.name === "string" && parsed.name.trim().length > 0) ? parsed.name.trim() : "Kanban",
@@ -717,7 +717,7 @@ Item {
 
     function addColumn() {
         const cols = cloneColumns(boardColumns)
-        cols.push({ title: "New", cards: [""] })
+        cols.push({ title: "New", cards: [""] }) // i18n-ignore: stored column title; not translated (L2.2)
         setBoard(cols)
     }
 
@@ -972,7 +972,7 @@ Item {
             TextField {
                 id: boardNameInput
                 text: root.boardName
-                placeholderText: "Kanban"
+                placeholderText: qsTr("Kanban")
                 activeFocusOnTab: false
                 color: ThemeManager.text
                 placeholderTextColor: ThemeManager.textMuted
@@ -1005,13 +1005,14 @@ Item {
             Item { Layout.fillWidth: true }
 
             Button {
-                text: "+ Column"
+                text: qsTr("+ Column")
                 activeFocusOnTab: false
                 onClicked: root.addColumn()
             }
 
             Button {
-                text: root.wrapColumns ? "Wrap" : "Horizontal"
+                //: Kanban column layout toggle: columns wrap onto new rows, or scroll horizontally
+                text: root.wrapColumns ? qsTr("Wrap") : qsTr("Horizontal")
                 activeFocusOnTab: false
                 onClicked: root.setWrapColumns(!root.wrapColumns)
             }
@@ -1152,7 +1153,7 @@ Item {
                                         activeFocusOnTab: false
                                         hoverEnabled: true
                                         text: ((root.boardColumns[columnPanel.index] && root.boardColumns[columnPanel.index].title) || "")
-                                        placeholderText: "Column"
+                                        placeholderText: qsTr("Column")
                                         color: ThemeManager.text
                                         placeholderTextColor: ThemeManager.textMuted
                                         background: Rectangle {
@@ -1168,7 +1169,7 @@ Item {
                                     }
 
                                     Button {
-                                        text: "+ Card"
+                                        text: qsTr("+ Card")
                                         activeFocusOnTab: false
                                         onClicked: root.addCard(index)
                                     }
@@ -1872,7 +1873,7 @@ Item {
     Menu {
         id: cardMenu
         MenuItem {
-            text: "Delete Card"
+            text: qsTr("Delete Card")
             enabled: root.contextCardColumnIndex >= 0 && root.contextCardIndex >= 0
             onTriggered: root.removeCard(root.contextCardColumnIndex, root.contextCardIndex)
         }
@@ -1881,7 +1882,7 @@ Item {
     Menu {
         id: columnMenu
         MenuItem {
-            text: "Delete Group"
+            text: qsTr("Delete Group")
             enabled: root.contextColumnIndex >= 0 && root.boardColumns.length > 1
             onTriggered: root.removeColumn(root.contextColumnIndex)
         }

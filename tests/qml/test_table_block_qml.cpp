@@ -471,6 +471,8 @@ TEST_CASE("QML: TableBlock routes real key events through spreadsheet navigation
     REQUIRE_FALSE(edge->isVisible());
     auto* topBorder = bordersMenu->findChild<QObject*>("tableBordersTop");
     REQUIRE(topBorder);
+    // The objectName uses the side's stable key; the text is the translatable label.
+    REQUIRE(topBorder->property("text").toString() == QStringLiteral("Top border"));
     REQUIRE_FALSE(topBorder->property("checked").toBool());
     REQUIRE(QMetaObject::invokeMethod(topBorder, "triggered"));
     REQUIRE(topBorder->property("checked").toBool());

@@ -72,14 +72,14 @@ TEST_CASE("QML: SettingsDialog exposes user settings page", "[qml][settings][use
 
     REQUIRE(!dialog.isEmpty());
     REQUIRE(!page.isEmpty());
-    REQUIRE(dialog.contains(QStringLiteral("{ label: \"User\", icon:")));
+    REQUIRE(dialog.contains(QStringLiteral("label: qsTr(\"User\"), icon:")));
     REQUIRE(dialog.contains(QStringLiteral("SettingsPages.UserSettingsPage")));
     REQUIRE(page.contains(QStringLiteral("id: userNameField")));
     REQUIRE(page.contains(QStringLiteral("DataStore.currentUserName()")));
     REQUIRE(page.contains(QStringLiteral("DataStore.setCurrentUserName(name)")));
-    REQUIRE(page.contains(QStringLiteral("text: \"Save Username\"")));
+    REQUIRE(page.contains(QStringLiteral("text: qsTr(\"Save Username\")")));
     REQUIRE(page.contains(QStringLiteral("signal pairUser()")));
-    REQUIRE(page.contains(QStringLiteral("text: \"Pair\"")));
+    REQUIRE(page.contains(QStringLiteral("text: qsTr(\"Pair\")")));
     REQUIRE_FALSE(page.contains(QStringLiteral("Pairing Code")));
     REQUIRE(dialog.contains(QStringLiteral("signal pairUserRequested()")));
     REQUIRE(dialog.contains(QStringLiteral("root.pairUserRequested()")));

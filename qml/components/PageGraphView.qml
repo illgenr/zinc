@@ -374,7 +374,7 @@ Item {
                         anchors.fill: parent
                         anchors.leftMargin: ThemeManager.spacingMedium
                         anchors.rightMargin: ThemeManager.spacingMedium
-                        text: node.title || "Untitled"
+                        text: node.title || qsTr("Untitled")
                         color: node.current ? (ThemeManager.isDark ? ThemeManager.text : ThemeManager.background) : ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeSmall
                         elide: Text.ElideRight
@@ -422,7 +422,7 @@ Item {
         Text {
             anchors.centerIn: parent
             visible: !root.graph || !root.graph.nodes || root.graph.nodes.length === 0
-            text: "No pages"
+            text: qsTr("No pages")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeNormal
         }
@@ -455,7 +455,7 @@ Item {
             }
 
             contentItem: Text {
-                text: "All notebooks"
+                text: qsTr("All notebooks")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeSmall
                 verticalAlignment: Text.AlignVCenter
@@ -488,7 +488,8 @@ Item {
 
                     Text {
                         width: parent.width - physicsCollapseButton.width
-                        text: "Drift"
+                        //: Page graph physics panel title (node movement settings)
+                        text: qsTr("Drift")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeSmall
                         font.bold: true
@@ -514,11 +515,12 @@ Item {
 
                     Repeater {
                         model: [
-                            { label: "Repel", value: "repulsionStrength", maxValue: "repulsionStrengthMax", from: 300, step: 100 },
-                            { label: "Links", value: "linkStrength", maxValue: "linkStrengthMax", from: 0.001, step: 0.001 },
-                            { label: "Center", value: "gravityStrength", maxValue: "gravityStrengthMax", from: 0, step: 0.0002 },
-                            { label: "Damping", value: "dampingStrength", maxValue: "dampingStrengthMax", from: 0.35, step: 0.01 },
-                            { label: "Padding", value: "collisionPadding", maxValue: "collisionPaddingMax", from: 0, step: 2 }
+                            //: Page graph physics slider labels
+                            { label: qsTr("Repel"), value: "repulsionStrength", maxValue: "repulsionStrengthMax", from: 300, step: 100 },
+                            { label: qsTr("Links"), value: "linkStrength", maxValue: "linkStrengthMax", from: 0.001, step: 0.001 },
+                            { label: qsTr("Center"), value: "gravityStrength", maxValue: "gravityStrengthMax", from: 0, step: 0.0002 },
+                            { label: qsTr("Damping"), value: "dampingStrength", maxValue: "dampingStrengthMax", from: 0.35, step: 0.01 },
+                            { label: qsTr("Padding"), value: "collisionPadding", maxValue: "collisionPaddingMax", from: 0, step: 2 }
                         ]
 
                         Column {
@@ -589,7 +591,8 @@ Item {
 
                             Text {
                                 width: parent.width
-                                text: "Max"
+                                //: Upper limit of a page graph physics slider
+                                text: qsTr("Max")
                                 color: ThemeManager.textMuted
                                 font.pixelSize: ThemeManager.fontSizeSmall
                                 horizontalAlignment: Text.AlignRight
@@ -648,7 +651,7 @@ Item {
 
             ToolButton {
                 objectName: "pageGraphResetLayoutButton"
-                text: "Reset"
+                text: qsTr("Reset")
                 onClicked: root.resetGraphLayout()
             }
 

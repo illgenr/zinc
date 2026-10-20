@@ -97,7 +97,7 @@ TEST_CASE("QML: SlashMenu uses 'Page' command label", "[qml][slashmenu]") {
     const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/SlashMenu.qml"));
     REQUIRE(!contents.isEmpty());
 
-    REQUIRE(contents.contains(QStringLiteral("label: \"Page\"")));
+    REQUIRE(contents.contains(QStringLiteral("label: QT_TR_NOOP(\"Page\")")));
     REQUIRE(!contents.contains(QStringLiteral("Link to page")));
 }
 

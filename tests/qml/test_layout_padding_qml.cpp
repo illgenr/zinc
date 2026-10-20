@@ -132,6 +132,6 @@ TEST_CASE("QML: Mobile layout uses theme-driven sizing", "[qml][theme][layout][s
     CHECK(!tree.contains(QStringLiteral("Math.max(44, root.actionButtonSize)")));
 
     const auto general = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
-    CHECK(general.contains(QStringLiteral("label: \"Layout Padding\"")));
+    CHECK(general.contains(QStringLiteral("label: qsTr(\"Layout Padding\")")));
     CHECK(general.contains(QStringLiteral("ThemeManager.setLayoutPadding(")));
 }

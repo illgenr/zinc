@@ -61,7 +61,8 @@ Rectangle {
                 Layout.preferredWidth: 120
                 
                 text: root.codeLanguage
-                placeholderText: "language"
+                //: Placeholder for the programming language of a code block
+                placeholderText: qsTr("language")
                 color: ThemeManager.textSecondary
                 font.family: ThemeManager.monoFontFamily
                 font.pixelSize: ThemeManager.fontSizeSmall
@@ -105,7 +106,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
 
             Text {
-                text: "Copied"
+                text: qsTr("Copied")
                 visible: root.copyFeedbackVisible
                 opacity: root.copyFeedbackVisible ? 1 : 0
                 color: ThemeManager.textSecondary
@@ -117,7 +118,7 @@ Rectangle {
             ToolButton {
                 id: copyButton
                 objectName: "codeBlockCopyButton"
-                Accessible.name: "Copy code"
+                Accessible.name: qsTr("Copy code")
                 width: 24
                 height: 24
                 onClicked: {
@@ -201,7 +202,7 @@ Rectangle {
 
             // Placeholder
             Text {
-                text: "// Enter code here"
+                text: qsTr("// Enter code here")
                 color: ThemeManager.textPlaceholder
                 font: parent.font
                 visible: parent.text.length === 0 && !parent.activeFocus

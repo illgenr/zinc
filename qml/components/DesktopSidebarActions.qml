@@ -40,19 +40,19 @@ Item {
 
     readonly property real _newPageMinButtonWidth: root._labelMinButtonWidth(
         newPageIcon.implicitWidth,
-        Math.ceil(normalLabelMetrics.advanceWidth("New Page")))
+        Math.ceil(normalLabelMetrics.advanceWidth(qsTr("New Page"))))
     readonly property real _findMinButtonWidth: root._labelMinButtonWidth(
         findIcon.implicitWidth,
-        Math.ceil(smallLabelMetrics.advanceWidth("Find")))
+        Math.ceil(smallLabelMetrics.advanceWidth(qsTr("Find"))))
     readonly property real _graphMinButtonWidth: root._labelMinButtonWidth(
         graphIcon.implicitWidth,
-        Math.ceil(smallLabelMetrics.advanceWidth("Graph")))
+        Math.ceil(smallLabelMetrics.advanceWidth(qsTr("Graph"))))
     readonly property real _newNotebookMinButtonWidth: root._labelMinButtonWidth(
         newNotebookIcon.implicitWidth,
-        Math.ceil(normalLabelMetrics.advanceWidth("New Notebook")))
+        Math.ceil(normalLabelMetrics.advanceWidth(qsTr("New Notebook"))))
     readonly property real _sortMinButtonWidth: root._labelMinButtonWidth(
         sortIcon.implicitWidth,
-        Math.ceil(normalLabelMetrics.advanceWidth("Sort")))
+        Math.ceil(normalLabelMetrics.advanceWidth(qsTr("Sort"))))
     property double _lastResizeLogMs: 0
 
     function _debugLogResizeState(source) {
@@ -114,7 +114,7 @@ Item {
 
                     Text {
                         id: newPageLabel
-                        text: "New Page"
+                        text: qsTr("New Page")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         visible: newPageButton.width >= root._newPageMinButtonWidth
@@ -123,9 +123,9 @@ Item {
                 }
 
                 ToolTip.visible: newPageMouse.containsMouse
-                ToolTip.text: "New page (Ctrl+N)"
+                ToolTip.text: qsTr("New page (%1)").arg("Ctrl+N") // i18n-ignore: shortcut
 
-                Accessible.name: "New Page"
+                Accessible.name: qsTr("New Page")
 
                 MouseArea {
                     id: newPageMouse
@@ -158,7 +158,7 @@ Item {
 
                     Text {
                         id: findLabel
-                        text: "Find"
+                        text: qsTr("Find")
                         color: ThemeManager.textMuted
                         font.pixelSize: ThemeManager.fontSizeSmall
                         visible: findButton.width >= root._findMinButtonWidth
@@ -167,9 +167,9 @@ Item {
                 }
 
                 ToolTip.visible: findMouse.containsMouse
-                ToolTip.text: "Find (Ctrl+F)"
+                ToolTip.text: qsTr("Find (%1)").arg("Ctrl+F") // i18n-ignore: shortcut
 
-                Accessible.name: "Find"
+                Accessible.name: qsTr("Find")
 
                 MouseArea {
                     id: findMouse
@@ -213,7 +213,7 @@ Item {
 
                     Text {
                         id: newNotebookLabel
-                        text: "New Notebook"
+                        text: qsTr("New Notebook")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         visible: newNotebookButton.width >= root._newNotebookMinButtonWidth
@@ -222,9 +222,9 @@ Item {
                 }
 
                 ToolTip.visible: newNotebookMouse.containsMouse
-                ToolTip.text: "New notebook"
+                ToolTip.text: qsTr("New notebook")
 
-                Accessible.name: "New Notebook"
+                Accessible.name: qsTr("New Notebook")
 
                 MouseArea {
                     id: newNotebookMouse
@@ -267,7 +267,7 @@ Item {
 
                             Text {
                                 id: graphLabel
-                                text: "Graph"
+                                text: qsTr("Graph")
                                 color: ThemeManager.textMuted
                                 font.pixelSize: ThemeManager.fontSizeSmall
                                 visible: graphButton.width >= root._graphMinButtonWidth
@@ -276,9 +276,9 @@ Item {
                         }
 
                         ToolTip.visible: graphMouse.containsMouse
-                        ToolTip.text: "Page graph"
+                        ToolTip.text: qsTr("Page graph")
 
-                        Accessible.name: "Page Graph"
+                        Accessible.name: qsTr("Page Graph")
 
                         MouseArea {
                             id: graphMouse
@@ -313,7 +313,7 @@ Item {
 
                             Text {
                                 id: sortLabel
-                                text: "Sort"
+                                text: qsTr("Sort")
                                 color: ThemeManager.text
                                 font.pixelSize: ThemeManager.fontSizeNormal
                                 visible: sortButton.width >= root._sortMinButtonWidth
@@ -321,7 +321,7 @@ Item {
                             }
                         }
 
-                        Accessible.name: "Sort"
+                        Accessible.name: qsTr("Sort")
 
                         MouseArea {
                             id: sortMouse
@@ -336,19 +336,19 @@ Item {
                             modal: true
 
                             MenuItem {
-                                text: "Alphabetical"
+                                text: qsTr("Alphabetical")
                                 checkable: true
                                 checked: root.sortMode === "alphabetical"
                                 onTriggered: root.sortModeRequested("alphabetical")
                             }
                             MenuItem {
-                                text: "Updated at"
+                                text: qsTr("Updated at")
                                 checkable: true
                                 checked: root.sortMode === "updatedAt"
                                 onTriggered: root.sortModeRequested("updatedAt")
                             }
                             MenuItem {
-                                text: "Created at"
+                                text: qsTr("Created at")
                                 checkable: true
                                 checked: root.sortMode === "createdAt"
                                 onTriggered: root.sortModeRequested("createdAt")

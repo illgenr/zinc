@@ -80,17 +80,17 @@ SettingsPage {
 
     function saveIdentity() {
         if (!page.syncController || !page.syncController.saveIdentity) {
-            statusMessage = "Sync controller unavailable"
+            statusMessage = qsTr("Sync controller unavailable")
             return
         }
         if (!page.syncController.saveIdentity(page.syncController.workspaceName, pendingDeviceName)) {
-            statusMessage = "Failed to save device name"
+            statusMessage = qsTr("Failed to save device name")
             return
         }
         page.syncFromController()
         statusMessage = page.syncController.syncing
-                ? "Device name saved and sync restarted."
-                : "Device name saved."
+                ? qsTr("Device name saved and sync restarted.")
+                : qsTr("Device name saved.")
     }
 
     Component.onCompleted: {
@@ -123,16 +123,16 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "This Device"
+        title: qsTr("This Device")
 
         SettingsRow {
-            label: "This device name"
+            label: qsTr("This device name")
 
             TextField {
                 id: deviceNameField
                 Layout.fillWidth: true
                 text: page.pendingDeviceName
-                placeholderText: "This Device"
+                placeholderText: qsTr("This Device")
                 onTextChanged: page.pendingDeviceName = text
                 onAccepted: page.saveIdentity()
             }
@@ -143,7 +143,7 @@ SettingsPage {
             spacing: ThemeManager.spacingSmall
 
             SettingsButton {
-                text: "Save Name"
+                text: qsTr("Save Name")
                 enabled: page.pendingDeviceName.trim().length > 0
                 onClicked: page.saveIdentity()
             }
@@ -159,10 +159,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Available Devices"
+        title: qsTr("Available Devices")
 
         Text {
-            text: "No devices discovered"
+            text: qsTr("No devices discovered")
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeNormal
             visible: page.availableDevicesModel && page.availableDevicesModel.count === 0
@@ -210,12 +210,12 @@ SettingsPage {
                             elide: Text.ElideRight
                             wrapMode: Text.NoWrap
                             maximumLineCount: 1
-                            text: (host && host !== "" && port && port > 0) ? (host + ":" + port) : "unknown"
+                            text: (host && host !== "" && port && port > 0) ? (host + ":" + port) : qsTr("unknown")
                         }
                     }
 
                     SettingsButton {
-                        text: "Endpoint…"
+                        text: qsTr("Endpoint…")
                         enabled: DataStore && deviceId && deviceId !== ""
                         Layout.preferredHeight: 28
                         Layout.preferredWidth: 92
@@ -246,7 +246,7 @@ SettingsPage {
                     }
 
                     SettingsButton {
-                        text: pairedDeviceName && pairedDeviceName !== "" ? "Connect" : "Pair"
+                        text: pairedDeviceName && pairedDeviceName !== "" ? qsTr("Connect") : qsTr("Pair")
                         enabled: page.syncController && page.syncController.syncing &&
                                  deviceId && deviceId !== "" &&
                                  host && host !== "" && port && port > 0
@@ -282,10 +282,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Paired Devices"
+        title: qsTr("Paired Devices")
 
         Text {
-            text: "No devices paired"
+            text: qsTr("No devices paired")
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeNormal
             visible: page.pairedDevicesModel && page.pairedDevicesModel.count === 0
@@ -345,8 +345,9 @@ SettingsPage {
                             maximumLineCount: 1
                             text: {
                                 const online = page.isOnline(lastSeen)
-                                const endpoint = (host && host !== "" && port && port > 0) ? (host + ":" + port) : "unknown"
-                                return online ? ("Available (" + endpoint + ")") : ("Offline (" + endpoint + ")")
+                                const endpoint = (host && host !== "" && port && port > 0) ? (host + ":" + port) : qsTr("unknown")
+                                //: %1 is host:port, or "unknown"
+                                return online ? qsTr("Available (%1)").arg(endpoint) : qsTr("Offline (%1)").arg(endpoint)
                             }
                         }
                     }
@@ -365,7 +366,7 @@ SettingsPage {
                             flow: Flow.LeftToRight
 
                             SettingsButton {
-                                text: "Rename…"
+                                text: qsTr("Rename…")
                                 width: 84
                                 height: 28
 
@@ -392,7 +393,7 @@ SettingsPage {
                             }
 
                             SettingsButton {
-                                text: "Remove"
+                                text: qsTr("Remove")
                                 width: 80
                                 height: 28
 
@@ -421,7 +422,7 @@ SettingsPage {
 
         SettingsButton {
             Layout.fillWidth: true
-            text: "Remove All Devices"
+            text: qsTr("Remove All Devices")
             visible: page.pairedDevicesModel && page.pairedDevicesModel.count > 0
 
             background: Rectangle {
@@ -446,7 +447,7 @@ SettingsPage {
         SettingsButton {
             id: pairNewDeviceButton
             Layout.fillWidth: true
-            text: "Pair from Available Devices"
+            text: qsTr("Pair from Available Devices")
 
             background: Rectangle {
                 implicitHeight: 44
@@ -467,10 +468,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Shared User Devices"
+        title: qsTr("Shared User Devices")
 
         Text {
-            text: "No shared user devices paired"
+            text: qsTr("No shared user devices paired")
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeNormal
             visible: page.sharedUserDevices.length === 0
@@ -512,7 +513,7 @@ SettingsPage {
                         }
 
                         ToolTip.visible: sharedUserDeviceIconHover.hovered
-                        ToolTip.text: "Shared user device"
+                        ToolTip.text: qsTr("Shared user device")
                     }
 
                     ColumnLayout {
@@ -526,7 +527,7 @@ SettingsPage {
                         Text {
                             Layout.fillWidth: true
                             text: modelData.displayName && modelData.displayName !== ""
-                                  ? modelData.displayName : "Unknown user"
+                                  ? modelData.displayName : qsTr("Unknown user")
                             color: ThemeManager.text
                             font.pixelSize: ThemeManager.fontSizeNormal
                             font.weight: Font.Medium
@@ -551,7 +552,7 @@ SettingsPage {
                             text: modelData.host && modelData.host !== "" &&
                                   modelData.port && modelData.port > 0
                                   ? modelData.host + ":" + modelData.port
-                                  : "unknown endpoint"
+                                  : qsTr("unknown endpoint")
                             color: ThemeManager.textMuted
                             font.pixelSize: ThemeManager.fontSizeSmall
                             elide: Text.ElideRight
@@ -561,7 +562,7 @@ SettingsPage {
                     }
 
                     SettingsButton {
-                        text: "Remove"
+                        text: qsTr("Remove")
                         width: 80
                         height: 28
 
@@ -589,12 +590,12 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Blocked Devices"
+        title: qsTr("Blocked Devices")
         visible: page.unpairedDevices.length > 0
 
         Text {
             Layout.fillWidth: true
-            text: "Unpaired devices that cannot reconnect until paired again."
+            text: qsTr("Unpaired devices that cannot reconnect until paired again.")
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap
@@ -644,12 +645,12 @@ SettingsPage {
                             wrapMode: Text.NoWrap
                             maximumLineCount: 1
                             text: modelData.lastHost && modelData.lastHost !== ""
-                                  ? modelData.lastHost : "unknown host"
+                                  ? modelData.lastHost : qsTr("unknown host")
                         }
                     }
 
                     SettingsButton {
-                        text: "Unblock"
+                        text: qsTr("Unblock")
                         Layout.preferredHeight: 28
                         Layout.preferredWidth: 84
                         Layout.minimumWidth: 84

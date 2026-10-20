@@ -10,6 +10,9 @@ Item {
     visible: DataStore.schemaVersion >= 0 && DataStore.workspaceFolder.toString().length > 0
         && (filesBusy || (refreshSummary.length > 0 && statusFresh))
     property string refreshSummary: ""
+    // What refreshSummary reports, so logic never matches its (translated) text:
+    // "sending" (sendChanges started), "copyQueued" (sendDocument queued) or "".
+    property string summaryKind: ""
     property string sentDocumentId: ""
     property string pickerSession: ""
     property bool pickerAddsLink: false
@@ -26,6 +29,10 @@ Item {
     // Emitted before a user-initiated file operation so the shell can clear stale errors.
     signal operationStarted()
 
+    function setSummary(text, kind) {
+        summaryKind = kind || ""
+        refreshSummary = text
+    }
     function refresh() {
         // The capability probe creates a symbolic link, so run it once per workspace session.
         if (linkCapabilitySession !== DataStore.attachmentSessionId) {
@@ -53,7 +60,7 @@ Item {
         operationStarted()
         const removed = DataStore.removeLocalLink(linkId)
         if (session === DataStore.attachmentSessionId)
-            refreshSummary = removed ? "Local link removed · original target unchanged" : "Link removal failed · original target unchanged"
+            setSummary(removed ? qsTr("Local link removed · original target unchanged") : qsTr("Link removal failed · original target unchanged"))
         return removed
     }
     function importSource(source) {
@@ -71,7 +78,8 @@ Item {
         sentDocumentId = documentId
         const count = syncController.sendWorkspaceDocument(documentId, true)
         if (session === DataStore.attachmentSessionId)
-            refreshSummary = count > 0 ? "Copy queued for " + count + " device(s) · awaiting receipt; older devices cannot confirm" : "Copy not sent"
+            setSummary(count > 0 ? qsTr("Copy queued for %n device(s) · awaiting receipt; older devices cannot confirm", "", count) : qsTr("Copy not sent"),
+                       count > 0 ? "copyQueued" : "")
         return count
     }
     function showPicker(isFolder, asLink) {
@@ -106,7 +114,7 @@ Item {
         operationStarted()
         const restored = DataStore.restoreWorkspaceDocument(documentId)
         if (session === DataStore.attachmentSessionId)
-            refreshSummary = restored ? "Restored · paired devices restore it when they sync" : "Restore failed · trashed bytes unchanged"
+            setSummary(restored ? qsTr("Restored · paired devices restore it when they sync") : qsTr("Restore failed · trashed bytes unchanged"))
         return restored
     }
     // Menu-driven actions.
@@ -115,14 +123,15 @@ Item {
     function refreshFiles() {
         if (filesBusy) return false
         operationStarted()
-        refreshSummary = ""
+        setSummary("")
         return DataStore.startDocumentRefresh()
     }
     function sendChanges() {
         if (!canSendChanges) return false
         operationStarted()
         const started = syncController.sendAllWorkspaceVersions()
-        refreshSummary = started ? "Sending changes…" : "Changes not started · finish pending sends and connect receipt-capable devices"
+        setSummary(started ? qsTr("Sending changes…") : qsTr("Changes not started · finish pending sends and connect receipt-capable devices"),
+                   started ? "sending" : "")
         return started
     }
     Component.onCompleted: refresh()
@@ -134,7 +143,7 @@ Item {
             root.finishReference(document ? "doc:" + documentId : "", document ? document.name : "")
         }
         function onDocumentRefreshFinished(success, changedCount) {
-            root.refreshSummary = success ? "Files checked · " + changedCount + " updated" : "File check incomplete"
+            root.setSummary(success ? qsTr("Files checked · %1 updated").arg(changedCount) : qsTr("File check incomplete"))
         }
         function onDatabasePathChanged() {
             filePicker.close()
@@ -145,7 +154,7 @@ Item {
             root.pendingDeleteId = ""
             root.linkSession = ""
             root.pendingLinkSource = ""
-            root.refreshSummary = ""
+            root.setSummary("")
             root.sentDocumentId = ""
             root.pendingReference = null
             root.refresh()
@@ -154,22 +163,23 @@ Item {
     Connections {
         target: root.syncController
         function onDocumentCopyStatus(documentId, message) {
-            if (root.refreshSummary.indexOf("Sending changes") === 0) return
+            if (root.summaryKind === "sending") return
+            // TODO(L2.1): these prefixes are SyncController's English text; give the signal a kind.
             if (documentId === root.sentDocumentId || message.indexOf("Receiving copy") === 0
-                    || message.indexOf("Incoming copy") === 0) root.refreshSummary = message
+                    || message.indexOf("Incoming copy") === 0) root.setSummary(message)
         }
-        function onDocumentBatchStatus(message) { root.refreshSummary = message }
+        function onDocumentBatchStatus(message) { root.setSummary(message) }
         function onSyncingChanged() {
-            if (!root.syncController.syncing && root.refreshSummary.indexOf("Copy queued") === 0)
-                root.refreshSummary = "Copy unconfirmed (sync stopped)"
-            if (!root.syncController.syncing && root.refreshSummary.indexOf("Sending changes") === 0)
-                root.refreshSummary = "Changes unconfirmed (sync stopped)"
+            if (!root.syncController.syncing && root.summaryKind === "copyQueued")
+                root.setSummary(qsTr("Copy unconfirmed (sync stopped)"))
+            if (!root.syncController.syncing && root.summaryKind === "sending")
+                root.setSummary(qsTr("Changes unconfirmed (sync stopped)"))
         }
     }
     FileDialog {
         id: filePicker
         objectName: "workspaceCopyFilePicker"
-        title: root.pickerAddsLink ? "Add File Symbolic Link to Workspace" : "Copy File to Workspace"
+        title: root.pickerAddsLink ? qsTr("Add File Symbolic Link to Workspace") : qsTr("Copy File to Workspace")
         fileMode: FileDialog.OpenFile
         onAccepted: root.selectedSource(selectedFile)
         onRejected: root.pendingReference = null
@@ -177,7 +187,7 @@ Item {
     FolderDialog {
         id: folderPicker
         objectName: "workspaceCopyFolderPicker"
-        title: root.pickerAddsLink ? "Add Folder Symbolic Link to Workspace" : "Copy Folder to Workspace"
+        title: root.pickerAddsLink ? qsTr("Add Folder Symbolic Link to Workspace") : qsTr("Copy Folder to Workspace")
         onAccepted: root.selectedSource(selectedFolder)
         onRejected: root.pendingReference = null
     }
@@ -188,7 +198,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(440, parent ? parent.width - 32 : 440)
         modal: true
-        title: "Add Local Symbolic Link?"
+        title: qsTr("Add Local Symbolic Link?")
         standardButtons: Dialog.Ok | Dialog.Cancel
         palette.windowText: ThemeManager.text
         palette.text: ThemeManager.text
@@ -204,7 +214,7 @@ Item {
             Label {
                 objectName: "workspaceLinkWarning"
                 width: parent.width
-                text: "This link stays on this device and is not synced. Opening or editing linked files accesses the original files outside this workspace."
+                text: qsTr("This link stays on this device and is not synced. Opening or editing linked files accesses the original files outside this workspace.")
                 color: ThemeManager.text
                 wrapMode: Text.Wrap
             }
@@ -235,7 +245,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(440, parent ? parent.width - 32 : 440)
         modal: true
-        title: "Move to Trash?"
+        title: qsTr("Move to Trash?")
         standardButtons: Dialog.Ok | Dialog.Cancel
         palette.windowText: ThemeManager.text
         palette.text: ThemeManager.text
@@ -248,7 +258,7 @@ Item {
         }
         contentItem: Label {
             objectName: "workspaceDeleteWarning"
-            text: "Move \"" + root.pendingDeleteName + "\" to this workspace's trash? Paired devices whose copy is unchanged also move it to trash when they sync; devices with edits keep them. Restore it from Trash in the page tree."
+            text: qsTr("Move \"%1\" to this workspace's trash? Paired devices whose copy is unchanged also move it to trash when they sync; devices with edits keep them. Restore it from Trash in the page tree.").arg(root.pendingDeleteName)
             color: ThemeManager.text
             wrapMode: Text.Wrap
         }
@@ -259,8 +269,8 @@ Item {
             root.pendingDeleteId = ""
             if (!session || session !== DataStore.attachmentSessionId) return
             root.operationStarted()
-            root.refreshSummary = DataStore.deleteWorkspaceDocument(id)
-                ? "Moved to trash · paired devices move it to trash when they sync" : "Delete failed · nothing was changed"
+            root.setSummary(DataStore.deleteWorkspaceDocument(id)
+                ? qsTr("Moved to trash · paired devices move it to trash when they sync") : qsTr("Delete failed · nothing was changed"))
         }
         onRejected: { root.deleteSession = ""; root.pendingDeleteId = "" }
     }
@@ -281,8 +291,8 @@ Item {
             id: cancelImport
             objectName: "workspaceCancelImport"
             width: parent.width
-            text: DataStore.documentRefreshBusy ? "Cancel check" : "Cancel copy"
-            Accessible.name: "Cancel file operation"
+            text: DataStore.documentRefreshBusy ? qsTr("Cancel check") : qsTr("Cancel copy")
+            Accessible.name: qsTr("Cancel file operation")
             visible: DataStore.documentImportBusy
             palette.button: ThemeManager.surface
             palette.buttonText: ThemeManager.text
@@ -292,7 +302,7 @@ Item {
             id: cancelTransfer
             objectName: "workspaceCancelTransfer"
             width: parent.width
-            text: "Cancel transfer"
+            text: qsTr("Cancel transfer")
             visible: !!root.syncController && root.syncController.documentTransferBusy
             palette.button: ThemeManager.surface
             palette.buttonText: ThemeManager.text
@@ -303,7 +313,7 @@ Item {
             objectName: "workspaceFilesStatus"
             width: parent.width
             visible: text.length > 0 && (DataStore.documentImportBusy || root.statusFresh)
-            text: DataStore.documentImportBusy ? (DataStore.documentRefreshBusy ? "Checking files…" : "Copying…")
+            text: DataStore.documentImportBusy ? (DataStore.documentRefreshBusy ? qsTr("Checking files…") : qsTr("Copying…"))
                 : root.refreshSummary
             color: ThemeManager.textSecondary
             wrapMode: Text.Wrap

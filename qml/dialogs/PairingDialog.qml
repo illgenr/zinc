@@ -16,7 +16,7 @@ Dialog {
 
     signal devicePaired(string deviceId)
 
-    title: "Pair from Available Devices"
+    title: qsTr("Pair from Available Devices")
     anchors.centerIn: parent
     modal: true
     standardButtons: Dialog.Close
@@ -41,8 +41,8 @@ Dialog {
             if (DataStore && DataStore.isDeviceUnpaired(device.deviceId)) return
             devices.append({
                 deviceId: device.deviceId,
-                deviceName: device.deviceName || "Unknown device",
-                userName: device.userName || "Unknown user",
+                deviceName: device.deviceName || "",
+                userName: device.userName || qsTr("Unknown user"),
                 host: device.host,
                 port: device.port
             })
@@ -56,7 +56,7 @@ Dialog {
         pendingDeviceName = deviceName
         pendingHost = host
         pendingPort = port
-        statusMessage = "Pairing request sent"
+        statusMessage = qsTr("Pairing request sent")
     }
 
     function handleResponse(deviceId, accepted, reason, workspaceId) {
@@ -64,7 +64,7 @@ Dialog {
         if (!accepted) {
             statusMessage = reason && reason !== ""
                 ? reason
-                : "The request was not accepted"
+                : qsTr("The request was not accepted")
             pendingDeviceId = ""
             return
         }
@@ -72,10 +72,10 @@ Dialog {
         const workspace = syncController ? syncController.workspaceId : workspaceId
         DataStore.savePairedDevice(
             deviceId,
-            pendingDeviceName !== "" ? pendingDeviceName : "Paired device",
+            pendingDeviceName !== "" ? pendingDeviceName : "Paired device", // stored device name; not translated
             workspace)
         DataStore.updatePairedDeviceEndpoint(deviceId, pendingHost, pendingPort)
-        statusMessage = "Device paired"
+        statusMessage = qsTr("Device paired")
         pendingDeviceId = ""
         root.devicePaired(deviceId)
         refreshDevices()
@@ -124,7 +124,7 @@ Dialog {
         Text {
             Layout.fillWidth: true
             visible: devices.count === 0
-            text: "No available devices found"
+            text: qsTr("No available devices found")
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeNormal
             horizontalAlignment: Text.AlignHCenter
@@ -169,7 +169,7 @@ Dialog {
 
                         Text {
                             Layout.fillWidth: true
-                            text: deviceName
+                            text: deviceName || qsTr("Unknown device")
                             color: ThemeManager.textSecondary
                             font.pixelSize: ThemeManager.fontSizeSmall
                             elide: Text.ElideRight
@@ -185,7 +185,7 @@ Dialog {
                     }
 
                     Button {
-                        text: "Pair"
+                        text: qsTr("Pair")
                         enabled: root.pendingDeviceId === ""
                         onClicked: root.requestPairing(
                             deviceId, deviceName, host, port)

@@ -8,10 +8,10 @@ Dialog {
     id: root
     
     property var pages: []  // Array of {pageId, title, depth, icon}
-    property string dialogTitle: "Link to Page"
+    property string dialogTitle: qsTr("Link to Page")
     property string dialogIcon: "🔗"
-    property string searchPlaceholderText: "Search pages..."
-    property string emptyText: "No pages found"
+    property string searchPlaceholderText: qsTr("Search pages...")
+    property string emptyText: qsTr("No pages found")
     
     signal pageSelected(string pageId, string pageTitle)
     

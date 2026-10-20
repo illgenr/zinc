@@ -16,14 +16,14 @@ Rectangle {
     property real resizeStartHeight: 0
     property bool debugFlagsExpanded: false
     readonly property var debugFlags: [
-        { label: "Attachments", flag: "--debug-attachments" },
-        { label: "Sync", flag: "--debug-sync" },
-        { label: "UI", flag: "--debug-ui" },
-        { label: "Search UI", flag: "--debug-search-ui" },
-        { label: "Sync UI", flag: "--debug-sync-ui" },
-        { label: "Window geometry", flag: "--debug-window-geometry" },
-        { label: "Kanban", flag: "--debug-kanban" },
-        { label: "Network API", flag: "--debug-network-api" }
+        { label: QT_TR_NOOP("Attachments"), flag: "--debug-attachments" },
+        { label: QT_TR_NOOP("Sync"), flag: "--debug-sync" },
+        { label: QT_TR_NOOP("UI"), flag: "--debug-ui" },
+        { label: QT_TR_NOOP("Search UI"), flag: "--debug-search-ui" },
+        { label: QT_TR_NOOP("Sync UI"), flag: "--debug-sync-ui" },
+        { label: QT_TR_NOOP("Window geometry"), flag: "--debug-window-geometry" },
+        { label: QT_TR_NOOP("Kanban"), flag: "--debug-kanban" },
+        { label: QT_TR_NOOP("Network API"), flag: "--debug-network-api" }
     ]
 
     signal closeRequested()
@@ -155,12 +155,12 @@ Rectangle {
                 height: 32
 
                 TabButton {
-                    text: "Console"
+                    text: qsTr("Console")
                     width: 78
                     height: 32
                 }
                 TabButton {
-                    text: "Log"
+                    text: qsTr("Log")
                     width: 56
                     height: 32
                     onClicked: root.activeController.refreshLog()
@@ -172,7 +172,7 @@ Rectangle {
                 width: 128
                 height: 32
                 visible: tabBar.currentIndex === 1
-                text: "Auto-refresh"
+                text: qsTr("Auto-refresh")
                 contentItem: Text {
                     text: autoRefreshCheck.text
                     color: ThemeManager.text
@@ -201,7 +201,7 @@ Rectangle {
                 width: 82
                 height: 32
                 visible: tabBar.currentIndex === 1
-                text: "Refresh"
+                text: qsTr("Refresh")
                 onClicked: root.activeController.refreshLog()
             }
 
@@ -210,7 +210,7 @@ Rectangle {
                 width: 118
                 height: 32
                 visible: tabBar.currentIndex === 1
-                text: (root.debugFlagsExpanded ? "▾ " : "▸ ") + "Debug flags"
+                text: (root.debugFlagsExpanded ? "▾ " : "▸ ") + qsTr("Debug flags")
                 onClicked: root.debugFlagsExpanded = !root.debugFlagsExpanded
                 contentItem: Text {
                     text: debugFlagsToggle.text
@@ -240,7 +240,7 @@ Rectangle {
                     font.pixelSize: ThemeManager.fontSizeNormal
                 }
                 ToolTip.visible: hovered
-                ToolTip.text: root.poppedOut ? "Dock console" : "Pop out console"
+                ToolTip.text: root.poppedOut ? qsTr("Dock console") : qsTr("Pop out console")
             }
 
             ToolButton {
@@ -256,7 +256,7 @@ Rectangle {
                     font.pixelSize: ThemeManager.fontSizeLarge
                 }
                 ToolTip.visible: hovered
-                ToolTip.text: "Close"
+                ToolTip.text: qsTr("Close")
             }
         }
 
@@ -316,7 +316,7 @@ Rectangle {
                         id: consoleInput
                         objectName: "consoleCommandInput"
                         Layout.fillWidth: true
-                        placeholderText: "Command"
+                        placeholderText: qsTr("Command")
                         color: ThemeManager.text
                         placeholderTextColor: ThemeManager.textPlaceholder
                         font.family: ThemeManager.monoFontFamily
@@ -329,7 +329,7 @@ Rectangle {
                     }
 
                     Button {
-                        text: "Run"
+                        text: qsTr("Run")
                         onClicked: root.submitCommand()
                     }
                 }
@@ -358,7 +358,7 @@ Rectangle {
                                 id: debugFlagCheck
                                 width: Math.min(190, Math.max(130, implicitWidth + ThemeManager.spacingSmall))
                                 height: 30
-                                text: modelData.label
+                                text: qsTr(modelData.label)
                                 checked: root.activeController.debugFlagRevision >= 0
                                     && root.activeController.debugFlagEnabled(modelData.flag)
                                 onToggled: root.activeController.setDebugFlagEnabled(modelData.flag, checked)

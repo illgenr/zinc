@@ -575,7 +575,8 @@ Item {
 
                 Text {
                     anchors.fill: parent
-                    text: "Untitled"
+                    //: Placeholder for an empty page title
+                    text: qsTr("Untitled")
                     color: ThemeManager.textPlaceholder
                     font: parent.font
                     visible: parent.text.length === 0 && !parent.activeFocus
@@ -659,35 +660,35 @@ Item {
                 Text {
                     objectName: "titleBlockCount"
                     visible: EditorPreferences.showBlockCount
-                    text: root.bodyBlockCount + " blocks"
+                    text: qsTranslate("EditorStats", "%Ln block(s)", "", root.bodyBlockCount)
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
                 Text {
                     visible: EditorPreferences.showWordCount
-                    text: bodyWordCount + " words"
+                    text: qsTranslate("EditorStats", "%Ln word(s)", "", root.bodyWordCount)
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
                 Text {
                     visible: EditorPreferences.showCharacterCount
-                    text: bodyCharacterCount + " characters"
+                    text: qsTranslate("EditorStats", "%Ln character(s)", "", root.bodyCharacterCount)
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
                 Text {
                     visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
-                    text: "Created " + root.formatPageTimestamp(root.pageCreatedAt)
+                    text: qsTranslate("EditorStats", "Created %1").arg(root.formatPageTimestamp(root.pageCreatedAt))
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
                 Text {
                     visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
-                    text: "Updated " + root.formatPageTimestamp(root.pageUpdatedAt)
+                    text: qsTranslate("EditorStats", "Updated %1").arg(root.formatPageTimestamp(root.pageUpdatedAt))
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                 }
@@ -715,7 +716,7 @@ Item {
                     textFormat: TextEdit.PlainText
 
                     color: ThemeManager.text
-                    placeholderText: "Write in Markdown..."
+                    placeholderText: qsTr("Write in Markdown...")
                     font.family: ThemeManager.monoFontFamily
                     font.pixelSize: ThemeManager.fontSizeNormal
 
@@ -760,22 +761,22 @@ Item {
                             objectName: "markdownSpellingMenu"
                         }
                         MenuItem {
-                            text: "Cut"
+                            text: qsTr("Cut")
                             enabled: !editor.readOnly && editor.selectedText !== ""
                             palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
                             palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
                             onTriggered: editor.cut()
                         }
                         MenuItem {
-                            text: "Copy"
+                            text: qsTr("Copy")
                             enabled: editor.selectedText !== ""
                             palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
                             palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
                             onTriggered: editor.copy()
                         }
-                        MenuItem { text: "Paste"; enabled: !editor.readOnly; onTriggered: editor.paste() }
+                        MenuItem { text: qsTr("Paste"); enabled: !editor.readOnly; onTriggered: editor.paste() }
                         MenuSeparator {}
-                        MenuItem { text: "Select all"; onTriggered: editor.selectAll() }
+                        MenuItem { text: qsTr("Select all"); onTriggered: editor.selectAll() }
                     }
 
                     Component.onCompleted: ensureEditorPadding()
@@ -1166,35 +1167,35 @@ Item {
             Text {
                 objectName: "bottomBlockCount"
                 visible: EditorPreferences.showBlockCount
-                text: root.bodyBlockCount + " blocks"
+                text: qsTranslate("EditorStats", "%Ln block(s)", "", root.bodyBlockCount)
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
 
             Text {
                 visible: EditorPreferences.showWordCount
-                text: bodyWordCount + " words"
+                text: qsTranslate("EditorStats", "%Ln word(s)", "", root.bodyWordCount)
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
 
             Text {
                 visible: EditorPreferences.showCharacterCount
-                text: bodyCharacterCount + " characters"
+                text: qsTranslate("EditorStats", "%Ln character(s)", "", root.bodyCharacterCount)
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
 
             Text {
                 visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
-                text: "Created " + root.formatPageTimestamp(root.pageCreatedAt)
+                text: qsTranslate("EditorStats", "Created %1").arg(root.formatPageTimestamp(root.pageCreatedAt))
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
 
             Text {
                 visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
-                text: "Updated " + root.formatPageTimestamp(root.pageUpdatedAt)
+                text: qsTranslate("EditorStats", "Updated %1").arg(root.formatPageTimestamp(root.pageUpdatedAt))
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeSmall
             }

@@ -44,15 +44,16 @@ Dialog {
         const label = (pending.deviceName && pending.deviceName !== "") ? pending.deviceName : pending.deviceId
         connectResultDialog.standardButtons = Dialog.Ok
         connectResultDialog.title = reachable
-                ? (pending.mode === "pair" ? "Device Paired" : "Device Reachable")
-                : (pending.mode === "pair" ? "Pairing Failed" : "Device Unreachable")
+                ? (pending.mode === "pair" ? qsTr("Device Paired") : qsTr("Device Reachable"))
+                : (pending.mode === "pair" ? qsTr("Pairing Failed") : qsTr("Device Unreachable"))
         connectResultDialog.resultText = reachable
                 ? (pending.mode === "pair"
-                    ? (label + " was paired at " + pending.host + ":" + pending.port + ".")
-                    : (label + " responded at " + pending.host + ":" + pending.port + "."))
+                    //: %1 is a device name, %2:%3 its host and port
+                    ? qsTr("%1 was paired at %2:%3.").arg(label).arg(pending.host).arg(pending.port)
+                    : qsTr("%1 responded at %2:%3.").arg(label).arg(pending.host).arg(pending.port))
                 : (pending.mode === "pair"
-                    ? ("Could not pair with " + label + " at " + pending.host + ":" + pending.port + ".")
-                    : (label + " did not respond at " + pending.host + ":" + pending.port + "."))
+                    ? qsTr("Could not pair with %1 at %2:%3.").arg(label).arg(pending.host).arg(pending.port)
+                    : qsTr("%1 did not respond at %2:%3.").arg(label).arg(pending.host).arg(pending.port))
         connectResultDialog.detailText = detail ? detail : ""
         connectResultDialog.open()
     }
@@ -67,7 +68,7 @@ Dialog {
                 port: port,
                 mode: connectMode
             }
-            resolveConnectProbe(true, "Peer is already connected.")
+            resolveConnectProbe(true, qsTr("Peer is already connected."))
             return
         }
         connectProbePending = {
@@ -79,10 +80,10 @@ Dialog {
         }
         logConnectProbe("start", connectProbePending)
         const label = (deviceName && deviceName !== "") ? deviceName : deviceId
-        connectResultDialog.title = "Checking Device"
+        connectResultDialog.title = qsTr("Checking Device")
         connectResultDialog.resultText = connectMode === "pair"
-                ? ("Trying to pair with " + label + " at " + host + ":" + port + "…")
-                : ("Trying " + label + " at " + host + ":" + port + "…")
+                ? qsTr("Trying to pair with %1 at %2:%3…").arg(label).arg(host).arg(port)
+                : qsTr("Trying %1 at %2:%3…").arg(label).arg(host).arg(port)
         connectResultDialog.detailText = ""
         connectResultDialog.standardButtons = Dialog.NoButton
         connectResultDialog.open()
@@ -283,12 +284,12 @@ Dialog {
     }
 
     function openDevicesTab() {
-        settingsTabs.currentIndex = tabIndexByLabel("Devices")
+        settingsTabs.currentIndex = tabIndexByKey("devices")
     }
 
-    function tabIndexByLabel(label) {
+    function tabIndexByKey(key) {
         for (let i = 0; i < tabModel.length; i++) {
-            if (tabModel[i].label === label) return i
+            if (tabModel[i].key === key) return i
         }
         return 0
     }
@@ -352,7 +353,7 @@ Dialog {
         onTriggered: {
             if (!connectProbePending) return
             logConnectProbe("timeout", connectProbePending)
-            resolveConnectProbe(false, "No response was received before timeout.")
+            resolveConnectProbe(false, qsTr("No response was received before timeout."))
         }
     }
 
@@ -392,7 +393,7 @@ Dialog {
                                 deviceId: deviceId, deviceName: deviceName, host: host, port: port
                             })
             if (isCurrentConnectProbe(deviceId, host, port)) {
-                resolveConnectProbe(true, "The device responded and requires approval on the remote side.")
+                resolveConnectProbe(true, qsTr("The device responded and requires approval on the remote side."))
             }
         }
 
@@ -406,7 +407,7 @@ Dialog {
             }
             if (isCurrentConnectProbe(deviceId, host, port) &&
                     (!connectProbePending || connectProbePending.mode !== "pair")) {
-                resolveConnectProbe(true, "Handshake succeeded.")
+                resolveConnectProbe(true, qsTr("Handshake succeeded."))
             }
         }
 
@@ -421,10 +422,10 @@ Dialog {
                                 port: port
                             })
             if (endpointEditDialog.visible) {
-                endpointEditDialog.statusText = "Device was reset/reinstalled. Re-pair is required."
+                endpointEditDialog.statusText = qsTr("Device was reset/reinstalled. Re-pair is required.")
             }
             if (isCurrentConnectProbe(expectedDeviceId, host, port)) {
-                resolveConnectProbe(true, "Device responded, but identity mismatch means re-pairing is required.")
+                resolveConnectProbe(true, qsTr("Device responded, but identity mismatch means re-pairing is required."))
             }
         }
 
@@ -439,10 +440,10 @@ Dialog {
                                 port: port
                             })
             if (endpointEditDialog.visible) {
-                endpointEditDialog.statusText = "Device is not in this workspace. Re-pair is required."
+                endpointEditDialog.statusText = qsTr("Device is not in this workspace. Re-pair is required.")
             }
             if (isCurrentConnectProbe(deviceId, host, port)) {
-                resolveConnectProbe(true, "Device responded, but it belongs to a different workspace.")
+                resolveConnectProbe(true, qsTr("Device responded, but it belongs to a different workspace."))
             }
         }
 
@@ -451,8 +452,8 @@ Dialog {
             if (isCurrentConnectProbe(deviceId, "", 0)) {
                 resolveConnectProbe(true,
                                     connectProbePending && connectProbePending.mode === "pair"
-                                        ? "Pairing accepted and connection established."
-                                        : "Connection established.")
+                                        ? qsTr("Pairing accepted and connection established.")
+                                        : qsTr("Connection established."))
             }
         }
 
@@ -462,7 +463,7 @@ Dialog {
                 if (connectProbePending && connectProbePending.mode === "pair") {
                     return
                 }
-                resolveConnectProbe(false, "Connection failed or was closed before handshake completed.")
+                resolveConnectProbe(false, qsTr("Connection failed or was closed before handshake completed."))
             }
         }
 
@@ -471,7 +472,7 @@ Dialog {
             logConnectProbe("signal-pageSnapshotReceived", {
                                 bytes: jsonPayload ? jsonPayload.length : 0
                             })
-            resolveConnectProbe(true, "Sync traffic received from a connected peer.")
+            resolveConnectProbe(true, qsTr("Sync traffic received from a connected peer."))
         }
 
         function onPageSnapshotReceivedPages(pages) {
@@ -479,7 +480,7 @@ Dialog {
             logConnectProbe("signal-pageSnapshotReceivedPages", {
                                 count: pages ? pages.length : 0
                             })
-            resolveConnectProbe(true, "Sync data was received from a connected peer.")
+            resolveConnectProbe(true, qsTr("Sync data was received from a connected peer."))
         }
 
         function onPairingResponseReceived(deviceId, accepted, reason, workspaceId) {
@@ -497,12 +498,12 @@ Dialog {
                     DataStore.savePairedDevice(
                         deviceId,
                         pending.deviceName && pending.deviceName !== ""
-                            ? pending.deviceName : "Paired device",
+                            ? pending.deviceName : "Paired device", // stored device name; not translated
                         syncController.workspaceId)
                     DataStore.updatePairedDeviceEndpoint(
                         deviceId, pending.host, pending.port)
                 }
-                resolveConnectProbe(true, "Pairing accepted.")
+                resolveConnectProbe(true, qsTr("Pairing accepted."))
                 return
             }
             resolveConnectProbe(false, reason && reason !== "" ? reason : "Pairing was rejected.")
@@ -510,7 +511,7 @@ Dialog {
     }
 
     
-    title: "Settings"
+    title: qsTr("Settings")
     anchors.centerIn: parent
     modal: true
     standardButtons: Dialog.Close
@@ -582,18 +583,18 @@ Dialog {
     
     // Tab model
     property var tabModel: [
-        { label: "General", icon: "⚙️" },
-        { label: "Page Tree", icon: "🌲" },
-        { label: "User", icon: "👤" },
-        { label: "Editor", icon: "✍️" },
-        { label: "Shortcuts", icon: "⌨️" },
-        { label: "LLM", icon: "AI" },
-        { label: "Sync", icon: "🔄" },
-        { label: "Devices", icon: "📱" },
-        //{ label: "Security", icon: "🔒" },
-        { label: "Data", icon: "💾" },
-        { label: "Developer", icon: "🛠️" },
-        { label: "About", icon: "ℹ️" }
+        { key: "general", label: qsTr("General"), icon: "⚙️" },
+        { key: "pageTree", label: qsTr("Page Tree"), icon: "🌲" },
+        { key: "user", label: qsTr("User"), icon: "👤" },
+        { key: "editor", label: qsTr("Editor"), icon: "✍️" },
+        { key: "shortcuts", label: qsTr("Shortcuts"), icon: "⌨️" },
+        { key: "llm", label: qsTr("LLM"), icon: "AI" },
+        { key: "sync", label: qsTr("Sync"), icon: "🔄" },
+        { key: "devices", label: qsTr("Devices"), icon: "📱" },
+        //{ key: "security", label: qsTr("Security"), icon: "🔒" },
+        { key: "data", label: qsTr("Data"), icon: "💾" },
+        { key: "developer", label: qsTr("Developer"), icon: "🛠️" },
+        { key: "about", label: qsTr("About"), icon: "ℹ️" }
     ]
     
     contentItem: Item {
@@ -916,7 +917,7 @@ Dialog {
         property string workspaceSessionId: ""
         onAboutToShow: workspaceSessionId = DataStore.attachmentSessionId
         onClosed: workspaceSessionId = ""
-        title: "Reset Database?"
+        title: qsTr("Reset Database?")
         anchors.centerIn: parent
         modal: true
         width: Math.min(300, root.width - 40)
@@ -933,7 +934,7 @@ Dialog {
             
             Text {
                 Layout.fillWidth: true
-                text: "Are you sure you want to reset?\n\nThis will delete all your notes."
+                text: qsTr("Are you sure you want to reset?\n\nThis will delete all your notes.")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -945,8 +946,7 @@ Dialog {
                 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Cancel"
-                    
+                    text: qsTr("Cancel")
                     background: Rectangle {
                         implicitHeight: 40
                         radius: ThemeManager.radiusSmall
@@ -968,7 +968,7 @@ Dialog {
                 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Reset"
+                    text: qsTr("Reset")
                     enabled: DataStore && DataStore.schemaVersion >= 0
                     
                     background: Rectangle {
@@ -1041,7 +1041,7 @@ Dialog {
     Dialog {
         id: deviceNameEditDialog
         objectName: "deviceNameEditDialog"
-        title: "Rename Device"
+        title: qsTr("Rename Device")
         modal: true
         anchors.centerIn: parent
         width: Math.min(420, root.width - 40)
@@ -1076,7 +1076,7 @@ Dialog {
 
             TextField {
                 Layout.fillWidth: true
-                placeholderText: "Device name"
+                placeholderText: qsTr("Device name")
                 text: deviceNameEditDialog.nameText
                 onTextChanged: deviceNameEditDialog.nameText = text
             }
@@ -1095,20 +1095,20 @@ Dialog {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsPages.SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     width: Math.max(120, (deviceNameEditDialog.width - ThemeManager.spacingMedium * 3) / 2)
                     onClicked: deviceNameEditDialog.close()
                 }
 
                 SettingsPages.SettingsButton {
-                    text: "Save"
+                    text: qsTr("Save")
                     objectName: "deviceNameEditSaveButton"
                     width: Math.max(120, (deviceNameEditDialog.width - ThemeManager.spacingMedium * 3) / 2)
                     enabled: DataStore && DataStore.schemaVersion >= 0 && deviceNameEditDialog.trimmed(deviceNameEditDialog.nameText).length > 0
                     onClicked: {
                         const name = deviceNameEditDialog.trimmed(deviceNameEditDialog.nameText)
                         if (name === "") {
-                            deviceNameEditDialog.statusText = "Device name is required"
+                            deviceNameEditDialog.statusText = qsTr("Device name is required")
                             return
                         }
                         DataStore.setPairedDeviceName(deviceNameEditDialog.deviceId, name)
@@ -1122,7 +1122,7 @@ Dialog {
     Dialog {
         id: endpointEditDialog
         objectName: "endpointEditDialog"
-        title: "Set Manual Endpoint"
+        title: qsTr("Set Manual Endpoint")
         modal: true
         anchors.centerIn: parent
         width: Math.min(420, root.width - 40)
@@ -1165,14 +1165,14 @@ Dialog {
 
             TextField {
                 Layout.fillWidth: true
-                placeholderText: "Host (MagicDNS or Tailscale IP)"
+                placeholderText: qsTr("Host (MagicDNS or Tailscale IP)")
                 text: endpointEditDialog.hostText
                 onTextChanged: endpointEditDialog.hostText = text
             }
 
             TextField {
                 Layout.fillWidth: true
-                placeholderText: "Port (optional)"
+                placeholderText: qsTr("Port (optional)")
                 inputMethodHints: Qt.ImhDigitsOnly
                 text: endpointEditDialog.portText
                 onTextChanged: endpointEditDialog.portText = text
@@ -1193,20 +1193,20 @@ Dialog {
 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: endpointEditDialog.close()
                 }
 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Save"
+                    text: qsTr("Save")
                     objectName: "endpointEditSaveButton"
                     enabled: DataStore && DataStore.schemaVersion >= 0 && endpointEditDialog.trimmed(endpointEditDialog.hostText).length > 0
                     onClicked: {
                         const host = endpointEditDialog.trimmed(endpointEditDialog.hostText)
                         const port = endpointEditDialog.parsedPortOrDefault()
                         if (port <= 0 || port > 65535) {
-                            endpointEditDialog.statusText = "Invalid port"
+                            endpointEditDialog.statusText = qsTr("Invalid port")
                             return
                         }
                         // Only meaningful for previously paired devices.
@@ -1218,7 +1218,7 @@ Dialog {
                             return false
                         })()
                         if (!paired) {
-                            endpointEditDialog.statusText = "Device is not paired yet. Pair first, then set a manual endpoint."
+                            endpointEditDialog.statusText = qsTr("Device is not paired yet. Pair first, then set a manual endpoint.")
                             return
                         }
                         if (DataStore.setPairedDevicePreferredEndpoint) {
@@ -1232,14 +1232,14 @@ Dialog {
 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Save & Connect"
+                    text: qsTr("Save & Connect")
                     enabled: DataStore && DataStore.schemaVersion >= 0 && syncController && syncController.syncing &&
                              endpointEditDialog.trimmed(endpointEditDialog.hostText).length > 0
                     onClicked: {
                         const host = endpointEditDialog.trimmed(endpointEditDialog.hostText)
                         const port = endpointEditDialog.parsedPortOrDefault()
                         if (port <= 0 || port > 65535) {
-                            endpointEditDialog.statusText = "Invalid port"
+                            endpointEditDialog.statusText = qsTr("Invalid port")
                             return
                         }
                         const paired = (function() {
@@ -1250,7 +1250,7 @@ Dialog {
                             return false
                         })()
                         if (!paired) {
-                            endpointEditDialog.statusText = "Device is not paired yet. Pair first, then connect."
+                            endpointEditDialog.statusText = qsTr("Device is not paired yet. Pair first, then connect.")
                             return
                         }
                         if (DataStore.setPairedDevicePreferredEndpoint) {

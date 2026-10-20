@@ -535,7 +535,7 @@ Item {
                 readOnly: true
                 selectByMouse: false
                 text: root._typeaheadBuffer
-                placeholderText: "Type page title"
+                placeholderText: qsTr("Type page title")
                 color: ThemeManager.text
                 selectedTextColor: ThemeManager.text
                 selectionColor: ThemeManager.accent
@@ -550,7 +550,7 @@ Item {
 
             Text {
                 Layout.fillWidth: true
-                text: "Up/Down: previous/next match"
+                text: qsTr("Up/Down: previous/next match")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
@@ -630,6 +630,11 @@ Item {
         return DataStore && entry && entry.available ? DataStore.filePageIdForEntry(entry) : ""
     }
 
+    function fileRowTitle(entry) {
+        const name = entry.linkId ? entry.name + " → " + entry.target : entry.name
+        return entry.available ? name : qsTr("%1 (unavailable)").arg(name)
+    }
+
     function workspaceTreeRows() {
         if (!DataStore || DataStore.schemaVersion < 0 || DataStore.workspaceFolder.toString().length === 0) return []
         let budget = root.workspaceFileRowLimit
@@ -639,7 +644,7 @@ Item {
         const fileRow = (entry, depth) => ({
             kind: entry.isDirectory && !entry.linkId ? "file-folder" : "file",
             notebookId: entry.linkId ? "link:" + entry.linkId : "file:" + entry.relativePath,
-            title: entry.name + (entry.linkId ? " → " + entry.target : "") + (entry.available ? "" : " (unavailable)"),
+            title: root.fileRowTitle(entry),
             icon: entry.linkId ? "↗" : entry.isDirectory ? "📁" : root.filePageIdForEntry(entry) ? "📝" : "📎",
             depth: depth,
             expanded: false,
@@ -664,8 +669,8 @@ Item {
             expanded: kind === "files-root", entry: {}
         }].concat(rows)
         const roots = DataStore.workspaceFileEntries("").filter(entry => !placed["doc:" + entry.documentId])
-        return group("files-root", "Files", "🗂", walk(roots.concat(DataStore.localLinks()), 1))
-            .concat(group("trash-root", "Trash", "🗑", DataStore.trashedDocuments().map(trashRow)))
+        return group("files-root", qsTr("Files"), "🗂", walk(roots.concat(DataStore.localLinks()), 1))
+            .concat(group("trash-root", qsTr("Trash"), "🗑", DataStore.trashedDocuments().map(trashRow)))
     }
 
     function workspaceRowEntry(kind, notebookId) {
@@ -1253,7 +1258,7 @@ Item {
                 pageList.currentIndex = importedIndex
             }
             const row = DataStore.getPage(firstImported)
-            const title = row && row.title ? row.title : "Untitled"
+            const title = row && row.title ? row.title : "Untitled" // see L2.2 in docs/localization-spec.md
             root.pageSelected(firstImported, title)
         }
     }
@@ -2109,7 +2114,7 @@ Item {
         if (!root.databaseActive) return ""
         const requestedTitle = options && ("initialTitle" in options) && (options.initialTitle || "").trim() !== ""
             ? options.initialTitle
-            : "Untitled"
+            : "Untitled" // stored as the page title; see L2.2 in docs/localization-spec.md
         let id = ""
         let depth = 0
         let insertIndex = pageModel.count
@@ -2404,8 +2409,10 @@ Item {
         }
 
         if (matches.length === 0) return ""
-        if (matches.length > 1) return " (" + matches.length + " cursors)"
-        return " (cursor)"
+        //: Suffix after a page title when other users' cursors are on the page
+        if (matches.length > 1) return qsTr(" (%1 cursors)").arg(matches.length)
+        //: Suffix after a page title when another user's cursor is on the page
+        return qsTr(" (cursor)")
     }
 
     function remoteTitlePreviewForPage(pageId) {
@@ -3424,7 +3431,7 @@ Item {
     function beginMoveTreeNode(kind, id) {
         if (!canTransferTreeNode(kind, id)) return false
         root._movingTreeNode = { kind: kind, id: id }
-        moveTreePicker.dialogTitle = kind === "notebook" ? "Move notebook to…" : "Move page to…"
+        moveTreePicker.dialogTitle = kind === "notebook" ? qsTr("Move notebook to…") : qsTr("Move page to…")
         moveTreePicker.pages = moveDestinations(kind, id)
         moveTreePicker.open()
         return true
@@ -3510,10 +3517,10 @@ Item {
             return
         }
         pageModel.clear()
-        pageModel.append({ kind: "page", pageId: "default-getting-started", notebookId: "", title: "Getting Started", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "default-projects", notebookId: "", title: "Projects", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "default-work-project", notebookId: "", title: "Work Project", parentId: "default-projects", expanded: true, depth: 1, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "default-personal", notebookId: "", title: "Personal", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-getting-started", notebookId: "", title: "Getting Started", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true }) // i18n-ignore: stored default page (L5.1)
+        pageModel.append({ kind: "page", pageId: "default-projects", notebookId: "", title: "Projects", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true }) // i18n-ignore: stored default page (L5.1)
+        pageModel.append({ kind: "page", pageId: "default-work-project", notebookId: "", title: "Work Project", parentId: "default-projects", expanded: true, depth: 1, hasChildren: false, rowVisible: true }) // i18n-ignore: stored default page (L5.1)
+        pageModel.append({ kind: "page", pageId: "default-personal", notebookId: "", title: "Personal", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true }) // i18n-ignore: stored default page (L5.1)
         refreshTreeDerivedState()
         savePagesToStorage()
     }
@@ -3576,7 +3583,7 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "New Page"
+                        text: qsTr("New Page")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                     }
@@ -3613,7 +3620,7 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "New Notebook"
+                        text: qsTr("New Notebook")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         elide: Text.ElideRight
@@ -3660,7 +3667,7 @@ Item {
                     Text {
                         id: sortText
                         Layout.fillWidth: true
-                        text: "Sort"
+                        text: qsTr("Sort")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         elide: Text.ElideRight
@@ -3680,19 +3687,19 @@ Item {
                     modal: true
 
                     MenuItem {
-                        text: "Alphabetical"
+                        text: qsTr("Alphabetical")
                         checkable: true
                         checked: root.sortMode === "alphabetical"
                         onTriggered: root.sortMode = "alphabetical"
                     }
                     MenuItem {
-                        text: "Updated at"
+                        text: qsTr("Updated at")
                         checkable: true
                         checked: root.sortMode === "updatedAt"
                         onTriggered: root.sortMode = "updatedAt"
                     }
                     MenuItem {
-                        text: "Created at"
+                        text: qsTr("Created at")
                         checkable: true
                         checked: root.sortMode === "createdAt"
                         onTriggered: root.sortMode = "createdAt"
@@ -3732,7 +3739,7 @@ Item {
                         objectName: root.objectName + "_newNotebookField"
                         Layout.fillWidth: true
                         height: root._inlineRowHeight - ThemeManager.spacingSmall * 2
-                        placeholderText: "Notebook name"
+                        placeholderText: qsTr("Notebook name")
                         color: ThemeManager.text
                         placeholderTextColor: ThemeManager.textMuted
                         selectionColor: ThemeManager.accent
@@ -3753,7 +3760,7 @@ Item {
 
                     ToolButton {
                         visible: !root._isMobile
-                        text: "Create"
+                        text: qsTr("Create")
                         contentItem: Text {
                             text: parent.text
                             color: ThemeManager.text
@@ -3766,7 +3773,7 @@ Item {
 
                     ToolButton {
                         visible: !root._isMobile
-                        text: "Cancel"
+                        text: qsTr("Cancel")
                         contentItem: Text {
                             text: parent.text
                             color: ThemeManager.text
@@ -4639,7 +4646,7 @@ Item {
 
 	        MenuItem {
 	            objectName: "pageTreeFileOpenMenuItem"
-	            text: "Open"
+	            text: qsTr("Open")
 	            visible: fileContextMenu.targetKind === "file"
 	            height: visible ? implicitHeight : 0
 	            enabled: !!fileContextMenu.targetEntry.available
@@ -4649,14 +4656,14 @@ Item {
 	        }
 	        MenuItem {
 	            objectName: "pageTreeFileOpenExternallyMenuItem"
-	            text: "Open in default app"
+	            text: qsTr("Open in default app")
 	            visible: fileContextMenu.targetKind === "file" && root.filePageIdForEntry(fileContextMenu.targetEntry) !== ""
 	            height: visible ? implicitHeight : 0
 	            onTriggered: root.filesController.openEntry(fileContextMenu.targetEntry)
 	        }
 	        MenuItem {
 	            objectName: "pageTreeFileMoveMenuItem"
-	            text: "Move to…"
+	            text: qsTr("Move to…")
 	            readonly property string filePageId: fileContextMenu.targetKind === "file"
 	                ? root.filePageIdForEntry(fileContextMenu.targetEntry) : ""
 	            visible: filePageId !== "" && root.canTransferTreeNode("page", filePageId)
@@ -4665,14 +4672,14 @@ Item {
 	        }
 	        MenuItem {
 	            objectName: "pageTreeFileRemoveLinkMenuItem"
-	            text: "Remove link"
+	            text: qsTr("Remove link")
 	            visible: !!fileContextMenu.targetEntry.linkId
 	            height: visible ? implicitHeight : 0
 	            onTriggered: root.filesController.removeLink(fileContextMenu.targetEntry.linkId)
 	        }
 	        MenuItem {
 	            objectName: "pageTreeFileDeleteMenuItem"
-	            text: "Move to Trash…"
+	            text: qsTr("Move to Trash…")
 	            visible: fileContextMenu.targetKind !== "trash-item" && !!fileContextMenu.targetEntry.documentId
 	            height: visible ? implicitHeight : 0
 	            enabled: !fileContextMenu.busy
@@ -4680,7 +4687,7 @@ Item {
 	        }
 	        MenuItem {
 	            objectName: "pageTreeFileRestoreMenuItem"
-	            text: "Restore"
+	            text: qsTr("Restore")
 	            visible: fileContextMenu.targetKind === "trash-item"
 	            height: visible ? implicitHeight : 0
 	            enabled: !fileContextMenu.busy
@@ -4718,20 +4725,20 @@ Item {
             onAboutToShow: refreshExpansionActions()
 
             MenuItem {
-                text: "New notebook"
+                text: qsTr("New notebook")
                 onTriggered: root.beginNewNotebook()
             }
 
             MenuSeparator {}
 
             MenuItem {
-                text: "Collapse all"
+                text: qsTr("Collapse all")
                 enabled: pageContextMenu.canCollapseAll
                 onTriggered: root.collapseAll()
             }
 
             MenuItem {
-                text: "Expand all"
+                text: qsTr("Expand all")
                 enabled: pageContextMenu.canExpandAll
                 onTriggered: root.expandAll()
             }
@@ -4742,7 +4749,7 @@ Item {
                 objectName: "pageTreeCopyMenuItem"
                 palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
                 palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
-                text: "Copy"
+                text: qsTr("Copy")
                 visible: !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: root.canTransferTreeNode(pageContextMenu.targetKind,
@@ -4755,7 +4762,7 @@ Item {
                 objectName: "pageTreePasteMenuItem"
                 palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
                 palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
-                text: "Paste"
+                text: qsTr("Paste")
                 visible: !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: !!root._copiedTreeNode && root.canTransferTreeNode(pageContextMenu.targetKind,
@@ -4768,7 +4775,7 @@ Item {
                 objectName: "pageTreeMoveMenuItem"
                 palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
                 palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
-                text: pageContextMenu.targetKind === "notebook" ? "Move notebook to…" : "Move page to…"
+                text: pageContextMenu.targetKind === "notebook" ? qsTr("Move notebook to…") : qsTr("Move page to…")
                 enabled: root.canTransferTreeNode(pageContextMenu.targetKind,
                     pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
                 onTriggered: root.beginMoveTreeNode(pageContextMenu.targetKind,
@@ -4779,7 +4786,7 @@ Item {
 
             MenuItem {
                 objectName: "pageTreeReturnToFilesMenuItem"
-                text: "Return to Files"
+                text: qsTr("Return to Files")
                 visible: pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 onTriggered: DataStore.setFilePagePlacement(pageContextMenu.targetPageId, "", "", 0)
@@ -4787,7 +4794,7 @@ Item {
 
             MenuItem {
                 objectName: "pageTreeOpenExternallyMenuItem"
-                text: "Open in default app"
+                text: qsTr("Open in default app")
                 visible: pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 onTriggered: DataStore.openFilePageExternally(pageContextMenu.targetPageId)
@@ -4795,7 +4802,7 @@ Item {
 
             MenuItem {
                 objectName: "pageTreeOpenInNewTabMenuItem"
-                text: "Open in new tab"
+                text: qsTr("Open in new tab")
                 visible: pageContextMenu.targetKind === "page"
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
@@ -4804,7 +4811,7 @@ Item {
 
             MenuItem {
                 objectName: "pageTreeSharePageMenuItem"
-                text: "Share Page"
+                text: qsTr("Share Page")
                 visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
@@ -4813,7 +4820,7 @@ Item {
 
             MenuItem {
                 objectName: "pageTreeShareNotebookMenuItem"
-                text: "Share Notebook"
+                text: qsTr("Share Notebook")
                 visible: pageContextMenu.targetKind === "notebook"
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetNotebookId !== ""
@@ -4822,7 +4829,7 @@ Item {
 
             MenuItem {
                 objectName: "pageTreeSharedWithPageMenuItem"
-                text: "Shared With…"
+                text: qsTr("Shared With…")
                 visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
@@ -4833,7 +4840,7 @@ Item {
 
             MenuItem {
                 objectName: "pageTreeSharedWithNotebookMenuItem"
-                text: "Shared With…"
+                text: qsTr("Shared With…")
                 visible: pageContextMenu.targetKind === "notebook"
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetNotebookId !== ""
@@ -4843,7 +4850,7 @@ Item {
             }
 
             MenuItem {
-                text: pageContextMenu.targetKind === "notebook" ? "New page in notebook" : "Add sub-page"
+                text: pageContextMenu.targetKind === "notebook" ? qsTr("New page in notebook") : qsTr("Add sub-page")
                 visible: !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 onTriggered: {
@@ -4856,7 +4863,7 @@ Item {
             }
 
             MenuItem {
-                text: "Create Template from Page"
+                text: qsTr("Create Template from Page")
                 visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
@@ -4864,7 +4871,7 @@ Item {
             }
 
             MenuItem {
-                text: "Create a Subpage from Template"
+                text: qsTr("Create a Subpage from Template")
                 visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
@@ -4877,7 +4884,7 @@ Item {
             }
 
             MenuItem {
-                text: "Rename"
+                text: qsTr("Rename")
                 visible: !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 onTriggered: {
@@ -4895,8 +4902,8 @@ Item {
                 visible: !pageContextMenu.targetIsFile || (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
                 height: visible ? implicitHeight : 0
                 text: (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
-                    ? "Delete selected items"
-                    : (pageContextMenu.targetKind === "notebook" ? "Delete notebook" : "Delete")
+                    ? qsTr("Delete selected items")
+                    : (pageContextMenu.targetKind === "notebook" ? qsTr("Delete notebook") : qsTr("Delete"))
                 onTriggered: {
                     if (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems()) {
                         root.deleteSelectedItems()
@@ -4920,8 +4927,8 @@ Item {
         objectName: "pageTreeMoveDialog"
         parent: Overlay.overlay
         dialogIcon: "📁"
-        searchPlaceholderText: "Search destinations..."
-        emptyText: "No available destinations"
+        searchPlaceholderText: qsTr("Search destinations...")
+        emptyText: qsTr("No available destinations")
         palette.windowText: ThemeManager.text
         palette.buttonText: ThemeManager.text
         palette.button: ThemeManager.surface
@@ -4947,11 +4954,10 @@ Item {
         id: templatePagePicker
         parent: Overlay.overlay
         visible: false
-        dialogTitle: "Create a Subpage from Template"
+        dialogTitle: qsTr("Create a Subpage from Template")
         dialogIcon: "📄"
-        searchPlaceholderText: "Search templates..."
-        emptyText: "No templates found"
-
+        searchPlaceholderText: qsTr("Search templates...")
+        emptyText: qsTr("No templates found")
         onPageSelected: function(pageId, pageTitle) {
             if (!root._pendingTemplateParentPageId || root._pendingTemplateParentPageId === "") {
                 return
@@ -4970,7 +4976,7 @@ Item {
     Dialog {
         id: deleteNotebookDialog
         objectName: "deleteNotebookDialog"
-        title: "Delete notebook?"
+        title: qsTr("Delete notebook?")
         anchors.centerIn: parent
         modal: true
         width: Math.min(360, root.width - 40)
@@ -4988,8 +4994,8 @@ Item {
             Text {
                 Layout.fillWidth: true
                 text: root._pendingDeleteNotebookTitle && root._pendingDeleteNotebookTitle !== ""
-                    ? ("Delete \"" + root._pendingDeleteNotebookTitle + "\"?")
-                    : "Delete this notebook?"
+                    ? qsTr("Delete \"%1\"?").arg(root._pendingDeleteNotebookTitle)
+                    : qsTr("Delete this notebook?")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -4998,7 +5004,7 @@ Item {
             CheckBox {
                 id: deleteNotebookDeletePages
                 objectName: "deleteNotebookDeletePages"
-                text: "Also delete pages in this notebook"
+                text: qsTr("Also delete pages in this notebook")
             }
 
             RowLayout {
@@ -5008,14 +5014,14 @@ Item {
                 Button {
                     objectName: "deleteNotebookCancelButton"
                     Layout.fillWidth: true
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: deleteNotebookDialog.close()
                 }
 
                 Button {
                     objectName: "deleteNotebookConfirmButton"
                     Layout.fillWidth: true
-                    text: "Delete"
+                    text: qsTr("Delete")
 
                     background: Rectangle {
                         implicitHeight: 40

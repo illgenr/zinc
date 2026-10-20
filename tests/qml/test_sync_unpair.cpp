@@ -243,7 +243,7 @@ TEST_CASE("QML: DevicesSettingsPage routes removals through unpairDevice and lis
     REQUIRE(!pageQml.contains(QStringLiteral("onClicked: DataStore.removePairedDevice(deviceId)")));
     REQUIRE(!pageQml.contains(QStringLiteral("onClicked: DataStore.clearPairedDevices()")));
     REQUIRE(pageQml.contains(QStringLiteral("DataStore.removeUnpairedDevice(")));
-    REQUIRE(pageQml.contains(QStringLiteral("title: \"Blocked Devices\"")));
+    REQUIRE(pageQml.contains(QStringLiteral("title: qsTr(\"Blocked Devices\")")));
 }
 
 TEST_CASE("QML: Main repair dialog unpairs through the sync controller", "[qml][sync][unpair]") {

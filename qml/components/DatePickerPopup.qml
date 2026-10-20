@@ -80,7 +80,7 @@ Popup {
         spacing: ThemeManager.spacingMedium
 
         Text {
-            text: "Pick a date"
+            text: qsTr("Pick a date")
             color: ThemeManager.text
             font.pixelSize: ThemeManager.fontSizeNormal
             font.weight: Font.DemiBold
@@ -88,7 +88,7 @@ Popup {
 
         CheckBox {
             id: includeTimeCheckbox
-            text: "Include time"
+            text: qsTr("Include time")
             checked: root.includeTime
             onToggled: root.includeTime = checked
         }
@@ -99,7 +99,7 @@ Popup {
             visible: root.includeTime
 
             Text {
-                text: "Time"
+                text: qsTr("Time")
                 color: ThemeManager.textSecondary
             }
 
@@ -251,7 +251,7 @@ Popup {
             Item { Layout.fillWidth: true }
 
             Button {
-                text: "Cancel"
+                text: qsTr("Cancel")
                 onClicked: {
                     root.close()
                     root.canceled()
@@ -260,7 +260,7 @@ Popup {
 
             Button {
                 id: okButton
-                text: "OK"
+                text: qsTr("OK")
                 highlighted: activeFocus
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()

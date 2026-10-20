@@ -450,17 +450,18 @@ Item {
         parent: root
         z: 1000
         commands: [
-            { type: "paragraph", label: "Text", description: "Plain text", icon: "T" },
-            { type: "heading", level: 1, label: "Heading 1", description: "Large heading", icon: "H1" },
-            { type: "heading", level: 2, label: "Heading 2", description: "Medium heading", icon: "H2" },
-            { type: "heading", level: 3, label: "Heading 3", description: "Small heading", icon: "H3" },
-            { type: "bold", label: "Bold", description: "Bold current text", icon: "B" },
-            { type: "italic", label: "Italic", description: "Italicize current text", icon: "I" },
-            { type: "underline", label: "Underline", description: "Underline current text", icon: "U" },
-            { type: "strike", label: "Strikethrough", description: "Strike current text", icon: "S" },
-            { type: "bulleted", label: "Bulleted list", description: "Start a bulleted list", icon: "•" },
-            { type: "numbered", label: "Numbered list", description: "Start a numbered list", icon: "1." },
-            { type: "todo", label: "To-do", description: "Start a task list", icon: "☐" }
+            // Shares SlashMenu's translation context; SlashMenu translates labels where it shows them (L1.4).
+            { type: "paragraph", label: QT_TRANSLATE_NOOP("SlashMenu", "Text"), description: QT_TRANSLATE_NOOP("SlashMenu", "Plain text"), icon: "T" },
+            { type: "heading", level: 1, label: QT_TRANSLATE_NOOP("SlashMenu", "Heading 1"), description: QT_TRANSLATE_NOOP("SlashMenu", "Large heading"), icon: "H1" },
+            { type: "heading", level: 2, label: QT_TRANSLATE_NOOP("SlashMenu", "Heading 2"), description: QT_TRANSLATE_NOOP("SlashMenu", "Medium heading"), icon: "H2" },
+            { type: "heading", level: 3, label: QT_TRANSLATE_NOOP("SlashMenu", "Heading 3"), description: QT_TRANSLATE_NOOP("SlashMenu", "Small heading"), icon: "H3" },
+            { type: "bold", label: QT_TRANSLATE_NOOP("SlashMenu", "Bold"), description: QT_TRANSLATE_NOOP("SlashMenu", "Bold current text"), icon: "B" },
+            { type: "italic", label: QT_TRANSLATE_NOOP("SlashMenu", "Italic"), description: QT_TRANSLATE_NOOP("SlashMenu", "Italicize current text"), icon: "I" },
+            { type: "underline", label: QT_TRANSLATE_NOOP("SlashMenu", "Underline"), description: QT_TRANSLATE_NOOP("SlashMenu", "Underline current text"), icon: "U" },
+            { type: "strike", label: QT_TRANSLATE_NOOP("SlashMenu", "Strikethrough"), description: QT_TRANSLATE_NOOP("SlashMenu", "Strike current text"), icon: "S" },
+            { type: "bulleted", label: QT_TRANSLATE_NOOP("SlashMenu", "Bulleted list"), description: QT_TRANSLATE_NOOP("SlashMenu", "Start a bulleted list"), icon: "•" },
+            { type: "numbered", label: QT_TRANSLATE_NOOP("SlashMenu", "Numbered list"), description: QT_TRANSLATE_NOOP("SlashMenu", "Start a numbered list"), icon: "1." },
+            { type: "todo", label: QT_TRANSLATE_NOOP("SlashMenu", "To-do"), description: QT_TRANSLATE_NOOP("SlashMenu", "Start a task list"), icon: "☐" }
         ]
 
         onCommandSelected: function(command) {

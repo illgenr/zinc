@@ -23,14 +23,14 @@ TEST_CASE("QML: PageTree exposes share actions for pages and notebooks", "[qml][
     REQUIRE(qml.contains(QStringLiteral("signal sharedWithPageRequested(string pageId, string title)")));
     REQUIRE(qml.contains(QStringLiteral("signal sharedWithNotebookRequested(string notebookId, string title)")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"pageTreeSharePageMenuItem\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Share Page\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Share Page\")")));
     REQUIRE(qml.contains(QStringLiteral("root.sharePageRequested(pageContextMenu.targetPageId")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"pageTreeShareNotebookMenuItem\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Share Notebook\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Share Notebook\")")));
     REQUIRE(qml.contains(QStringLiteral("root.shareNotebookRequested(pageContextMenu.targetNotebookId")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"pageTreeSharedWithPageMenuItem\"")));
     REQUIRE(qml.contains(QStringLiteral("objectName: \"pageTreeSharedWithNotebookMenuItem\"")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Shared With…\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Shared With…\")")));
 }
 
 TEST_CASE("QML: Main routes page tree and editor share actions", "[qml][share][main]") {
@@ -60,7 +60,7 @@ TEST_CASE("QML: Main routes page tree and editor share actions", "[qml][share][m
     REQUIRE(qml.contains(QStringLiteral("onPairUserRequested:")));
     REQUIRE(pairing.contains(QStringLiteral("syncController.discoveredPeers")));
     REQUIRE(pairing.contains(QStringLiteral("requestDirectShare(")));
-    REQUIRE(pairing.contains(QStringLiteral("text: \"Pair\"")));
+    REQUIRE(pairing.contains(QStringLiteral("text: qsTr(\"Pair\")")));
     REQUIRE(pairing.contains(QStringLiteral("userName")));
     REQUIRE(pairing.contains(QStringLiteral("deviceName")));
     REQUIRE_FALSE(pairing.contains(QStringLiteral("pairedContactIds[device.deviceId]")));

@@ -25,10 +25,10 @@ TEST_CASE("QML: SettingsDialog supports renaming paired devices", "[qml][setting
 TEST_CASE("QML: Devices settings expose the local device name", "[qml][settings]") {
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
     REQUIRE(!qml.isEmpty());
-    REQUIRE(qml.contains(QStringLiteral("label: \"This device name\"")));
+    REQUIRE(qml.contains(QStringLiteral("label: qsTr(\"This device name\")")));
     REQUIRE(qml.contains(QStringLiteral("function saveIdentity()")));
     REQUIRE(qml.contains(QStringLiteral("id: deviceNameField")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Save Name\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Save Name\")")));
     REQUIRE(qml.contains(QStringLiteral("statusMessage")));
     REQUIRE(qml.contains(QStringLiteral("page.syncController.saveIdentity")));
 }

@@ -570,8 +570,8 @@ TEST_CASE("QML: Editable blocks define live-link follow and edit affordances", "
     const auto paragraph = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/blocks/ParagraphBlock.qml"));
     REQUIRE(!paragraph.isEmpty());
 
-    REQUIRE(paragraph.contains(QStringLiteral("text: \"Follow link\"")));
-    REQUIRE(paragraph.contains(QStringLiteral("text: \"Edit link\"")));
+    REQUIRE(paragraph.contains(QStringLiteral("text: qsTr(\"Follow link\")")));
+    REQUIRE(paragraph.contains(QStringLiteral("text: qsTr(\"Edit link\")")));
     REQUIRE(paragraph.contains(QStringLiteral("Qt.Key_Enter")));
     REQUIRE(paragraph.contains(QStringLiteral("Qt.Key_E")));
     REQUIRE(paragraph.contains(QStringLiteral("replaceLinkWithMarkdown")));

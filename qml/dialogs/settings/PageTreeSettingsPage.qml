@@ -13,10 +13,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Display"
+        title: qsTr("Display")
 
         SettingsRow {
-            label: "Autohide page tree when unfocused"
+            label: qsTr("Autohide page tree when unfocused")
 
             SettingsSwitch {
                 id: autoHidePageTreeSwitch
@@ -27,12 +27,12 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Page tree title display"
+            label: qsTr("Page tree title display")
 
             SettingsComboBox {
                 id: pageTreeTitleDisplayCombo
                 width: parent.width
-                model: ["Wrap", "Truncate with ellipses"]
+                model: [qsTr("Wrap"), qsTr("Truncate with ellipses")]
                 currentIndex: GeneralPreferences.pageTreeTitleDisplayMode === "truncate" ? 1 : 0
 
                 onActivated: {
@@ -42,13 +42,13 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Number ordering in titles"
+            label: qsTr("Number ordering in titles")
 
             SettingsComboBox {
                 id: pageTreeNumericTitleSortCombo
                 objectName: "pageTreeNumericTitleSortCombo"
                 width: parent.width
-                model: ["Digit by digit (10 before 9)", "Whole number (9 before 10)"]
+                model: [qsTr("Digit by digit (10 before 9)"), qsTr("Whole number (9 before 10)")]
                 currentIndex: GeneralPreferences.pageTreeNumericTitleSort ? 1 : 0
 
                 onActivated: GeneralPreferences.pageTreeNumericTitleSort = currentIndex === 1
@@ -56,7 +56,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Show shared pages at top"
+            label: qsTr("Show shared pages at top")
 
             SettingsSwitch {
                 id: pageTreeSharedPagesFirstSwitch
@@ -68,10 +68,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Behavior"
+        title: qsTr("Behavior")
 
         SettingsRow {
-            label: "Jump to new page on creation"
+            label: qsTr("Jump to new page on creation")
 
             SettingsSwitch {
                 id: jumpToNewPageSwitch
@@ -81,12 +81,12 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Page tree left click"
+            label: qsTr("Page tree left click")
 
             SettingsComboBox {
                 id: pageTreeLeftClickFocusCombo
                 width: parent.width
-                model: ["Focus editor", "Focus page tree"]
+                model: [qsTr("Focus editor"), qsTr("Focus page tree")]
                 currentIndex: GeneralPreferences.pageTreeLeftClickFocusBehavior === "tree" ? 1 : 0
 
                 onActivated: {
@@ -97,10 +97,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Type-to-search"
+        title: qsTr("Type-to-search")
 
         SettingsRow {
-            label: "Search collapsed pages"
+            label: qsTr("Search collapsed pages")
 
             SettingsSwitch {
                 objectName: "pageTreeSearchCollapsedSwitch"
@@ -110,7 +110,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Page search timeout"
+            label: qsTr("Page search timeout")
 
             SpinBox {
                 id: pageTreeTypeaheadTimeoutSpinBox
@@ -126,7 +126,7 @@ SettingsPage {
                 }
 
                 textFromValue: function(value) {
-                    return value + " ms"
+                    return qsTr("%1 ms").arg(value)
                 }
 
                 valueFromText: function(text) {

@@ -20,7 +20,7 @@ TEST_CASE("QML: Sync settings expose explicit workspace save controls", "[qml][s
     REQUIRE(!qml.isEmpty());
     REQUIRE(qml.contains(QStringLiteral("function saveIdentity()")));
     REQUIRE(qml.contains(QStringLiteral("id: workspaceNameField")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Save Workspace\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Save Workspace\")")));
     REQUIRE(qml.contains(QStringLiteral("statusMessage")));
     REQUIRE(qml.contains(QStringLiteral("page.syncController.saveIdentity")));
 }

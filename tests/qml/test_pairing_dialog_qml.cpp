@@ -71,7 +71,7 @@ TEST_CASE("QML: PairingDialog pairs from available devices", "[qml]") {
     REQUIRE(!contents.isEmpty());
     REQUIRE(contents.contains(QStringLiteral("syncController.discoveredPeers")));
     REQUIRE(contents.contains(QStringLiteral("requestDevicePairing(")));
-    REQUIRE(contents.contains(QStringLiteral("text: \"Pair\"")));
+    REQUIRE(contents.contains(QStringLiteral("text: qsTr(\"Pair\")")));
     REQUIRE(contents.contains(QStringLiteral("userName")));
     REQUIRE(contents.contains(QStringLiteral("deviceName")));
     REQUIRE_FALSE(contents.contains(QStringLiteral("Pairing Code")));
@@ -86,5 +86,5 @@ TEST_CASE("QML: PairingDialog pairs from available devices", "[qml]") {
 
     const auto devicesPage =
         readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
-    REQUIRE(devicesPage.contains(QStringLiteral("text: \"Pair from Available Devices\"")));
+    REQUIRE(devicesPage.contains(QStringLiteral("text: qsTr(\"Pair from Available Devices\")")));
 }

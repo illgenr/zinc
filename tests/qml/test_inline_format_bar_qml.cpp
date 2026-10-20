@@ -55,7 +55,7 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(qml.contains(QStringLiteral("return Math.max(implicit, explicit)")));
     REQUIRE(qml.contains(QStringLiteral("id: fontCombo")));
     REQUIRE(qml.contains(QStringLiteral("id: sizeCombo")));
-    REQUIRE(qml.contains(QStringLiteral("text: \"Formatting\"")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Formatting\")")));
     REQUIRE(qml.contains(QStringLiteral("text: \"▴\"")));
     REQUIRE(qml.contains(QStringLiteral("color: ThemeManager.text")));
     REQUIRE(qml.contains(QStringLiteral("parent.hovered ? ThemeManager.surfaceHover")));

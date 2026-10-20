@@ -8,9 +8,9 @@ import zinc
 SettingsPage {
     id: page
     property FileDialog dictionaryDialog: FileDialog {
-        title: "Add spelling dictionary"
+        title: qsTr("Add spelling dictionary")
         currentFolder: SpellChecker.dictionaryFolder
-        nameFilters: ["Spelling dictionary (*.aff)"]
+        nameFilters: [qsTr("Spelling dictionary (*.aff)")]
         onAccepted: dictionaryError.text = SpellChecker.importDictionary(selectedFile)
     }
     property ListModel startupPagesModel: ListModel {}
@@ -38,7 +38,7 @@ SettingsPage {
             if (p.pageId) {
                 startupPagesModel.append({
                     pageId: p.pageId,
-                    title: prefix + (p.title || "Untitled")
+                    title: prefix + (p.title || qsTr("Untitled"))
                 })
             }
         }
@@ -67,14 +67,14 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Appearance"
+        title: qsTr("Appearance")
 
         SettingsRow {
-            label: "Theme"
+            label: qsTr("Theme")
             SettingsComboBox {
                 id: themeCombo
                 width: parent.width
-                model: ["Dark", "Light", "System"]
+                model: [qsTr("Dark"), qsTr("Light"), qsTr("System")]
                 currentIndex: ThemeManager.currentMode
 
                 onCurrentIndexChanged: ThemeManager.setMode(currentIndex)
@@ -97,11 +97,11 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Layout Size"
+            label: qsTr("Layout Size")
             SettingsComboBox {
                 id: fontCombo
                 width: parent.width
-                model: ["Extra Small", "Small", "Medium", "Large", "Extra Large"]
+                model: [qsTr("Extra Small"), qsTr("Small"), qsTr("Medium"), qsTr("Large"), qsTr("Extra Large")]
                 readonly property var scales: [ThemeManager.FontScale.ExtraSmall, ThemeManager.FontScale.Small, ThemeManager.FontScale.Medium, ThemeManager.FontScale.Large, ThemeManager.FontScale.ExtraLarge]
                 currentIndex: scales.indexOf(ThemeManager.fontSizeScale)
 
@@ -110,11 +110,11 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Layout Padding"
+            label: qsTr("Layout Padding")
             SettingsComboBox {
                 objectName: "layoutPaddingCombo"
                 width: parent.width
-                model: ["Compact", "Normal", "Wide"]
+                model: [qsTr("Compact"), qsTr("Normal"), qsTr("Wide")]
                 readonly property var paddings: [ThemeManager.LayoutPadding.Compact, ThemeManager.LayoutPadding.Normal, ThemeManager.LayoutPadding.Wide]
                 currentIndex: paddings.indexOf(ThemeManager.layoutPadding)
 
@@ -124,11 +124,11 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Spelling"
+        title: qsTr("Spelling")
         visible: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
 
         SettingsRow {
-            label: "Check spelling"
+            label: qsTr("Check spelling")
             SettingsSwitch {
                 objectName: "spellCheckSwitch"
                 checked: GeneralPreferences.spellCheckEnabled
@@ -141,7 +141,7 @@ SettingsPage {
             spacing: ThemeManager.spacingSmall
 
             Text {
-                text: "Dictionary"
+                text: qsTr("Dictionary")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 height: 36
@@ -164,7 +164,7 @@ SettingsPage {
 
             SettingsButton {
                 objectName: "addDictionaryButton"
-                text: "Add dictionary…"
+                text: qsTr("Add dictionary…")
                 onClicked: {
                     dictionaryDialog.currentFolder = SpellChecker.dictionaryFolder
                     dictionaryDialog.open()
@@ -174,7 +174,7 @@ SettingsPage {
 
         Text {
             Layout.fillWidth: true
-            text: "Add an .aff file and its matching .dic file from the same folder."
+            text: qsTr("Add an .aff file and its matching .dic file from the same folder.")
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap
@@ -192,10 +192,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Navigation"
+        title: qsTr("Navigation")
 
         SettingsRow {
-            label: "Remember window position"
+            label: qsTr("Remember window position")
 
             SettingsSwitch {
                 id: rememberWindowPositionSwitch
@@ -205,7 +205,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Save editor tab layout"
+            label: qsTr("Save editor tab layout")
 
             SettingsSwitch {
                 id: saveEditorTabLayoutSwitch
@@ -215,12 +215,12 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Breadcrumb alignment"
+            label: qsTr("Breadcrumb alignment")
 
             SettingsComboBox {
                 id: breadcrumbAlignmentCombo
                 width: parent.width
-                model: ["Left", "Right"]
+                model: [qsTr("Left"), qsTr("Right")]
                 currentIndex: GeneralPreferences.breadcrumbAlignment === "right" ? 1 : 0
 
                 onActivated: {
@@ -230,7 +230,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "View history depth"
+            label: qsTr("View history depth")
 
             SpinBox {
                 id: viewHistoryDepthSpinBox
@@ -260,14 +260,14 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Startup"
+        title: qsTr("Startup")
 
         SettingsRow {
-            label: "Open on launch"
+            label: qsTr("Open on launch")
             SettingsComboBox {
                 id: startupModeCombo
                 width: parent.width
-                model: ["Last viewed page", "Always open a page"]
+                model: [qsTr("Last viewed page"), qsTr("Always open a page")]
                 Component.onCompleted: {
                     startupModeCombo.currentIndex = DataStore ? DataStore.startupPageMode() : 0
                 }
@@ -280,7 +280,7 @@ SettingsPage {
 
         SettingsRow {
             visible: startupModeCombo.currentIndex === 1
-            label: "Page"
+            label: qsTr("Page")
             SettingsComboBox {
                 id: startupPageCombo
                 width: parent.width
@@ -306,10 +306,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Logging"
+        title: qsTr("Logging")
 
         SettingsRow {
-            label: "Enable logging"
+            label: qsTr("Enable logging")
 
             SettingsSwitch {
                 id: loggingEnabledSwitch
@@ -319,7 +319,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Log size"
+            label: qsTr("Log size")
 
             SpinBox {
                 id: logSizeSpinBox
@@ -335,7 +335,7 @@ SettingsPage {
                 }
 
                 textFromValue: function(value) {
-                    return value + " MB"
+                    return qsTr("%1 MB").arg(value)
                 }
 
                 valueFromText: function(text) {
@@ -357,7 +357,7 @@ SettingsPage {
             spacing: ThemeManager.spacingSmall
 
             Text {
-                text: "Log location"
+                text: qsTr("Log location")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeNormal
             }

@@ -905,3 +905,36 @@ TEST_CASE("QML: Markdown editor hides block-only slash commands", "[qml][slashme
     const auto markdownEditor = QString::fromUtf8(file.readAll());
     CHECK(markdownEditor.contains(QStringLiteral("excludedCommandTypes: [\"pageTemplate\"]")));
 }
+
+TEST_CASE("QML: BlockEditor creates a titled image file dialog", "[qml][blockeditor][image][i18n]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 900; height: 700; visible: false
+            BlockEditor { id: editor; objectName: "blockEditor"; anchors.fill: parent }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorImageDialogHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    QVariant dialogVariant;
+    REQUIRE(QMetaObject::invokeMethod(editor, "ensureImageFileDialog", Q_RETURN_ARG(QVariant, dialogVariant)));
+    auto* dialog = dialogVariant.value<QObject*>();
+    REQUIRE(dialog);
+    CHECK(dialog->property("title").toString() == QStringLiteral("Select an image"));
+    const auto filters = dialog->property("nameFilters").toStringList();
+    REQUIRE(filters.size() == 2);
+    CHECK(filters.at(0).startsWith(QStringLiteral("Images (*.png")));
+    CHECK(filters.at(1) == QStringLiteral("All files (*)"));
+}
