@@ -2,11 +2,14 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QDir>
+#include <QLocale>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <catch2/catch_session.hpp>
 #include <optional>
 #include <vector>
+
+#include "ui/LocaleManager.hpp"
 
 int main(int argc, char** argv) {
     QByteArray noSyncArgument("--no-sync");
@@ -30,6 +33,9 @@ int main(int argc, char** argv) {
     }
     qputenv("HOME", testHome.toUtf8());
     QStandardPaths::setTestModeEnabled(true);
+    // Tests check English UI text and formats whatever the machine's language is.
+    zinc::ui::LocaleManager::instance().setLanguage(QStringLiteral("en"));
+    QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
     Catch::Session session;
     return session.run(argc, argv);
 }

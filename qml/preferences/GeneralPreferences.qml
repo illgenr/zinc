@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import QtCore
+import zinc
 
 Item {
     id: root
@@ -9,6 +10,9 @@ Item {
     property var settings: settingsLoader.item
 
     property bool spellCheckEnabled: true
+    // "system" (default) or a language code. LocaleManager stores it (General/uiLanguage) because
+    // C++ reads it before QML loads; change it with LocaleManager.setLanguage().
+    readonly property string uiLanguage: LocaleManager.preference
 
     // When a page is created (new page / new child page), jump to it or stay on the current page.
     property bool jumpToNewPageOnCreate: true

@@ -57,6 +57,22 @@ ninja -C ./build-tests zinc_qml_tests
 ctest --test-dir ./build-tests -R zinc_qml_tests --output-on-failure
 ```
 
+## Translations
+
+UI strings use Qt Linguist (`qsTr()` in QML, `tr()` in C++). Source files live in `i18n/zinc_<lang>.ts`; `i18n/zinc_en.ts` holds English plural forms only. The `.qm` files are built automatically and embedded under `:/i18n` (in `zinc_ui`, so the app and the tests share them). The language setting is stored in `QSettings` key `General/uiLanguage` (`system` or a code) and applied by `src/ui/LocaleManager.cpp`. Plan and status: `docs/localization-spec.md`.
+
+Refresh the `.ts` files after adding or changing strings (any configured build dir works):
+```bash
+ninja -C ./build/build-debug update_translations
+```
+
+Build the `.qm` files only:
+```bash
+ninja -C ./build/build-debug release_translations
+```
+
+To add a language: add its code to `I18N_TRANSLATED_LANGUAGES` in `CMakeLists.txt`, run `update_translations`, translate the new `.ts`, and add its native name in `LocaleManager.cpp` (`nativeLanguageName`).
+
 ## Linux AppImage
 
 Prerequisites:

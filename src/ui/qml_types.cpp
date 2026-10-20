@@ -11,6 +11,7 @@
 #include "ui/SpellChecker.hpp"
 #include "ui/SpellingUnderline.hpp"
 #include "ui/FontUtils.hpp"
+#include "ui/LocaleManager.hpp"
 #include "ui/models/BlockModel.hpp"
 #include "ui/models/PageTreeModel.hpp"
 #include "ui/models/SearchResultModel.hpp"
@@ -49,6 +50,12 @@ void registerQmlTypes() {
             auto* checker = &SpellChecker::instance();
             QQmlEngine::setObjectOwnership(checker, QQmlEngine::CppOwnership);
             return checker;
+        });
+	qmlRegisterSingletonType<LocaleManager>("zinc", 1, 0, "LocaleManager",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* manager = &LocaleManager::instance();
+            QQmlEngine::setObjectOwnership(manager, QQmlEngine::CppOwnership);
+            return manager;
         });
 	qmlRegisterType<SpellingUnderline>("zinc", 1, 0, "SpellingUnderline");
 	qmlRegisterType<InlineRichTextHighlighter>("zinc", 1, 0, "InlineRichTextHighlighter");

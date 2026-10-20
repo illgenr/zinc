@@ -17,6 +17,7 @@
 #include "ui/qml_types.hpp"
 #include "ui/AttachmentAsyncImageProvider.hpp"
 #include "ui/DataStore.hpp"
+#include "ui/LocaleManager.hpp"
 #include "ui/cli/list_tree.hpp"
 #include "ui/cli/note.hpp"
 #include "ui/cli/mutations.hpp"
@@ -411,11 +412,18 @@ int main(int argc, char *argv[])
         return 1;
     }
     
+    // UI language: translators must be installed before any user-facing text is built.
+    // CLI output above stays English.
+    auto& localeManager = zinc::ui::LocaleManager::instance();
+    localeManager.setPersistent(true);
+    localeManager.loadPreference();
+
     // Register QML types
     zinc::ui::registerQmlTypes();
     
     // Set up QML engine
     QQmlApplicationEngine engine;
+    QObject::connect(&localeManager, &zinc::ui::LocaleManager::languageChanged, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty(QStringLiteral("gammaRaySafeMode"), gammaRayMode);
     engine.rootContext()->setContextProperty(QStringLiteral("debugSyncUiEnabled"), debugSyncUi);
     auto* dataStore = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");

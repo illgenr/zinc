@@ -82,6 +82,21 @@ SettingsPage {
         }
 
         SettingsRow {
+            label: qsTr("Language")
+            SettingsComboBox {
+                id: languageCombo
+                objectName: "languageCombo"
+                width: parent.width
+                textRole: "name"
+                valueRole: "code"
+                model: [{ code: "system", name: qsTr("System default") }].concat(LocaleManager.availableLanguages)
+                currentIndex: count > 0 ? indexOfValue(GeneralPreferences.uiLanguage) : -1
+
+                onActivated: LocaleManager.setLanguage(currentValue)
+            }
+        }
+
+        SettingsRow {
             label: "Layout Size"
             SettingsComboBox {
                 id: fontCombo

@@ -22,9 +22,12 @@ option(ZINC_USE_SQLCIPHER "Use SQLCipher for database encryption" OFF)
 option(ZINC_USE_SYSTEM_SODIUM "Use system libsodium" OFF)
 
 # Find Qt packages
-find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg Test)
+find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg Test LinguistTools)
 
-qt_standard_project_setup(REQUIRES 6.8)
+qt_standard_project_setup(REQUIRES 6.8
+    I18N_SOURCE_LANGUAGE en
+    I18N_TRANSLATED_LANGUAGES ja
+)
 
 # Remove -fno-limit-debug-info flag for Android builds (not supported by Android NDK Clang)
 # This flag is added by Qt but causes issues with Android NDK's Clang compiler
@@ -249,6 +252,8 @@ add_library(zinc_ui STATIC
     src/ui/qml_types.cpp
     src/ui/logging.hpp
     src/ui/logging.cpp
+    src/ui/LocaleManager.hpp
+    src/ui/LocaleManager.cpp
     src/ui/AutoUpdater.hpp
     src/ui/AutoUpdater.cpp
     src/ui/process_signals.hpp
@@ -558,6 +563,18 @@ qt_add_qml_module(appzinc
     SOURCES
         src/ui/qml_types.hpp
         src/ui/qml_types.cpp
+)
+
+# Translations: lupdate scans the app's QML and the C++ in zinc_ui; the .qm files are embedded in
+# zinc_ui under :/i18n so the app and the test runner share them.
+# Refresh i18n/*.ts with `update_translations`; `release_translations` builds the .qm files.
+qt_add_translations(
+    TARGETS zinc_ui
+    SOURCE_TARGETS appzinc zinc_ui
+    TS_FILE_DIR i18n
+    TS_FILE_BASE zinc
+    RESOURCE_PREFIX /i18n
+    LUPDATE_OPTIONS -no-obsolete -locations none
 )
 
 set_target_properties(appzinc PROPERTIES
@@ -1001,6 +1018,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_process_signals.cpp
                     tests/qml/test_auto_updater.cpp
                     tests/qml/test_developer_console_controller.cpp
+                    tests/qml/test_locale_manager.cpp
 				    )
 
     qt_add_qml_module(zinc_qml_tests
