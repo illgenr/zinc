@@ -1,6 +1,7 @@
 import QtQuick
 import zinc
 import "BlockRenderStyle.js" as BlockRenderStyle
+import "ImeGuard.js" as ImeGuard
 
 Item {
     id: root
@@ -403,6 +404,10 @@ Item {
                     }
 
                     Keys.onReturnPressed: function(event) {
+                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                            event.accepted = true
+                            return
+                        }
                         if (event.modifiers & Qt.ControlModifier) {
                             event.accepted = true
                             root.enterPressed()
@@ -412,6 +417,10 @@ Item {
                     }
 
                     Keys.onPressed: function(event) {
+                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                            event.accepted = true
+                            return
+                        }
                         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
                             const reverse = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier)
                             const next = index + (reverse ? -1 : 1)

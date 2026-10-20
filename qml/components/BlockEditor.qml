@@ -6,6 +6,7 @@ import Zinc 1.0
 import "ScrollMath.js" as ScrollMath
 import "BlockEditorEnterLogic.js" as EnterLogic
 import "TextPosition.js" as TextPosition
+import "blocks/ImeGuard.js" as ImeGuard
 
 FocusScope {
     id: root
@@ -2909,6 +2910,10 @@ FocusScope {
                     }
 
                     Keys.onPressed: function(event) {
+                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                            event.accepted = true
+                            return
+                        }
                         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                             event.accepted = true
                             scheduleLater(() => root.focusBlockAtDeferred(0, 0))

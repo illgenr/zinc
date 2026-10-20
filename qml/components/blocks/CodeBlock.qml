@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "ImeGuard.js" as ImeGuard
 
 Rectangle {
     id: root
@@ -70,6 +71,10 @@ Rectangle {
                 }
 
                 Keys.onPressed: function(event) {
+                    if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                        event.accepted = true
+                        return
+                    }
                     if ((event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) && root.editor) {
                         root.editor.handleEditorKeyEvent(event)
                         return
@@ -238,20 +243,44 @@ Rectangle {
                 cursorPosition = Math.max(start, pos - indent[0].length)
             }
 
-            Keys.onReturnPressed: function(event) { insertNewline(event) }
-            Keys.onEnterPressed: function(event) { insertNewline(event) }
+            Keys.onReturnPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
+                insertNewline(event)
+            }
+            Keys.onEnterPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
+                insertNewline(event)
+            }
             Keys.onBacktabPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
                 event.accepted = true
                 unindentLine()
             }
 
             Keys.onTabPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
                 event.accepted = true
                 if (event.modifiers & Qt.ShiftModifier) unindentLine()
                 else insertAtCursor("\t")
             }
 
             Keys.onPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
                 if (event.key === Qt.Key_Up && event.modifiers === 0 &&
                     codeEdit.positionToRectangle(codeEdit.cursorPosition).y <= codeEdit.positionToRectangle(0).y) {
                     copyButton.forceActiveFocus()

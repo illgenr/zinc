@@ -3,6 +3,7 @@ import QtQuick.Controls
 import zinc
 import "BlockRenderStyle.js" as BlockRenderStyle
 import "LinkInteraction.js" as LinkInteraction
+import "ImeGuard.js" as ImeGuard
 
 Item {
     id: root
@@ -442,6 +443,10 @@ Item {
             root.typingAttrs = InlineRichText.attrsAt(root.inlineRuns || [], cursorPosition)
         }
         Keys.onReturnPressed: function(event) {
+            if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                event.accepted = true
+                return
+            }
             if (event.modifiers & Qt.ControlModifier) {
                 event.accepted = root.activateLink(root.linkInfoAt(cursorPosition))
                 return
@@ -455,6 +460,10 @@ Item {
         }
         
         Keys.onPressed: function(event) {
+            if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                event.accepted = true
+                return
+            }
             if (event.key === Qt.Key_Escape && root._expandedLinkStart >= 0) {
                 root.collapseExpandedLink(root._expandedLinkEnd())
                 event.accepted = true

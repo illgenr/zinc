@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "TableFormula.js" as Formula
+import "ImeGuard.js" as ImeGuard
 
 FocusScope {
     id: root
@@ -872,6 +873,10 @@ FocusScope {
                             }
 
                             Keys.onPressed: function(event) {
+                                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                    event.accepted = true
+                                    return
+                                }
                                 const shift = !!(event.modifiers & Qt.ShiftModifier)
                                 const control = !!(event.modifiers & Qt.ControlModifier)
 

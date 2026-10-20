@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "ImeGuard.js" as ImeGuard
 
 Item {
     id: root
@@ -161,11 +162,19 @@ Item {
                     root.typingAttrs = InlineRichText.attrsAt(root.inlineRuns || [], cursorPosition)
                 }
                 Keys.onReturnPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
                 event.accepted = true
                 root.enterPressed()
             }
 
                 Keys.onPressed: function(event) {
+                    if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                        event.accepted = true
+                        return
+                    }
                     if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
                     if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
                         event.accepted = true

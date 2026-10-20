@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "ImeGuard.js" as ImeGuard
 
 Item {
     id: root
@@ -162,6 +163,10 @@ Item {
                     }
 
                     Keys.onPressed: function(event) {
+                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                            event.accepted = true
+                            return
+                        }
                         if ((event.modifiers & Qt.ControlModifier || event.modifiers & Qt.MetaModifier)
                                 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                             event.accepted = true

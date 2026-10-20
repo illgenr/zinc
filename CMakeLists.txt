@@ -490,6 +490,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/ParagraphBlock.qml
 	    qml/components/blocks/BlockRenderStyle.js
 	    qml/components/blocks/LinkInteraction.js
+	    qml/components/blocks/ImeGuard.js
 	    qml/components/TextPosition.js
 	    qml/components/blocks/LinkHoverToolTip.qml
 	    qml/components/blocks/HeadingBlock.qml
@@ -934,6 +935,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_block_editor_backspace_delete_empty_block_qml.cpp
                     tests/qml/test_block_editor_home_end_shortcuts_qml.cpp
                     tests/qml/test_block_editor_todo_checkbox_keyboard_qml.cpp
+                    tests/qml/test_block_editor_ime_composition_qml.cpp
                     tests/qml/test_block_editor_mobile_margin_dismiss_qml.cpp
                     tests/qml/test_block_editor_multi_block_context_menu_qml.cpp
                     tests/qml/test_block_editor_load_trace_qml.cpp

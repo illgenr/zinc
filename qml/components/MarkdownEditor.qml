@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "TextPosition.js" as TextPosition
+import "blocks/ImeGuard.js" as ImeGuard
 
 Item {
     id: root
@@ -634,6 +635,10 @@ Item {
                 }
 
                 Keys.onPressed: function(event) {
+                    if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                        event.accepted = true
+                        return
+                    }
                     if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         event.accepted = true
                         scheduleLater(() => root.focusContent())
@@ -817,6 +822,10 @@ Item {
                     }
 
                     Keys.onPressed: function(event) {
+                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                            event.accepted = true
+                            return
+                        }
                         if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
                             markdownSpellingMenu.prepare(editor, editor.cursorPosition)
                             markdownContextMenu.popup(editor.cursorRectangle.x, editor.cursorRectangle.y + editor.cursorRectangle.height)

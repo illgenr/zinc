@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import zinc
 import "RecurringList.js" as RecurringList
+import "ImeGuard.js" as ImeGuard
 
 // A reusable checklist (e.g. groceries): checked items drop into a "Checked" section and can be
 // re-added with one tap, keeping their extra column values such as quantity.
@@ -382,6 +383,10 @@ Item {
                     onTextEdited: root.apply(RecurringList.withFields(root.list, { title: text }), true)
                     onActiveFocusChanged: if (activeFocus) root.blockFocused()
                     Keys.onPressed: function(event) {
+                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                            event.accepted = true
+                            return
+                        }
                         if (event.key === Qt.Key_Down || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                             event.accepted = root.focusEntry(false)
                         } else if (event.key === Qt.Key_Up) {
@@ -443,6 +448,10 @@ Item {
                             onEditingFinished: if (commitTimer.running) root.emitContent()
                             onActiveFocusChanged: if (activeFocus) root.blockFocused()
                             Keys.onPressed: function(event) {
+                                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                    event.accepted = true
+                                    return
+                                }
                                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Down) {
                                     if (commitTimer.running) root.emitContent()
                                     event.accepted = root.focusEntry(false)
@@ -520,9 +529,25 @@ Item {
                             }
                             onTextEdited: root.apply(RecurringList.renameColumn(root.list, headerCell.index, text), true)
                             onEditingFinished: if (commitTimer.running) root.emitContent()
-                            Keys.onReturnPressed: root.focusEntry(false)
-                            Keys.onEnterPressed: root.focusEntry(false)
+                            Keys.onReturnPressed: function(event) {
+                                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                    event.accepted = true
+                                    return
+                                }
+                                root.focusEntry(false)
+                            }
+                            Keys.onEnterPressed: function(event) {
+                                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                    event.accepted = true
+                                    return
+                                }
+                                root.focusEntry(false)
+                            }
                             Keys.onPressed: function(event) {
+                                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                    event.accepted = true
+                                    return
+                                }
                                 if (event.key === Qt.Key_Backspace && headerCell.index > 0 && text.length === 0) {
                                     event.accepted = root.removeColumnAndFocus(headerCell.index)
                                 } else {
@@ -700,7 +725,13 @@ Item {
                                 text: activeRow.item.cells[0] || ""
                                 placeholderText: "Item"
                                 onTextEdited: root.setCell(activeRow.index, 0, text)
-                                Keys.onPressed: function(event) { activeRow.handleKey(event, 0) }
+                                Keys.onPressed: function(event) {
+                                    if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                        event.accepted = true
+                                        return
+                                    }
+                                    activeRow.handleKey(event, 0)
+                                }
                             }
 
                             Repeater {
@@ -716,7 +747,13 @@ Item {
                                     color: ThemeManager.textSecondary
                                     onTextEdited: root.setCell(activeRow.index, column, text)
                                     onActiveFocusChanged: activeRow.extraFocus = activeFocus
-                                    Keys.onPressed: function(event) { activeRow.handleKey(event, column) }
+                                    Keys.onPressed: function(event) {
+                                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                            event.accepted = true
+                                            return
+                                        }
+                                        activeRow.handleKey(event, column)
+                                    }
                                 }
                             }
 
@@ -755,6 +792,10 @@ Item {
                     Layout.fillWidth: true
                     placeholderText: root.doneCount > 0 ? "Add item or re-add a checked one" : "Add item"
                     Keys.onPressed: function(event) {
+                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                            event.accepted = true
+                            return
+                        }
                         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                             if (root.submitNewItem(text)) text = ""
                             else root.leaveDown()
