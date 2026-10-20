@@ -996,7 +996,12 @@ ApplicationWindow {
 
                 MobileSidebarActions {
                     Layout.fillWidth: true
-                    Layout.margins: ThemeManager.scaledPadding(6)
+                    Layout.leftMargin: ThemeManager.scaledPadding(6)
+                    Layout.rightMargin: ThemeManager.scaledPadding(6)
+                    // Below, the column spacing plus the first tree row's inner padding (transparent
+                    // background) already separate the buttons from the titles; mirror that above.
+                    Layout.topMargin: ThemeManager.scaledPadding(4) + (mobileFiles.visible ? 0 : ThemeManager.scaledPadding(8))
+                    Layout.bottomMargin: 0
                     visible: !mobileSidebarActionsCollapsed
 
                     sortMode: mobilePageTree.sortMode

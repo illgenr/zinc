@@ -6,7 +6,11 @@
 #include <QQmlError>
 #include <QRegularExpression>
 #include <QStringList>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
 #include <QUrl>
+#include <functional>
 #include <memory>
 
 #include "ui/qml_types.hpp"
@@ -125,6 +129,14 @@ TEST_CASE("QML: Mobile layout uses theme-driven sizing", "[qml][theme][layout][s
     REQUIRE(treePos >= 0);
     CHECK(main.mid(treePos, 1500).contains(QStringLiteral("actionButtonSize: ThemeManager.mobileControlHeight")));
 
+    // The first tree row's inner padding already separates the buttons from the list below,
+    // so the actions take no bottom margin and mirror that padding above instead.
+    const auto actionsPos = main.indexOf(QStringLiteral("MobileSidebarActions {"));
+    REQUIRE(actionsPos >= 0);
+    const auto actionsBlock = main.mid(actionsPos, 800);
+    CHECK(actionsBlock.contains(QStringLiteral("Layout.bottomMargin: 0")));
+    CHECK(!actionsBlock.contains(QStringLiteral("Layout.margins:")));
+
     const auto actions = readAllText(QStringLiteral(":/qt/qml/zinc/qml/components/MobileSidebarActions.qml"));
     CHECK(actions.contains(QStringLiteral("readonly property int _buttonHeight: ThemeManager.mobileControlHeight")));
 
@@ -134,4 +146,54 @@ TEST_CASE("QML: Mobile layout uses theme-driven sizing", "[qml][theme][layout][s
     const auto general = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/GeneralSettingsPage.qml"));
     CHECK(general.contains(QStringLiteral("label: qsTr(\"Layout Padding\")")));
     CHECK(general.contains(QStringLiteral("ThemeManager.setLayoutPadding(")));
+}
+
+TEST_CASE("QML: Tree row contents stay centered in the row highlight", "[qml][theme][layout][pagetree]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    // Mobile action buttons (mobileControlHeight) are taller than desktop tree rows, as in a narrow window.
+    auto root = create(engine, QByteArrayLiteral(
+        "import QtQuick\n"
+        "import zinc\n"
+        "Window {\n"
+        "    width: 400; height: 300; visible: true\n"
+        "    PageTree { id: tree; anchors.fill: parent; actionsAlwaysVisible: true; actionButtonSize: ThemeManager.mobileControlHeight }\n"
+        "    function populate(padding) {\n"
+        "        ThemeManager.setLayoutPadding(padding)\n"
+        "        tree.rebuildModel([{ pageId: \"a\", notebookId: \"nb\", title: \"Alpha\" }],\n"
+        "                          [{ notebookId: \"nb\", name: \"Notebook\" }], { \"notebook:nb\": true })\n"
+        "    }\n"
+        "}\n"), "TreeRowCenteringHost");
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    REQUIRE(window);
+
+    const auto items = [&]() {
+        QList<QQuickItem*> all;
+        const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+            all.append(item);
+            for (auto* child : item->childItems()) walk(child);
+        };
+        walk(window->contentItem());
+        return all;
+    };
+
+    for (const int padding : {0, 1, 2}) {
+        INFO("layout padding " << padding);
+        REQUIRE(QMetaObject::invokeMethod(root.get(), "populate", Q_ARG(QVariant, padding)));
+        QTest::qWait(100);
+        int checkedRows = 0;
+        for (auto* item : items()) {
+            if (!item->objectName().startsWith(QStringLiteral("pageTreeTitleText_")) || !item->isVisible()) continue;
+            QQuickItem* background = item->parentItem();
+            while (background && background->objectName() != QStringLiteral("pageTree_rowBackground"))
+                background = background->parentItem();
+            REQUIRE(background);
+            const auto top = item->mapToItem(background, QPointF(0, 0)).y();
+            CHECK(top == 0.0);
+            CHECK(item->height() == background->height());
+            ++checkedRows;
+        }
+        CHECK(checkedRows == 2);
+    }
+    REQUIRE(QMetaObject::invokeMethod(root.get(), "populate", Q_ARG(QVariant, 1)));
 }

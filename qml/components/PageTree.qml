@@ -4564,7 +4564,10 @@ Item {
 	                        Layout.alignment: Qt.AlignVCenter
                             visible: parent.addChildShown
 	                        width: root._actionButtonWidth
-	                        height: root.actionButtonSize
+	                        // Fill the row instead of a fixed height: a button taller than the row
+	                        // overflows the layout and pushes the title below the highlight's center.
+	                        Layout.fillHeight: true
+	                        Layout.maximumHeight: root.actionButtonSize
 	                        radius: ThemeManager.radiusSmall
 	                        color: addChildMouse.containsMouse || addChildMouse.pressed ? ThemeManager.surfaceActive : "transparent"
                         
@@ -4600,7 +4603,8 @@ Item {
 	                        objectName: "pageTreeMenuButton_" + index
 	                        Layout.alignment: Qt.AlignVCenter
 	                        width: root._actionButtonWidth
-	                        height: root.actionButtonSize
+	                        Layout.fillHeight: true
+	                        Layout.maximumHeight: root.actionButtonSize
 	                        radius: ThemeManager.radiusSmall
 	                        color: menuMouse.containsMouse || menuMouse.pressed ? ThemeManager.surfaceActive : "transparent"
                         
