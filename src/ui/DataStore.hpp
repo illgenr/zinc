@@ -313,6 +313,8 @@ public:
     Q_INVOKABLE bool runMigrations();
     Q_INVOKABLE int schemaVersion() const;
     Q_INVOKABLE QUrl databaseFolder() const;
+    // Bytes on disk used by the database file plus its SQLite WAL/SHM/journal sidecars.
+    Q_INVOKABLE qint64 databaseSizeBytes() const;
     Q_INVOKABLE bool moveDatabaseToFolder(const QUrl& folder);
     Q_INVOKABLE bool openDatabaseFile(const QUrl& file);
     Q_INVOKABLE bool createNewDatabase(const QUrl& folder, const QString& fileName);

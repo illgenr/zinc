@@ -48,6 +48,11 @@ SettingsPage {
     property url databaseFilePickerCurrentFolder: ""
     property url databaseFilePickerSelectedFile: ""
     property string databaseFilePickerPathText: ""
+    property real databaseSizeBytes: 0
+
+    function refreshDatabaseSize() {
+        databaseSizeBytes = DataStore ? DataStore.databaseSizeBytes() : 0
+    }
 
     function focusFirstControl() {
         if (!moveDatabaseButton || !moveDatabaseButton.visible || !moveDatabaseButton.enabled) {
@@ -180,8 +185,11 @@ SettingsPage {
         databaseFilePickerDialog.open()
     }
 
+    onVisibleChanged: if (visible) refreshDatabaseSize()
+
     Component.onCompleted: {
         refreshNotebooks()
+        refreshDatabaseSize()
         ensureExportDestinationFolder()
         ensureImportSourceFolder()
     }
@@ -189,6 +197,9 @@ SettingsPage {
     property Connections _dataStoreConnections: Connections {
         target: DataStore
         function onNotebooksChanged() { refreshNotebooks() }
+        function onDatabasePathChanged() { refreshDatabaseSize() }
+        function onSchemaVersionChanged() { refreshDatabaseSize() }
+        function onPagesChanged() { if (page.visible) refreshDatabaseSize() }
         function onImportProgress(message) {
             if (!(importDialog && importDialog.visible)) return
             if (!importDetailedProgress) return
@@ -329,6 +340,18 @@ SettingsPage {
         
         Text {
             text: qsTr("Schema: %1").arg(DataStore && DataStore.schemaVersion >= 0 ? ("v" + DataStore.schemaVersion) : qsTr("N/A"))
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+        }
+
+        Text {
+            objectName: "databaseSizeLabel"
+            // Reading LocaleManager.language re-formats the size when the UI language changes.
+            text: {
+                LocaleManager.language
+                return qsTr("Size on disk: %1").arg(page.databaseSizeBytes > 0
+                    ? Qt.locale().formattedDataSize(page.databaseSizeBytes) : qsTr("N/A"))
+            }
             color: ThemeManager.textSecondary
             font.pixelSize: ThemeManager.fontSizeSmall
         }

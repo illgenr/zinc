@@ -29,6 +29,8 @@
 #include <QTextStream>
 #include <QUuid>
 #include <algorithm>
+#include <array>
+#include <numeric>
 #include <tuple>
 #include <optional>
 
@@ -9651,6 +9653,16 @@ QUrl DataStore::databaseFolder() const {
         return QUrl::fromLocalFile(QDir::homePath());
     }
     return QUrl::fromLocalFile(QDir(info.absolutePath()).absolutePath());
+}
+
+qint64 DataStore::databaseSizeBytes() const {
+    const auto path = databasePath();
+    if (path.isEmpty()) return 0;
+    const std::array<const char*, 4> suffixes{"", "-wal", "-shm", "-journal"};
+    return std::accumulate(suffixes.begin(), suffixes.end(), qint64{0}, [&](qint64 total, const char* suffix) {
+        const QFileInfo info(path + QLatin1String(suffix));
+        return total + (info.isFile() ? info.size() : 0);
+    });
 }
 
 namespace {

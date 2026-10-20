@@ -7023,3 +7023,45 @@ TEST_CASE("Local links preserve targets and stay outside managed documents", "[w
 }
 
 #include "test_datastore_workspace.moc"
+
+TEST_CASE("Database size counts the database and its SQLite sidecar files", "[workspace][datastore][database-size]") {
+    WorkspaceEnvironment environment;
+    QTemporaryDir temporary;
+    zinc::ui::DataStore store;
+    REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(temporary.path())));
+    store.createPage("Sized", "", "", 0, 0);
+    const auto path = store.databasePath();
+    const auto expected = [&] {
+        qint64 total = 0;
+        for (const auto* suffix : {"", "-wal", "-shm", "-journal"}) total += QFileInfo(path + suffix).size();
+        return total;
+    };
+    REQUIRE(store.databaseSizeBytes() > 0);
+    REQUIRE(store.databaseSizeBytes() == expected());
+}
+
+TEST_CASE("Data settings show the database size on disk", "[workspace][qml][database-size]") {
+    WorkspaceEnvironment environment;
+    QTemporaryDir temporary;
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    REQUIRE(store);
+    REQUIRE(store->openWorkspaceDirectory(QUrl::fromLocalFile(temporary.path())));
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport zinc\nDataSettingsPage { width: 600; height: 800 }",
+                      QUrl("qrc:/qt/qml/zinc/tests/DatabaseSizeSettings.qml"));
+    INFO(component.errorString().toStdString());
+    REQUIRE(component.isReady());
+    std::unique_ptr<QObject> settings(component.create());
+    REQUIRE(settings);
+    auto* label = settings->findChild<QObject*>("databaseSizeLabel");
+    REQUIRE(label);
+    REQUIRE(settings->property("databaseSizeBytes").toLongLong() == store->databaseSizeBytes());
+    const auto formatted = QLocale().formattedDataSize(store->databaseSizeBytes());
+    REQUIRE(label->property("text").toString().contains(formatted));
+
+    store->createPage("Grow", "", "", 0, 0);
+    REQUIRE(QMetaObject::invokeMethod(settings.get(), "refreshDatabaseSize"));
+    REQUIRE(settings->property("databaseSizeBytes").toLongLong() == store->databaseSizeBytes());
+}

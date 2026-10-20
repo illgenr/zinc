@@ -200,6 +200,10 @@
         <translation>スキーマ: %1</translation>
     </message>
     <message>
+        <source>Size on disk: %1</source>
+        <translation>ディスク上のサイズ: %1</translation>
+    </message>
+    <message>
         <source>Move Database…</source>
         <translation>データベースを移動…</translation>
     </message>
