@@ -194,6 +194,8 @@ public:
     [[nodiscard]] bool isSyncing() const { return syncing_; }
     [[nodiscard]] int connectedPeerCount() const;
     [[nodiscard]] bool isPeerConnected(const Uuid& device_id) const;
+    // True once the peer's Hello arrived, approved or not: pairing messages travel on unapproved links.
+    [[nodiscard]] bool isPeerReadyForPairing(const Uuid& device_id) const;
     [[nodiscard]] uint16_t listeningPort() const;
     [[nodiscard]] DiscoveryService* discovery() { return discovery_.get(); }
 

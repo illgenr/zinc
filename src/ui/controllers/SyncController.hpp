@@ -240,6 +240,10 @@ signals:
     void deletedNotebookSnapshotReceivedNotebooks(const QVariantList& deletedNotebooks);
     void incomingSnapshotsApplied();
     void remotePresenceChanged();
+    // A paired peer unpaired (or blocked) this device; the local pairing has been removed.
+    void pairingRemovedByPeer(const QString& deviceId, const QString& deviceName);
+    // An unpaired peer refused this device because it has this device blocked.
+    void blockedByPeer(const QString& deviceId, const QString& deviceName);
     void error(const QString& message);
 
 private:

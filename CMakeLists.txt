@@ -536,6 +536,9 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/SettingsSection.qml
     qml/dialogs/settings/SettingsRow.qml
     qml/dialogs/settings/SettingsButton.qml
+    qml/dialogs/settings/DeviceActionButton.qml
+    qml/dialogs/settings/DeviceCard.qml
+    qml/dialogs/settings/DeviceEmptyState.qml
     qml/dialogs/settings/SettingsComboBox.qml
     qml/dialogs/settings/SettingsSwitch.qml
     qml/dialogs/settings/GeneralSettingsPage.qml
@@ -1040,6 +1043,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_user_settings_qml.cpp
                     tests/qml/test_share_menus_qml.cpp
                     tests/qml/test_devices_settings_connect_feedback_qml.cpp
+                    tests/qml/test_devices_settings_layout_qml.cpp
 			        tests/qml/test_attachments_disk_storage.cpp
 			        tests/qml/test_block_editor_cursor_visibility_qml.cpp
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp

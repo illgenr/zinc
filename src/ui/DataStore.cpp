@@ -6774,6 +6774,15 @@ QVariantList DataStore::getUnpairedDevices() {
     return devices;
 }
 
+bool DataStore::isDevicePaired(const QString& deviceId) {
+    if (!m_ready || deviceId.isEmpty()) return false;
+
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT 1 FROM paired_devices WHERE device_id = ?"));
+    query.addBindValue(deviceId);
+    return query.exec() && query.next();
+}
+
 bool DataStore::isDeviceUnpaired(const QString& deviceId) {
     if (!m_ready || deviceId.isEmpty()) return false;
 

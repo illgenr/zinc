@@ -257,7 +257,7 @@ SettingsPage {
         visible: !page.isMobile
         SettingsRow {
             label: qsTr("Default retention")
-            controlWidth: Math.min(330, width * 0.65)
+            controlWidth: Math.min(330, parent.width * 0.65)
             PageHistoryRetention { globalDefault: true; width: parent.width }
         }
         Text {
@@ -275,7 +275,7 @@ SettingsPage {
         visible: DataStore && DataStore.workspaceMode
         SettingsRow {
             label: qsTr("Retention")
-            controlWidth: Math.min(330, width * 0.65)
+            controlWidth: Math.min(330, parent.width * 0.65)
             Flow {
                 width: parent.width
                 spacing: ThemeManager.spacingSmall

@@ -216,6 +216,7 @@ public:
                                                       const QString& host,
                                                       int port);
     Q_INVOKABLE void removePairedDevice(const QString& deviceId);
+    Q_INVOKABLE bool isDevicePaired(const QString& deviceId);
     Q_INVOKABLE void clearPairedDevices();
 
     // Human users paired through the page/notebook sharing flow.

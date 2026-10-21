@@ -660,8 +660,24 @@
         <translation>デバイスが見つかりません</translation>
     </message>
     <message>
+        <source>Open Zinc on another device on this network and it will appear here.</source>
+        <translation>同じネットワーク上の別のデバイスで Zinc を開くと、ここに表示されます。</translation>
+    </message>
+    <message>
         <source>unknown</source>
         <translation>不明</translation>
+    </message>
+    <message>
+        <source>Paired</source>
+        <translation>ペアリング済み</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>新規</translation>
+    </message>
+    <message>
+        <source>Blocked</source>
+        <translation>ブロック中</translation>
     </message>
     <message>
         <source>Endpoint…</source>
@@ -682,15 +698,6 @@
     <message>
         <source>No devices paired</source>
         <translation>ペアリング済みのデバイスはありません</translation>
-    </message>
-    <message>
-        <source>Available (%1)</source>
-        <extracomment>%1 is host:port, or &quot;unknown&quot;</extracomment>
-        <translation>接続可能 (%1)</translation>
-    </message>
-    <message>
-        <source>Offline (%1)</source>
-        <translation>オフライン (%1)</translation>
     </message>
     <message>
         <source>Rename…</source>
@@ -723,6 +730,22 @@
     <message>
         <source>Unknown user</source>
         <translation>不明なユーザー</translation>
+    </message>
+    <message>
+        <source>Pair a device from Available Devices to keep your notes in sync.</source>
+        <translation>利用可能なデバイスからペアリングすると、ノートが同期されます。</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>接続中</translation>
+    </message>
+    <message>
+        <source>Available</source>
+        <translation>接続可能</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>オフライン</translation>
     </message>
     <message>
         <source>unknown endpoint</source>
@@ -1809,6 +1832,19 @@ Update both devices to compatible Zinc versions before syncing.</source>
 接続先: %4:%5
 
 同期する前に、両方のデバイスを互換性のある Zinc のバージョンに更新してください。</translation>
+    </message>
+    <message>
+        <source>Pairing Removed</source>
+        <translation>ペアリング解除</translation>
+    </message>
+    <message>
+        <source>%1 removed its pairing with this device, so sync with it has stopped.
+
+To sync again, remove this device from Blocked Devices in that device&apos;s Settings → Devices, then pair the devices again.</source>
+        <extracomment>%1 is the other device (ID and name)</extracomment>
+        <translation>%1 がこのデバイスとのペアリングを解除したため、同期は停止しました。
+
+再び同期するには、相手のデバイスの「設定 → デバイス」で「ブロック中のデバイス」からこのデバイスを削除してから、もう一度ペアリングしてください。</translation>
     </message>
     <message>
         <source>Sync Warning</source>
@@ -3893,12 +3929,22 @@ Endpoint: %4:%5</source>
         <translation>デバイスをペアリングしました</translation>
     </message>
     <message>
+        <source>%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.</source>
+        <extracomment>%1 is the other device&apos;s name</extracomment>
+        <translation>%1 はこのデバイスをブロックしています。%1 の「設定 → デバイス」でブロックを解除してから、もう一度お試しください。</translation>
+    </message>
+    <message>
         <source>No available devices found</source>
         <translation>利用可能なデバイスが見つかりません</translation>
     </message>
     <message>
         <source>Unknown device</source>
         <translation>不明なデバイス</translation>
+    </message>
+    <message>
+        <source>Blocked · pairing unblocks it · %1</source>
+        <extracomment>%1 is host:port</extracomment>
+        <translation>ブロック中・ペアリングすると解除されます・%1</translation>
     </message>
     <message>
         <source>Pair</source>
@@ -4203,6 +4249,11 @@ Use Open Workspace to choose an available folder.</source>
     <message>
         <source>Connection established.</source>
         <translation>接続が確立しました。</translation>
+    </message>
+    <message>
+        <source>%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.</source>
+        <extracomment>%1 is the other device&apos;s name</extracomment>
+        <translation>%1 はこのデバイスをブロックしています。%1 の「設定 → デバイス」でブロックを解除してから、もう一度お試しください。</translation>
     </message>
     <message>
         <source>Connection failed or was closed before handshake completed.</source>

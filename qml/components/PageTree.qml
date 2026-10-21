@@ -523,8 +523,6 @@ Item {
             root.debugTypeahead("popupClosed:afterReset")
         }
 
-        Keys.onPressed: function(event) { root.handleTypeaheadPopupKey(event) }
-
         ColumnLayout {
             width: parent.width
             spacing: ThemeManager.spacingSmall

@@ -168,9 +168,17 @@ TEST_CASE("SyncManager: blocked peer hello is disconnected without approval prom
                          if (peerId == deviceB) disconnectedOnA = true;
                      });
 
+    bool unpairedOnA = false;
+    QObject::connect(&a, &zinc::network::SyncManager::peerUnpaired,
+                     &a, [&](const zinc::Uuid& peerId) {
+                         if (peerId == deviceB) unpairedOnA = true;
+                     });
+
     a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
 
     REQUIRE(spinUntil([&]() { return disconnectedOnA; }, 5000));
+    // The blocked side learns it was unpaired, so it stops reconnecting to a peer that refuses it.
+    REQUIRE(unpairedOnA);
     REQUIRE_FALSE(approvalRequested);
     REQUIRE_FALSE(peerConnectedOnB);
     REQUIRE(b.connectedPeerCount() == 0);
@@ -234,6 +242,123 @@ TEST_CASE("SyncController: remote unpair removes local pairing without blocking"
     REQUIRE_FALSE(store->isDeviceUnpaired(deviceId));
 }
 
+TEST_CASE("SyncController: remote unpair notifies only for a paired device", "[qml][sync][unpair]") {
+    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    REQUIRE(store != nullptr);
+    REQUIRE(store->initialize());
+    REQUIRE(store->resetDatabase());
+    clearUnpairedDevices(*store);
+
+    const auto pairedUuid = zinc::Uuid::generate();
+    const auto pairedId = QString::fromStdString(pairedUuid.to_string());
+    store->savePairedDevice(pairedId, QStringLiteral("Phone"), QStringLiteral("Workspace1"));
+    REQUIRE(store->isDevicePaired(pairedId));
+
+    zinc::ui::SyncController controller;
+    auto* manager = controller.findChild<zinc::network::SyncManager*>();
+    REQUIRE(manager != nullptr);
+
+    QStringList notices;
+    QObject::connect(&controller, &zinc::ui::SyncController::pairingRemovedByPeer,
+                     &controller, [&](const QString& deviceId, const QString& deviceName) {
+                         notices.append(deviceId + QStringLiteral("|") + deviceName);
+                     });
+    QStringList blockedBy;
+    QObject::connect(&controller, &zinc::ui::SyncController::blockedByPeer,
+                     &controller, [&](const QString& deviceId, const QString&) {
+                         blockedBy.append(deviceId);
+                     });
+
+    // An unpaired device refusing us (e.g. while we ask to pair) means it has blocked us.
+    const auto strangerUuid = zinc::Uuid::generate();
+    emit manager->peerUnpaired(strangerUuid);
+    REQUIRE(notices.isEmpty());
+    REQUIRE(blockedBy == QStringList{QString::fromStdString(strangerUuid.to_string())});
+
+    emit manager->peerUnpaired(pairedUuid);
+    REQUIRE(notices == QStringList{pairedId + QStringLiteral("|Phone")});
+    REQUIRE_FALSE(store->isDevicePaired(pairedId));
+
+    // A repeated Unpair (the peer also refuses the next Hello) must not notify twice.
+    emit manager->peerUnpaired(pairedUuid);
+    REQUIRE(notices.size() == 1);
+}
+
+TEST_CASE("SyncController: pairing with a blocked device unblocks it", "[qml][sync][unpair]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    REQUIRE(store != nullptr);
+    REQUIRE(store->initialize());
+    REQUIRE(store->resetDatabase());
+    clearUnpairedDevices(*store);
+
+    const auto deviceId = QString::fromStdString(zinc::Uuid::generate().to_string());
+    store->addUnpairedDevice(deviceId, QStringLiteral("Laptop"), QStringLiteral("192.168.1.15"));
+    REQUIRE(store->isDeviceUnpaired(deviceId));
+
+    zinc::ui::SyncController controller;
+    REQUIRE(controller.configureTransientEphemeral(QStringLiteral("Workspace1"), QStringLiteral("Phone")));
+    if (!controller.startSync()) {
+        SKIP("TCP listen not permitted in this environment");
+    }
+
+    // Asking to pair is an explicit choice to trust the device again.
+    REQUIRE(controller.requestDevicePairing(deviceId, QStringLiteral("127.0.0.1"), 1));
+    REQUIRE_FALSE(store->isDeviceUnpaired(deviceId));
+    clearUnpairedDevices(*store);
+}
+
+TEST_CASE("SyncController: requestDevicePairing delivers the request over TCP", "[qml][sync][unpair]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    REQUIRE(store != nullptr);
+    REQUIRE(store->initialize());
+    REQUIRE(store->resetDatabase());
+    clearUnpairedDevices(*store);
+
+    const auto peerId = zinc::Uuid::generate();
+    zinc::network::SyncManager peer;
+    peer.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Workspace1"),
+                    QStringLiteral("Phone"), peerId);
+    peer.setCompatibilityInfo(QString{}, zinc::ui::DataStore::kCurrentSchemaVersion);
+
+    zinc::ui::SyncController controller;
+    REQUIRE(controller.configureTransientEphemeral(QStringLiteral("Workspace1"), QStringLiteral("Laptop")));
+    if (!controller.startSync() || !peer.start(0) || peer.listeningPort() == 0) {
+        SKIP("TCP listen not permitted in this environment");
+    }
+
+    bool requestSeen = false;
+    QObject::connect(&peer, &zinc::network::SyncManager::pairingRequestReceived,
+                     &peer, [&](const zinc::Uuid&, const QString&, const QString&, uint16_t, const QString&) {
+                         requestSeen = true;
+                     });
+
+    // The pairing-only connection is never approved, yet the request must still be sent on it.
+    REQUIRE(controller.requestDevicePairing(QString::fromStdString(peerId.to_string()),
+                                            QStringLiteral("127.0.0.1"), peer.listeningPort()));
+    REQUIRE(spinUntil([&]() { return requestSeen; }, 5000));
+}
+
+TEST_CASE("QML: blocking a share request never blocks a paired sync device", "[qml][sync][unpair]") {
+    const auto mainQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!mainQml.isEmpty());
+
+    const auto dialogStart = mainQml.indexOf(QStringLiteral("id: incomingDirectShareDialog"));
+    const auto dialogEnd = mainQml.indexOf(QStringLiteral("id: incomingPairDialog"), dialogStart);
+    REQUIRE(dialogStart >= 0);
+    REQUIRE(dialogEnd > dialogStart);
+    const auto dialog = mainQml.mid(dialogStart, dialogEnd - dialogStart);
+
+    REQUIRE(dialog.contains(QStringLiteral("DataStore.isDevicePaired(deviceId)")));
+    REQUIRE(dialog.contains(QStringLiteral("if (blocked && !fromPairedDevice)")));
+    REQUIRE(dialog.contains(QStringLiteral("visible: !incomingDirectShareDialog.fromPairedDevice")));
+}
+
 TEST_CASE("QML: DevicesSettingsPage routes removals through unpairDevice and lists blocked devices", "[qml][sync][unpair]") {
     const auto pageQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
     REQUIRE(!pageQml.isEmpty());
@@ -291,7 +416,14 @@ TEST_CASE("SyncManager: setBlockedPeerIds disconnects an existing connection", "
     REQUIRE(connected.connectedB);
     REQUIRE(b.connectedPeerCount() == 1);
 
+    bool unpairedOnA = false;
+    QObject::connect(&a, &zinc::network::SyncManager::peerUnpaired,
+                     &a, [&](const zinc::Uuid& peerId) {
+                         if (peerId == deviceB) unpairedOnA = true;
+                     });
+
     b.setBlockedPeerIds({deviceA});
 
     REQUIRE(spinUntil([&]() { return b.connectedPeerCount() == 0; }, 5000));
+    REQUIRE(spinUntil([&]() { return unpairedOnA; }, 5000));
 }

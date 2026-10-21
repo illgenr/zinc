@@ -560,6 +560,7 @@ void SyncManager::setBlockedPeerIds(const std::set<Uuid>& device_ids) {
         }
     }
     for (const auto& id : blocked_connected_ids) {
+        sendUnpair(id);
         disconnectFromPeer(id);
     }
 }
@@ -628,6 +629,15 @@ bool SyncManager::isPeerConnected(const Uuid& device_id) const {
     }
     const auto& peer = *it->second;
     return peer.approved && peer.connection && peer.connection->isConnected();
+}
+
+bool SyncManager::isPeerReadyForPairing(const Uuid& device_id) const {
+    if (loopback_transport_) {
+        return isPeerConnected(device_id);
+    }
+    const auto it = peers_.find(device_id);
+    return it != peers_.end() && it->second && it->second->hello_received
+        && it->second->connection && it->second->connection->isConnected();
 }
 
 uint16_t SyncManager::listeningPort() const {
@@ -1274,13 +1284,15 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             break;
     }
 
-    // Explicitly unpaired peers are dropped silently: no approval prompt, no sync.
+    // Explicitly unpaired peers get no approval prompt and no sync. They are told they were
+    // unpaired, so a peer that missed the original Unpair drops its pairing instead of retrying.
     if (isBlockedPeer(remoteId)) {
         qInfo() << "SYNC: Hello from unpaired (blocked) device; disconnecting"
                 << "remote_id=" << QString::fromStdString(remoteId.to_string())
                 << "remote_name=" << name
                 << "endpoint=" << helloHostStr
                 << "port=" << helloPeerPort;
+        conn.send(MessageType::Unpair, {});
         conn.disconnect();
         return;
     }

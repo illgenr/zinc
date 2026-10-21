@@ -255,11 +255,14 @@ Item {
             border.color: ThemeManager.border
             radius: ThemeManager.radiusMedium
         }
-        contentItem: Label {
-            objectName: "workspaceDeleteWarning"
-            text: qsTr("Move \"%1\" to this workspace's trash? Paired devices whose copy is unchanged also move it to trash when they sync; devices with edits keep them. Restore it from Trash in the page tree.").arg(root.pendingDeleteName)
-            color: ThemeManager.text
-            wrapMode: Text.Wrap
+        contentItem: Column {
+            Label {
+                objectName: "workspaceDeleteWarning"
+                width: parent.width
+                text: qsTr("Move \"%1\" to this workspace's trash? Paired devices whose copy is unchanged also move it to trash when they sync; devices with edits keep them. Restore it from Trash in the page tree.").arg(root.pendingDeleteName)
+                color: ThemeManager.text
+                wrapMode: Text.Wrap
+            }
         }
         onAccepted: {
             const id = root.pendingDeleteId

@@ -4343,6 +4343,8 @@ ApplicationWindow {
         property int port: 0
         property string shareChannelId: ""
         property string statusMessage: ""
+        // A paired sync device must not land on the unpaired blocklist, which would also stop sync.
+        readonly property bool fromPairedDevice: deviceId !== "" && !!DataStore && DataStore.isDevicePaired(deviceId)
 
         function respond(accepted, blocked, reason) {
             if (!appSyncController || deviceId === "" || shareChannelId === "") return
@@ -4359,7 +4361,7 @@ ApplicationWindow {
                     deviceId, displayName, deviceName,
                     shareChannelId, host, port)
             }
-            if (blocked) {
+            if (blocked && !fromPairedDevice) {
                 DataStore.removeSharedContact(deviceId)
                 DataStore.addUnpairedDevice(deviceId, deviceName, host)
             }
@@ -4436,6 +4438,7 @@ ApplicationWindow {
 
                 Button {
                     text: qsTr("Block User")
+                    visible: !incomingDirectShareDialog.fromPairedDevice
                     width: Math.min(130, Math.max(100, parent.width))
                     onClicked: incomingDirectShareDialog.respond(
                                    false, true, "The user blocked this request") // i18n-ignore: reason sent to the peer; not translated (L2.1)
@@ -6557,6 +6560,21 @@ ApplicationWindow {
                                                 + "Update both devices to compatible Zinc versions before syncing.")
                 .arg(root.peerLabel(deviceId, deviceName)).arg(remoteDbSchemaVersion).arg(localDbSchemaVersion)
                 .arg(host || root.unknownValueLabel()).arg(port || 0)
+            repairRequiredDialog.open()
+        }
+
+        function onPairingRemovedByPeer(deviceId, deviceName) {
+            console.log("SYNCUI: pairingRemovedByPeer", deviceId, deviceName)
+            if (!deviceId || deviceId === "") return
+            repairRequiredDialog.pairedDeviceId = ""
+            repairRequiredDialog.titleText = qsTr("Pairing Removed")
+            repairRequiredDialog.canRemovePairing = false
+            repairRequiredDialog.suggestedWorkspaceName = ""
+            //: %1 is the other device (ID and name)
+            repairRequiredDialog.details = qsTr("%1 removed its pairing with this device, so sync with it has stopped.\n\n"
+                                                + "To sync again, remove this device from Blocked Devices in that device's "
+                                                + "Settings → Devices, then pair the devices again.")
+                .arg(root.peerLabel(deviceId, deviceName))
             repairRequiredDialog.open()
         }
 

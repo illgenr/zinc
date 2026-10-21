@@ -2728,6 +2728,9 @@ FocusScope {
             GridLayout {
                 id: pageHeaderLayout
                 readonly property bool compact: !formatBar._isMobile
+                // Size hints read the width the column offers, not the width this layout assigns itself,
+                // so a rearrange cannot change its own inputs.
+                readonly property real availableWidth: Math.max(0, contentColumn.width - Layout.leftMargin - Layout.rightMargin)
                 columns: compact ? 2 : 1
                 columnSpacing: ThemeManager.spacingMedium
                 rowSpacing: ThemeManager.spacingSmall
@@ -2750,7 +2753,7 @@ FocusScope {
                     Layout.alignment: Qt.AlignVCenter
                     Layout.row: 0
                     Layout.column: pageHeaderLayout.compact ? 1 : 0
-                    Layout.maximumWidth: pageHeaderLayout.compact ? Math.max(0, pageHeaderLayout.width - titleHeader.Layout.minimumWidth - pageHeaderLayout.columnSpacing) : Infinity
+                    Layout.maximumWidth: pageHeaderLayout.compact ? Math.max(0, pageHeaderLayout.availableWidth - titleHeader.Layout.minimumWidth - pageHeaderLayout.columnSpacing) : Infinity
                     Layout.minimumWidth: 0
                     Layout.preferredWidth: pageHeaderLayout.compact ? Layout.maximumWidth : -1
                     pageId: root.pageId
@@ -2775,7 +2778,7 @@ FocusScope {
                     Layout.column: 0
                     Layout.fillWidth: true
                     Layout.preferredHeight: pageHeaderLayout.compact ? Math.max(pageIconButton.height, titleInput.height) : titleInput.height
-                    Layout.minimumWidth: pageHeaderLayout.compact ? Math.min(pageHeaderLayout.width * 0.75, Math.max(180, titleMetrics.advanceWidth(titleInput.text))) : 0
+                    Layout.minimumWidth: pageHeaderLayout.compact ? Math.min(pageHeaderLayout.availableWidth * 0.75, Math.max(180, titleMetrics.advanceWidth(titleInput.text))) : 0
                     Layout.columnSpan: breadcrumbTrail.visible ? 1 : pageHeaderLayout.columns
 
                     Item {

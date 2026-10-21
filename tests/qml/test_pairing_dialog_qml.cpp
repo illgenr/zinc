@@ -4,10 +4,14 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QFile>
+#include <QJSValue>
 #include <QStringList>
 #include <QUrl>
 
+#include "ui/DataStore.hpp"
 #include "ui/qml_types.hpp"
+
+#include <memory>
 
 namespace {
 
@@ -87,4 +91,54 @@ TEST_CASE("QML: PairingDialog pairs from available devices", "[qml]") {
     const auto devicesPage =
         readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
     REQUIRE(devicesPage.contains(QStringLiteral("text: qsTr(\"Pair from Available Devices\")")));
+}
+
+TEST_CASE("QML: PairingDialog lists blocked devices so they can be paired again", "[qml][sync][unpair]") {
+    registerTypesOnce();
+    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    REQUIRE(store != nullptr);
+    REQUIRE(store->initialize());
+    REQUIRE(store->resetDatabase());
+    const auto blockedId = QStringLiteral("5b1f6a2e-0000-4000-8000-0000000000b1");
+    store->addUnpairedDevice(blockedId, QStringLiteral("Laptop"), QStringLiteral("192.168.1.15"));
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        import Zinc 1.0
+        ApplicationWindow {
+            width: 800; height: 600; visible: false
+            QtObject {
+                id: fakeSync
+                property var discoveredPeers: [
+                    { deviceId: "5b1f6a2e-0000-4000-8000-0000000000b1", deviceName: "Laptop",
+                      userName: "Raleigh", host: "192.168.1.15", port: 47888 }
+                ]
+                signal pairingResponseReceived(string deviceId, bool accepted, string reason, string workspaceId)
+                signal blockedByPeer(string deviceId, string deviceName)
+                signal error(string message)
+            }
+            PairingDialog { objectName: "pairingDialog"; externalSyncController: fakeSync }
+        }
+    )QML", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PairingDialogBlockedHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* dialog = root->findChild<QObject*>(QStringLiteral("pairingDialog"));
+    REQUIRE(dialog);
+    REQUIRE(QMetaObject::invokeMethod(dialog, "refreshDevices"));
+    auto* devices = dialog->findChild<QObject*>(QStringLiteral("pairingDevices"));
+    REQUIRE(devices);
+    REQUIRE(devices->property("count").toInt() == 1);
+    QJSValue entry;
+    REQUIRE(QMetaObject::invokeMethod(devices, "get", Q_RETURN_ARG(QJSValue, entry), Q_ARG(int, 0)));
+    CHECK(entry.property(QStringLiteral("deviceId")).toString() == blockedId);
+    CHECK(entry.property(QStringLiteral("blocked")).toBool());
+
+    store->removeUnpairedDevice(blockedId);
 }

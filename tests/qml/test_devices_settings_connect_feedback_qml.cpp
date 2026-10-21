@@ -55,7 +55,7 @@ TEST_CASE("QML: Devices settings identifies shared user devices", "[qml][setting
     REQUIRE(devicesPageQml.contains(QStringLiteral("DataStore.getSharedUsers()")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("title: qsTr(\"Shared User Devices\")")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("objectName: \"sharedUserDeviceIcon\"")));
-    REQUIRE(devicesPageQml.contains(QStringLiteral("text: \"\\u2194\"")));
-    REQUIRE(devicesPageQml.contains(QStringLiteral("color: ThemeManager.accent")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("glyph: \"\\u2194\"")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("glyphItem.color: ThemeManager.accent")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("DataStore.removeSharedContact(modelData.contactId)")));
 }

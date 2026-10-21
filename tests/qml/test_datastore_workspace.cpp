@@ -1532,6 +1532,13 @@ TEST_CASE("Data settings edit the workspace trash retention period", "[workspace
     REQUIRE(store);
     REQUIRE(store->openWorkspaceDirectory(QUrl::fromLocalFile(temporary.path())));
     const auto isMobile = GENERATE(false, true);
+    // Rows must lay out in one pass: a control width derived from the row's own width loops.
+    static int recursiveRearranges = 0;
+    recursiveRearranges = 0;
+    const auto previousHandler = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& message) {
+        if (message.contains("Detected recursive rearrange")) ++recursiveRearranges;
+    });
+    const auto restoreHandler = qScopeGuard([&] { qInstallMessageHandler(previousHandler); });
     QQmlComponent component(&engine);
     component.setData(QString("import QtQuick\nimport zinc\nDataSettingsPage { width: %1; height: 800; isMobile: %2 }")
                           .arg(isMobile ? 360 : 600).arg(isMobile ? "true" : "false").toUtf8(),
@@ -1562,6 +1569,7 @@ TEST_CASE("Data settings edit the workspace trash retention period", "[workspace
         const auto controlBottom = control->mapToItem(nullptr, QPointF(0, control->height())).y();
         CHECK(explanation->mapToItem(nullptr, QPointF(0, 0)).y() >= controlBottom);
     }
+    CHECK(recursiveRearranges == 0);
 
     days->setProperty("text", "14");
     REQUIRE(QMetaObject::invokeMethod(days, "editingFinished"));

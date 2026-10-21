@@ -458,6 +458,16 @@ Dialog {
             }
         }
 
+        function onBlockedByPeer(deviceId, deviceName) {
+            logConnectProbe("signal-blockedByPeer", { deviceId: deviceId })
+            if (!isCurrentConnectProbe(deviceId, "", 0)) return
+            const label = deviceName && deviceName !== "" ? deviceName
+                        : (connectProbePending.deviceName !== "" ? connectProbePending.deviceName : deviceId)
+            //: %1 is the other device's name
+            resolveConnectProbe(false, qsTr("%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.")
+                                .arg(label))
+        }
+
         function onPeerDisconnected(deviceId) {
             logConnectProbe("signal-peerDisconnected", { deviceId: deviceId })
             if (isCurrentConnectProbe(deviceId, "", 0)) {

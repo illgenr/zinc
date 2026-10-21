@@ -106,6 +106,17 @@ const SyncPresence* newest_presence(const std::map<Uuid, SyncPresence>& presence
     return it != presences.end() ? &it->second : nullptr;
 }
 
+QString device_name_in(const QVariantList& devices, const QString& device_id) {
+    const auto it = std::find_if(devices.cbegin(), devices.cend(), [&](const QVariant& entry) {
+        return entry.toMap().value(QStringLiteral("deviceId")).toString() == device_id;
+    });
+    return it != devices.cend() ? it->toMap().value(QStringLiteral("deviceName")).toString() : QString{};
+}
+
+QString paired_device_name(DataStore* store, const QString& device_id) {
+    return store ? device_name_in(store->getPairedDevices(), device_id) : QString{};
+}
+
 std::set<Uuid> trusted_peer_ids_from_store(DataStore* store) {
     std::set<Uuid> trusted_peer_ids;
     if (!store) {
@@ -422,10 +433,18 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::peerUnpaired,
             this, [this](const Uuid& device_id) {
-                if (auto* store = qobject_cast<DataStore*>(data_store_.data())) {
-                    // Re-pairing remains possible after a peer unpairs us.
-                    store->removePairedDevice(QString::fromStdString(device_id.to_string()));
+                auto* store = qobject_cast<DataStore*>(data_store_.data());
+                const auto deviceId = QString::fromStdString(device_id.to_string());
+                if (!store) return;
+                if (!store->isDevicePaired(deviceId)) {
+                    // Not paired with it, so this is a refusal: the peer has this device blocked.
+                    emit blockedByPeer(deviceId, device_name_in(discovered_peers_, deviceId));
+                    return;
                 }
+                const auto deviceName = paired_device_name(store, deviceId);
+                // Re-pairing remains possible after a peer unpairs us.
+                store->removePairedDevice(deviceId);
+                emit pairingRemovedByPeer(deviceId, deviceName);
             });
 
     const auto upsertDiscoveredPeer =
@@ -1724,6 +1743,12 @@ bool SyncController::requestDevicePairing(const QString& deviceId,
         return false;
     }
 
+    // Asking to pair is an explicit choice to trust the device again, so lift any block first;
+    // otherwise this side would refuse the device's Hello and the request could never arrive.
+    if (auto* store = qobject_cast<DataStore*>(data_store_.data()); store && store->isDeviceUnpaired(deviceId)) {
+        store->removeUnpairedDevice(deviceId);
+    }
+
     pending_device_pairing_request_ = PendingDevicePairingRequest{*parsed, false};
     sync_manager_->connectToEndpoint(
         *parsed, trimmedHost, static_cast<uint16_t>(port), false, true);
@@ -1735,7 +1760,7 @@ void SyncController::sendPendingDevicePairingRequest(const Uuid& deviceId) {
     if (!pending_device_pairing_request_ ||
         pending_device_pairing_request_->device_id != deviceId ||
         pending_device_pairing_request_->sent ||
-        !sync_manager_->isPeerConnected(deviceId)) {
+        !sync_manager_->isPeerReadyForPairing(deviceId)) {
         return;
     }
     sync_manager_->sendPairingRequest(deviceId, workspace_name_);

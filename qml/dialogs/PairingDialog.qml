@@ -38,9 +38,10 @@ Dialog {
         syncController.discoveredPeers.forEach(function(device) {
             if (!device || !device.deviceId || !device.host || !device.port) return
             if (pairedIds[device.deviceId]) return
-            if (DataStore && DataStore.isDeviceUnpaired(device.deviceId)) return
+            // Blocked devices stay listed: pairing with one unblocks it (requestDevicePairing).
             devices.append({
                 deviceId: device.deviceId,
+                blocked: !!DataStore && DataStore.isDeviceUnpaired(device.deviceId),
                 deviceName: device.deviceName || "",
                 userName: device.userName || qsTr("Unknown user"),
                 host: device.host,
@@ -92,6 +93,7 @@ Dialog {
 
     ListModel {
         id: devices
+        objectName: "pairingDevices"
     }
 
     Connections {
@@ -104,6 +106,15 @@ Dialog {
 
         function onPairingResponseReceived(deviceId, accepted, reason, workspaceId) {
             root.handleResponse(deviceId, accepted, reason, workspaceId)
+        }
+
+        function onBlockedByPeer(deviceId, deviceName) {
+            if (deviceId !== root.pendingDeviceId) return
+            const label = root.pendingDeviceName !== "" ? root.pendingDeviceName : deviceId
+            //: %1 is the other device's name
+            root.statusMessage = qsTr("%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.")
+                .arg(label)
+            root.pendingDeviceId = ""
         }
 
         function onError(message) {
@@ -143,6 +154,7 @@ Dialog {
                 required property string userName
                 required property string host
                 required property int port
+                required property bool blocked
 
                 width: ListView.view.width
                 height: 72
@@ -177,8 +189,11 @@ Dialog {
 
                         Text {
                             Layout.fillWidth: true
-                            text: host + ":" + port
-                            color: ThemeManager.textMuted
+                            text: blocked
+                                  //: %1 is host:port
+                                  ? qsTr("Blocked · pairing unblocks it · %1").arg(host + ":" + port)
+                                  : host + ":" + port
+                            color: blocked ? ThemeManager.danger : ThemeManager.textMuted
                             font.pixelSize: ThemeManager.fontSizeSmall
                             elide: Text.ElideRight
                         }
