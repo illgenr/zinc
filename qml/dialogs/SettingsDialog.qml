@@ -7,6 +7,7 @@ import "settings" as SettingsPages
 import zinc
 import "../components/Placeholders.js" as Placeholders
 import "../sync/PairingLogic.js" as PairingLogic
+import "SettingsGeometry.js" as SettingsGeometry
 
 Dialog {
     id: root
@@ -530,14 +531,121 @@ Dialog {
 
     
     title: qsTr("Settings")
-    anchors.centerIn: parent
     modal: true
     standardButtons: Dialog.Close
     
     // Responsive sizing
     property bool isMobile: Qt.platform.os === "android" || parent.width < 600
-    width: isMobile ? parent.width * 0.95 : Math.min(550, parent.width * 0.9)
-    height: isMobile ? parent.height * 0.9 : Math.min(500, parent.height * 0.85)
+    readonly property real parentWidth: parent ? parent.width : 0
+    readonly property real parentHeight: parent ? parent.height : 0
+
+    // Desktop geometry chosen by moving/resizing; null keeps the centered default.
+    readonly property real minimumDesktopWidth: 420
+    readonly property real minimumDesktopHeight: 320
+    property var desktopRect: null
+    readonly property var effectiveDesktopRect: SettingsGeometry.fitRect(
+        desktopRect || SettingsGeometry.centeredRect(
+            Math.min(550, parentWidth * 0.9), Math.min(500, parentHeight * 0.85),
+            parentWidth, parentHeight),
+        minimumDesktopWidth, minimumDesktopHeight, parentWidth, parentHeight)
+
+    readonly property real minimumSidebarWidth: 90
+    property real sidebarWidth: 130
+
+    width: isMobile ? parentWidth * 0.95 : effectiveDesktopRect.width
+    height: isMobile ? parentHeight * 0.9 : effectiveDesktopRect.height
+    x: isMobile ? (parentWidth - width) / 2 : effectiveDesktopRect.x
+    y: isMobile ? (parentHeight - height) / 2 : effectiveDesktopRect.y
+
+    function currentDesktopRect() {
+        return { x: x, y: y, width: width, height: height }
+    }
+
+    function clampedSidebarWidth(value) {
+        return SettingsGeometry.clamp(value, minimumSidebarWidth, Math.max(minimumSidebarWidth, width * 0.5))
+    }
+
+    // Pointer drag in parent coordinates: start(), then update() with the pointer delta.
+    component DesktopDragArea: MouseArea {
+        id: dragArea
+        property var edges: null  // null moves; otherwise { left, right, top, bottom }
+        property var startRect: null
+        property point startPoint
+
+        enabled: !root.isMobile
+        hoverEnabled: edges !== null
+        preventStealing: true
+        cursorShape: SettingsGeometry.cursorForEdges(edges)
+
+        onPressed: function(mouse) {
+            startRect = root.currentDesktopRect()
+            startPoint = mapToItem(root.parent, mouse.x, mouse.y)
+        }
+        onPositionChanged: function(mouse) {
+            if (!pressed || !startRect) return
+            const p = mapToItem(root.parent, mouse.x, mouse.y)
+            const dx = p.x - startPoint.x
+            const dy = p.y - startPoint.y
+            root.desktopRect = edges
+                ? SettingsGeometry.resizedRect(startRect, edges, dx, dy,
+                                               root.minimumDesktopWidth, root.minimumDesktopHeight)
+                : SettingsGeometry.movedRect(startRect, dx, dy)
+        }
+        onReleased: startRect = null
+        onCanceled: startRect = null
+    }
+
+    // Resize grips along the dialog's edges, above the header and content.
+    Item {
+        parent: root.contentItem ? root.contentItem.parent : null
+        anchors.fill: parent
+        z: 100
+        visible: !root.isMobile
+
+        readonly property int grip: 6
+
+        DesktopDragArea {
+            objectName: "settingsResizeLeft"
+            edges: ({ left: true })
+            x: 0; y: parent.grip; width: parent.grip; height: parent.height - parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeRight"
+            edges: ({ right: true })
+            x: parent.width - parent.grip; y: parent.grip; width: parent.grip; height: parent.height - parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeTop"
+            edges: ({ top: true })
+            x: parent.grip; y: 0; width: parent.width - parent.grip * 2; height: parent.grip
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeBottom"
+            edges: ({ bottom: true })
+            x: parent.grip; y: parent.height - parent.grip; width: parent.width - parent.grip * 2; height: parent.grip
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeTopLeft"
+            edges: ({ left: true, top: true })
+            x: 0; y: 0; width: parent.grip * 2; height: parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeTopRight"
+            edges: ({ right: true, top: true })
+            x: parent.width - parent.grip * 2; y: 0; width: parent.grip * 2; height: parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeBottomLeft"
+            edges: ({ left: true, bottom: true })
+            x: 0; y: parent.height - parent.grip * 2; width: parent.grip * 2; height: parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeBottomRight"
+            edges: ({ right: true, bottom: true })
+            x: parent.width - parent.grip * 3; y: parent.height - parent.grip * 3
+            width: parent.grip * 3; height: parent.grip * 3
+        }
+    }
     
     background: Rectangle {
         color: ThemeManager.surface
@@ -550,6 +658,13 @@ Dialog {
         height: 52
         color: "transparent"
         
+        // Desktop: drag the title bar to move the dialog.
+        DesktopDragArea {
+            objectName: "settingsTitleDragArea"
+            anchors.fill: parent
+            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        }
+
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: ThemeManager.spacingMedium
@@ -624,7 +739,7 @@ Dialog {
             
             // Sidebar
             Rectangle {
-                Layout.preferredWidth: 130
+                Layout.preferredWidth: root.clampedSidebarWidth(root.sidebarWidth)
                 Layout.fillHeight: true
                 color: ThemeManager.background
                 
@@ -667,12 +782,15 @@ Dialog {
                         
                         delegate: Rectangle {
                             Layout.fillWidth: true
-                            height: 32
+                            Layout.preferredHeight: Math.max(32, tabRow.implicitHeight + ThemeManager.spacingSmall * 2)
                             radius: ThemeManager.radiusSmall
                             color: settingsTabs.currentIndex === index ? ThemeManager.surfaceHover : (tabMouse.containsMouse ? ThemeManager.surfaceHover : "transparent")
                             
                             RowLayout {
-                                anchors.fill: parent
+                                id: tabRow
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
                                 anchors.margins: ThemeManager.spacingSmall
                                 spacing: ThemeManager.spacingSmall
                                 
@@ -682,10 +800,12 @@ Dialog {
                                 }
                                 
                                 Text {
+                                    objectName: "settingsTabLabel"
                                     Layout.fillWidth: true
                                     text: modelData.label
                                     color: ThemeManager.text
                                     font.pixelSize: ThemeManager.fontSizeSmall
+                                    wrapMode: Text.Wrap
                                 }
                             }
                             
@@ -706,10 +826,36 @@ Dialog {
                 }
             }
             
+            // Sidebar divider; drag to resize the tab list.
             Rectangle {
-                width: 1
+                Layout.preferredWidth: 1
                 Layout.fillHeight: true
-                color: ThemeManager.border
+                color: sidebarSplitter.containsMouse || sidebarSplitter.pressed
+                       ? ThemeManager.accent : ThemeManager.border
+                z: 1
+
+                MouseArea {
+                    id: sidebarSplitter
+                    objectName: "settingsSidebarSplitter"
+                    property real startWidth: 0
+                    property real startX: 0
+
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 9
+                    height: parent.height
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.SplitHCursor
+                    onPressed: function(mouse) {
+                        startWidth = root.clampedSidebarWidth(root.sidebarWidth)
+                        startX = mapToItem(root.parent, mouse.x, mouse.y).x
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (!pressed) return
+                        root.sidebarWidth = root.clampedSidebarWidth(
+                            startWidth + mapToItem(root.parent, mouse.x, mouse.y).x - startX)
+                    }
+                }
             }
             
             // Content area

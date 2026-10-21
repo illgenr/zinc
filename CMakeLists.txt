@@ -534,6 +534,7 @@ set(ZINC_QML_FILES
     qml/dialogs/PeerRequestDialog.qml
     qml/dialogs/SharedUserPairingDialog.qml
     qml/dialogs/SettingsDialog.qml
+    qml/dialogs/SettingsGeometry.js
     qml/dialogs/settings/SettingsPage.qml
     qml/dialogs/settings/SettingsSection.qml
     qml/dialogs/settings/SettingsRow.qml
@@ -1041,6 +1042,7 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_export_folder_settings.cpp
                     tests/qml/test_settings_dialog_path_pickings_qml.cpp
                     tests/qml/test_settings_dialog_endpoint_edit_qml.cpp
+                    tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_settings_dialog_device_name_qml.cpp
                     tests/qml/test_user_settings_qml.cpp
                     tests/qml/test_share_menus_qml.cpp
