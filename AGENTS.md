@@ -323,6 +323,8 @@ Build
 ninja -C ./build/build-debug
 ```
 
+Note: Homebrew's `icu4c` is keg-only. CMake auto-detects it via `brew --prefix icu4c`; otherwise pass `-DICU_ROOT=$(brew --prefix icu4c)`. If an existing build dir already cached the macOS SDK's ICU headers (`ICU_INCLUDE_DIR` under `MacOSX.sdk`), delete the `ICU_*` cache entries or the build dir and re-configure.
+
 ## iOS (Device)
 
 Configure
