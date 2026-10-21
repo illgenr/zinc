@@ -5,6 +5,7 @@
 #include <QFile>
 
 #include <functional>
+#include <optional>
 
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
@@ -342,6 +343,63 @@ TEST_CASE("SyncController: requestDevicePairing delivers the request over TCP", 
     REQUIRE(controller.requestDevicePairing(QString::fromStdString(peerId.to_string()),
                                             QStringLiteral("127.0.0.1"), peer.listeningPort()));
     REQUIRE(spinUntil([&]() { return requestSeen; }, 5000));
+}
+
+TEST_CASE("SyncController: an accepted pairing response saves the paired device", "[qml][sync][unpair]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    REQUIRE(store != nullptr);
+    REQUIRE(store->initialize());
+    REQUIRE(store->resetDatabase());
+    clearUnpairedDevices(*store);
+    const auto previousUserName = store->currentUserName();
+    store->setCurrentUserName(QStringLiteral("Raleigh"));
+
+    const auto peerId = zinc::Uuid::generate();
+    const auto peerText = QString::fromStdString(peerId.to_string());
+    zinc::network::SyncManager peer;
+    peer.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Workspace1"),
+                    QStringLiteral("Phone"), peerId);
+    peer.setCompatibilityInfo(QString{}, zinc::ui::DataStore::kCurrentSchemaVersion);
+
+    zinc::ui::SyncController controller;
+    REQUIRE(controller.configureTransientEphemeral(QStringLiteral("Workspace1"), QStringLiteral("Laptop")));
+    if (!controller.startSync() || !peer.start(0) || peer.listeningPort() == 0) {
+        store->setCurrentUserName(previousUserName);
+        SKIP("TCP listen not permitted in this environment");
+    }
+
+    std::optional<zinc::Uuid> requester;
+    QString requesterUserName;
+    QObject::connect(&peer, &zinc::network::SyncManager::pairingRequestReceived,
+                     &peer, [&](const zinc::Uuid& id, const QString&, const QString&, uint16_t,
+                                const QString&, const QString& userName) {
+                         requester = id;
+                         requesterUserName = userName;
+                     });
+
+    REQUIRE(controller.requestDevicePairing(peerText, QStringLiteral("127.0.0.1"), peer.listeningPort()));
+    REQUIRE(spinUntil([&]() { return requester.has_value(); }, 5000));
+    REQUIRE(requesterUserName == QStringLiteral("Raleigh"));
+
+    // Nothing in the UI is listening; the controller must still remember the device it asked to
+    // pair with, or its next connection is treated as an unknown peer.
+    peer.sendPairingResponse(*requester, true, QString{}, QStringLiteral("Workspace1"));
+    REQUIRE(spinUntil([&]() { return store->isDevicePaired(peerText); }, 5000));
+
+    QVariantMap saved;
+    for (const auto& entry : store->getPairedDevices()) {
+        if (entry.toMap().value(QStringLiteral("deviceId")).toString() == peerText) saved = entry.toMap();
+    }
+    REQUIRE(saved.value(QStringLiteral("deviceName")).toString() == QStringLiteral("Phone"));
+    REQUIRE(saved.value(QStringLiteral("workspaceId")).toString() == QStringLiteral("Workspace1"));
+    REQUIRE(saved.value(QStringLiteral("host")).toString() == QStringLiteral("127.0.0.1"));
+    REQUIRE(saved.value(QStringLiteral("port")).toInt() == peer.listeningPort());
+
+    store->removePairedDevice(peerText);
+    store->setCurrentUserName(previousUserName);
 }
 
 TEST_CASE("QML: blocking a share request never blocks a paired sync device", "[qml][sync][unpair]") {

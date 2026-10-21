@@ -126,6 +126,67 @@ TEST_CASE("SyncManager: incoming manual connection requires approval", "[qml][sy
     REQUIRE(snapshotSpy.at(0).at(1).toJsonObject().isEmpty());
 }
 
+TEST_CASE("SyncManager: snapshots from a peer awaiting approval wait for the approval", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+    a.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device A"), deviceA,
+                 QStringLiteral("User A"));
+    b.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device B"), deviceB);
+    a.setTrustedPeerIds({deviceB});
+    b.setTrustedPeerIds({});
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool approvalRequested = false;
+    QString approvalUserName;
+    QObject::connect(&b, &zinc::network::SyncManager::peerApprovalRequired,
+                     &b, [&](const zinc::Uuid& deviceId, const QString&, const QString&, uint16_t,
+                             const QString& userName) {
+                         if (deviceId != deviceA) return;
+                         approvalRequested = true;
+                         approvalUserName = userName;
+                     });
+    bool aConnected = false;
+    QObject::connect(&a, &zinc::network::SyncManager::peerConnected,
+                     &a, [&](const zinc::Uuid& deviceId) { aConnected = aConnected || deviceId == deviceB; });
+
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+    REQUIRE(spinUntil([&]() { return approvalRequested && aConnected; }, 5000));
+    REQUIRE(approvalUserName == QStringLiteral("User A"));
+
+    QSignalSpy snapshotSpy(&b, &zinc::network::SyncManager::pageSnapshotReceived);
+    const auto send = [&a](const QJsonObject& obj) {
+        const auto bytes = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+        a.sendPageSnapshot(std::vector<uint8_t>(bytes.begin(), bytes.end()));
+    };
+    send(QJsonObject{{QStringLiteral("manifestOnly"), true},
+                     {QStringLiteral("pageManifest"), QJsonArray{}}});
+    send(QJsonObject{{QStringLiteral("pages"), QJsonArray{QJsonObject{{QStringLiteral("pageId"), QStringLiteral("p1")}}}}});
+
+    // Nothing from an unapproved peer reaches the sync pipeline.
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 300) QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    REQUIRE(snapshotSpy.isEmpty());
+
+    // Once approved, the peer's manifest is replayed so this side answers it with what the peer lacks.
+    b.approvePeer(deviceA, true);
+    REQUIRE(spinUntil([&]() { return !snapshotSpy.isEmpty(); }, 5000));
+    timer.restart();
+    while (timer.elapsed() < 200) QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    REQUIRE(snapshotSpy.count() == 1);
+    REQUIRE(snapshotSpy.at(0).at(1).toJsonObject().value(QStringLiteral("manifestOnly")).toBool());
+}
+
 TEST_CASE("SyncManager: database schema mismatch blocks handshake", "[qml][sync]") {
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
@@ -220,10 +281,16 @@ TEST_CASE("SyncManager: missing remote schema metadata warns without blocking", 
                          b.approvePeer(deviceId, true);
                      });
 
+    QSignalSpy errors(&b, &zinc::network::SyncManager::error);
+    QSignalSpy warnings(&b, &zinc::network::SyncManager::warning);
+
     a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
 
-    REQUIRE(spinUntil([&]() { return warningEmitted && connected; }, 5000));
+    REQUIRE(spinUntil([&]() { return warningEmitted && connected && !warnings.isEmpty(); }, 5000));
     REQUIRE(b.connectedPeerCount() == 1);
+    // Sync continues, so the mismatch is a warning; error listeners treat errors as failures.
+    REQUIRE(warnings.first().first().toString().contains(QStringLiteral("Device A")));
+    REQUIRE(errors.isEmpty());
 }
 
 TEST_CASE("SyncManager: pairing-only bootstrap does not auto-connect until approved", "[qml][sync]") {
@@ -425,7 +492,7 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
     zinc::network::SyncManager a;
     zinc::network::SyncManager b;
 
-    a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA);
+    a.initialize(keysA, workspaceName, QStringLiteral("Device A"), deviceA, QStringLiteral("User A"));
     b.initialize(keysB, QStringLiteral("Other Workspace"), QStringLiteral("Device B"), deviceB);
     a.setTrustedPeerIds({});
     b.setTrustedPeerIds({});
@@ -439,6 +506,7 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
     bool pairingResponseReceived = false;
     QString requestedWorkspace;
     QString requestedDeviceName;
+    QString requestedUserName;
 
     QObject::connect(&a, &zinc::network::SyncManager::peerHelloReceived,
                      &a, [&](const zinc::Uuid& peerId,
@@ -456,11 +524,13 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
                              const QString& deviceName,
                              const QString&,
                              uint16_t,
-                             const QString& workspaceId) {
+                             const QString& workspaceId,
+                             const QString& userName) {
                          if (peerId == deviceA) {
                              pairingRequestReceived = true;
                              requestedWorkspace = workspaceId;
                              requestedDeviceName = deviceName;
+                             requestedUserName = userName;
                          }
                      });
 
@@ -486,6 +556,7 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
     REQUIRE(spinUntil([&]() { return pairingRequestReceived; }, 5000));
     REQUIRE(requestedWorkspace == workspaceName);
     REQUIRE(requestedDeviceName == QStringLiteral("Device A"));
+    REQUIRE(requestedUserName == QStringLiteral("User A"));
 
     QElapsedTimer timer;
     timer.start();
@@ -699,4 +770,18 @@ TEST_CASE("SyncController: direct share response reconnects after the request co
         receivedDeviceId, receivedChannelId, QStringLiteral("Bob"),
         true, false, {}));
     REQUIRE(spinUntil([&]() { return accepted; }, 5000));
+}
+
+TEST_CASE("SyncController: forwards sync warnings separately from errors", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    auto* manager = controller.findChild<zinc::network::SyncManager*>();
+    REQUIRE(manager);
+
+    QSignalSpy errors(&controller, &zinc::ui::SyncController::error);
+    QSignalSpy warnings(&controller, &zinc::ui::SyncController::warning);
+    emit manager->warning(QStringLiteral("Sync warning: versions differ"));
+
+    REQUIRE(warnings.size() == 1);
+    REQUIRE(warnings.first().first().toString() == QStringLiteral("Sync warning: versions differ"));
+    REQUIRE(errors.isEmpty());
 }

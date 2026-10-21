@@ -1690,17 +1690,8 @@ Latest version: %2</source>
         <translation>同期接続を許可しますか?</translation>
     </message>
     <message>
-        <source>Endpoint: %1:%2</source>
-        <extracomment>%1 is a host name, %2 a port number</extracomment>
-        <translation>接続先: %1:%2</translation>
-    </message>
-    <message>
-        <source>Endpoint: unknown</source>
-        <translation>接続先: 不明</translation>
-    </message>
-    <message>
-        <source>This device is requesting to sync with your workspace.</source>
-        <translation>このデバイスがあなたのワークスペースとの同期を要求しています。</translation>
+        <source>Accepting joins this device to their workspace. Your notes stay here and are merged with theirs when sync starts.</source>
+        <translation>承認すると、このデバイスは相手のワークスペースに参加します。このデバイスのノートは残り、同期の開始時に相手のノートと統合されます。</translation>
     </message>
     <message>
         <source>Reject</source>
@@ -1711,20 +1702,12 @@ Latest version: %2</source>
         <translation>許可</translation>
     </message>
     <message>
+        <source>This device wants to sync with your workspace. Allow it only if you recognize the person and device.</source>
+        <translation>このデバイスがあなたのワークスペースとの同期を求めています。相手とデバイスに心当たりがある場合のみ許可してください。</translation>
+    </message>
+    <message>
         <source>Device Pairing Request</source>
         <translation>デバイスのペアリング要求</translation>
-    </message>
-    <message>
-        <source>Workspace: %1</source>
-        <translation>ワークスペース: %1</translation>
-    </message>
-    <message>
-        <source>Workspace: unknown</source>
-        <translation>ワークスペース: 不明</translation>
-    </message>
-    <message>
-        <source>This will pair this device into the requested workspace.</source>
-        <translation>このデバイスを要求されたワークスペースにペアリングします。</translation>
     </message>
     <message>
         <source>Block Device</source>
@@ -3964,6 +3947,14 @@ Endpoint: %4:%5</source>
     <message>
         <source>Edit link</source>
         <translation>リンクを編集</translation>
+    </message>
+</context>
+<context>
+    <name>PeerRequestDialog</name>
+    <message>
+        <source>on %1</source>
+        <extracomment>Under a user&apos;s name: %1 is the device they are using</extracomment>
+        <translation>デバイス: %1</translation>
     </message>
 </context>
 <context>

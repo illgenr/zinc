@@ -467,6 +467,7 @@ set(ZINC_QML_FILES
     qml/sync/SyncPreferences.qml
     qml/sync/SnapshotBuilder.js
     qml/sync/ConflictQueue.js
+    qml/sync/PairingLogic.js
     qml/sync/ShareContactSync.qml
     qml/editor/EditorPreferences.qml
     qml/llm/LlmPreferences.qml
@@ -530,6 +531,7 @@ set(ZINC_QML_FILES
     qml/components/WorkspaceFilesPane.qml
 	    qml/components/SearchDialog.qml
     qml/dialogs/PairingDialog.qml
+    qml/dialogs/PeerRequestDialog.qml
     qml/dialogs/SharedUserPairingDialog.qml
     qml/dialogs/SettingsDialog.qml
     qml/dialogs/settings/SettingsPage.qml
@@ -1049,6 +1051,8 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp
 			        tests/qml/test_block_editor_enter_logic_qml.cpp
                     tests/qml/test_sync_conflict_queue_qml.cpp
+                    tests/qml/test_pairing_logic_qml.cpp
+                    tests/qml/test_peer_request_dialog_qml.cpp
                     tests/qml/test_text_position_qml.cpp
                     tests/qml/test_block_editor_slash_commands_qml.cpp
                     tests/qml/test_block_editor_backspace_delete_empty_block_qml.cpp

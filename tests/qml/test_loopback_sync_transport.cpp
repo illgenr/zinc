@@ -335,10 +335,10 @@ TEST_CASE("Document channel rejects unnegotiated oversized and pairing traffic",
     send(zinc::network::MessageType::DocumentPayload, QByteArray(512 * 1024 + 1, 'x'));
     send(zinc::network::MessageType::DocumentPayload, "actual document");
     send(zinc::network::MessageType::PagesSnapshot, R"({"pages":[]})");
-    if (mode != 2) {
+    if (mode != 1 && mode != 2) {
         REQUIRE(spinUntil([&] { return snapshots.count() == 1; }, 5000));
     } else {
-        // Pairing-only sessions do not deliver ordinary workspace snapshots.
+        // Pairing-only and not-yet-approved sessions do not deliver ordinary workspace snapshots.
         spinUntil([&] { return !documents.isEmpty() || !snapshots.isEmpty(); }, 100);
         REQUIRE(snapshots.isEmpty());
     }

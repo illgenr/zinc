@@ -10,7 +10,9 @@
 #include <QJsonObject>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
+#include <utility>
 
 #ifndef ZINC_DB_SCHEMA_VERSION
 #define ZINC_DB_SCHEMA_VERSION 16
@@ -52,8 +54,11 @@ struct PeerConnection {
     // Pairing bootstrap connections must not become sync-approved until pairing is accepted.
     bool pairing_only = false;
     QString device_name;
+    QString user_name;
     QHostAddress host;
     uint16_t port = 0;
+    // Latest manifest received while awaiting approval, replayed once the peer is approved.
+    std::optional<std::pair<QByteArray, QJsonObject>> deferred_manifest;
 };
 
 /**
@@ -129,6 +134,8 @@ public:
      */
     void sendPairingRequest(const Uuid& device_id,
                             const QString& workspace_name);
+    // Name the peer announced in its Hello; empty when unknown.
+    [[nodiscard]] QString peerDeviceName(const Uuid& device_id) const;
     void sendPairingResponse(const Uuid& device_id,
                              bool accepted,
                              const QString& reason,
@@ -245,13 +252,15 @@ signals:
     void peerApprovalRequired(const Uuid& device_id,
                               const QString& device_name,
                               const QString& host,
-                              uint16_t port);
+                              uint16_t port,
+                              const QString& user_name = {});
     void peerUnpaired(const Uuid& device_id);
     void pairingRequestReceived(const Uuid& device_id,
                                 const QString& device_name,
                                 const QString& host,
                                 uint16_t port,
-                                const QString& workspace_name);
+                                const QString& workspace_name,
+                                const QString& user_name = {});
     void pairingResponseReceived(const Uuid& device_id,
                                  bool accepted,
                                  const QString& reason,
@@ -284,6 +293,8 @@ signals:
     void documentOfferReceived(const Uuid& peer_id, const QByteArray& payload);
     void documentPayloadReceived(const Uuid& peer_id, const QByteArray& payload);
     void error(const QString& message);
+    // Something worth telling the user about while sync carries on; never a failure.
+    void warning(const QString& message);
 
 private slots:
     void onPeerDiscovered(const PeerInfo& peer);

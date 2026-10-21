@@ -10,6 +10,7 @@ import "dialogs"
 import "dialogs/settings" as SettingsPages
 import "sync" as Sync
 import "sync/ConflictQueue.js" as ConflictQueue
+import "sync/PairingLogic.js" as PairingLogic
 import "components/Placeholders.js" as Placeholders
 
 ApplicationWindow {
@@ -4447,309 +4448,181 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    PeerRequestDialog {
         id: incomingPairDialog
-        parent: Overlay.overlay
-        modal: true
-        title: qsTr("Allow Sync Connection?")
-        standardButtons: Dialog.NoButton
-
-        property string deviceId: ""
-        property string deviceName: ""
-        property string host: ""
-        property int port: 0
+        objectName: "incomingPairDialog"
+        heading: qsTr("Allow Sync Connection?")
+        message: qsTr("This device wants to sync with your workspace. Allow it only if you recognize the person and device.")
 
         onClosed: {
             deviceId = ""
             deviceName = ""
+            userName = ""
             host = ""
             port = 0
         }
 
-        background: Rectangle {
-            color: ThemeManager.surface
-            border.width: 1
-            border.color: ThemeManager.border
-            radius: ThemeManager.radiusLarge
+        SettingsPages.DeviceActionButton {
+            kind: "primary"
+            text: qsTr("Allow")
+            touchSized: incomingPairDialog.compact
+            width: incomingPairDialog.actionWidth(implicitWidth)
+            onClicked: {
+                const session = DataStore.attachmentSessionId
+                const id = incomingPairDialog.deviceId
+                const host = incomingPairDialog.host
+                const port = incomingPairDialog.port
+                if (DataStore && id !== "") {
+                    const name = incomingPairDialog.deviceName && incomingPairDialog.deviceName !== ""
+                        ? incomingPairDialog.deviceName
+                        : "Paired device" // stored device name; not translated
+                    const ws = appSyncController ? appSyncController.workspaceId : ""
+                    if (ws && ws !== "") {
+                        DataStore.savePairedDevice(id, name, ws)
+                    }
+                    if (DataStore.attachmentSessionId !== session) return
+                    if (host && host !== "" && port > 0) {
+                        DataStore.updatePairedDeviceEndpoint(id, host, port)
+                    }
+                }
+                if (DataStore.attachmentSessionId !== session) return
+                if (appSyncController && id !== "") {
+                    appSyncController.approvePeer(id, true)
+                }
+                incomingPairDialog.close()
+            }
         }
 
-        contentItem: Item {
-            implicitWidth: 360
-            implicitHeight: contentLayout.implicitHeight + ThemeManager.spacingMedium * 2
-
-            ColumnLayout {
-                id: hostnameContentLayout
-                anchors.fill: parent
-                anchors.margins: ThemeManager.spacingMedium
-                spacing: ThemeManager.spacingMedium
-
-                Text {
-                    Layout.fillWidth: true
-                    text: Placeholders.deviceName(incomingPairDialog.deviceName)
-                    color: ThemeManager.text
-                    font.pixelSize: ThemeManager.fontSizeLarge
-                    font.weight: Font.Medium
-                    wrapMode: Text.Wrap
+        SettingsPages.DeviceActionButton {
+            kind: "secondary"
+            text: qsTr("Reject")
+            touchSized: incomingPairDialog.compact
+            width: incomingPairDialog.actionWidth(implicitWidth)
+            onClicked: {
+                if (appSyncController && incomingPairDialog.deviceId !== "") {
+                    rejectRepairUntilManual(incomingPairDialog.deviceId)
+                    appSyncController.approvePeer(incomingPairDialog.deviceId, false)
                 }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: (incomingPairDialog.host && incomingPairDialog.host !== "" && incomingPairDialog.port > 0)
-                        //: %1 is a host name, %2 a port number
-                        ? qsTr("Endpoint: %1:%2").arg(incomingPairDialog.host).arg(incomingPairDialog.port)
-                        : qsTr("Endpoint: unknown")
-                    color: ThemeManager.textSecondary
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    wrapMode: Text.Wrap
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("This device is requesting to sync with your workspace.")
-                    color: ThemeManager.textSecondary
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    wrapMode: Text.Wrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: ThemeManager.spacingSmall
-
-                    Button {
-                        Layout.fillWidth: true
-                        text: qsTr("Reject")
-                        background: Rectangle {
-                            radius: ThemeManager.radiusSmall
-                            color: parent.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
-                            border.width: 1
-                            border.color: ThemeManager.border
-                        }
-                        contentItem: Text {
-                            text: parent.text
-                            color: ThemeManager.text
-                            font.pixelSize: ThemeManager.fontSizeNormal
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        onClicked: {
-                            if (appSyncController && incomingPairDialog.deviceId !== "") {
-                                rejectRepairUntilManual(incomingPairDialog.deviceId)
-                                appSyncController.approvePeer(incomingPairDialog.deviceId, false)
-                            }
-                            incomingPairDialog.close()
-                        }
-                    }
-
-                    Button {
-                        Layout.fillWidth: true
-                        text: qsTr("Allow")
-                        background: Rectangle {
-                            radius: ThemeManager.radiusSmall
-                            color: parent.pressed ? ThemeManager.accentHover : ThemeManager.accent
-                        }
-                        contentItem: Text {
-                            text: parent.text
-                            color: "white"
-                            font.pixelSize: ThemeManager.fontSizeNormal
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        onClicked: {
-                            const session = DataStore.attachmentSessionId
-                            const id = incomingPairDialog.deviceId
-                            const host = incomingPairDialog.host
-                            const port = incomingPairDialog.port
-                            if (DataStore && id !== "") {
-                                const name = incomingPairDialog.deviceName && incomingPairDialog.deviceName !== ""
-                                    ? incomingPairDialog.deviceName
-                                    : "Paired device" // stored device name; not translated
-                                const ws = appSyncController ? appSyncController.workspaceId : ""
-                                if (ws && ws !== "") {
-                                    DataStore.savePairedDevice(id, name, ws)
-                                }
-                                if (DataStore.attachmentSessionId !== session) return
-                                if (host && host !== "" && port > 0) {
-                                    DataStore.updatePairedDeviceEndpoint(id, host, port)
-                                }
-                            }
-                            if (DataStore.attachmentSessionId !== session) return
-                            if (appSyncController && id !== "") {
-                                appSyncController.approvePeer(id, true)
-                            }
-                            incomingPairDialog.close()
-                        }
-                    }
-                }
+                incomingPairDialog.close()
             }
         }
     }
 
-    Dialog {
+    PeerRequestDialog {
         id: incomingHostnamePairDialog
-        parent: Overlay.overlay
-        modal: true
-        title: qsTr("Device Pairing Request")
-        standardButtons: Dialog.NoButton
+        objectName: "incomingHostnamePairDialog"
+        heading: qsTr("Device Pairing Request")
+        message: qsTr("Accepting joins this device to their workspace. Your notes stay here and are merged with theirs when sync starts.")
+        detailLabel: qsTr("Workspace")
+        detailValue: workspaceId
 
-        property string deviceId: ""
-        property string deviceName: ""
-        property string host: ""
-        property int port: 0
         property string workspaceId: ""
 
         onClosed: {
             deviceId = ""
             deviceName = ""
+            userName = ""
             host = ""
             port = 0
             workspaceId = ""
         }
 
-        background: Rectangle {
-            color: ThemeManager.surface
-            border.width: 1
-            border.color: ThemeManager.border
-            radius: ThemeManager.radiusLarge
-        }
-
-        contentItem: Item {
-            implicitWidth: 380
-            implicitHeight: pairingContentLayout.implicitHeight + ThemeManager.spacingMedium * 2
-
-            ColumnLayout {
-                id: pairingContentLayout
-                anchors.fill: parent
-                anchors.margins: ThemeManager.spacingMedium
-                spacing: ThemeManager.spacingMedium
-
-                Text {
-                    Layout.fillWidth: true
-                    text: Placeholders.deviceName(incomingHostnamePairDialog.deviceName)
-                    color: ThemeManager.text
-                    font.pixelSize: ThemeManager.fontSizeLarge
-                    font.weight: Font.Medium
-                    wrapMode: Text.Wrap
+        SettingsPages.DeviceActionButton {
+            kind: "primary"
+            text: qsTr("Accept")
+            touchSized: incomingHostnamePairDialog.compact
+            width: incomingHostnamePairDialog.actionWidth(implicitWidth)
+            onClicked: {
+                const session = DataStore.attachmentSessionId
+                const id = incomingHostnamePairDialog.deviceId
+                const ws = incomingHostnamePairDialog.workspaceId
+                if (appSyncController && id !== "" && ws !== "" && appSyncController.sendPairingResponse) {
+                    appSyncController.sendPairingResponse(id, true, "", ws)
                 }
+                if (DataStore.attachmentSessionId !== session) return
 
-                Text {
-                    Layout.fillWidth: true
-                    text: (incomingHostnamePairDialog.host && incomingHostnamePairDialog.host !== "" && incomingHostnamePairDialog.port > 0)
-                        //: %1 is a host name, %2 a port number
-                        ? qsTr("Endpoint: %1:%2").arg(incomingHostnamePairDialog.host).arg(incomingHostnamePairDialog.port)
-                        : qsTr("Endpoint: unknown")
-                    color: ThemeManager.textSecondary
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    wrapMode: Text.Wrap
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: incomingHostnamePairDialog.workspaceId && incomingHostnamePairDialog.workspaceId !== ""
-                        ? qsTr("Workspace: %1").arg(incomingHostnamePairDialog.workspaceId)
-                        : qsTr("Workspace: unknown")
-                    color: ThemeManager.textMuted
-                    font.pixelSize: ThemeManager.fontSizeSmall
-                    wrapMode: Text.Wrap
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("This will pair this device into the requested workspace.")
-                    color: ThemeManager.textSecondary
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    wrapMode: Text.Wrap
-                }
-
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: ThemeManager.spacingSmall
-
-                    Button {
-                        width: Math.min(130, Math.max(100, parent.width))
-                        text: qsTr("Accept")
-                        onClicked: {
-                            const session = DataStore.attachmentSessionId
-                            const id = incomingHostnamePairDialog.deviceId
-                            const ws = incomingHostnamePairDialog.workspaceId
-                            if (appSyncController && id !== "" && ws !== "" && appSyncController.sendPairingResponse) {
-                                appSyncController.sendPairingResponse(id, true, "", ws)
-                            }
-                            if (DataStore.attachmentSessionId !== session) return
-
-                            // Persist pairing and switch to the new workspace.
-                            if (DataStore && id !== "" && ws !== "") {
-                                const name = incomingHostnamePairDialog.deviceName && incomingHostnamePairDialog.deviceName !== ""
-                                    ? incomingHostnamePairDialog.deviceName
-                                    : "Paired device" // stored device name; not translated
-                                DataStore.savePairedDevice(id, name, ws)
-                                if (DataStore.attachmentSessionId !== session) return
-                                if (incomingHostnamePairDialog.host && incomingHostnamePairDialog.host !== "" && incomingHostnamePairDialog.port > 0) {
-                                    DataStore.updatePairedDeviceEndpoint(id, incomingHostnamePairDialog.host, incomingHostnamePairDialog.port)
-                                }
-                            }
-                            if (DataStore.attachmentSessionId !== session) return
-                            if (appSyncController && id !== "") {
-                                appSyncController.approvePeer(id, true)
-                            }
-
-                            if (DataStore.attachmentSessionId !== session) return
-                            if (appSyncController && ws !== "") {
-                                const currentDeviceName = appSyncController.deviceName
-                                scheduleLater(function() {
-                                    if (appSyncController.stopSync) appSyncController.stopSync()
-                                    if (DataStore.attachmentSessionId !== session) return
-                                    if (appSyncController.configure) {
-                                        appSyncController.configure(ws, currentDeviceName)
-                                    }
-                                    if (appSyncController.startSync) appSyncController.startSync()
-                                })
-                            }
-
-                            incomingHostnamePairDialog.close()
-                        }
-                    }
-
-                    Button {
-                        width: Math.min(130, Math.max(100, parent.width))
-                        text: qsTr("Don't Accept")
-                        onClicked: {
-                            const id = incomingHostnamePairDialog.deviceId
-                            const ws = incomingHostnamePairDialog.workspaceId
-                            if (appSyncController && id !== "" && ws !== "" &&
-                                    appSyncController.sendPairingResponse) {
-                                appSyncController.sendPairingResponse(
-                                    id, false, "The request was not accepted", ws) // reason sent to the peer; not translated (L2.1)
-                            }
-                            incomingHostnamePairDialog.close()
-                        }
-                    }
-
-                    Button {
-                        width: Math.min(130, Math.max(100, parent.width))
-                        text: qsTr("Block Device")
-                        onClicked: {
-                            const id = incomingHostnamePairDialog.deviceId
-                            const ws = incomingHostnamePairDialog.workspaceId
-                            if (appSyncController && id !== "" && ws !== "" &&
-                                    appSyncController.sendPairingResponse) {
-                                appSyncController.sendPairingResponse(
-                                    id, false, "This device is blocked", ws) // reason sent to the peer; not translated (L2.1)
-                            }
-                            if (DataStore && id !== "") {
-                                DataStore.addUnpairedDevice(
-                                    id,
-                                    incomingHostnamePairDialog.deviceName,
-                                    incomingHostnamePairDialog.host)
-                            }
-                            if (appSyncController && id !== "") {
-                                appSyncController.approvePeer(id, false)
-                            }
-                            incomingHostnamePairDialog.close()
-                        }
+                // Persist pairing and switch to the new workspace.
+                if (DataStore && id !== "" && ws !== "") {
+                    const name = incomingHostnamePairDialog.deviceName && incomingHostnamePairDialog.deviceName !== ""
+                        ? incomingHostnamePairDialog.deviceName
+                        : "Paired device" // stored device name; not translated
+                    DataStore.savePairedDevice(id, name, ws)
+                    if (DataStore.attachmentSessionId !== session) return
+                    if (incomingHostnamePairDialog.host && incomingHostnamePairDialog.host !== "" && incomingHostnamePairDialog.port > 0) {
+                        DataStore.updatePairedDeviceEndpoint(id, incomingHostnamePairDialog.host, incomingHostnamePairDialog.port)
                     }
                 }
+                if (DataStore.attachmentSessionId !== session) return
+                if (appSyncController && id !== "") {
+                    appSyncController.approvePeer(id, true)
+                }
+
+                if (DataStore.attachmentSessionId !== session) return
+                if (appSyncController && ws !== "") {
+                    const currentDeviceName = appSyncController.deviceName
+                    scheduleLater(function() {
+                        if (appSyncController.stopSync) appSyncController.stopSync()
+                        if (DataStore.attachmentSessionId !== session) return
+                        if (appSyncController.configure) {
+                            appSyncController.configure(ws, currentDeviceName)
+                        }
+                        if (appSyncController.startSync) appSyncController.startSync()
+                    })
+                }
+
+                incomingHostnamePairDialog.close()
             }
         }
+
+        SettingsPages.DeviceActionButton {
+            kind: "secondary"
+            text: qsTr("Don't Accept")
+            touchSized: incomingHostnamePairDialog.compact
+            width: incomingHostnamePairDialog.actionWidth(implicitWidth)
+            onClicked: {
+                const id = incomingHostnamePairDialog.deviceId
+                const ws = incomingHostnamePairDialog.workspaceId
+                if (appSyncController && id !== "" && ws !== "" &&
+                        appSyncController.sendPairingResponse) {
+                    appSyncController.sendPairingResponse(
+                        id, false, "The request was not accepted", ws) // reason sent to the peer; not translated (L2.1)
+                }
+                incomingHostnamePairDialog.close()
+            }
+        }
+
+        SettingsPages.DeviceActionButton {
+            kind: "danger"
+            text: qsTr("Block Device")
+            touchSized: incomingHostnamePairDialog.compact
+            width: incomingHostnamePairDialog.actionWidth(implicitWidth)
+            onClicked: {
+                const id = incomingHostnamePairDialog.deviceId
+                const ws = incomingHostnamePairDialog.workspaceId
+                if (appSyncController && id !== "" && ws !== "" &&
+                        appSyncController.sendPairingResponse) {
+                    appSyncController.sendPairingResponse(
+                        id, false, "This device is blocked", ws) // reason sent to the peer; not translated (L2.1)
+                }
+                if (DataStore && id !== "") {
+                    DataStore.addUnpairedDevice(
+                        id,
+                        incomingHostnamePairDialog.deviceName,
+                        incomingHostnamePairDialog.host)
+                }
+                if (appSyncController && id !== "") {
+                    appSyncController.approvePeer(id, false)
+                }
+                incomingHostnamePairDialog.close()
+            }
+        }
+    }
+
+    // Peers older than the user-name field in Hello/pairing requests are still known by discovery.
+    function peerUserName(deviceId, announcedUserName) {
+        const announced = (announcedUserName || "").trim()
+        if (announced !== "") return announced
+        return PairingLogic.discoveredUserName(appSyncController ? appSyncController.discoveredPeers : [], deviceId)
     }
 
     // UUID generator
@@ -6431,8 +6304,8 @@ ApplicationWindow {
             }
         }
 
-        function onPairingRequestReceived(deviceId, deviceName, host, port, workspaceId) {
-            console.log("SYNCUI: pairingRequestReceived", deviceId, deviceName, host, port, workspaceId)
+        function onPairingRequestReceived(deviceId, deviceName, host, port, workspaceId, userName) {
+            console.log("SYNCUI: pairingRequestReceived", deviceId, deviceName, host, port, workspaceId, userName)
             if (pairingDialog && pairingDialog.visible) {
                 console.log("SYNCUI: pairingRequestReceived suppressed while pairing dialog is active")
                 return
@@ -6445,6 +6318,7 @@ ApplicationWindow {
             }
             incomingHostnamePairDialog.deviceId = deviceId || ""
             incomingHostnamePairDialog.deviceName = deviceName || "Unknown device" // stored sentinel, shown with Placeholders.deviceName
+            incomingHostnamePairDialog.userName = root.peerUserName(deviceId, userName)
             incomingHostnamePairDialog.host = host || ""
             incomingHostnamePairDialog.port = port || 0
             incomingHostnamePairDialog.workspaceId = workspaceId || ""
@@ -6601,8 +6475,8 @@ ApplicationWindow {
             repairRequiredDialog.open()
         }
 
-        function onPeerApprovalRequired(deviceId, deviceName, host, port) {
-            console.log("SYNCUI: peerApprovalRequired", deviceId, deviceName, host, port)
+        function onPeerApprovalRequired(deviceId, deviceName, host, port, userName) {
+            console.log("SYNCUI: peerApprovalRequired", deviceId, deviceName, host, port, userName)
             if (pairingDialog && pairingDialog.visible) {
                 console.log("SYNCUI: peerApprovalRequired suppressed while pairing dialog is active")
                 return
@@ -6635,6 +6509,7 @@ ApplicationWindow {
 
             incomingPairDialog.deviceId = id
             incomingPairDialog.deviceName = deviceName || "Unknown device" // stored sentinel, shown with Placeholders.deviceName
+            incomingPairDialog.userName = root.peerUserName(id, userName)
             incomingPairDialog.host = host || ""
             incomingPairDialog.port = port || 0
             incomingPairDialog.open()

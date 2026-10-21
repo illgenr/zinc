@@ -364,9 +364,10 @@ High-level flow:
 2. Selecting **Pair** opens a pairing-only encrypted connection and sends a metadata-only request containing:
    - `workspaceProposal`
    - `deviceName`
+   - `userName`
    - no note/notebook/attachment payloads
 3. The recipient chooses **Accept**, **Don't Accept**, or **Block Device**.
-4. Acceptance persists both device identities, switches the recipient to the requester's workspace, and reconnects through normal workspace sync.
+4. Acceptance persists both device identities, switches the recipient to the requester's workspace, and reconnects through normal workspace sync. The requester's `SyncController` saves the accepted device itself (`rememberAcceptedPairing`), independent of any open dialog, so the reconnect is trusted rather than prompting for approval.
 
 Important pairing invariants:
 

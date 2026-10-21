@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "../../sync/PairingLogic.js" as PairingLogic
 
 // One device in the Devices settings page: a colored badge with a status dot, the name and
 // details, and its actions. Narrow cards move the actions onto their own full-width row so
@@ -33,10 +34,8 @@ Rectangle {
     // A stable, distinct hue per device so the same device is easy to spot across lists.
     readonly property color badgeColor: {
         if (status === "blocked") return ThemeManager.textMuted
-        const key = deviceId !== "" ? deviceId : title
-        let hash = 2166136261
-        for (let i = 0; i < key.length; ++i) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619)
-        return Qt.hsla((hash >>> 0) % 360 / 360, 0.6, ThemeManager.isDark ? 0.62 : 0.45, 1)
+        return Qt.hsla(PairingLogic.badgeHue(deviceId !== "" ? deviceId : title),
+                       0.6, ThemeManager.isDark ? 0.62 : 0.45, 1)
     }
 
     Layout.fillWidth: true

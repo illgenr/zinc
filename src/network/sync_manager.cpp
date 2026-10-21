@@ -363,6 +363,15 @@ void SyncManager::approvePeer(const Uuid& device_id, bool approved) {
         }
         peer.approved = true;
         emit_peer_connected_later(this, device_id);
+        if (auto manifest = std::exchange(peer.deferred_manifest, std::nullopt)) {
+            QMetaObject::invokeMethod(this, [this, generation = session_generation_, device_id,
+                                             manifest = std::move(*manifest)]() {
+                if (session_generation_ != generation) return;
+                const auto it = peers_.find(device_id);
+                if (it == peers_.end() || !it->second || !it->second->approved) return;
+                emit pageSnapshotReceived(manifest.first, manifest.second, device_id, it->second->device_name);
+            }, Qt::QueuedConnection);
+        }
         emit peersChanged();
         return;
     }
@@ -387,6 +396,7 @@ void SyncManager::sendPairingRequest(const Uuid& device_id,
     obj["workspaceProposal"] = workspace_name.trimmed();
     obj["workspaceDecisionLocked"] = false;
     obj["deviceName"] = device_name_;
+    if (!user_name_.isEmpty()) obj["userName"] = user_name_;
     obj["full"] = false;
     obj["pages"] = QJsonArray();
     obj["deletedPages"] = QJsonArray();
@@ -629,6 +639,11 @@ bool SyncManager::isPeerConnected(const Uuid& device_id) const {
     }
     const auto& peer = *it->second;
     return peer.approved && peer.connection && peer.connection->isConnected();
+}
+
+QString SyncManager::peerDeviceName(const Uuid& device_id) const {
+    const auto it = peers_.find(device_id);
+    return it == peers_.end() || !it->second ? QString{} : it->second->device_name.trimmed();
 }
 
 bool SyncManager::isPeerReadyForPairing(const Uuid& device_id) const {
@@ -1016,7 +1031,9 @@ void SyncManager::onMessageReceived(MessageType type,
                             << "endpoint=" << peer_ptr->host.toString()
                             << "port=" << peer_ptr->port
                             << "requested_ws=" << workspaceProposal;
-                    emit pairingRequestReceived(peer_id, deviceName, peer_ptr->host.toString(), peer_ptr->port, workspaceProposal);
+                    emit pairingRequestReceived(peer_id, deviceName, peer_ptr->host.toString(), peer_ptr->port,
+                                                workspaceProposal,
+                                                userName.isEmpty() ? peer_ptr->user_name : userName);
                 } else if ((workspaceDecisionLocked || pairingRejected) && metadataOnly) {
                     const auto workspaceName = workspaceProposal.isEmpty()
                         ? obj.value("workspaceId").toString().trimmed()
@@ -1033,6 +1050,14 @@ void SyncManager::onMessageReceived(MessageType type,
             }
 
             if (peer_ptr && peer_ptr->pairing_only) {
+                break;
+            }
+            if (peer_ptr && !peer_ptr->approved) {
+                // Sync data waits for the user's approval. Keep the peer's manifest so it can be
+                // answered once approved; the peer resends page data in reply to our manifest.
+                if (objOpt && objOpt->value(QStringLiteral("manifestOnly")).toBool(false)) {
+                    peer_ptr->deferred_manifest = std::make_pair(data, *objOpt);
+                }
                 break;
             }
 
@@ -1168,6 +1193,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         ? remoteWorkspaceName
         : obj.value("wsName").toString().trimmed();
     const auto name = obj.value("name").toString();
+    const auto userName = obj.value("user").toString().trimmed();
     const auto port = obj.value("port").toInt();
     const auto remoteClientVersion = obj.value("clientVersion").toString().trimmed();
     const auto remoteDbSchemaVersion = obj.value("dbSchemaVersion").toInt(-1);
@@ -1318,7 +1344,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             const auto schemaNote = remoteSchemaVersionMissing
                 ? tr(" The peer did not report database schema metadata, so Zinc could not verify schema compatibility.")
                 : QString{};
-            emit error(tr("Sync warning: %1 is running Zinc %2 while this device is running Zinc %3.%4 Sync will continue, but behavior may differ.")
+            emit warning(tr("Sync warning: %1 is running Zinc %2 while this device is running Zinc %3.%4 Sync will continue, but behavior may differ.")
                            .arg(peerName, peerVersion, localVersion, schemaNote));
         }, Qt::QueuedConnection);
     }
@@ -1358,6 +1384,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         peer.document_tombstones_supported = obj.value("documentTombstones").isDouble()
             && obj.value("documentTombstones").toDouble() == 1.0;
         peer.device_name = name;
+        peer.user_name = userName;
         peer.host = conn.peerAddress();
         peer.port = port > 0 && port <= 65535 ? static_cast<uint16_t>(port) : conn.peerPort();
 
@@ -1444,7 +1471,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
                 << "endpoint=" << hostStr
                 << "port=" << peerPort;
         updatedPeer.approved = false;
-        emit peerApprovalRequired(remoteId, name, hostStr, peerPort);
+        emit peerApprovalRequired(remoteId, name, hostStr, peerPort, updatedPeer.user_name);
         return;
     }
 
@@ -1459,7 +1486,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
                 << "endpoint=" << hostStr
                 << "port=" << peerPort;
         updatedPeer.approved = false;
-        emit peerApprovalRequired(remoteId, name, hostStr, peerPort);
+        emit peerApprovalRequired(remoteId, name, hostStr, peerPort, updatedPeer.user_name);
         return;
     }
 

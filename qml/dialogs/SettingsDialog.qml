@@ -6,6 +6,7 @@ import QtQuick.Window
 import "settings" as SettingsPages
 import zinc
 import "../components/Placeholders.js" as Placeholders
+import "../sync/PairingLogic.js" as PairingLogic
 
 Dialog {
     id: root
@@ -88,6 +89,7 @@ Dialog {
         connectResultDialog.detailText = ""
         connectResultDialog.standardButtons = Dialog.NoButton
         connectResultDialog.open()
+        connectProbeTimer.interval = PairingLogic.probeTimeoutMs(connectMode)
         connectProbeTimer.restart()
     }
 
@@ -383,9 +385,14 @@ Dialog {
             console.log("SettingsDialog: sync error:", message)
             logConnectProbe("signal-error", message)
             if (endpointEditDialog.visible) endpointEditDialog.statusText = message
-            if (connectProbePending) {
+            if (PairingLogic.errorConcernsProbe(message, connectProbePending)) {
                 resolveConnectProbe(false, message)
             }
+        }
+
+        // Warnings never resolve a probe: sync carries on, and Main shows them in its own dialog.
+        function onWarning(message) {
+            console.log("SettingsDialog: sync warning:", message)
         }
 
         function onPeerApprovalRequired(deviceId, deviceName, host, port) {

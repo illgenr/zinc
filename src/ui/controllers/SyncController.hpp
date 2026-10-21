@@ -200,7 +200,8 @@ signals:
                                 const QString& deviceName,
                                 const QString& host,
                                 int port,
-                                const QString& workspaceId);
+                                const QString& workspaceId,
+                                const QString& userName);
     void pairingResponseReceived(const QString& deviceId,
                                  bool accepted,
                                  const QString& reason,
@@ -226,7 +227,8 @@ signals:
     void peerApprovalRequired(const QString& deviceId,
                               const QString& deviceName,
                               const QString& host,
-                              int port);
+                              int port,
+                              const QString& userName);
     void pageSnapshotReceived(const QString& jsonPayload);
     // Emitted when a manifest-only snapshot is received. The map contains:
     //   "pageManifest"       QVariantList of {pageId, updatedAt, contentHash}
@@ -245,6 +247,8 @@ signals:
     // An unpaired peer refused this device because it has this device blocked.
     void blockedByPeer(const QString& deviceId, const QString& deviceName);
     void error(const QString& message);
+    // Something worth telling the user about while sync carries on; never a failure.
+    void warning(const QString& message);
 
 private:
     void dispatchParsedPageSnapshot(ParsedPageSnapshot result);
@@ -347,7 +351,10 @@ private:
     struct PendingDevicePairingRequest {
         Uuid device_id;
         bool sent = false;
+        QString host;
+        int port = 0;
     };
+    void rememberAcceptedPairing(const PendingDevicePairingRequest& request);
     std::optional<PendingDevicePairingRequest> pending_device_pairing_request_;
     struct PendingDirectShareRequest {
         Uuid device_id;

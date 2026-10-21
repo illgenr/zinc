@@ -1,4 +1,5 @@
 #include "ui/controllers/SyncController.hpp"
+#include <utility>
 #include <QRandomGenerator>
 #include "ui/DataStore.hpp"
 #include "core/types.hpp"
@@ -641,12 +642,13 @@ SyncController::SyncController(QObject* parent)
             this, [this, upsertDiscoveredPeer](const Uuid& device_id,
                          const QString& device_name,
                          const QString& host,
-                         uint16_t port) {
+                         uint16_t port,
+                         const QString& user_name) {
                 const auto generation = snapshot_session_generation_;
                 upsertDiscoveredPeer(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
-                    QString{},
+                    user_name,
                     workspace_name_,
                     host,
                     static_cast<int>(port));
@@ -655,20 +657,23 @@ SyncController::SyncController(QObject* parent)
                     QString::fromStdString(device_id.to_string()),
                     device_name,
                     host,
-                    static_cast<int>(port));
+                    static_cast<int>(port),
+                    user_name);
             });
     connect(sync_manager_.get(), &network::SyncManager::pairingRequestReceived,
             this, [this](const Uuid& device_id,
                          const QString& device_name,
                          const QString& host,
                          uint16_t port,
-                         const QString& workspace_name) {
+                         const QString& workspace_name,
+                         const QString& user_name) {
                 emit pairingRequestReceived(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
                     host,
                     static_cast<int>(port),
-                    workspace_name);
+                    workspace_name,
+                    user_name);
             });
     connect(sync_manager_.get(), &network::SyncManager::pairingResponseReceived,
             this, [this](const Uuid& device_id,
@@ -677,7 +682,10 @@ SyncController::SyncController(QObject* parent)
                          const QString& workspace_name) {
                 if (pending_device_pairing_request_ &&
                     pending_device_pairing_request_->device_id == device_id) {
-                    pending_device_pairing_request_.reset();
+                    const auto request = *std::exchange(pending_device_pairing_request_, std::nullopt);
+                    const auto generation = snapshot_session_generation_;
+                    if (accepted) rememberAcceptedPairing(request);
+                    if (snapshot_session_generation_ != generation) return;
                 }
                 emit pairingResponseReceived(
                     QString::fromStdString(device_id.to_string()),
@@ -770,6 +778,8 @@ SyncController::SyncController(QObject* parent)
             });
     connect(sync_manager_.get(), &network::SyncManager::error,
             this, &SyncController::error);
+    connect(sync_manager_.get(), &network::SyncManager::warning,
+            this, &SyncController::warning);
 
     inbound_coordinator_ = new SyncInboundCoordinator(this);
     connect(inbound_coordinator_, &SyncInboundCoordinator::applyingIncomingSnapshotsChanged,
@@ -1749,7 +1759,7 @@ bool SyncController::requestDevicePairing(const QString& deviceId,
         store->removeUnpairedDevice(deviceId);
     }
 
-    pending_device_pairing_request_ = PendingDevicePairingRequest{*parsed, false};
+    pending_device_pairing_request_ = PendingDevicePairingRequest{*parsed, false, trimmedHost, port};
     sync_manager_->connectToEndpoint(
         *parsed, trimmedHost, static_cast<uint16_t>(port), false, true);
     sendPendingDevicePairingRequest(*parsed);
@@ -1765,6 +1775,22 @@ void SyncController::sendPendingDevicePairingRequest(const Uuid& deviceId) {
     }
     sync_manager_->sendPairingRequest(deviceId, workspace_name_);
     pending_device_pairing_request_->sent = true;
+}
+
+// The device this side asked to pair with is trusted as soon as it accepts, so its next
+// connection syncs at once instead of waiting on an approval prompt (and dropping its manifest).
+void SyncController::rememberAcceptedPairing(const PendingDevicePairingRequest& request) {
+    auto* store = qobject_cast<DataStore*>(data_store_.data());
+    if (!store || workspace_name_.isEmpty()) return;
+    const auto deviceId = QString::fromStdString(request.device_id.to_string());
+    const auto announcedName = sync_manager_->peerDeviceName(request.device_id);
+    const auto name = announcedName.isEmpty()
+        ? QStringLiteral("Paired device") // i18n-ignore: stored device name, matches the QML fallback
+        : announcedName;
+    const auto session = store->attachmentSessionId();
+    store->savePairedDevice(deviceId, name, workspace_name_);
+    if (store->attachmentSessionId() != session || request.host.isEmpty() || request.port <= 0) return;
+    store->updatePairedDeviceEndpoint(deviceId, request.host, request.port);
 }
 
 void SyncController::sendPairingResponse(const QString& deviceId,
