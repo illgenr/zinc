@@ -44,7 +44,7 @@ TEST_CASE("QML: PageTree preserves scroll position when reloading pages", "[qml]
     REQUIRE(pageTreeQml.contains(QStringLiteral("PageTreeModel {")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("refreshTreeDerivedState()")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("const preserveKeyboardCurrent = pageList && (pageList.activeFocus || typeaheadPopup.opened)")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("pageList.currentIndex = -1")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("setCurrentListRow(-1)")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("const snapshotKey = root.treeSnapshotKey(")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("if (snapshotKey !== root._lastTreeSnapshotKey) {")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("ScrollBar.vertical: ScrollBar {")));
@@ -58,7 +58,7 @@ TEST_CASE("QML: PageTree preserves scroll position when reloading pages", "[qml]
     REQUIRE(pageTreeQml.contains(QStringLiteral("function clampPageListContentY(y)")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("pageList.positionViewAtBeginning()")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("pageList.positionViewAtEnd()")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("pageList.positionViewAtIndex(rowIndex, ListView.Contain)")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("positionListAtRow(rowIndex, ListView.Contain)")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("rowIndex < visibleRows")));
     REQUIRE(!pageTreeQml.contains(QStringLiteral("Math.max(0, Math.min(pageList.contentY")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("Keys.onPressed: function(event) { root.handleTypeaheadPopupKey(event) }")));
@@ -74,8 +74,11 @@ TEST_CASE("QML: PageTree derives hasChildren and rowVisible roles", "[qml][paget
     REQUIRE(pageTreeQml.contains(QStringLiteral("function refreshTreeDerivedState()")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("hasChildren: false")));
     REQUIRE(pageTreeQml.contains(QStringLiteral("rowVisible: true")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property bool rowIsVisible: model.rowVisible")));
-    REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property bool rowHasKids: model.hasChildren")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property bool rowIsVisible: !!model.rowVisible")));
+    REQUIRE(pageTreeQml.contains(QStringLiteral("readonly property bool rowHasKids: !!model.hasChildren")));
+    // Collapsed rows are filtered out before the ListView rather than kept as zero-height delegates.
+    REQUIRE(pageTreeQml.contains(QStringLiteral("model: visibleRows")));
+    REQUIRE(!pageTreeQml.contains(QStringLiteral("DelegateChooser")));
 }
 
 TEST_CASE("QML: PageTree drag uses a fixed compact chip hotspot", "[qml][pagetree][drag]") {

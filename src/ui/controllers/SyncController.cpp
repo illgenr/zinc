@@ -2087,6 +2087,12 @@ void SyncController::advanceDocumentBatch() {
     scheduleDocumentBatch();
 }
 
+bool SyncController::documentTransferCancelable() const {
+    if (incoming_document_transfer_ || (document_batch_ && !document_batch_->automatic)) return true;
+    return std::any_of(pending_document_receipts_.cbegin(), pending_document_receipts_.cend(),
+        [](const auto& transfer) { return transfer.chunked && !transfer.payload.isEmpty(); });
+}
+
 bool SyncController::documentTransferBusy() const {
     if (document_batch_ || incoming_document_transfer_) return true;
     return std::any_of(pending_document_receipts_.cbegin(), pending_document_receipts_.cend(),

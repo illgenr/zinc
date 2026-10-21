@@ -130,8 +130,13 @@ void createHost(Host& host, bool wrapped = false, const QString& blockType = QSt
         host.paragraph = host.paragraph->parentItem();
     }
     REQUIRE(host.paragraph);
-    host.editable = host.paragraph->findChild<QQuickItem*>(QStringLiteral("editableBlockText"));
+    // Unfocused text blocks only build their rendered view; the editable TextEdit comes on demand.
+    REQUIRE(host.paragraph->findChild<QQuickItem*>(QStringLiteral("editableBlockText")) == nullptr);
+    QVariant editable;
+    REQUIRE(QMetaObject::invokeMethod(host.paragraph, "ensureTextControl", Q_RETURN_ARG(QVariant, editable)));
+    host.editable = editable.value<QQuickItem*>();
     REQUIRE(host.editable);
+    REQUIRE(host.editable->objectName() == QStringLiteral("editableBlockText"));
     QTest::qWait(50);
 }
 
@@ -311,10 +316,11 @@ TEST_CASE("QML: links inside the full BlockEditor get hand cursor, delayed help 
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, charPointInWindow(rendered, kLinkCharIndex));
     REQUIRE(root->property("followed").toString() == QStringLiteral("https://example.com"));
 
-    auto* editable = rendered->parentItem()->findChild<QQuickItem*>(QStringLiteral("editableBlockText"));
-    REQUIRE(editable);
     QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, charPointInWindow(rendered, kLinkCharIndex));
     QTest::qWait(50);
+    // Ctrl+click builds the editable TextEdit on demand to show the link markdown.
+    auto* editable = rendered->parentItem()->findChild<QQuickItem*>(QStringLiteral("editableBlockText"));
+    REQUIRE(editable);
     REQUIRE(editable->property("text").toString() == QStringLiteral("Go [Example](https://example.com) end"));
     QTest::keyClick(window, Qt::Key_Escape);
     QTest::qWait(20);

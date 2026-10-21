@@ -23,8 +23,13 @@ Item {
     signal backspaceOnEmpty()
     signal blockFocused()
     
-    readonly property bool showRendered: root.editor && root.editor.renderBlocksWhenNotFocused && !textEdit.activeFocus
-        && root.editor.contextMenuTextControl !== textEdit
+    readonly property bool showRendered: root.editor && root.editor.renderBlocksWhenNotFocused
+        && !(textEdit && textEdit.activeFocus)
+        && (!textEdit || root.editor.contextMenuTextControl !== textEdit)
+    // Set once the block is focused, selected or edited; until then only `rendered` exists.
+    property bool _editRequested: false
+    readonly property bool editableNeeded: root._editRequested || !root.editor || !root.editor.renderBlocksWhenNotFocused
+    readonly property Item textEdit: textEditLoader.item
     property var inlineRuns: []
     property var typingAttrs: ({})
     property string currentLinkHref: ""
@@ -45,6 +50,12 @@ Item {
         const plain = parsed && ("text" in parsed) ? (parsed.text || "") : ""
         root.inlineRuns = parsed && ("runs" in parsed) ? (parsed.runs || []) : []
         root._lastAppliedMarkup = markup
+        if (!textEdit) {
+            // The editable TextEdit picks up _lastPlainText when it is built.
+            root._lastPlainText = plain
+            root._syncingFromModel = false
+            return
+        }
         const cursorPos = textEdit.cursorPosition
         const wasAtEnd = cursorPos === textEdit.text.length
         const textChanged = textEdit.text !== plain
@@ -102,7 +113,7 @@ Item {
 
     function editLinkFromPointer(link) {
         linkToolTip.clear()
-        textEdit.forceActiveFocus()
+        root.ensureTextControl().forceActiveFocus()
         if (link && link.start >= 0) root.editLinkAt(link.start)
     }
 
@@ -127,6 +138,7 @@ Item {
         if (!result || !("text" in result)) return false
         const nextText = result.text || ""
         const nextRuns = result.runs || []
+        root.ensureTextControl()
         root._syncingFromModel = true
         textEdit.text = nextText
         root.inlineRuns = nextRuns
@@ -136,7 +148,7 @@ Item {
         root._syncingFromModel = false
         root.contentEdited(markup)
         scheduleLater(() => {
-            textEdit.forceActiveFocus()
+            root.ensureTextControl().forceActiveFocus()
             if ("selectionStart" in result && "selectionEnd" in result) {
                 textEdit.select(result.selectionStart, result.selectionEnd)
             }
@@ -148,6 +160,7 @@ Item {
     }
 
     function editLinkAt(pos) {
+        root.ensureTextControl()
         const result = InlineRichText.replaceLinkWithMarkdown(textEdit.text || "", root.inlineRuns || [], pos)
         if (!applyEditorState(result)) return false
         if (result.selectionEnd > result.selectionStart) {
@@ -163,7 +176,7 @@ Item {
 
     // Turns link markdown expanded by editLinkAt back into a link; leaves plain text if it no longer parses.
     function collapseExpandedLink(cursorPos) {
-        if (root._expandedLinkStart < 0) return false
+        if (root._expandedLinkStart < 0 || !textEdit) return false
         const start = root._expandedLinkStart
         const end = root._expandedLinkEnd()
         root._expandedLinkStart = -1
@@ -189,7 +202,14 @@ Item {
         return true
     }
 
+    // Builds the editable TextEdit if needed (the Loader creates it synchronously) and returns it.
+    function ensureTextControl() {
+        root._editRequested = true
+        return textEditLoader.item
+    }
+
     function openContextMenuAt(localX, localY) {
+        root.ensureTextControl()
         const pos = textEdit.positionAt(localX, localY)
         const link = root.linkInfoAt(pos)
         if (!link || !link.href || link.href === "") {
@@ -198,15 +218,16 @@ Item {
             }
             return
         }
-        textEdit.forceActiveFocus()
+        root.ensureTextControl().forceActiveFocus()
         textEdit.cursorPosition = Math.max(link.start || 0, Math.min(pos, link.end || pos))
         root.currentLinkHref = link.href || ""
-        linkContextMenu.x = localX
-        linkContextMenu.y = localY
-        linkContextMenu.open()
+        const menu = linkContextMenu.ensure()
+        menu.x = localX
+        menu.y = localY
+        menu.open()
     }
 
-    implicitHeight: Math.max((showRendered ? rendered.implicitHeight : textEdit.contentHeight) + ThemeManager.spacingSmall * 2, 32)
+    implicitHeight: Math.max((showRendered || !textEdit ? rendered.implicitHeight : textEdit.contentHeight) + ThemeManager.spacingSmall * 2, 32)
     
     // Left border
     Rectangle {
@@ -273,7 +294,7 @@ Item {
                     return
                 }
                 if (root.activateLink({ href: href })) return
-                textEdit.forceActiveFocus()
+                root.ensureTextControl().forceActiveFocus()
             }
 
             pressAndHoldInterval: 900
@@ -283,7 +304,7 @@ Item {
                     return
                 }
                 const pos = rendered.positionAt(mouse.x, mouse.y)
-                textEdit.forceActiveFocus()
+                root.ensureTextControl().forceActiveFocus()
                 textEdit.deselect()
                 textEdit.cursorPosition = pos
             }
@@ -300,216 +321,221 @@ Item {
         }
     }
     
-    TextEdit {
-        id: textEdit
-        objectName: "editableBlockText"
-        
+    // Unfocused blocks show `rendered`; the editable TextEdit is built the first time the
+    // block is focused, selected or edited (ensureTextControl()) and kept from then on.
+    Loader {
+        id: textEditLoader
         anchors.fill: parent
         anchors.leftMargin: ThemeManager.spacingMedium
         anchors.rightMargin: ThemeManager.spacingSmall
         anchors.topMargin: ThemeManager.spacingSmall
         anchors.bottomMargin: ThemeManager.spacingSmall
-        
-        text: root._lastPlainText
-        color: ThemeManager.textSecondary
-        font.family: ThemeManager.fontFamily
-        font.pixelSize: ThemeManager.fontSizeNormal
-        font.italic: true
-        wrapMode: TextEdit.Wrap
-        selectByMouse: true
-        persistentSelection: true
-        visible: !root.showRendered
-        Keys.priority: Keys.BeforeItem
+        active: root.editableNeeded
+        sourceComponent: TextEdit {
+            id: textEdit
+            objectName: "editableBlockText"
 
-        SpellCheckHighlighter {
-            spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
-            spellingColor: ThemeManager.danger
-            document: textEdit.textDocument
-            runs: root.inlineRuns
-        }
+            text: root._lastPlainText
+            color: ThemeManager.textSecondary
+            font.family: ThemeManager.fontFamily
+            font.pixelSize: ThemeManager.fontSizeNormal
+            font.italic: true
+            wrapMode: TextEdit.Wrap
+            selectByMouse: true
+            persistentSelection: true
+            visible: !root.showRendered
+            Keys.priority: Keys.BeforeItem
 
-        TapHandler {
-            enabled: !root._mobilePlatform
-            acceptedButtons: Qt.RightButton
-            onTapped: function(eventPoint) {
-                root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+            SpellCheckHighlighter {
+                spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                spellingColor: ThemeManager.danger
+                document: textEdit.textDocument
+                runs: root.inlineRuns
             }
-        }
 
-        HoverHandler {
-            id: liveLinkHover
-            enabled: !root._mobilePlatform
-            property bool overLink: false
-            cursorShape: overLink ? Qt.PointingHandCursor : Qt.IBeamCursor
-            onPointChanged: {
-                if (!hovered) return
-                const link = root.liveLinkAtPoint(point.position.x, point.position.y)
-                overLink = !!link
-                root.trackLinkHover(link, textEdit.mapToItem(root, point.position.x, point.position.y))
+            TapHandler {
+                enabled: !root._mobilePlatform
+                acceptedButtons: Qt.RightButton
+                onTapped: function(eventPoint) {
+                    root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+                }
             }
-            onHoveredChanged: {
-                if (hovered) return
-                overLink = false
-                linkToolTip.clear()
-            }
-        }
 
-        // Desktop: click follows a link, Ctrl/Cmd+click swaps it for its raw markdown.
-        TapHandler {
-            enabled: !root._mobilePlatform
-            acceptedButtons: Qt.LeftButton
-            acceptedModifiers: Qt.NoModifier
-            onTapped: function(eventPoint) {
-                const link = root.liveLinkAtPoint(eventPoint.position.x, eventPoint.position.y)
-                if (!link) return
-                linkToolTip.clear()
-                root.activateLink(link)
+            HoverHandler {
+                id: liveLinkHover
+                enabled: !root._mobilePlatform
+                property bool overLink: false
+                cursorShape: overLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+                onPointChanged: {
+                    if (!hovered) return
+                    const link = root.liveLinkAtPoint(point.position.x, point.position.y)
+                    overLink = !!link
+                    root.trackLinkHover(link, textEdit.mapToItem(root, point.position.x, point.position.y))
+                }
+                onHoveredChanged: {
+                    if (hovered) return
+                    overLink = false
+                    linkToolTip.clear()
+                }
             }
-        }
 
-        TapHandler {
-            enabled: !root._mobilePlatform
-            acceptedButtons: Qt.LeftButton
-            acceptedModifiers: Qt.ControlModifier
-            onTapped: function(eventPoint) {
-                const link = root.liveLinkAtPoint(eventPoint.position.x, eventPoint.position.y)
-                if (link) root.editLinkFromPointer(link)
+            // Desktop: click follows a link, Ctrl/Cmd+click swaps it for its raw markdown.
+            TapHandler {
+                enabled: !root._mobilePlatform
+                acceptedButtons: Qt.LeftButton
+                acceptedModifiers: Qt.NoModifier
+                onTapped: function(eventPoint) {
+                    const link = root.liveLinkAtPoint(eventPoint.position.x, eventPoint.position.y)
+                    if (!link) return
+                    linkToolTip.clear()
+                    root.activateLink(link)
+                }
             }
-        }
 
-        TapHandler {
-            enabled: root._mobilePlatform
-            acceptedButtons: Qt.LeftButton
-            longPressThreshold: 0.9
-            onTapped: function(eventPoint) {
-                const pos = textEdit.positionAt(eventPoint.position.x, eventPoint.position.y)
-                root.activateLink(root.linkInfoAt(pos))
+            TapHandler {
+                enabled: !root._mobilePlatform
+                acceptedButtons: Qt.LeftButton
+                acceptedModifiers: Qt.ControlModifier
+                onTapped: function(eventPoint) {
+                    const link = root.liveLinkAtPoint(eventPoint.position.x, eventPoint.position.y)
+                    if (link) root.editLinkFromPointer(link)
+                }
             }
-            onLongPressed: {
-                const pos = textEdit.positionAt(point.position.x, point.position.y)
-                if (root.linkInfoAt(pos).href) {
-                    textEdit.forceActiveFocus()
-                    textEdit.deselect()
-                    textEdit.cursorPosition = pos
+
+            TapHandler {
+                enabled: root._mobilePlatform
+                acceptedButtons: Qt.LeftButton
+                longPressThreshold: 0.9
+                onTapped: function(eventPoint) {
+                    const pos = textEdit.positionAt(eventPoint.position.x, eventPoint.position.y)
+                    root.activateLink(root.linkInfoAt(pos))
+                }
+                onLongPressed: {
+                    const pos = textEdit.positionAt(point.position.x, point.position.y)
+                    if (root.linkInfoAt(pos).href) {
+                        textEdit.forceActiveFocus()
+                        textEdit.deselect()
+                        textEdit.cursorPosition = pos
+                    } else {
+                        root.openContextMenuAt(point.position.x, point.position.y)
+                    }
+                }
+            }
+
+            // Placeholder
+            Text {
+                anchors.fill: parent
+                text: qsTr("Quote")
+                color: ThemeManager.textPlaceholder
+                font: parent.font
+                visible: parent.text.length === 0 && !parent.activeFocus
+            }
+
+            onTextChanged: {
+                if (root._syncingFromModel) return
+                const before = root._lastPlainText
+                const after = text
+                if (before !== after) {
+                    const reconciled = InlineRichText.reconcileTextChange(before,
+                                                                         after,
+                                                                         root.inlineRuns || [],
+                                                                         root.typingAttrs || ({}),
+                                                                         cursorPosition)
+                    root.inlineRuns = reconciled && ("runs" in reconciled) ? (reconciled.runs || []) : (root.inlineRuns || [])
+                    root.typingAttrs = reconciled && ("typingAttrs" in reconciled) ? (reconciled.typingAttrs || ({})) : (root.typingAttrs || ({}))
+                    root._lastPlainText = after
+                    const markup = InlineRichText.serialize(after, root.inlineRuns || [])
+                    root._lastAppliedMarkup = markup
+                    root.contentEdited(markup)
+                }
+                root.maybeConvertTaskMarker()
+            }
+
+            onActiveFocusChanged: {
+                if (activeFocus) {
+                    root.blockFocused()
                 } else {
-                    root.openContextMenuAt(point.position.x, point.position.y)
+                    root.collapseExpandedLink(cursorPosition)
                 }
             }
-        }
-        
-        // Placeholder
-        Text {
-            anchors.fill: parent
-            text: qsTr("Quote")
-            color: ThemeManager.textPlaceholder
-            font: parent.font
-            visible: parent.text.length === 0 && !parent.activeFocus
-        }
-        
-        onTextChanged: {
-            if (root._syncingFromModel) return
-            const before = root._lastPlainText
-            const after = text
-            if (before !== after) {
-                const reconciled = InlineRichText.reconcileTextChange(before,
-                                                                     after,
-                                                                     root.inlineRuns || [],
-                                                                     root.typingAttrs || ({}),
-                                                                     cursorPosition)
-                root.inlineRuns = reconciled && ("runs" in reconciled) ? (reconciled.runs || []) : (root.inlineRuns || [])
-                root.typingAttrs = reconciled && ("typingAttrs" in reconciled) ? (reconciled.typingAttrs || ({})) : (root.typingAttrs || ({}))
-                root._lastPlainText = after
-                const markup = InlineRichText.serialize(after, root.inlineRuns || [])
-                root._lastAppliedMarkup = markup
-                root.contentEdited(markup)
-            }
-            root.maybeConvertTaskMarker()
-        }
-        
-        onActiveFocusChanged: {
-            if (activeFocus) {
-                root.blockFocused()
-            } else {
-                root.collapseExpandedLink(cursorPosition)
-            }
-        }
 
-        onCursorPositionChanged: {
-            if (root._expandedLinkStart >= 0 && !root._syncingFromModel &&
-                (cursorPosition < root._expandedLinkStart || cursorPosition > root._expandedLinkEnd())) {
-                root.collapseExpandedLink(cursorPosition)
+            onCursorPositionChanged: {
+                if (root._expandedLinkStart >= 0 && !root._syncingFromModel &&
+                    (cursorPosition < root._expandedLinkStart || cursorPosition > root._expandedLinkEnd())) {
+                    root.collapseExpandedLink(cursorPosition)
+                }
+                if (root._syncingFromModel) return
+                root.typingAttrs = InlineRichText.attrsAt(root.inlineRuns || [], cursorPosition)
             }
-            if (root._syncingFromModel) return
-            root.typingAttrs = InlineRichText.attrsAt(root.inlineRuns || [], cursorPosition)
-        }
-        Keys.onReturnPressed: function(event) {
-            if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
-                event.accepted = true
-                return
+            Keys.onReturnPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
+                if (event.modifiers & Qt.ControlModifier) {
+                    event.accepted = root.activateLink(root.linkInfoAt(cursorPosition))
+                    return
+                }
+                if (event.modifiers & Qt.ShiftModifier) {
+                    event.accepted = false
+                } else {
+                    event.accepted = true
+                    root.enterPressed()
+                }
             }
-            if (event.modifiers & Qt.ControlModifier) {
-                event.accepted = root.activateLink(root.linkInfoAt(cursorPosition))
-                return
-            }
-            if (event.modifiers & Qt.ShiftModifier) {
-                event.accepted = false
-            } else {
-                event.accepted = true
-                root.enterPressed()
-            }
-        }
-        
-        Keys.onPressed: function(event) {
-            if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
-                event.accepted = true
-                return
-            }
-            if (event.key === Qt.Key_Escape && root._expandedLinkStart >= 0) {
-                root.collapseExpandedLink(root._expandedLinkEnd())
-                event.accepted = true
-                return
-            }
-            if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+
+            Keys.onPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_Escape && root._expandedLinkStart >= 0) {
+                    root.collapseExpandedLink(root._expandedLinkEnd())
+                    event.accepted = true
+                    return
+                }
+                if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                    if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
+                        event.accepted = true
+                    }
+                    return
+                }
+                if ((event.modifiers & Qt.ControlModifier) &&
+                    (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                    event.accepted = root.activateLink(root.linkInfoAt(cursorPosition))
+                    return
+                }
+                if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_E) {
+                    event.accepted = root.editLinkAt(cursorPosition)
+                    return
+                }
                 if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
-                    event.accepted = true
+                    return
                 }
-                return
-            }
-            if ((event.modifiers & Qt.ControlModifier) &&
-                (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                event.accepted = root.activateLink(root.linkInfoAt(cursorPosition))
-                return
-            }
-            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_E) {
-                event.accepted = root.editLinkAt(cursorPosition)
-                return
-            }
-            if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
-                return
-            }
-            if (event.text === "[") {
-                root.taskMarkerStartPos = cursorPosition
-                root.taskMarkerKeystrokes = 0
-            }
-            if (root.taskMarkerStartPos >= 0 && event.text && event.text.length > 0) {
-                root.taskMarkerKeystrokes += 1
-            }
-            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C && root.multiBlockSelectionActive && root.editor) {
-                event.accepted = true
-                root.editor.copyCrossBlockSelectionToClipboard()
-            } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V && root.editor) {
-                if (root.editor.pasteFromClipboard(root.blockIndex)) {
-                    event.accepted = true
+                if (event.text === "[") {
+                    root.taskMarkerStartPos = cursorPosition
+                    root.taskMarkerKeystrokes = 0
                 }
-            } else if (event.modifiers === 0 && root.editor && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                const nav = root.editor.adjacentBlockNavigation(root.blockIndex, event.key, cursorPosition, text.length)
-                if (nav && nav.handled) {
-                    event.accepted = true
-                    root.editor.focusBlockAt(nav.targetIndex, nav.targetPos)
+                if (root.taskMarkerStartPos >= 0 && event.text && event.text.length > 0) {
+                    root.taskMarkerKeystrokes += 1
                 }
-            } else if (event.key === Qt.Key_Backspace && text.length === 0) {
-                event.accepted = true
-                root.backspaceOnEmpty()
+                if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C && root.multiBlockSelectionActive && root.editor) {
+                    event.accepted = true
+                    root.editor.copyCrossBlockSelectionToClipboard()
+                } else if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V && root.editor) {
+                    if (root.editor.pasteFromClipboard(root.blockIndex)) {
+                        event.accepted = true
+                    }
+                } else if (event.modifiers === 0 && root.editor && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                    const nav = root.editor.adjacentBlockNavigation(root.blockIndex, event.key, cursorPosition, text.length)
+                    if (nav && nav.handled) {
+                        event.accepted = true
+                        root.editor.focusBlockAt(nav.targetIndex, nav.targetPos)
+                    }
+                } else if (event.key === Qt.Key_Backspace && text.length === 0) {
+                    event.accepted = true
+                    root.backspaceOnEmpty()
+                }
             }
         }
     }
@@ -521,22 +547,27 @@ Item {
     LinkHoverToolTip {
         id: linkToolTip
         objectName: "linkHoverToolTip"
-        parent: root
+        host: root
     }
 
-    Menu {
+    // Built on first use: most blocks never open it.
+    LazyPopup {
         id: linkContextMenu
+        parentItem: root
+        component: Component {
+            Menu {
+                MenuItem {
+                    text: qsTr("Follow link")
+                    enabled: root.currentLinkHref !== ""
+                    onTriggered: root.activateLink({ href: root.currentLinkHref })
+                }
 
-        MenuItem {
-            text: qsTr("Follow link")
-            enabled: root.currentLinkHref !== ""
-            onTriggered: root.activateLink({ href: root.currentLinkHref })
-        }
-
-        MenuItem {
-            text: qsTr("Edit link")
-            enabled: root.currentLinkHref !== ""
-            onTriggered: root.editLinkAt(textEdit.cursorPosition)
+                MenuItem {
+                    text: qsTr("Edit link")
+                    enabled: root.currentLinkHref !== ""
+                    onTriggered: root.editLinkAt(textEdit.cursorPosition)
+                }
+            }
         }
     }
 
@@ -611,6 +642,6 @@ Item {
         }
     }
 
-    property alias textControl: textEdit
+    readonly property Item textControl: textEdit
     property var remoteCursorTextControl: root.showRendered ? rendered : textEdit
 }

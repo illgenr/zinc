@@ -18,6 +18,21 @@
 
 namespace {
 
+// The tree list shows only visible rows (VisibleRowsProxyModel); these map PageTreeModel rows
+// to its view indices and count the rows it hides.
+int treeRowToListRow(QObject* pageList, int treeRow) {
+    auto* rows = pageList->property("model").value<QObject*>();
+    int viewIndex = -1;
+    QMetaObject::invokeMethod(rows, "mapFromSourceRow", Q_RETURN_ARG(int, viewIndex), Q_ARG(int, treeRow));
+    return viewIndex;
+}
+
+int treeRowCount(QObject* pageList) {
+    auto* rows = pageList->property("model").value<QObject*>();
+    auto* tree = rows ? rows->property("sourceModel").value<QObject*>() : nullptr;
+    return tree ? tree->property("count").toInt() : -1;
+}
+
 void registerTypesOnce() {
     static bool registered = false;
     if (registered) {
@@ -111,23 +126,25 @@ TEST_CASE("QML: Collapsed descendants do not create row controls", "[qml][pagetr
     auto* tree = findOrNull(root.get(), "tree");
     auto* list = findOrNull(tree, "tree_list");
     REQUIRE(list);
-    REQUIRE(waitUntil([&]() { return list->property("count").toInt() == 101; }));
+    REQUIRE(waitUntil([&]() { return treeRowCount(list) == 101; }));
     const auto rowAt = [&](int index) {
         QQuickItem* row = nullptr;
         QMetaObject::invokeMethod(list, "forceLayout");
         QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index));
         return row;
     };
-    REQUIRE(waitUntil([&]() { return rowAt(1) && rowAt(1)->height() == 0; }));
-    CHECK(rowAt(1)->childItems().isEmpty());
+    // Only the notebook row reaches the list; its hidden children get no delegate at all.
+    REQUIRE(waitUntil([&]() { return list->property("count").toInt() == 1; }));
+    CHECK(rowAt(1) == nullptr);
 
     REQUIRE(QMetaObject::invokeMethod(tree, "setExpandedAtIndex", Q_ARG(QVariant, 0), Q_ARG(QVariant, true)));
+    REQUIRE(waitUntil([&]() { return list->property("count").toInt() == 101; }));
     REQUIRE(waitUntil([&]() { return rowAt(1) && rowAt(1)->height() > 0; }));
     CHECK_FALSE(rowAt(1)->childItems().isEmpty());
 
     REQUIRE(QMetaObject::invokeMethod(tree, "setExpandedAtIndex", Q_ARG(QVariant, 0), Q_ARG(QVariant, false)));
-    REQUIRE(waitUntil([&]() { return rowAt(1) && rowAt(1)->height() == 0; }));
-    CHECK(rowAt(1)->childItems().isEmpty());
+    REQUIRE(waitUntil([&]() { return list->property("count").toInt() == 1; }));
+    CHECK(rowAt(1) == nullptr);
 }
 
 TEST_CASE("QML: Collapsing a notebook does not leave blank spacing rows", "[qml][pagetree][notebook][layout]") {
@@ -231,14 +248,14 @@ TEST_CASE("QML: Collapsing a notebook does not leave blank spacing rows", "[qml]
     REQUIRE(waitUntil([&]() {
         if (pageList) {
             // Force creation of delegates for the indices we care about.
-            QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, firstIndex), Q_ARG(int, 3));
-            QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, secondIndex), Q_ARG(int, 3));
+            QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, treeRowToListRow(pageList, firstIndex)), Q_ARG(int, 3));
+            QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, treeRowToListRow(pageList, secondIndex)), Q_ARG(int, 3));
             QMetaObject::invokeMethod(pageList, "forceLayout");
         }
-        if (!QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, firstRow), Q_ARG(int, firstIndex))) {
+        if (!QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, firstRow), Q_ARG(int, treeRowToListRow(pageList, firstIndex)))) {
             return false;
         }
-        if (!QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, secondRow), Q_ARG(int, secondIndex))) {
+        if (!QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, secondRow), Q_ARG(int, treeRowToListRow(pageList, secondIndex)))) {
             return false;
         }
         return firstRow && secondRow;
@@ -788,7 +805,7 @@ TEST_CASE("QML: PageTree row actions do not reserve title width until hover", "[
     REQUIRE(waitUntil([&]() {
         QMetaObject::invokeMethod(pageList, "positionViewAtBeginning");
         QMetaObject::invokeMethod(pageList, "forceLayout");
-        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, 0))
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, treeRowToListRow(pageList, 0)))
             && row;
     }));
 
@@ -880,9 +897,9 @@ TEST_CASE("QML: PageTree expandable rows swap node icon for expand glyph on hove
 
     QQuickItem* notebookRow = nullptr;
     REQUIRE(waitUntil([&]() {
-        QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, notebookIndex), Q_ARG(int, 3));
+        QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, treeRowToListRow(pageList, notebookIndex)), Q_ARG(int, 3));
         QMetaObject::invokeMethod(pageList, "forceLayout");
-        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, notebookRow), Q_ARG(int, notebookIndex))
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, notebookRow), Q_ARG(int, treeRowToListRow(pageList, notebookIndex)))
             && notebookRow;
     }));
 
@@ -989,9 +1006,9 @@ TEST_CASE("QML: PageTree node icons render stored icons with theme text color", 
     REQUIRE(QMetaObject::invokeMethod(pageTree, "setExpandedForAllRows", Q_ARG(QVariant, true)));
     QQuickItem* pageRow = nullptr;
     REQUIRE(waitUntil([&]() {
-        QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, pageIndex), Q_ARG(int, 3));
+        QMetaObject::invokeMethod(pageList, "positionViewAtIndex", Q_ARG(int, treeRowToListRow(pageList, pageIndex)), Q_ARG(int, 3));
         QMetaObject::invokeMethod(pageList, "forceLayout");
-        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, pageRow), Q_ARG(int, pageIndex))
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, pageRow), Q_ARG(int, treeRowToListRow(pageList, pageIndex)))
             && pageRow;
     }));
 
@@ -1051,7 +1068,7 @@ TEST_CASE("QML: PageTree wrapped titles stay vertically centered in their row", 
     REQUIRE(waitUntil([&]() {
         QMetaObject::invokeMethod(pageList, "positionViewAtBeginning");
         QMetaObject::invokeMethod(pageList, "forceLayout");
-        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, 0))
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, treeRowToListRow(pageList, 0)))
             && row;
     }));
 
@@ -1119,7 +1136,7 @@ TEST_CASE("QML: revealPage expands ancestors and scrolls the page into view", "[
     auto* tree = findOrNull(root.get(), "tree");
     auto* list = qobject_cast<QQuickItem*>(findOrNull(tree, "tree_list"));
     REQUIRE(list);
-    REQUIRE(waitUntil([&]() { return list->property("count").toInt() == 62; }));
+    REQUIRE(waitUntil([&]() { return treeRowCount(list) == 62; }));
     REQUIRE(list->property("contentY").toReal() <= 1.0);
 
     QVariant revealed;
@@ -1132,7 +1149,7 @@ TEST_CASE("QML: revealPage expands ancestors and scrolls the page into view", "[
                                       Q_ARG(QVariant, QStringLiteral("grandchild"))));
     QMetaObject::invokeMethod(list, "forceLayout");
     QQuickItem* row = nullptr;
-    QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, rowIndex.toInt()));
+    QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, treeRowToListRow(list, rowIndex.toInt())));
     REQUIRE(row);
     REQUIRE(row->isVisible());
     const qreal top = row->mapToItem(list, QPointF(0, 0)).y();

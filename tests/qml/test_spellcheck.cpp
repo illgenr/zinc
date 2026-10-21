@@ -219,10 +219,10 @@ TEST_CASE("Block spelling menu corrects rich text with independent undo", "[qml]
                 editor.blocksModel.clear()
                 editor.blocksModel.append({blockId: "spell", blockType: "paragraph", content: "hello **speling**", depth: 0})
             }
-            function control() { return editor.blockItemAt(0).textControl }
-            function typeFirst() { editor.blockItemAt(0).textControl.insert(0, "New ") }
+            function control() { return editor.blockItemAt(0).ensureTextControl() }
+            function typeFirst() { editor.blockItemAt(0).ensureTextControl().insert(0, "New ") }
             function openMenu() {
-                const tc = editor.blockItemAt(0).textControl
+                const tc = editor.blockItemAt(0).ensureTextControl()
                 tc.cursorPosition = 12
                 editor.openTextContextMenuForBlock(0, tc)
             }

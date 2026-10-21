@@ -13,6 +13,7 @@
 #include <atomic>
 #include <memory>
 
+#include "editable_text_helpers.hpp"
 #include "ui/qml_types.hpp"
 
 namespace {
@@ -154,7 +155,7 @@ TEST_CASE("QML: imported links keep their labels when focused and remain editabl
     REQUIRE(root);
     auto* window = requireWindow(root.get());
     QTest::qWait(50);
-    auto* text = root->findChild<QQuickItem*>("editableBlockText");
+    auto* text = ensureEditableText(root.get());
     REQUIRE(text);
     text->forceActiveFocus();
     for (int pos = 0; pos <= 21; ++pos) {
@@ -217,7 +218,7 @@ TEST_CASE("QML: mobile link taps follow and holds edit at the pressed position",
     auto* item = qobject_cast<QQuickItem*>(block.get());
     REQUIRE(item);
     item->setParentItem(window->contentItem());
-    auto* edit = block->findChild<QQuickItem*>("editableBlockText");
+    auto* edit = ensureEditableText(block.get());
     auto* rendered = block->findChild<QQuickItem*>("renderedBlockText");
     REQUIRE(edit);
     REQUIRE(rendered);

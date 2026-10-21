@@ -1740,7 +1740,7 @@ Item {
     LinkHoverToolTip {
         id: cardLinkToolTip
         objectName: "cardLinkHoverToolTip"
-        parent: root
+        host: root
     }
 
     SlashMenu {
@@ -1794,9 +1794,10 @@ Item {
             if (command.type === "date" || command.type === "datetime") {
                 root.debugLog("slash date picker open", "includeTime=", command.type === "datetime")
                 root.pendingSlashDateIncludeTime = command.type === "datetime"
-                cardDatePicker.selectedDate = new Date()
-                cardDatePicker.includeTime = root.pendingSlashDateIncludeTime
-                cardDatePicker.open()
+                const datePicker = cardDatePicker.ensure()
+                datePicker.selectedDate = new Date()
+                datePicker.includeTime = root.pendingSlashDateIncludeTime
+                datePicker.open()
                 cardSlashMenu.close()
                 return
             }
@@ -1841,23 +1842,28 @@ Item {
         }
     }
 
-    DatePickerPopup {
+    // Built the first time a card's slash menu inserts a date.
+    LazyPopup {
         id: cardDatePicker
-        parent: root
-        onAccepted: function(selectedDate) {
-            if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0) return
-            const replacement = root.pendingSlashDateIncludeTime
-                ? Qt.formatDateTime(selectedDate, "yyyy-MM-dd hh:mm")
-                : Qt.formatDate(selectedDate, "yyyy-MM-dd")
-            root.replaceCardContentRange(
-                root.pendingSlashCardColumn,
-                root.pendingSlashCardIndex,
-                root.pendingSlashReplaceStart,
-                root.pendingSlashReplaceEnd,
-                replacement)
-            root.closeCardSlashMenu()
+        parentItem: root
+        component: Component {
+            DatePickerPopup {
+                onAccepted: function(selectedDate) {
+                    if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0) return
+                    const replacement = root.pendingSlashDateIncludeTime
+                        ? Qt.formatDateTime(selectedDate, "yyyy-MM-dd hh:mm")
+                        : Qt.formatDate(selectedDate, "yyyy-MM-dd")
+                    root.replaceCardContentRange(
+                        root.pendingSlashCardColumn,
+                        root.pendingSlashCardIndex,
+                        root.pendingSlashReplaceStart,
+                        root.pendingSlashReplaceEnd,
+                        replacement)
+                    root.closeCardSlashMenu()
+                }
+                onCanceled: root.closeCardSlashMenu()
+            }
         }
-        onCanceled: root.closeCardSlashMenu()
     }
 
     Menu {

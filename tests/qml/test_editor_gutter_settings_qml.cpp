@@ -525,7 +525,7 @@ TEST_CASE("QML: block line numbers align with the first text baseline", "[qml][e
         auto* block = qobject_cast<QQuickItem*>(blockResult.value<QObject*>());
         REQUIRE(block);
         auto* number = block->findChild<QQuickItem*>("blockLineNumber");
-        auto* text = qvariant_cast<QQuickItem*>(block->property("textControl"));
+        auto* text = qvariant_cast<QQuickItem*>(block->property("displayedTextControl"));
         REQUIRE(number);
         REQUIRE(text);
         const qreal numberBaseline = number->mapToScene(QPointF(0, number->baselineOffset())).y();

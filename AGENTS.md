@@ -158,6 +158,12 @@ Run
 .\build\build-debug\bin\zinc.exe
 
 
+Memory cap for test runs:
+
+- Run test binaries and `ctest` through `scripts/run_capped.sh`, which kills the run (exit 137) if it goes over `ZINC_MEM_MAX` (default `4G`) instead of letting a leak push the machine into swap. On Linux it uses a systemd user scope (cgroup `MemoryMax`, swap disabled) that covers child processes; elsewhere it falls back to `ulimit -v`.
+  - `QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ./build-tests/zinc_qml_tests -# "[#test_page_tree_model]"`
+  - `QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ctest --test-dir ./build-tests -R zinc_qml_tests --output-on-failure`
+
 Headless / CI note:
 
 - If there is no display server available, run QML tests with `QT_QPA_PLATFORM=offscreen`, e.g.

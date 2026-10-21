@@ -2074,6 +2074,13 @@ TEST_CASE("Main syncs workspace files automatically and lists deletions under Tr
     auto* pane = window->findChild<QObject*>(window->property("isMobile").toBool()
         ? "mobileWorkspaceFiles" : "desktopWorkspaceFiles");
     REQUIRE(pane);
+    // Quiet automatic sync (e.g. while editing a file page) must not flash a Cancel transfer button.
+    auto* cancelTransfer = pane->findChild<QQuickItem*>("workspaceCancelTransfer");
+    REQUIRE(cancelTransfer);
+    bool cancelTransferShown = false;
+    QObject::connect(cancelTransfer, &QQuickItem::visibleChanged, cancelTransfer, [&] {
+        cancelTransferShown = cancelTransferShown || cancelTransfer->isVisible();
+    });
     // A newly connected device receives existing files without any Send action.
     controller->connectToPeer(remoteId, "127.0.0.1", port);
     REQUIRE(waitUntil([&] {
@@ -2124,6 +2131,7 @@ TEST_CASE("Main syncs workspace files automatically and lists deletions under Tr
     REQUIRE(QMetaObject::invokeMethod(restoreItem, "triggered"));
     REQUIRE(waitUntil([&] { return workspaceTreeRow(window.get(), "trash-root", "documentId", "").isEmpty(); }));
     REQUIRE(waitUntil([&] { return readFile(remote.filePath("files/" + addedId + "/added.txt")) == addedBytes; }));
+    CHECK_FALSE(cancelTransferShown);
     write(remote.filePath("finish"), "done");
     REQUIRE(waitUntil([&] { return child.state() == QProcess::NotRunning; }));
     INFO(child.readAllStandardError().toStdString());

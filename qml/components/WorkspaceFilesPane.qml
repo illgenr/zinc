@@ -302,7 +302,7 @@ Item {
             objectName: "workspaceCancelTransfer"
             width: parent.width
             text: qsTr("Cancel transfer")
-            visible: !!root.syncController && root.syncController.documentTransferBusy
+            visible: !!root.syncController && root.syncController.documentTransferCancelable
             palette.button: ThemeManager.surface
             palette.buttonText: ThemeManager.text
             onClicked: root.syncController.cancelDocumentTransfers()

@@ -22,7 +22,17 @@ Item {
     property var textControl: (blockLoader.item && blockLoader.item.textControl) ? blockLoader.item.textControl : null
     property var todoCheckboxControl: (blockLoader.item && ("checkboxControl" in blockLoader.item)) ? blockLoader.item.checkboxControl : null
     property var remoteCursorTextControl: (blockLoader.item && ("remoteCursorTextControl" in blockLoader.item)) ? blockLoader.item.remoteCursorTextControl : textControl
+    // The text item currently on screen: the rendered view of an unfocused text block, else textControl.
+    readonly property var displayedTextControl: remoteCursorTextControl || textControl
     property var blockControl: blockLoader.item
+
+    // Text blocks build their editable control lazily; this creates it when the editor needs it
+    // (focus, cross-block selection, caret mapping). Other blocks just return textControl.
+    function ensureTextControl() {
+        const block = blockLoader.item
+        if (block && ("ensureTextControl" in block)) return block.ensureTextControl()
+        return root.textControl
+    }
     property var inlineRuns: (blockLoader.item && ("inlineRuns" in blockLoader.item)) ? blockLoader.item.inlineRuns : []
     property var typingAttrs: (blockLoader.item && ("typingAttrs" in blockLoader.item)) ? blockLoader.item.typingAttrs : ({})
     readonly property bool rangeSelected: editor &&
@@ -212,7 +222,7 @@ Item {
         text: root.editor ? (root.editor.blockLineNumbers[root.blockIndex] || "") : ""
         // Share the first text line's baseline; geometry reads below are binding dependencies for mapToItem.
         y: {
-            const control = root.textControl
+            const control = root.displayedTextControl
             if (!visible || !control) return ThemeManager.spacingSmall
             void (root.height + blockLoader.y + control.y + control.height + control.baselineOffset)
             return control.mapToItem(root, 0, control.baselineOffset).y - baselineOffset

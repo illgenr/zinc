@@ -29,6 +29,9 @@ class SyncController : public QObject {
     QML_ELEMENT
     
     Q_PROPERTY(bool documentTransferBusy READ documentTransferBusy NOTIFY documentTransferBusyChanged)
+    // True only for transfers worth offering Cancel on: manual batches and large (chunked) copies.
+    // Quiet automatic batches of small files, such as those started by editing a file page, are excluded.
+    Q_PROPERTY(bool documentTransferCancelable READ documentTransferCancelable NOTIFY documentTransferBusyChanged)
     Q_PROPERTY(bool syncing READ isSyncing NOTIFY syncingChanged)
     Q_PROPERTY(QObject* dataStore READ dataStore WRITE setDataStore NOTIFY dataStoreChanged)
     Q_PROPERTY(bool applyIncomingEnabled READ applyIncomingEnabled WRITE setApplyIncomingEnabled NOTIFY applyIncomingEnabledChanged)
@@ -130,6 +133,7 @@ public:
     Q_INVOKABLE int sendWorkspaceDocument(const QString& documentId, bool keepBoth = false);
     Q_INVOKABLE bool sendAllWorkspaceVersions();
     [[nodiscard]] bool documentTransferBusy() const;
+    [[nodiscard]] bool documentTransferCancelable() const;
     Q_INVOKABLE void cancelDocumentTransfers();
     Q_INVOKABLE void flushPendingSend();
     Q_INVOKABLE void resetSyncSessionState();

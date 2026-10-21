@@ -54,7 +54,7 @@ constexpr auto kHostQml =
     "    }\n"
     "    function rowCenter(pageId) {\n"
     "        const list = listItem()\n"
-    "        const row = list.itemAtIndex(pageTree.indexOfPageId(pageId))\n"
+    "        const row = pageTree.listItemAtRow(pageTree.indexOfPageId(pageId))\n"
     "        if (!row) return Qt.point(-1, -1)\n"
     "        return row.mapToItem(null, 40, row.height / 2)\n"
     "    }\n"

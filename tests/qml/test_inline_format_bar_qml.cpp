@@ -13,6 +13,7 @@
 #include <QTest>
 #include <memory>
 #include <cmath>
+#include "editable_text_helpers.hpp"
 #include "ui/qml_types.hpp"
 
 namespace {
@@ -326,7 +327,7 @@ TEST_CASE("QML: desktop page title aligns with content and icon sits in the gutt
         }
         return nullptr;
     };
-    auto* block = findItem(findItem, findItem(findItem, editor, QStringLiteral("blockDelegate_0")), QStringLiteral("editableBlockText"));
+    auto* block = ensureEditableText(findItem(findItem, editor, QStringLiteral("blockDelegate_0")));
     REQUIRE(title);
     REQUIRE(icon);
     REQUIRE(block);

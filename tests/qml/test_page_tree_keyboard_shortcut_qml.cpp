@@ -27,6 +27,26 @@ constexpr auto kDefaultProjectsId = "default-projects";
 constexpr auto kDefaultWorkProjectId = "default-work-project";
 constexpr auto kDefaultPersonalId = "default-personal";
 
+// The tree list shows only visible rows (VisibleRowsProxyModel); these map between its
+// view indices and PageTreeModel rows.
+int listRowToTreeRow(QObject* pageList, int viewIndex) {
+    auto* rows = pageList->property("model").value<QObject*>();
+    int row = -1;
+    QMetaObject::invokeMethod(rows, "mapToSourceRow", Q_RETURN_ARG(int, row), Q_ARG(int, viewIndex));
+    return row;
+}
+
+int treeRowToListRow(QObject* pageList, int treeRow) {
+    auto* rows = pageList->property("model").value<QObject*>();
+    int viewIndex = -1;
+    QMetaObject::invokeMethod(rows, "mapFromSourceRow", Q_RETURN_ARG(int, viewIndex), Q_ARG(int, treeRow));
+    return viewIndex;
+}
+
+int currentTreeRow(QObject* pageList) {
+    return listRowToTreeRow(pageList, pageList->property("currentIndex").toInt());
+}
+
 void registerTypesOnce() {
     static bool registered = false;
     if (registered) {
@@ -180,7 +200,7 @@ TEST_CASE("QML: Enter activates selected page even when single-tap activation is
 
     // Move highlight down to the next page; this should not activate the page yet.
     QTest::keyClick(window, Qt::Key_Down);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == 2; }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == 2; }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
     REQUIRE(root->property("activatedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
@@ -355,7 +375,7 @@ TEST_CASE("QML: PageTree left click can keep focus for keyboard navigation", "[q
     REQUIRE(waitUntil([&]() { return pageList->property("activeFocus").toBool(); }));
 
     QTest::keyClick(window, Qt::Key_PageDown);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() != personalIndex; }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) != personalIndex; }));
 }
 
 TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml][pagetree][shortcuts]") {
@@ -423,7 +443,7 @@ TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml]
         QTest::qWait(30);
         REQUIRE(pageSelected.isEmpty());
         REQUIRE(list->property("activeFocus").toBool());
-        const int index = list->property("currentIndex").toInt();
+        const int index = currentTreeRow(list);
         if (key == Qt::Key_End) REQUIRE(index == last);
         else if (key == Qt::Key_PageDown) REQUIRE(index > first);
         else REQUIRE(index == first);
@@ -486,15 +506,15 @@ TEST_CASE("QML: PageTree Up/Down traverses notebook rows without toggling collap
 
     REQUIRE(waitUntil([&]() { return pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId); }));
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == 1; }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == 1; }));
 
     // Move to notebook row (index 0) without collapsing it.
     QTest::keyClick(window, Qt::Key_Up);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == 0; }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == 0; }));
 
     // Move back down: if notebook had toggled collapsed on Up, this would stay at index 0.
     QTest::keyClick(window, Qt::Key_Down);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == 1; }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == 1; }));
 }
 
 namespace {
@@ -531,7 +551,8 @@ QQuickItem* requireListItemAt(QObject* pageList, int index) {
     QQuickItem* item = nullptr;
     REQUIRE(waitUntil([&]() {
         item = nullptr;
-        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, index))
+        return QMetaObject::invokeMethod(pageList, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item),
+                                         Q_ARG(int, treeRowToListRow(pageList, index)))
             && item;
     }));
     return item;
@@ -1047,7 +1068,7 @@ TEST_CASE("QML: PageTree typeahead keeps continuous repeated chars as a sequence
 
     // Uppercase input still matches lowercase page titles by default.
     QTest::keyClick(window, Qt::Key_P, Qt::ShiftModifier);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
     // No timeout: query becomes "pp", which should not cycle to the next "p..." page.
@@ -1108,13 +1129,13 @@ TEST_CASE("QML: PageTree typeahead cycles same-letter matches after timeout", "[
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
 
     QTest::keyClick(window, Qt::Key_P);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
     // Wait beyond the typeahead timeout. A fresh "p" should cycle to the next match.
     QTest::qWait(800);
     QTest::keyClick(window, Qt::Key_P);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultProjectsId)); }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultProjectsId)); }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 }
 
@@ -1170,13 +1191,13 @@ TEST_CASE("QML: PageTree typeahead timeout is configurable", "[qml][pagetree][sh
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
 
     QTest::keyClick(window, Qt::Key_P);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
     QTest::qWait(800);
     QTest::keyClick(window, Qt::Key_P);
     QTest::qWait(20);
-    REQUIRE(pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)));
+    REQUIRE(currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 }
 
@@ -1231,19 +1252,19 @@ TEST_CASE("QML: PageTree typeahead popup uses up and down for previous and next 
     QTest::keyPress(window, Qt::Key_E, Qt::ControlModifier);
 
     QTest::keyClick(window, Qt::Key_P);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
     REQUIRE(pageTree->property("interactionPopupVisible").toBool());
 
     QTest::keyClick(window, Qt::Key_Down);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultProjectsId)); }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultProjectsId)); }));
     QTest::qWait(800);
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
     REQUIRE(pageTree->property("_typeaheadBuffer").toString() == QStringLiteral("p"));
 
     QTest::keyClick(window, Qt::Key_Up);
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultPersonalId)); }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
 
     QTest::keyClick(window, Qt::Key_Return);
@@ -1316,7 +1337,7 @@ TEST_CASE("QML: PageTree typeahead accepts spaces in page titles", "[qml][pagetr
     QTest::keyClick(window, Qt::Key_Space);
     QTest::keyClick(window, Qt::Key_P);
 
-    REQUIRE(waitUntil([&]() { return pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QString::fromLatin1(kDefaultWorkProjectId)); }));
+    REQUIRE(waitUntil([&]() { return currentTreeRow(pageList) == requirePageIndex(pageTree, QString::fromLatin1(kDefaultWorkProjectId)); }));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
     REQUIRE(pageTree->property("_typeaheadBuffer").toString() == QStringLiteral("work p"));
 }
@@ -1394,14 +1415,14 @@ TEST_CASE("QML: PageTree typeahead jumps immediately to distant matches", "[qml]
 
     QTest::keyClick(window, Qt::Key_Z);
 
-    REQUIRE(pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QStringLiteral("typeahead_far_target")));
+    REQUIRE(currentTreeRow(pageList) == requirePageIndex(pageTree, QStringLiteral("typeahead_far_target")));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
     REQUIRE(pageList->property("contentY").toDouble() > before + 1000.0);
 
     QTest::qWait(800);
     QTest::keyClick(window, Qt::Key_M);
 
-    REQUIRE(pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QStringLiteral("typeahead_bulk_0")));
+    REQUIRE(currentTreeRow(pageList) == requirePageIndex(pageTree, QStringLiteral("typeahead_bulk_0")));
     REQUIRE(pageTree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
     REQUIRE(pageList->property("contentY").toDouble() >= pageListMinContentY(pageList) - 0.5);
     REQUIRE(pageList->property("contentY").toDouble() <= 1.0);
@@ -1474,7 +1495,7 @@ TEST_CASE("QML: PageTree typeahead reveals near-top matches below wrapped rows",
     QTest::keyClick(window, Qt::Key_Space);
     QTest::keyClick(window, Qt::Key_B);
 
-    REQUIRE(pageList->property("currentIndex").toInt() == requirePageIndex(pageTree, QStringLiteral("wrapped_target")));
+    REQUIRE(currentTreeRow(pageList) == requirePageIndex(pageTree, QStringLiteral("wrapped_target")));
     REQUIRE(pageTree->property("selectedPageId").toString() == QStringLiteral("wrapped_selected"));
     requireCurrentItemVisible(pageList);
 }
@@ -1610,7 +1631,7 @@ ApplicationWindow {
                 CAPTURE(key, index);
                 QTest::keyClick(window, key);
                 QTest::qWait(50);
-                REQUIRE(list->property("currentIndex").toInt() == index);
+                REQUIRE(currentTreeRow(list) == index);
                 REQUIRE(tree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
                 if (hasChildren) {
                     QVariant expanded;
@@ -1679,7 +1700,7 @@ ApplicationWindow {
         for (auto key : {Qt::Key_Left, Qt::Key_Right}) {
             QTest::keyClick(window, key);
             verifyViewport();
-            REQUIRE(list->property("currentIndex").toInt() == parent);
+            REQUIRE(currentTreeRow(list) == parent);
         }
         for (bool expanded : {false, true}) {
             REQUIRE(QMetaObject::invokeMethod(tree, "setExpandedAtIndex",
@@ -1726,11 +1747,11 @@ ApplicationWindow {
         REQUIRE(target >= 0);
         REQUIRE(QMetaObject::invokeMethod(root.get(), "searchCollapsed", Q_ARG(QVariant, QVariant(false))));
         QTest::keyClick(window, Qt::Key_X);
-        REQUIRE(list->property("currentIndex").toInt() != target);
+        REQUIRE(currentTreeRow(list) != target);
         REQUIRE(QMetaObject::invokeMethod(tree, "clearTypeaheadSearch", Q_ARG(QVariant, QVariant(true))));
         REQUIRE(QMetaObject::invokeMethod(root.get(), "searchCollapsed", Q_ARG(QVariant, QVariant(true))));
         QTest::keyClick(window, Qt::Key_X);
-        REQUIRE(list->property("currentIndex").toInt() == target);
+        REQUIRE(currentTreeRow(list) == target);
         REQUIRE(tree->property("selectedPageId").toString() == QString::fromLatin1(kDefaultGettingStartedId));
         for (auto pageId : {"search_parent", "search_child"}) {
             QVariant expanded;

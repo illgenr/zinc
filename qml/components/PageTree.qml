@@ -345,7 +345,7 @@ Item {
                     "contentHeight=", pageList ? pageList.contentHeight : -1,
                     "height=", pageList ? pageList.height : -1,
                     "contentY=", pageList ? pageList.contentY : -1,
-                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "currentIndex=", pageList ? currentListRow() : -1,
                     "selectedPageId=", root.selectedPageId || "",
                     extraText)
     }
@@ -961,7 +961,7 @@ Item {
         if (rowIndex < 0 || rowIndex >= pageModel.count) return 0
         const row = pageModel.get(rowIndex)
         if (!row || (row.pageId || "") === root._draggedPageId) return 0
-        const rowItem = pageList && pageList.itemAtIndex ? pageList.itemAtIndex(rowIndex) : null
+        const rowItem = pageList && pageList.itemAtIndex ? listItemAtRow(rowIndex) : null
         if (rowItem && rowItem.dragPlaceholderGap !== undefined) return rowItem.dragPlaceholderGap
         const baseHeight = root._isMobile ? root.actionButtonSize : ThemeManager.treeRowHeight
         return Math.max(18, Math.min(baseHeight, root._inlineRowHeight))
@@ -972,7 +972,7 @@ Item {
         if (gapHeight <= 0) return false
         if (!pageList || !pageList.itemAtIndex) return false
 
-        const rowItem = pageList.itemAtIndex(rowIndex)
+        const rowItem = listItemAtRow(rowIndex)
         if (!rowItem) return false
 
         const viewportTop = rowItem.mapToItem(pageList, 0, 0).y
@@ -1030,8 +1030,8 @@ Item {
 
         const local = pageList.mapFromItem(null, sceneX, sceneY)
         const contentY = local.y + pageList.contentY - minPageListContentY()
-        const contentIndex = pageList.indexAt(local.x, contentY)
-        const viewportIndex = pageList.indexAt(local.x, local.y)
+        const contentIndex = listRowAt(local.x, contentY)
+        const viewportIndex = listRowAt(local.x, local.y)
         let idx = contentIndex
         if (idx < 0) idx = viewportIndex
         const insideGap = root.pointInsideDragPlaceholderGap(root._dragPlaceholderIndex, local.y, contentY)
@@ -1165,7 +1165,8 @@ Item {
     function refreshDragAfterScroll() {
         if (!root._dragActive) return
         // Small shifts come from rows collapsing or placeholders opening; only real scrolling risks recycling.
-        if (!root._dragKeepRowsAlive && Math.abs(pageList.contentY - root._dragStartContentY) > 1000) {
+        // Trip well inside the one-screen cacheBuffer so the dragged row is still alive when it does.
+        if (!root._dragKeepRowsAlive && Math.abs(pageList.contentY - root._dragStartContentY) > pageList.height / 2) {
             root._dragKeepRowsAlive = true
         }
         root.updateDragPlaceholderAtScene(root._dragSceneX, root._dragSceneY)
@@ -1256,7 +1257,7 @@ Item {
             const importedIndex = indexOfPageId(firstImported)
             if (importedIndex >= 0) {
                 setSingleSelectionAtIndex(importedIndex)
-                pageList.currentIndex = importedIndex
+                setCurrentListRow(importedIndex)
             }
             const row = DataStore.getPage(firstImported)
             const title = row && row.title ? row.title : Placeholders.untitledPage
@@ -1520,8 +1521,32 @@ Item {
         return -1
     }
 
+    // pageList shows visibleRows, so its indices count visible rows only; the rest of the tree
+    // works in pageModel rows. These helpers convert at the ListView boundary.
+    function currentListRow() {
+        return pageList ? visibleRows.mapToSourceRow(pageList.currentIndex) : -1
+    }
+
+    function setCurrentListRow(rowIndex) {
+        pageList.currentIndex = visibleRows.mapFromSourceRow(rowIndex)
+    }
+
+    function listItemAtRow(rowIndex) {
+        const viewIndex = visibleRows.mapFromSourceRow(rowIndex)
+        return viewIndex >= 0 ? pageList.itemAtIndex(viewIndex) : null
+    }
+
+    function positionListAtRow(rowIndex, mode) {
+        const viewIndex = visibleRows.mapFromSourceRow(rowIndex)
+        if (viewIndex >= 0) pageList.positionViewAtIndex(viewIndex, mode)
+    }
+
+    function listRowAt(x, y) {
+        return visibleRows.mapToSourceRow(pageList.indexAt(x, y))
+    }
+
     function currentKeyboardIndex() {
-        if (pageList.currentIndex >= 0) return pageList.currentIndex
+        if (currentListRow() >= 0) return currentListRow()
         return indexOfPageId(root.selectedPageId)
     }
 
@@ -1593,7 +1618,7 @@ Item {
         let y = treeTopLeft.y + Math.min(root.height * 0.25, 120)
         const idx = currentKeyboardIndex()
         if (idx >= 0 && pageList && pageList.itemAtIndex) {
-            const item = pageList.itemAtIndex(idx)
+            const item = listItemAtRow(idx)
             if (item) {
                 const itemTopLeft = item.mapToItem(overlay, 0, 0)
                 y = itemTopLeft.y + Math.max(0, (item.height - popupHeight) / 2)
@@ -1692,7 +1717,7 @@ Item {
     }
 
     function activateCurrentKeyboardRowFromTypeahead() {
-        const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+        const idx = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
         root.debugTypeahead("activate:beforeClear", { activateIndex: idx, activateRow: debugRowSummary(idx) })
         root.clearTypeaheadSearch(false)
         if (idx < 0 || idx >= pageModel.count) {
@@ -1805,7 +1830,7 @@ Item {
         root.selectedPageId = pageId
         pageList.forceLayout()
         pageList.cancelFlick()
-        pageList.positionViewAtIndex(rowIndex, ListView.Center)
+        positionListAtRow(rowIndex, ListView.Center)
         pageList["contentY"] = clampPageListContentY(pageList.contentY)
         return true
     }
@@ -1820,7 +1845,7 @@ Item {
             return
         }
         pageList.cancelFlick()
-        pageList.positionViewAtIndex(rowIndex, ListView.Contain)
+        positionListAtRow(rowIndex, ListView.Contain)
         setTypeaheadViewportY(pageList.contentY, "contain")
         root.debugTypeahead("jump:contain", { rowIndex: rowIndex })
     }
@@ -1902,13 +1927,13 @@ Item {
     function syncCurrentIndexToSelection() {
         const idx = indexOfPageId(root.selectedPageId)
         if (idx >= 0) {
-            pageList.currentIndex = idx
+            setCurrentListRow(idx)
             setSingleSelectionAtIndex(idx)
             return
         }
         const first = nextVisibleIndex(-1)
         if (first >= 0) {
-            pageList.currentIndex = first
+            setCurrentListRow(first)
             setSingleSelectionAtIndex(first)
         }
     }
@@ -1916,7 +1941,7 @@ Item {
     function highlightIndex(idx) {
         if (idx < 0 || idx >= pageModel.count) return false
         if (!rowVisible(idx)) return false
-        pageList.currentIndex = idx
+        setCurrentListRow(idx)
         setSingleSelectionAtIndex(idx)
         return true
     }
@@ -1996,7 +2021,7 @@ Item {
             root._viewportGuardActive = false
             clearPendingViewportRestore()
             pageModel.clear()
-            pageList.currentIndex = -1
+            setCurrentListRow(-1)
             root._persistedExpandedStateByNodeKey = loadPersistedExpandedState()
             loadPagesFromStorage()
             emitPagesChangedSafe()
@@ -2297,7 +2322,7 @@ Item {
             const createdIndex = indexOfPageId(id)
             if (createdIndex >= 0) {
                 setSingleSelectionAtIndex(createdIndex)
-                pageList.currentIndex = createdIndex
+                setCurrentListRow(createdIndex)
             }
             pageSelected(id, actualTitle)
             createdPageSelected(id)
@@ -2703,7 +2728,7 @@ Item {
             Math.round(pageList ? pageList.contentHeight : -1),
             Math.round(pageList ? pageList.height : -1),
             Math.round(maxPageListContentY()),
-            pageList ? pageList.currentIndex : -1,
+            pageList ? currentListRow() : -1,
             root._pendingViewportContentY,
             root._viewportGuardActive,
             extraText
@@ -2722,7 +2747,7 @@ Item {
                     "maxY=", maxPageListContentY(),
                     "pending=", root._pendingViewportContentY,
                     "guard=", root._viewportGuardActive,
-                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "currentIndex=", pageList ? currentListRow() : -1,
                     "pageCount=", pageModel ? pageModel.count : -1,
                     extraText)
     }
@@ -2791,7 +2816,7 @@ Item {
                     "visible=", root.visible,
                     "sortMode=", root.sortMode,
                     "selectedPageId=", root.selectedPageId || "",
-                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "currentIndex=", pageList ? currentListRow() : -1,
                     "pageCount=", pageModel ? pageModel.count : -1,
                     extraText)
     }
@@ -2846,7 +2871,7 @@ Item {
             childrenRectHeight: pageList.contentItem ? pageList.contentItem.childrenRect.height : -1,
             count: pageList.count !== undefined ? pageList.count : -1,
             selectedRow: debugRowSummaryByPageId(root.selectedPageId || ""),
-            currentRow: debugRowSummaryByIndex(pageList.currentIndex),
+            currentRow: debugRowSummaryByIndex(currentListRow()),
             realized: collapsedHeavily ? debugRealizedDelegateSample(8) : ""
         })
     }
@@ -2862,7 +2887,7 @@ Item {
                 childrenRectHeight: pageList.contentItem ? pageList.contentItem.childrenRect.height : -1,
                 contentY: pageList.contentY,
                 selectedRow: debugRowSummaryByPageId(root.selectedPageId || ""),
-                currentRow: debugRowSummaryByIndex(pageList.currentIndex),
+                currentRow: debugRowSummaryByIndex(currentListRow()),
                 realized: debugRealizedDelegateSample(8)
             })
         }
@@ -2900,14 +2925,14 @@ Item {
             root.selectedPageId = ""
             setSelectionKeys([])
             root._selectionAnchorIndex = -1
-            if (pageList) pageList.currentIndex = -1
+            if (pageList) setCurrentListRow(-1)
             return
         }
         const row = pageModel.get(idx)
         if (!row || row.kind !== "page") return
         root.selectedPageId = row.pageId || ""
         setSingleSelectionAtIndex(idx)
-        if (pageList) pageList.currentIndex = idx
+        if (pageList) setCurrentListRow(idx)
         pageSelected(row.pageId || "", row.title || "")
     }
 
@@ -2933,7 +2958,7 @@ Item {
         const maxY = maxPageListContentY()
         const hoverOverscroll = pageList.contentY - maxY
         if (!pageList.activeFocus
-                && pageList.currentIndex < 0
+                && currentListRow() < 0
                 && pageTreeHoverHandler.hovered
                 && hoverOverscroll > 0.5
                 && hoverOverscroll <= 64) {
@@ -3061,7 +3086,7 @@ Item {
             const selectedPageId = root.selectedPageId || ""
             // Typeahead moves focus into its popup; the keyboard row must still survive a reload.
             const preserveKeyboardCurrent = pageList && (pageList.activeFocus || typeaheadPopup.opened)
-            const keyboardCurrentKey = preserveKeyboardCurrent ? nodeKeyForIndex(pageList.currentIndex) : ""
+            const keyboardCurrentKey = preserveKeyboardCurrent ? nodeKeyForIndex(currentListRow()) : ""
             let selectedIndex = -1
             let t1 = 0
             if (profile) t1 = Date.now()
@@ -3114,13 +3139,13 @@ Item {
 
             const keyboardIndex = indexOfNodeKey(keyboardCurrentKey)
             if (keyboardIndex >= 0 && rowVisible(keyboardIndex)) {
-                if (pageList.currentIndex !== keyboardIndex) pageList.currentIndex = keyboardIndex
+                if (currentListRow() !== keyboardIndex) setCurrentListRow(keyboardIndex)
             } else if (selectedPageId !== "") {
                 selectedIndex = indexOfPageId(selectedPageId)
-                if (selectedIndex >= 0 && pageList && pageList.currentIndex !== selectedIndex) {
+                if (selectedIndex >= 0 && pageList && currentListRow() !== selectedIndex) {
                     // Do not clear currentIndex during reload; restoring it to the selected page
                     // is part of getting ListView back to a stable geometry after rebuild.
-                    pageList.currentIndex = selectedIndex
+                    setCurrentListRow(selectedIndex)
                 }
             } else if (preserveKeyboardCurrent) {
                 syncCurrentIndexToSelection()
@@ -3237,7 +3262,7 @@ Item {
         const next = !!nextExpanded
         if (expandedNow === next) return
         const viewport = snapshotExpansionViewport(rowIndex)
-        const currentIndex = pageList.currentIndex
+        const currentIndex = currentListRow()
         pageList.highlightFollowsCurrentItem = false
         pageModel.setProperty(rowIndex, "expanded", next)
         refreshTreeDerivedState()
@@ -3247,7 +3272,7 @@ Item {
 
     function snapshotExpansionViewport(rowIndex) {
         const viewport = snapshotPageListViewport()
-        const item = pageList.itemAtIndex(rowIndex)
+        const item = listItemAtRow(rowIndex)
         if (item) {
             const screenY = item.mapToItem(pageList, 0, 0).y
             if (screenY >= 0 && screenY < pageList.height) {
@@ -3260,12 +3285,12 @@ Item {
 
     function settleExpansionViewport(viewport, currentIndex) {
         pageList.forceLayout()
-        pageList.currentIndex = currentIndex
+        setCurrentListRow(currentIndex)
         let targetY = clampPageListContentY(viewport.contentY)
         if (viewport.rowIndex !== undefined) {
-            pageList.positionViewAtIndex(viewport.rowIndex, ListView.Contain)
+            positionListAtRow(viewport.rowIndex, ListView.Contain)
             pageList.forceLayout()
-            const item = pageList.itemAtIndex(viewport.rowIndex)
+            const item = listItemAtRow(viewport.rowIndex)
             if (item) targetY = pageList.contentY + item.mapToItem(pageList, 0, 0).y - viewport.screenY
         }
         pageList.highlightFollowsCurrentItem = true
@@ -3275,7 +3300,7 @@ Item {
 
     function setExpandedForAllRows(nextExpanded) {
         const viewport = snapshotPageListViewport()
-        const currentIndex = pageList.currentIndex
+        const currentIndex = currentListRow()
         pageList.highlightFollowsCurrentItem = false
         let changed = false
         for (let i = 0; i < pageModel.count; i++) {
@@ -3330,8 +3355,8 @@ Item {
         const entry = idx >= 0 ? (pageModel.get(idx).entry || {}) : {}
         const notebookIndex = indexOfNotebookId(entry.notebookId || "")
         if (notebookIndex >= 0) {
-            pageList.currentIndex = notebookIndex
-            pageList.positionViewAtIndex(notebookIndex, ListView.Contain)
+            setCurrentListRow(notebookIndex)
+            positionListAtRow(notebookIndex, ListView.Contain)
         }
         return true
     }
@@ -3466,7 +3491,7 @@ Item {
 
     function openContextMenuForCurrentRow() {
         if (!root.enableContextMenu) return false
-        const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+        const idx = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
         if (idx < 0 || idx >= pageModel.count || !rowVisible(idx)) return false
         const row = pageModel.get(idx)
         if (!row) return false
@@ -3533,6 +3558,12 @@ Item {
         savePagesToStorage()
     }
     
+    // Rows under collapsed parents get no delegate at all.
+    VisibleRowsProxyModel {
+        id: visibleRows
+        sourceModel: pageModel
+    }
+
     PageTreeModel {
         id: pageModel
         numericTitleSort: root.numericTitleSort
@@ -3801,7 +3832,7 @@ Item {
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            model: pageModel
+            model: visibleRows
             clip: true
             pixelAligned: true
             highlightMoveDuration: 0
@@ -3809,7 +3840,7 @@ Item {
             spacing: 0
             displayMarginBeginning: 400
             displayMarginEnd: 800
-            cacheBuffer: root._dragKeepRowsAlive ? 1000000 : Math.max(height * 4, 2400)
+            cacheBuffer: root._dragKeepRowsAlive ? 1000000 : height
             boundsBehavior: Flickable.StopAtBounds
             onContentYChanged: {
                 root.rememberStableViewportMetrics()
@@ -3864,7 +3895,7 @@ Item {
                         dragHasUrls: drag && drag.hasUrls,
                         dropX: drag ? Math.round(drag.x) : -1,
                         dropY: drag ? Math.round(drag.y) : -1,
-                        indexAtDrop: drag ? pageList.indexAt(drag.x, drag.y) : -1,
+                        indexAtDrop: drag ? listRowAt(drag.x, drag.y) : -1,
                         dragActive: root._dragActive,
                         dragY: Math.round(root._dragY),
                         hotSpotX: Math.round(root._dragHotSpotX),
@@ -3878,7 +3909,7 @@ Item {
                             urlCount: drop.urls.length,
                             dropX: Math.round(drop.x),
                             dropY: Math.round(drop.y),
-                            indexAtDrop: pageList.indexAt(drop.x, drop.y),
+                            indexAtDrop: listRowAt(drop.x, drop.y),
                             dragActive: root._dragActive
                         })
                         root.importDroppedFiles(drop.urls, "root", "", "")
@@ -3889,12 +3920,12 @@ Item {
                         root.uiDebugPageTree("drag:rootDropMissingMime", {
                             dropX: Math.round(drop.x),
                             dropY: Math.round(drop.y),
-                            indexAtDrop: pageList.indexAt(drop.x, drop.y),
+                            indexAtDrop: listRowAt(drop.x, drop.y),
                             dragActive: root._dragActive
                         })
                         return
                     }
-                    const idx = pageList.indexAt(drop.x, drop.y)
+                    const idx = listRowAt(drop.x, drop.y)
                     if (idx >= 0) return
                     const draggedId = drop.mimeData.getDataAsString("application/x-zinc-page")
                     if (!draggedId || draggedId === "") {
@@ -3935,7 +3966,7 @@ Item {
                 }
                 if (event.key === Qt.Key_Down) {
                     event.accepted = true
-                    const from = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+                    const from = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
                     if (from < 0) {
                         highlightIndex(nextVisibleIndex(-1))
                         return
@@ -3945,7 +3976,7 @@ Item {
                 }
                 if (event.key === Qt.Key_Up) {
                     event.accepted = true
-                    const from = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+                    const from = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
                     if (from < 0) {
                         highlightIndex(previousVisibleIndex(pageModel.count))
                         return
@@ -3968,7 +3999,7 @@ Item {
                 }
                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                     event.accepted = true
-                    const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+                    const idx = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
                     if (idx < 0 || idx >= pageModel.count) return
                     if (!rowVisible(idx)) return
                     const page = pageModel.get(idx)
@@ -4005,23 +4036,11 @@ Item {
                 }
             }
 
-            delegate: DelegateChooser {
-                role: "rowVisible"
-                DelegateChoice {
-                    roleValue: false
-                    delegate: Item {
-                        width: pageList.width
-                        height: 0
-                    }
-                }
-                DelegateChoice { delegate: visibleRowDelegate }
-            }
-
-            Component {
-                id: visibleRowDelegate
-            Item {
+            delegate: Item {
                 id: delegateItem
-                objectName: "pageTreeRow_" + index
+                // index counts visible rows; sourceRow is this row's index in pageModel.
+                readonly property int sourceRow: model.sourceRow
+                objectName: "pageTreeRow_" + sourceRow
                 width: pageList.width
 
                 HoverHandler {
@@ -4029,8 +4048,8 @@ Item {
                     acceptedDevices: PointerDevice.Mouse
                 }
 
-                readonly property bool rowIsVisible: model.rowVisible === undefined ? root.rowVisible(index) : !!model.rowVisible
-                readonly property bool rowHasKids: model.hasChildren === undefined ? root.hasChildrenAtIndex(index) : !!model.hasChildren
+                readonly property bool rowIsVisible: !!model.rowVisible
+                readonly property bool rowHasKids: !!model.hasChildren
                 readonly property bool rowIsCollapsedFolder: rowHasKids && !model.expanded
                 readonly property point pointerInRow: delegateItem.mapFromItem(
                     null,
@@ -4057,10 +4076,10 @@ Item {
                                                          (!collapsed && titleText && titleText.visible)
                                                             ? Math.ceil(titleText.paintedHeight) + 8
                                                             : baseRowHeight)
-                readonly property bool hasNextVisible: rowIsVisible && root.nextVisibleIndex(index) !== -1
+                readonly property bool hasNextVisible: rowIsVisible && index + 1 < pageList.count
                 readonly property int rowGap: hasNextVisible ? 2 : 0
                 readonly property bool showsDragPlaceholder: root._dragActive
-                    && root._dragPlaceholderIndex === index
+                    && root._dragPlaceholderIndex === sourceRow
                     && (model.pageId || "") !== root._draggedPageId
                 readonly property int dragPlaceholderGap: showsDragPlaceholder ? Math.max(18, Math.min(rowHeight, root._inlineRowHeight)) : 0
                 readonly property bool rowIsDraggedSource: root._dragActive && (model.pageId || "") === root._draggedPageId
@@ -4068,7 +4087,7 @@ Item {
                 function dragDebugPayload(source, extra) {
                     const payload = {
                         source: source,
-                        rowIndex: index,
+                        rowIndex: delegateItem.sourceRow,
                         rowKind: model.kind || "page",
                         pageId: model.pageId || "",
                         notebookId: model.notebookId || "",
@@ -4118,7 +4137,7 @@ Item {
                     // Hidden via opacity: an invisible item would drop the active drag grab.
                     opacity: delegateItem.rowIsDraggedSource ? 0 : 1
                     radius: ThemeManager.radiusSmall
-                    readonly property bool selected: root.isRowSelectedAtIndex(index)
+                    readonly property bool selected: root.isRowSelectedAtIndex(delegateItem.sourceRow)
                     readonly property bool keyboardCurrent: pageList.activeFocus && pageList.currentIndex === index
                     border.width: keyboardCurrent ? 2 : 0
                     border.color: ThemeManager.accent
@@ -4315,7 +4334,7 @@ Item {
                                     model.kind || "page",
                                     model.pageId || "",
                                     model.notebookId || "",
-                                    index
+                                    delegateItem.sourceRow
                                 )
                                 root.openContextMenu(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
                                 mouse.accepted = true
@@ -4342,16 +4361,16 @@ Item {
                             if (mouse.button === Qt.LeftButton) {
                                 pageList.currentIndex = index
                                 if (mouse.modifiers & Qt.ShiftModifier) {
-                                    root.selectRangeToIndex(index)
+                                    root.selectRangeToIndex(delegateItem.sourceRow)
                                     mouse.accepted = true
                                     return
                                 }
                                 if (mouse.modifiers & Qt.ControlModifier) {
-                                    root.toggleSelectionAtIndex(index)
+                                    root.toggleSelectionAtIndex(delegateItem.sourceRow)
                                     mouse.accepted = true
                                     return
                                 }
-                                root.setSingleSelectionAtIndex(index)
+                                root.setSingleSelectionAtIndex(delegateItem.sourceRow)
                                 root.handleRowTap(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
                                 root.applyLeftClickFocusBehavior(model.kind || "page")
                                 mouse.accepted = true
@@ -4379,7 +4398,7 @@ Item {
 
                         Text {
                             id: treeRowIcon
-                            objectName: "pageTreeNodeIcon_" + index
+                            objectName: "pageTreeNodeIcon_" + delegateItem.sourceRow
                             anchors.centerIn: parent
                             visible: !treeRowIconSlot.showExpandGlyph && model.kind !== "shared-user"
                             text: model.kind === "notebook" ? "📁" : (model.icon || "📄")
@@ -4390,7 +4409,7 @@ Item {
                         UserAvatar {
                             readonly property var profile: model.kind === "shared-user"
                                 ? root.sharedUserProfileForNode(model.notebookId) : null
-                            objectName: "pageTreeUserAvatar_" + index
+                            objectName: "pageTreeUserAvatar_" + delegateItem.sourceRow
                             anchors.centerIn: parent
                             visible: !!profile && !treeRowIconSlot.showExpandGlyph
                             size: collapsed ? 18 : 16
@@ -4401,7 +4420,7 @@ Item {
 
                         Text {
                             id: expandGlyph
-                            objectName: "pageTreeExpandGlyph_" + index
+                            objectName: "pageTreeExpandGlyph_" + delegateItem.sourceRow
                             anchors.centerIn: parent
                             visible: treeRowIconSlot.showExpandGlyph
                             text: delegateItem.rowHasKids ? (model.expanded ? "﹀" : "〉") : ""
@@ -4411,12 +4430,12 @@ Item {
 
                         MouseArea {
                             id: arrowMouse
-                            objectName: "pageTreeExpandButton_" + index
+                            objectName: "pageTreeExpandButton_" + delegateItem.sourceRow
                             anchors.fill: parent
                             enabled: delegateItem.rowHasKids
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: function(mouse) {
-                                root.toggleExpandedAtIndex(index)
+                                root.toggleExpandedAtIndex(delegateItem.sourceRow)
                                 mouse.accepted = true
                             }
                         }
@@ -4435,7 +4454,7 @@ Item {
 
                     Text {
                         id: titleText
-                        objectName: "pageTreeTitleText_" + index
+                        objectName: "pageTreeTitleText_" + delegateItem.sourceRow
                         anchors.fill: parent
                         text: {
                             // Depend only on _cursorPageSetRevision (changes when cursors move
@@ -4541,7 +4560,7 @@ Item {
                 
 	                // Only reserve width while actions are visible so titles can use full row width otherwise.
 		                RowLayout {
-                        objectName: "pageTreeActionButtons_" + index
+                        objectName: "pageTreeActionButtons_" + delegateItem.sourceRow
 	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed && !rowBackground.rowLifted
 	                    readonly property bool addChildShown: root._showAddChildButton && !delegateItem.rowIsCollapsedFolder && !root.workspaceRowHasMenu(model.kind, model.entry)
 	                    readonly property int visibleActionCount: addChildShown ? 2 : 1
@@ -4560,7 +4579,7 @@ Item {
 	                    
 	                    Rectangle {
 	                        id: addChildButton
-	                        objectName: "pageTreeAddChildButton_" + index
+	                        objectName: "pageTreeAddChildButton_" + delegateItem.sourceRow
 	                        Layout.alignment: Qt.AlignVCenter
                             visible: parent.addChildShown
 	                        width: root._actionButtonWidth
@@ -4600,7 +4619,7 @@ Item {
                     
 	                    Rectangle {
 	                        id: menuButton
-	                        objectName: "pageTreeMenuButton_" + index
+	                        objectName: "pageTreeMenuButton_" + delegateItem.sourceRow
 	                        Layout.alignment: Qt.AlignVCenter
 	                        width: root._actionButtonWidth
 	                        Layout.fillHeight: true
@@ -4629,7 +4648,7 @@ Item {
                                     model.kind || "page",
                                     model.pageId || "",
                                     model.notebookId || "",
-                                    index
+                                    delegateItem.sourceRow
                                 )
                                 root.openContextMenu(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
                                 mouse.accepted = true
@@ -4637,7 +4656,6 @@ Item {
                         }
                     }
                 }
-            }
             }
 	        }
 	    }

@@ -822,26 +822,37 @@ ApplicationWindow {
         onActivated: root.focusConsoleCommandInput()
     }
 
-    // Mobile layout using StackView
-    StackView {
-        id: mobileStack
-        anchors.fill: parent
-        visible: isMobile
-        initialItem: mobileNotesListComponent
-        
-        // Handle Android back button
-        Keys.onBackPressed: function(event) {
-            if (mobileStack.depth > 1) {
-                root.returnToMobilePages()
-                event.accepted = true
-            }
-        }
+    // Mobile layout using StackView. Built only once the window has used the mobile layout, so
+    // desktop sessions don't carry a second page tree and files pane. It is kept after that so an
+    // open mobile editor (and its unsaved edits) survives resizing back to desktop width.
+    property bool mobileLayoutUsed: isMobile
+    onIsMobileChanged: if (isMobile) mobileLayoutUsed = true
+    readonly property var mobileStack: mobileStackLoader.item
 
-        onDepthChanged: {
-            root.flushDeferredMobilePagesListRefreshIfPossible()
-            scheduleLater(root.revealCurrentPageInMobileTreeIfPending)
+    Loader {
+        id: mobileStackLoader
+        anchors.fill: parent
+        active: root.mobileLayoutUsed
+        visible: isMobile
+
+        sourceComponent: StackView {
+            id: mobileStackView
+            initialItem: mobileNotesListComponent
+
+            // Handle Android back button
+            Keys.onBackPressed: function(event) {
+                if (mobileStackView.depth > 1) {
+                    root.returnToMobilePages()
+                    event.accepted = true
+                }
+            }
+
+            onDepthChanged: {
+                root.flushDeferredMobilePagesListRefreshIfPossible()
+                scheduleLater(root.revealCurrentPageInMobileTreeIfPending)
+            }
+            onBusyChanged: scheduleLater(root.revealCurrentPageInMobileTreeIfPending)
         }
-        onBusyChanged: scheduleLater(root.revealCurrentPageInMobileTreeIfPending)
     }
     
     // Mobile notes list page
@@ -1051,7 +1062,7 @@ ApplicationWindow {
                     actionsAlwaysVisible: true
                     actionButtonSize: ThemeManager.mobileControlHeight
                     activateOnSingleTap: false
-                    deferStorageReloads: root.isMobile && mobileStack.depth > 1
+                    deferStorageReloads: root.isMobile && !!mobileStack && mobileStack.depth > 1
 
                     onNewNotebookRequested: mobilePageTree.beginNewNotebook()
 
@@ -3522,7 +3533,7 @@ ApplicationWindow {
                 openMobileEditor: true
             })
             if (isMobile) {
-                if (mobileStack.depth === 1) mobileStack.push(mobileEditorComponent)
+                if (mobileStack && mobileStack.depth === 1) mobileStack.push(mobileEditorComponent)
             } else {
                 scheduleLater(function() {
                     if (root.editorMode === 0 && blockEditor && blockEditor.focusSearchResult) {
@@ -4926,7 +4937,7 @@ ApplicationWindow {
     function returnToMobilePages() {
         if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
         root.persistShutdownUiState("mobile-close-pop-editor")
-        mobileStack.pop()
+        if (mobileStack) mobileStack.pop()
         return true
     }
 
@@ -5001,7 +5012,7 @@ ApplicationWindow {
             root.resetSyncSessionState()
             for (const dialog of [syncConflictDialog, repairRequiredDialog, shareTargetDialog,
                                   sharedWithDialog, searchDialog, pagePickerDialog]) dialog.close()
-            while (mobileStack.depth > 1) mobileStack.pop()
+            while (mobileStack && mobileStack.depth > 1) mobileStack.pop()
             root.mobilePagesList = DataStore.getAllPages()
             root.mobilePagesListRefreshDeferred = false
             root.refreshFullWidthPages()
@@ -6112,7 +6123,7 @@ ApplicationWindow {
         }
 
         if (isMobile) {
-            if (shouldOpenMobileEditor && mobileStack.depth === 1) {
+            if (shouldOpenMobileEditor && mobileStack && mobileStack.depth === 1) {
                 mobileStack.push(mobileEditorComponent)
             }
             root.loadCurrentPageInMobileEditor(id)
@@ -6823,7 +6834,7 @@ ApplicationWindow {
             close.accepted = false
             return
         }
-        if (isMobile && mobileStack.depth > 1) {
+        if (isMobile && mobileStack && mobileStack.depth > 1) {
             root.persistShutdownUiState("mobile-close-pop-editor")
             close.accepted = false
             mobileStack.pop()

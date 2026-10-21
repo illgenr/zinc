@@ -755,10 +755,10 @@ FocusScope {
     function blockTextControlAtEditorPoint(editorPoint) {
         const idx = blockIndexAtEditorY(editorPoint.y)
         if (idx < 0) return { index: -1, pos: -1 }
-        const item = blockRepeater.itemAt(idx)
-        if (!item || !item.textControl) return { index: idx, pos: 0 }
-        const local = item.textControl.mapFromItem(root, editorPoint.x, editorPoint.y)
-        const pos = item.textControl.positionAt(local.x, local.y)
+        const tc = ensureBlockTextControl(blockRepeater.itemAt(idx))
+        if (!tc) return { index: idx, pos: 0 }
+        const local = tc.mapFromItem(root, editorPoint.x, editorPoint.y)
+        const pos = tc.positionAt(local.x, local.y)
         return { index: idx, pos: pos }
     }
 
@@ -775,6 +775,9 @@ FocusScope {
 
         for (let i = 0; i < blockRepeater.count; i++) {
             const item = blockRepeater.itemAt(i)
+            // The end blocks hold partial selections that copy reads back; fully selected middle
+            // blocks are copied from the model, so they need not build an editable control.
+            if (item && (i === firstBlock || i === lastBlock)) ensureBlockTextControl(item)
             if (!item || !item.textControl) continue
             const textLen = (item.textControl.text || "").length
             if (i < firstBlock || i > lastBlock) {
@@ -1049,9 +1052,7 @@ FocusScope {
     }
 
     function openTextContextMenuForBlock(blockIndex, textControl, localX, localY) {
-        const tc = textControl || ((blockItemAt(blockIndex) && blockItemAt(blockIndex).textControl)
-            ? blockItemAt(blockIndex).textControl
-            : null)
+        const tc = textControl || ensureBlockTextControl(blockItemAt(blockIndex))
         if (!tc) return false
 
         currentBlockIndex = blockIndex
@@ -2392,7 +2393,8 @@ FocusScope {
         }
         const index = direction < 0 ? 0 : blockRepeater.count - 1
         const item = blockRepeater.itemAt(index)
-        const pos = direction < 0 ? 0 : (item && item.textControl ? (item.textControl.text || "").length : 0)
+        const edgeControl = ensureBlockTextControl(item)
+        const pos = direction < 0 ? 0 : (edgeControl ? (edgeControl.text || "").length : 0)
         keyboardSelecting = true
         keyboardSelectionGuardTimer.restart()
         selectionFocusBlockIndex = index
@@ -2639,8 +2641,7 @@ FocusScope {
 	                    if (bcNow && ("typingAttrs" in bcNow)) bcNow.typingAttrs = nextTyping
 	
 	                    scheduleLater(() => {
-	                        const item = blockRepeater.itemAt(idx)
-	                        const tc = item && item.textControl ? item.textControl : null
+	                        const tc = ensureBlockTextControl(blockRepeater.itemAt(idx))
 	                        if (!tc) return
 	                        if (focusTarget !== "toolbar") {
 	                            tc.forceActiveFocus()
@@ -3746,7 +3747,7 @@ FocusScope {
             item.blockControl.focusEntry(cursorPos < 0)
             return
         }
-        const target = item.textControl ? item.textControl : item
+        const target = ensureBlockTextControl(item) || item
         target.forceActiveFocus()
         if ("cursorPosition" in target) {
             const text = target.text || ""
@@ -3758,6 +3759,14 @@ FocusScope {
     function blockItemAt(idx) {
         if (idx < 0 || idx >= blockRepeater.count) return null
         return blockRepeater.itemAt(idx)
+    }
+
+    // Text blocks build their editable control on first use; item.textControl stays null until
+    // then. Call this where the editor acts on a block (focus, selection ends, caret mapping);
+    // plain reads such as "is this block focused?" can treat null as "not editing".
+    function ensureBlockTextControl(item) {
+        if (!item) return null
+        return ("ensureTextControl" in item) ? item.ensureTextControl() : (item.textControl || null)
     }
 
     function focusTodoCheckboxAt(idx) {
@@ -3791,7 +3800,7 @@ FocusScope {
         if (idx < 0 || idx >= count) return { handled: false, targetIndex: -1, targetPos: 0 }
 
         const item = blockRepeater.itemAt(idx)
-        const tc = item && item.textControl ? item.textControl : null
+        const tc = ensureBlockTextControl(item)
         if (!tc || !("positionToRectangle" in tc) || !("mapToItem" in tc)) {
             return { handled: false, targetIndex: -1, targetPos: 0 }
         }
@@ -3816,7 +3825,7 @@ FocusScope {
             if (targetItem && targetItem.blockType === "kanban") {
                 return { handled: true, targetIndex: targetIndex, targetPos: -1 }
             }
-            const ttc = targetItem && targetItem.textControl ? targetItem.textControl : null
+            const ttc = ensureBlockTextControl(targetItem)
             if (!ttc || !("positionAt" in ttc) || !("mapFromItem" in ttc)) {
                 return { handled: true, targetIndex: targetIndex, targetPos: -1 }
             }
@@ -3831,7 +3840,7 @@ FocusScope {
             if (targetItem && targetItem.blockType === "kanban") {
                 return { handled: true, targetIndex: targetIndex, targetPos: 0 }
             }
-            const ttc = targetItem && targetItem.textControl ? targetItem.textControl : null
+            const ttc = ensureBlockTextControl(targetItem)
             if (!ttc || !("positionAt" in ttc) || !("mapFromItem" in ttc)) {
                 return { handled: true, targetIndex: targetIndex, targetPos: 0 }
             }
@@ -3904,11 +3913,11 @@ FocusScope {
     function focusContent(contentOnly) {
         if (blockModel.count <= 0) return
         if (hasCrossBlockSelection) {
-            const item = blockItemAt(selectionFocusBlockIndex)
-            if (item && item.textControl) {
+            const focusControl = ensureBlockTextControl(blockItemAt(selectionFocusBlockIndex))
+            if (focusControl) {
                 const wasKeyboardSelecting = keyboardSelecting
                 keyboardSelecting = true
-                item.textControl.forceActiveFocus()
+                focusControl.forceActiveFocus()
                 applyCrossBlockSelection()
                 keyboardSelecting = wasKeyboardSelecting
                 return
@@ -3917,7 +3926,7 @@ FocusScope {
         const state = cursorStates[loadedCursorKey]
         const item = state && state.index >= 0 ? blockItemAt(state.index) : null
         const target = state && state.index < 0 && !contentOnly ? titleInput
-                     : item ? item.textControl : null
+                     : item ? ensureBlockTextControl(item) : null
         if (target && target.selectionStart !== target.selectionEnd) {
             target.forceActiveFocus()
             return

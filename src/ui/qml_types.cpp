@@ -15,6 +15,7 @@
 #include "ui/TextAnalysis.hpp"
 #include "ui/models/BlockModel.hpp"
 #include "ui/models/PageTreeModel.hpp"
+#include "ui/models/VisibleRowsProxyModel.hpp"
 #include "ui/models/SearchResultModel.hpp"
 #include "ui/controllers/EditorController.hpp"
 #include "ui/controllers/SyncController.hpp"
@@ -68,9 +69,11 @@ void registerQmlTypes() {
     // Models
     qmlRegisterType<BlockModel>("Zinc", 1, 0, "BlockModel");
     qmlRegisterType<PageTreeModel>("Zinc", 1, 0, "PageTreeModel");
+    qmlRegisterType<VisibleRowsProxyModel>("Zinc", 1, 0, "VisibleRowsProxyModel");
     qmlRegisterType<SearchResultModel>("Zinc", 1, 0, "SearchResultModel");
     qmlRegisterType<BlockModel>("zinc", 1, 0, "BlockModel");
     qmlRegisterType<PageTreeModel>("zinc", 1, 0, "PageTreeModel");
+    qmlRegisterType<VisibleRowsProxyModel>("zinc", 1, 0, "VisibleRowsProxyModel");
     qmlRegisterType<SearchResultModel>("zinc", 1, 0, "SearchResultModel");
     
     // Controllers

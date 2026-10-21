@@ -302,6 +302,8 @@ add_library(zinc_ui STATIC
     src/ui/models/BlockModel.cpp
     src/ui/models/PageTreeModel.hpp
     src/ui/models/PageTreeModel.cpp
+    src/ui/models/VisibleRowsProxyModel.hpp
+    src/ui/models/VisibleRowsProxyModel.cpp
     src/ui/models/SearchResultModel.hpp
     src/ui/models/SearchResultModel.cpp
     src/ui/graph/PageGraph.hpp
@@ -1057,6 +1059,8 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_block_model.cpp
 		        tests/qml/test_block_model_undo.cpp
                     tests/qml/test_page_tree_model.cpp
+                    tests/qml/test_visible_rows_proxy_model.cpp
+                    tests/qml/test_block_lazy_controls_qml.cpp
                     tests/qml/test_template_macros.cpp
                     tests/qml/test_page_graph.cpp
 			        tests/qml/test_markdown_blocks.cpp
