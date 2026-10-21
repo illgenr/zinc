@@ -21,6 +21,12 @@ option(ZINC_BUILD_TESTS "Build unit tests" OFF)
 option(ZINC_USE_SQLCIPHER "Use SQLCipher for database encryption" OFF)
 option(ZINC_USE_SYSTEM_SODIUM "Use system libsodium" OFF)
 
+# Large qmlcache translation units (e.g. Main_qml.cpp) exceed the default COFF
+# section limit in MinGW debug builds ("file too big").
+if(MINGW)
+    add_compile_options(-Wa,-mbig-obj)
+endif()
+
 # Find Qt packages
 find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg Test LinguistTools)
 

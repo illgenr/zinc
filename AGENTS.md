@@ -141,6 +141,16 @@ set PATH=%PATH%;C:\Qt\Tools\mingw1310_64\bin
 PowerShell:
 $env:Path = "C:\\Qt\\Tools\\mingw1310_64\\bin;" + $env:Path
 
+### One-time setup
+- Initialize the cmark-gfm submodule: `git submodule update --init third_party/cmark-gfm`
+- Nuspell uses ICU's C++ API, so ICU must be built with the same MinGW (prebuilt MSVC ICU will not link). From Git Bash, in an ICU 77 source tree's build dir:
+  ```bash
+  export PATH="/c/Qt/Tools/mingw1310_64/bin:$PATH"
+  PYTHON= CC=gcc CXX=g++ ../icu/source/configure --host=x86_64-w64-mingw32 --build=x86_64-w64-mingw32 --prefix=/c/code/icu-mingw64 --enable-shared --disable-static --disable-tests --disable-samples --disable-extras --disable-icuio --disable-layoutex
+  mingw32-make SHELL=C:/PROGRA~1/Git/usr/bin/sh.exe -j8 && mingw32-make SHELL=C:/PROGRA~1/Git/usr/bin/sh.exe install
+  ```
+  (`SHELL` must be a path without spaces.) Then add `-DICU_ROOT=C:/code/icu-mingw64` to the configure command below and copy `icuuc77.dll` and `icudt77.dll` beside `zinc.exe`.
+
 ### Configure
 ```bash
 cmake -S . -B ./build/build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\mingw_64\bin -DQt6_DIR=C:/Qt/6.10.1/mingw_64/lib/cmake/Qt6 -DZINC_BUILD_TESTS=OFF "-DQT_QMAKE_EXECUTABLE:FILEPATH=C:/Qt/6.10.1/mingw_64/bin/qmake.exe" "-DCMAKE_C_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/gcc.exe" "-DCMAKE_CXX_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/g++.exe"
