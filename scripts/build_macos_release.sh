@@ -74,11 +74,7 @@ run_notarytool_submit() {
   local output_path="$1"
   shift
 
-  if xcrun notarytool submit "$@" --wait 2>&1 | tee "${output_path}"; then
-    return 0
-  fi
-
-  return $?
+  xcrun notarytool submit "$@" --wait 2>&1 | tee "${output_path}"
 }
 
 run_macdeployqt() {
@@ -104,15 +100,66 @@ fetch_notary_log_if_possible() {
   submission_id="$(sed -n 's/^  id: //p' "${submit_output}" | head -n 1)"
   [[ -n "${submission_id}" ]] || return 0
 
-  if [[ -n "${profile:-}" ]]; then
-    xcrun notarytool log "${submission_id}" --keychain-profile "${profile}" "${log_output}" || true
-  else
-    xcrun notarytool log "${submission_id}" \
-      --apple-id "${apple_id}" \
-      --team-id "${team_id}" \
-      --password "${password}" \
-      "${log_output}" || true
+  xcrun notarytool log "${submission_id}" "${notary_auth_args[@]}" "${log_output}" || true
+}
+
+notary_auth_args_from_env() {
+  local profile="${ZINC_MACOS_NOTARY_PROFILE:-}"
+  local apple_id="${ZINC_MACOS_NOTARY_APPLE_ID:-}"
+  local team_id="${ZINC_MACOS_NOTARY_TEAM_ID:-}"
+  local password="${ZINC_MACOS_NOTARY_PASSWORD:-}"
+
+  if [[ -n "${profile}" ]]; then
+    notary_auth_args=(--keychain-profile "${profile}")
+    return 0
   fi
+
+  [[ -n "${apple_id}" ]] || die "set ZINC_MACOS_NOTARY_APPLE_ID or ZINC_MACOS_NOTARY_PROFILE"
+  [[ -n "${team_id}" ]] || die "set ZINC_MACOS_NOTARY_TEAM_ID or ZINC_MACOS_NOTARY_PROFILE"
+  [[ -n "${password}" ]] || die "set ZINC_MACOS_NOTARY_PASSWORD or ZINC_MACOS_NOTARY_PROFILE"
+  notary_auth_args=(--apple-id "${apple_id}" --team-id "${team_id}" --password "${password}")
+}
+
+# Submits a .zip or .dmg, waits for the result, and dies with Apple's log on failure.
+notarize_upload() {
+  local upload_path="$1"
+  local submit_output="$2"
+  local log_output="$3"
+
+  if ! run_notarytool_submit "${submit_output}" "${upload_path}" "${notary_auth_args[@]}"; then
+    fetch_notary_log_if_possible "${submit_output}" "${log_output}"
+    die "notarization submission failed; see ${submit_output} and ${log_output}"
+  fi
+
+  if ! grep -F "status: Accepted" "${submit_output}" >/dev/null; then
+    fetch_notary_log_if_possible "${submit_output}" "${log_output}"
+    die "notarization was not accepted; see ${submit_output} and ${log_output}"
+  fi
+}
+
+bundle_version() {
+  /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$1/Contents/Info.plist"
+}
+
+create_dmg() {
+  local app_path="$1"
+  local dmg_path="$2"
+  local staging_dir="$3"
+
+  rm -rf "${staging_dir}" "${dmg_path}"
+  mkdir -p "${staging_dir}"
+  ditto "${app_path}" "${staging_dir}/$(basename "${app_path}")"
+  ln -s /Applications "${staging_dir}/Applications"
+
+  hdiutil create -volname "${dmg_volume_name}" \
+    -srcfolder "${staging_dir}" \
+    -fs HFS+ -format UDZO -ov \
+    "${dmg_path}"
+  rm -rf "${staging_dir}"
+
+  codesign --force --timestamp --sign "${identity}" "${dmg_path}"
+  codesign --verify --verbose=2 "${dmg_path}"
+  assert_developer_id_signature "${dmg_path}"
 }
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -141,6 +188,21 @@ zip_path="${output_dir}/zinc-notarization.zip"
 notary_submit_output="${output_dir}/zinc-notarization-submit.txt"
 notary_log_output="${output_dir}/zinc-notarization-log.json"
 macdeployqt_output="${output_dir}/zinc-macdeployqt.txt"
+dmg_volume_name="${ZINC_MACOS_DMG_VOLUME_NAME:-Zinc}"
+dmg_staging_dir="${output_dir}/dmg-staging"
+dmg_notary_submit_output="${output_dir}/zinc-dmg-notarization-submit.txt"
+dmg_notary_log_output="${output_dir}/zinc-dmg-notarization-log.json"
+notarize="${ZINC_MACOS_NOTARIZE:-OFF}"
+make_dmg="${ZINC_MACOS_DMG:-OFF}"
+notary_auth_args=()
+
+if [[ "${notarize}" == "ON" ]]; then
+  require_command xcrun
+  notary_auth_args_from_env
+fi
+if [[ "${make_dmg}" == "ON" ]]; then
+  require_command hdiutil
+fi
 
 [[ -x "${macdeployqt}" ]] || die "macdeployqt not found or not executable: ${macdeployqt}"
 
@@ -185,40 +247,27 @@ spctl --assess --type execute --verbose=4 "${signed_app}" || {
   warn "This is expected for a new Developer ID build until it is notarized and stapled."
 }
 
-if [[ "${ZINC_MACOS_NOTARIZE:-OFF}" == "ON" ]]; then
-  require_command xcrun
-
-  profile="${ZINC_MACOS_NOTARY_PROFILE:-}"
-  apple_id="${ZINC_MACOS_NOTARY_APPLE_ID:-}"
-  team_id="${ZINC_MACOS_NOTARY_TEAM_ID:-}"
-  password="${ZINC_MACOS_NOTARY_PASSWORD:-}"
+if [[ "${notarize}" == "ON" ]]; then
   ditto -c -k --keepParent "${signed_app}" "${zip_path}"
-
-  if [[ -n "${profile}" ]]; then
-    if ! run_notarytool_submit "${notary_submit_output}" "${zip_path}" --keychain-profile "${profile}"; then
-      fetch_notary_log_if_possible "${notary_submit_output}" "${notary_log_output}"
-      die "notarization submission failed; see ${notary_submit_output} and ${notary_log_output}"
-    fi
-  else
-    [[ -n "${apple_id}" ]] || die "set ZINC_MACOS_NOTARY_APPLE_ID or ZINC_MACOS_NOTARY_PROFILE"
-    [[ -n "${team_id}" ]] || die "set ZINC_MACOS_NOTARY_TEAM_ID or ZINC_MACOS_NOTARY_PROFILE"
-    [[ -n "${password}" ]] || die "set ZINC_MACOS_NOTARY_PASSWORD or ZINC_MACOS_NOTARY_PROFILE"
-    if ! run_notarytool_submit "${notary_submit_output}" "${zip_path}" \
-      --apple-id "${apple_id}" \
-      --team-id "${team_id}" \
-      --password "${password}"; then
-      fetch_notary_log_if_possible "${notary_submit_output}" "${notary_log_output}"
-      die "notarization submission failed; see ${notary_submit_output} and ${notary_log_output}"
-    fi
-  fi
-
-  if grep -F "status: Invalid" "${notary_submit_output}" >/dev/null; then
-    fetch_notary_log_if_possible "${notary_submit_output}" "${notary_log_output}"
-    die "notarization failed; see ${notary_submit_output} and ${notary_log_output}"
-  fi
-
+  notarize_upload "${zip_path}" "${notary_submit_output}" "${notary_log_output}"
   xcrun stapler staple "${signed_app}"
   spctl --assess --type execute --verbose=4 "${signed_app}"
 fi
 
 echo "macOS release bundle is ready: ${signed_app}"
+
+if [[ "${make_dmg}" == "ON" ]]; then
+  dmg_path="${ZINC_MACOS_DMG_PATH:-${output_dir}/Zinc-$(bundle_version "${signed_app}").dmg}"
+  create_dmg "${signed_app}" "${dmg_path}" "${dmg_staging_dir}"
+
+  if [[ "${notarize}" == "ON" ]]; then
+    notarize_upload "${dmg_path}" "${dmg_notary_submit_output}" "${dmg_notary_log_output}"
+    xcrun stapler staple "${dmg_path}"
+    xcrun stapler validate "${dmg_path}"
+    spctl --assess --type open --context context:primary-signature --verbose=4 "${dmg_path}"
+  else
+    warn "DMG is signed but not notarized; set ZINC_MACOS_NOTARIZE=ON before distributing it."
+  fi
+
+  echo "macOS DMG is ready: ${dmg_path}"
+fi

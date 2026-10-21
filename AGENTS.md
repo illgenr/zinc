@@ -377,7 +377,21 @@ Copy-Item ..\..\LICENSES\GPL-3.0.txt .\packages\Zinc\meta\GPL-3.0.txt -Force
 C:\Qt\Tools\QtInstallerFramework\4.10\bin\binarycreator.exe --offline-only -c .\config\config.xml -t C:\Qt\Tools\QtInstallerFramework\4.10\bin\installerbase.exe -p .\packages .\ZincInstaller.exe
 
 ### MacOS
-Release build and harden
+`scripts/build_macos_release.sh` does a fresh release build in `./build/build-macos-release/`, runs `macdeployqt`, signs every binary with the hardened runtime, and writes the app to `./build/macos/zinc.app`. Signing needs a `Developer ID Application` certificate in the keychain (`security find-identity -v -p codesigning`).
+
+```bash
+export ZINC_MACOS_CODESIGN_IDENTITY="Developer ID Application: <Name> (<TEAMID>)"
+export ZINC_MACOS_NOTARIZE=ON              # notarize and staple the app (needed for distribution)
+export ZINC_MACOS_NOTARY_PROFILE=<profile> # or ZINC_MACOS_NOTARY_APPLE_ID / _TEAM_ID / _PASSWORD
+export ZINC_MACOS_DMG=ON                   # also build, sign, notarize and staple ./build/macos/Zinc-<version>.dmg
+bash scripts/build_macos_release.sh
+```
+
+- Create a notary profile once with `xcrun notarytool store-credentials <profile> --apple-id <email> --team-id <TEAMID>` (needs an app-specific password).
+- Other overrides: `QT_ROOT`, `MACDEPLOYQT`, `ZINC_MACOS_BUILD_DIR`, `ZINC_MACOS_OUTPUT_DIR`, `ZINC_MACOS_DMG_PATH`, `ZINC_MACOS_DMG_VOLUME_NAME`.
+- Notarization failures save Apple's log to `./build/macos/zinc-notarization-log.json` (app) or `zinc-dmg-notarization-log.json` (DMG). An HTTP 403 "required agreement is missing or has expired" means the updated agreement must be accepted at developer.apple.com/account.
+- The version comes from `project(zinc VERSION ...)` in `CMakeLists.txt`; change it on every platform with `scripts/update_version.sh X.Y.Z`.
+- Check the script wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`
 
 ### Android
     Create an aab bundle for release

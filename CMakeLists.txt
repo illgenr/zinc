@@ -881,6 +881,12 @@ add_custom_target(zinc_windows_icon_check
     VERBATIM
 )
 
+add_custom_target(zinc_macos_codesign_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_macos_codesign.cmake
+    COMMENT "Checking macOS release signing wiring"
+    VERBATIM
+)
+
 if(NOT IOS AND NOT ANDROID)
     add_executable(zinc_sync_connect_endpoint_check
         tools/sync_connect_endpoint_check.cpp
