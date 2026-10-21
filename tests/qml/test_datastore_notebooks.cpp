@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QDate>
+
 #include <QString>
 #include <QSignalSpy>
 #include <QVariantList>
@@ -239,6 +241,50 @@ TEST_CASE("DataStore: createPage allows duplicate child titles under different p
     REQUIRE(store.getPage(childA2).value(QStringLiteral("title")).toString() == QStringLiteral("Child (1)"));
 }
 
+TEST_CASE("DataStore: updatePageTreePlacements moves pages without deleting or clearing content",
+          "[qml][datastore][notebooks][pagetree]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto notebookId = store.createNotebook(QStringLiteral("Work"));
+    REQUIRE_FALSE(notebookId.isEmpty());
+
+    const auto parentId = store.createPage(QStringLiteral("Parent"), QStringLiteral(""), notebookId, 1, 0);
+    const auto movedId = store.createPage(QStringLiteral("Moved"), QStringLiteral(""), notebookId, 1, 1);
+    const auto untouchedId = store.createPage(QStringLiteral("Untouched"), QStringLiteral(""), notebookId, 1, 2);
+    REQUIRE_FALSE(parentId.isEmpty());
+    REQUIRE_FALSE(movedId.isEmpty());
+    REQUIRE_FALSE(untouchedId.isEmpty());
+
+    QVariantMap moved = store.getPage(movedId);
+    moved.insert(QStringLiteral("contentMarkdown"), QStringLiteral("keep me"));
+    store.savePage(moved);
+
+    QSignalSpy pagesSpy(&store, &zinc::ui::DataStore::pagesChanged);
+
+    QVariantMap placement;
+    placement.insert(QStringLiteral("pageId"), movedId);
+    placement.insert(QStringLiteral("notebookId"), notebookId);
+    placement.insert(QStringLiteral("parentId"), parentId);
+    placement.insert(QStringLiteral("depth"), 2);
+    placement.insert(QStringLiteral("sortOrder"), 42);
+    QVariantList updates;
+    updates.append(placement);
+
+    store.updatePageTreePlacements(updates);
+
+    const auto movedAfter = store.getPage(movedId);
+    REQUIRE(movedAfter.value(QStringLiteral("parentId")).toString() == parentId);
+    REQUIRE(movedAfter.value(QStringLiteral("notebookId")).toString() == notebookId);
+    REQUIRE(movedAfter.value(QStringLiteral("depth")).toInt() == 2);
+    REQUIRE(movedAfter.value(QStringLiteral("sortOrder")).toInt() == 42);
+    REQUIRE(movedAfter.value(QStringLiteral("contentMarkdown")).toString() == QStringLiteral("keep me"));
+
+    REQUIRE_FALSE(store.getPage(untouchedId).isEmpty());
+    REQUIRE(pagesSpy.count() == 1);
+}
+
 TEST_CASE("DataStore: renamePage updates only the target page title", "[qml][datastore][notebooks]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
@@ -279,6 +325,7 @@ TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml]
                                              0);
     REQUIRE_FALSE(templateId.isEmpty());
 
+    store.setPageIcon(templateId, QStringLiteral("🧭"));
     store.savePageContentMarkdown(templateId, QStringLiteral("# Heading\n\nTemplate body"));
 
     QVariantList blocks;
@@ -321,6 +368,7 @@ TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml]
     REQUIRE(clonedPage.value(QStringLiteral("title")).toString() == QStringLiteral("Meeting Copy"));
     REQUIRE(clonedPage.value(QStringLiteral("parentId")).toString() == templateId);
     REQUIRE(clonedPage.value(QStringLiteral("notebookId")).toString().isEmpty());
+    REQUIRE(clonedPage.value(QStringLiteral("icon")).toString() == QStringLiteral("🧭"));
     REQUIRE(clonedPage.value(QStringLiteral("depth")).toInt() == 1);
     REQUIRE(clonedPage.value(QStringLiteral("contentMarkdown")).toString() == QStringLiteral("# Heading\n\nTemplate body"));
 
@@ -330,4 +378,202 @@ TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml]
     REQUIRE(clonedBlocks[1].toMap().value(QStringLiteral("content")).toString() == QStringLiteral("Template body"));
     REQUIRE(clonedBlocks[0].toMap().value(QStringLiteral("blockId")).toString() != QStringLiteral("block_heading"));
     REQUIRE(clonedBlocks[1].toMap().value(QStringLiteral("blockId")).toString() != QStringLiteral("block_paragraph"));
+}
+
+TEST_CASE("DataStore: createPageFromTemplate expands macros only when instantiating", "[qml][datastore][notebooks][template][macros]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto templates = store.createNotebook(QStringLiteral("Templates"));
+    const auto journal = store.createNotebook(QStringLiteral("Journal"));
+    const auto parentId = store.createPage(QStringLiteral("Daily Logs"), QStringLiteral(""), journal, 1, 0);
+    const auto templateId = store.createPage(QStringLiteral("Daily %yyyy-%mm-%dd"), QStringLiteral(""), templates, 1, 0);
+    store.savePageContentMarkdown(templateId, QStringLiteral("# %title\nIn %parent / %notebook, 100%% sure"));
+    QVariantMap paragraph;
+    paragraph.insert(QStringLiteral("blockId"), QStringLiteral("block_paragraph"));
+    paragraph.insert(QStringLiteral("blockType"), QStringLiteral("paragraph"));
+    paragraph.insert(QStringLiteral("content"), QStringLiteral("Due %tomorrow"));
+    store.saveBlocksForPage(templateId, {paragraph});
+
+    const auto today = QDate::currentDate();
+    const auto expectedTitle = QStringLiteral("Daily ") + today.toString(Qt::ISODate);
+    const auto pageId = store.createPageFromTemplate(templateId, QString(), parentId, journal, 2, 0, true);
+    REQUIRE_FALSE(pageId.isEmpty());
+    const auto page = store.getPage(pageId);
+    CHECK(page.value(QStringLiteral("title")).toString() == expectedTitle);
+    CHECK(page.value(QStringLiteral("contentMarkdown")).toString()
+          == QStringLiteral("# ") + expectedTitle + QStringLiteral("\nIn Daily Logs / Journal, 100% sure"));
+    const auto blocks = store.getBlocksForPage(pageId);
+    REQUIRE(blocks.size() == 1);
+    CHECK(blocks[0].toMap().value(QStringLiteral("content")).toString()
+          == QStringLiteral("Due ") + today.addDays(1).toString(Qt::ISODate));
+
+    // Copying a template verbatim (e.g. "Create Template from Page") keeps the macros.
+    const auto copyId = store.createPageFromTemplate(templateId, QString(), QString(), templates, 1, 1);
+    CHECK(store.getPage(copyId).value(QStringLiteral("contentMarkdown")).toString()
+          == QStringLiteral("# %title\nIn %parent / %notebook, 100%% sure"));
+}
+
+TEST_CASE("DataStore: tree copy preserves descendants and content with fresh identities", "[qml][datastore][tree-transfer]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto sourceNotebook = store.createNotebook("Source");
+    const auto targetNotebook = store.createNotebook("Target");
+    const auto source = store.createPage("Parent", "", sourceNotebook, 1, 0);
+    const auto child = store.createPage("Child", source, sourceNotebook, 2, 0);
+    const auto grandchild = store.createPage("Grandchild", child, sourceNotebook, 3, 0);
+    store.savePageContentMarkdown(child, "![image](attachment://retained)\nBody");
+    store.setPageIcon(child, "⭐");
+    const auto target = store.createPage("Destination", "", targetNotebook, 1, 0);
+
+    const auto copied = store.transferTreeNode("page", source, "page", target, true);
+    REQUIRE_FALSE(copied.isEmpty());
+    REQUIRE(copied != source);
+    REQUIRE(store.getPage(copied).value("parentId").toString() == target);
+    const auto pages = store.getPagesForNotebook(targetNotebook);
+    REQUIRE(pages.size() == 4);
+    QString copiedChild;
+    QString copiedGrandchild;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        if (page.value("title") == "Child") copiedChild = page.value("pageId").toString();
+        if (page.value("title") == "Grandchild") copiedGrandchild = page.value("pageId").toString();
+    }
+    REQUIRE_FALSE(copiedChild.isEmpty());
+    REQUIRE(copiedChild != child);
+    REQUIRE(copiedGrandchild != grandchild);
+    REQUIRE(store.getPage(copiedChild).value("parentId").toString() == copied);
+    REQUIRE(store.getPage(copiedGrandchild).value("parentId").toString() == copiedChild);
+    REQUIRE(store.getPage(copiedGrandchild).value("depth").toInt() == 4);
+    REQUIRE(store.getPage(copiedChild).value("icon").toString() == "⭐");
+    REQUIRE(store.getPageContentMarkdown(copiedChild) == store.getPageContentMarkdown(child));
+    REQUIRE(store.getPagesForNotebook(sourceNotebook).size() == 3);
+
+    // Copying into a descendant uses a finite snapshot; moving there would create a cycle.
+    REQUIRE(store.transferTreeNode("page", source, "page", grandchild, false).isEmpty());
+    REQUIRE_FALSE(store.transferTreeNode("page", source, "page", grandchild, true).isEmpty());
+}
+
+TEST_CASE("DataStore: tree move preserves identities and rejects invalid destinations", "[qml][datastore][tree-transfer]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto notebook = store.createNotebook("Source");
+    const auto targetNotebook = store.createNotebook("Target");
+    const auto source = store.createPage("Parent", "", notebook, 1, 0);
+    const auto child = store.createPage("Child", source, notebook, 2, 0);
+    store.savePageContentMarkdown(child, "Preserved");
+    REQUIRE(store.transferTreeNode("page", source, "page", source, false).isEmpty());
+    REQUIRE(store.transferTreeNode("page", source, "notebook", "missing", false).isEmpty());
+    REQUIRE(store.transferTreeNode("page", source, "notebook", targetNotebook, false) == source);
+    REQUIRE(store.getPage(source).value("parentId").toString().isEmpty());
+    REQUIRE(store.getPage(child).value("notebookId").toString() == targetNotebook);
+    REQUIRE(store.getPage(child).value("depth").toInt() == 2);
+    REQUIRE(store.getPageContentMarkdown(child) == "Preserved");
+    REQUIRE(store.getPage(child).value("parentId").toString() == source);
+}
+
+TEST_CASE("DataStore: notebook transfer keeps a named container and complete hierarchy", "[qml][datastore][tree-transfer]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto sourceNotebook = store.createNotebook("Source");
+    const auto targetNotebook = store.createNotebook("Target");
+    const auto parent = store.createPage("Parent", "", sourceNotebook, 1, 0);
+    const auto child = store.createPage("Child", parent, sourceNotebook, 2, 0);
+    store.savePageContentMarkdown(child, "Notebook body");
+    QSignalSpy pagesSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    REQUIRE(store.transferTreeNode("notebook", sourceNotebook, "page", child, false).isEmpty());
+    REQUIRE(store.transferTreeNode("notebook", sourceNotebook, "notebook", sourceNotebook, false).isEmpty());
+    REQUIRE(pagesSpy.count() == 0);
+    const auto copy = store.transferTreeNode("notebook", sourceNotebook, "notebook", targetNotebook, true);
+    REQUIRE_FALSE(copy.isEmpty());
+    REQUIRE(store.getPage(copy).value("title").toString() == "Source");
+    REQUIRE(store.getPagesForNotebook(targetNotebook).size() == 3);
+    REQUIRE(store.getPagesForNotebook(sourceNotebook).size() == 2);
+    REQUIRE(pagesSpy.count() == 1);
+
+    const auto moved = store.transferTreeNode("notebook", sourceNotebook, "page", copy, false);
+    REQUIRE_FALSE(moved.isEmpty());
+    REQUIRE(store.getNotebook(sourceNotebook).isEmpty());
+    REQUIRE(store.getPage(moved).value("parentId").toString() == copy);
+    REQUIRE(store.getPage(parent).value("parentId").toString() == moved);
+    REQUIRE(store.getPage(child).value("parentId").toString() == parent);
+    REQUIRE(store.getPage(child).value("notebookId").toString() == targetNotebook);
+    REQUIRE(store.getPageContentMarkdown(child) == "Notebook body");
+    REQUIRE(pagesSpy.count() == 2);
+    const auto emptyNotebook = store.createNotebook("Empty");
+    REQUIRE_FALSE(store.transferTreeNode("notebook", emptyNotebook, "notebook", targetNotebook, true).isEmpty());
+}
+
+TEST_CASE("DataStore: tree destinations derive depth from hierarchy", "[qml][datastore][tree-transfer]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    // Seeded pages historically have depth zero even though they belong to a notebook.
+    const auto copy = store.transferTreeNode("page", "default-personal", "page", "default-getting-started", true);
+    REQUIRE_FALSE(copy.isEmpty());
+    REQUIRE(store.getPage(copy).value("depth").toInt() == 2);
+}
+
+TEST_CASE("DataStore: re-applying unchanged notebooks emits no notebooksChanged", "[qml][datastore][notebooks][perf]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantMap nb;
+    nb.insert("notebookId", "nb-same");
+    nb.insert("name", "Same");
+    nb.insert("sortOrder", 3);
+    nb.insert("updatedAt", "2026-01-11 00:00:00.000");
+    const QVariantList notebooks{nb};
+
+    QSignalSpy firstSpy(&store, &zinc::ui::DataStore::notebooksChanged);
+    store.applyNotebookUpdates(notebooks);
+    REQUIRE(firstSpy.count() == 1);
+    REQUIRE(notebookNameById(store.getNotebooksForSync(), "nb-same") == QStringLiteral("Same"));
+
+    QSignalSpy repeatSpy(&store, &zinc::ui::DataStore::notebooksChanged);
+    store.applyNotebookUpdates(notebooks);
+    REQUIRE(repeatSpy.count() == 0);
+}
+
+TEST_CASE("DataStore: re-applying the same deleted notebooks is a no-op", "[qml][datastore][notebooks][perf]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantMap nb;
+    nb.insert("notebookId", "nb-gone");
+    nb.insert("name", "Gone");
+    nb.insert("sortOrder", 1);
+    nb.insert("updatedAt", "2026-01-11 00:00:00.000");
+    store.applyNotebookUpdates(QVariantList{nb});
+
+    QVariantMap deleted;
+    deleted.insert("notebookId", "nb-gone");
+    deleted.insert("deletedAt", "2026-01-11 00:00:20.000");
+    QVariantMap deletedMissing;
+    deletedMissing.insert("notebookId", "nb-never");
+    deletedMissing.insert("deletedAt", "2026-01-11 00:00:20.000");
+    const QVariantList deletedNotebooks{deleted, deletedMissing};
+
+    QSignalSpy firstNotebooks(&store, &zinc::ui::DataStore::notebooksChanged);
+    store.applyDeletedNotebookUpdates(deletedNotebooks);
+    REQUIRE(firstNotebooks.count() == 1);
+    REQUIRE(notebookNameById(store.getNotebooksForSync(), "nb-gone").isEmpty());
+    QStringList recorded;
+    for (const auto& entry : store.getDeletedNotebooksForSync()) {
+        recorded.append(entry.toMap().value("notebookId").toString());
+    }
+    REQUIRE(recorded.contains(QStringLiteral("nb-gone")));
+    REQUIRE(recorded.contains(QStringLiteral("nb-never")));
+
+    QSignalSpy repeatNotebooks(&store, &zinc::ui::DataStore::notebooksChanged);
+    QSignalSpy repeatPages(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyDeletedNotebookUpdates(deletedNotebooks);
+    REQUIRE(repeatNotebooks.count() == 0);
+    REQUIRE(repeatPages.count() == 0);
 }

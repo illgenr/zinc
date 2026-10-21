@@ -5,9 +5,13 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QSettings>
+#include <QTcpServer>
 #include <functional>
+#include <thread>
 
+#include "network/loopback_sync_transport.hpp"
 #include "ui/controllers/SyncController.hpp"
+#include "ui/DataStore.hpp"
 
 namespace {
 
@@ -94,10 +98,27 @@ TEST_CASE("SyncController: configureTransient does not persist workspace or devi
             QStringLiteral("Saved Device"));
 }
 
+TEST_CASE("SyncController: started sync can shut down during destruction", "[qml][sync]") {
+    zinc::network::LoopbackSyncTransport transport;
+    {
+        zinc::ui::SyncController controller;
+        auto* manager = controller.findChild<zinc::network::SyncManager*>();
+        REQUIRE(manager != nullptr);
+        manager->attachLoopbackTransport(&transport);
+
+        REQUIRE(controller.configureTransientEphemeral(QStringLiteral("Shutdown Workspace"),
+                                                       QStringLiteral("Shutdown Device")));
+        REQUIRE(controller.startSync());
+        REQUIRE(controller.isSyncing());
+    }
+}
+
 TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][sync]") {
     zinc::ui::SyncController controller;
+    controller.setApplyIncomingEnabled(false);
     QSignalSpy pagesSpy(&controller, &zinc::ui::SyncController::pageSnapshotReceivedPages);
     QSignalSpy rawSpy(&controller, &zinc::ui::SyncController::pageSnapshotReceived);
+    QSignalSpy activitySpy(&controller, &zinc::ui::SyncController::syncActivityChanged);
 
     const QByteArray payload =
         R"({"workspaceProposal":"Workspace1","pages":[{"id":"page-1","title":"Hello"}],"attachments":[],"deletedPages":[],"notebooks":[],"deletedNotebooks":[]})";
@@ -110,6 +131,7 @@ TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][syn
         Q_ARG(QJsonObject, QJsonObject{}));
 
     REQUIRE(invoked);
+    REQUIRE(controller.syncActivity());
     REQUIRE(pagesSpy.count() == 0);
     REQUIRE(rawSpy.count() == 0);
     REQUIRE(spinUntil([&pagesSpy]() { return pagesSpy.count() == 1; }, 1000));
@@ -126,4 +148,128 @@ TEST_CASE("SyncController: page snapshots are parsed asynchronously", "[qml][syn
     REQUIRE(rawArguments.size() == 1);
     const auto rawPayload = rawArguments.constFirst().toString();
     REQUIRE(rawPayload.contains(QStringLiteral("\"workspaceProposal\":\"Workspace1\"")));
+
+    REQUIRE(controller.syncActivity());
+    REQUIRE(spinUntil([&controller]() { return !controller.syncActivity(); }, 1500));
+    REQUIRE(activitySpy.count() >= 2);
+}
+
+TEST_CASE("SyncController: stale discovered peers are removed after repeated connection failures", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    REQUIRE(controller.configureTransientEphemeral(QStringLiteral("Shared Notes"),
+                                                   QStringLiteral("Desktop")));
+
+    auto* manager = controller.findChild<zinc::network::SyncManager*>();
+    REQUIRE(manager != nullptr);
+
+    QTcpServer server;
+    REQUIRE(server.listen(QHostAddress::LocalHost, 0));
+    const auto closedPort = server.serverPort();
+    server.close();
+
+    const auto peerId = zinc::Uuid::generate();
+    const auto peerIdText = QString::fromStdString(peerId.to_string());
+    zinc::network::PeerInfo peer{
+        .device_id = peerId,
+        .device_name = QStringLiteral("Laptop"),
+        .user_name = QStringLiteral("Raleigh"),
+        .host = QHostAddress::LocalHost,
+        .port = static_cast<uint16_t>(closedPort),
+        .workspace_name = QStringLiteral("Shared Notes"),
+        .protocol_version = zinc::network::DiscoveryService::PROTOCOL_VERSION
+    };
+
+    manager->peerDiscovered(peer);
+    REQUIRE(controller.discoveredPeers().size() == 1);
+    REQUIRE(controller.discoveredPeers().first().toMap().value(QStringLiteral("userName")).toString() ==
+            QStringLiteral("Raleigh"));
+
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        QSignalSpy disconnectedSpy(&controller, &zinc::ui::SyncController::peerDisconnected);
+        controller.connectToPeer(peerIdText, QStringLiteral("127.0.0.1"), closedPort);
+        REQUIRE(spinUntil([&disconnectedSpy]() { return disconnectedSpy.count() == 1; }, 1000));
+        REQUIRE(controller.discoveredPeers().size() == 1);
+    }
+
+    QSignalSpy changedSpy(&controller, &zinc::ui::SyncController::discoveredPeersChanged);
+    QSignalSpy disconnectedSpy(&controller, &zinc::ui::SyncController::peerDisconnected);
+    controller.connectToPeer(peerIdText, QStringLiteral("127.0.0.1"), closedPort);
+
+    REQUIRE(spinUntil([&disconnectedSpy]() { return disconnectedSpy.count() == 1; }, 1000));
+    REQUIRE(spinUntil([&controller]() { return controller.discoveredPeers().isEmpty(); }, 1000));
+    REQUIRE(changedSpy.count() >= 1);
+}
+
+
+TEST_CASE("SyncController: datastore replacement disconnects old workspace subscriptions", "[workspace][qml][sync][workspace-teardown]") {
+    zinc::ui::SyncController controller;
+    auto* original = qobject_cast<zinc::ui::DataStore*>(controller.dataStore());
+    REQUIRE(original);
+    zinc::ui::DataStore replacement;
+    std::thread([&] { original->currentUserNameChanged(); }).join();
+    controller.setDataStore(&replacement);
+    REQUIRE(controller.configureTransientEphemeral("Replacement", "Device"));
+    QSignalSpy configured(&controller, &zinc::ui::SyncController::configuredChanged);
+    original->currentUserNameChanged();
+    QCoreApplication::processEvents();
+    REQUIRE(configured.isEmpty());
+    replacement.currentUserNameChanged();
+    REQUIRE(configured.count() == 1);
+    REQUIRE(controller.workspaceName() == "Replacement");
+    std::thread([&] { replacement.currentUserNameChanged(); }).join();
+    controller.setDataStore(nullptr);
+    controller.setDataStore(&replacement);
+    configured.clear();
+    QCoreApplication::processEvents();
+    REQUIRE(configured.isEmpty());
+    controller.setDataStore(nullptr);
+    configured.clear();
+    replacement.currentUserNameChanged();
+    REQUIRE(configured.isEmpty());
+}
+
+TEST_CASE("SyncController: workspace shutdown clears runtime state and preserves saved identity", "[workspace][qml][sync][workspace-teardown]") {
+    QSettings settings;
+    settings.setValue("sync/workspace_name", "Saved workspace");
+    settings.setValue("sync/device_name", "Saved device");
+    zinc::network::LoopbackSyncTransport transport;
+    zinc::ui::SyncController controller;
+    auto* manager = controller.findChild<zinc::network::SyncManager*>();
+    REQUIRE(manager);
+    manager->attachLoopbackTransport(&transport);
+    REQUIRE(controller.configureTransientEphemeral("Old workspace", "Old device"));
+    REQUIRE(controller.startSync());
+    controller.setPairingFlowActive(true);
+    const auto* store = controller.dataStore();
+    controller.stopSync();
+    REQUIRE(controller.isConfigured());
+    REQUIRE(controller.workspaceName() == "Old workspace");
+    REQUIRE(controller.pairingFlowActive());
+    REQUIRE(controller.dataStore() == store);
+    REQUIRE(controller.startSync());
+    const auto peer = zinc::Uuid::generate();
+    manager->peerDiscovered(zinc::network::PeerInfo{
+        .device_id = peer, .device_name = "Old peer", .host = QHostAddress::LocalHost,
+        .port = 47888, .workspace_name = "Old workspace",
+        .protocol_version = zinc::network::DiscoveryService::PROTOCOL_VERSION});
+    REQUIRE_FALSE(controller.discoveredPeers().isEmpty());
+    manager->directShareRequestReceived(peer, "Old peer", "User", "127.0.0.1", 47888, "old-channel");
+    REQUIRE(QMetaObject::invokeMethod(&controller, "shutdownWorkspaceSession"));
+    REQUIRE_FALSE(controller.isSyncing());
+    REQUIRE_FALSE(controller.isConfigured());
+    REQUIRE_FALSE(controller.pairingFlowActive());
+    REQUIRE_FALSE(controller.syncActivity());
+    REQUIRE(controller.workspaceName().isEmpty());
+    REQUIRE(controller.deviceName().isEmpty());
+    REQUIRE(controller.discoveredPeers().isEmpty());
+    REQUIRE(controller.remoteCursors().isEmpty());
+    REQUIRE(controller.dataStore() == nullptr);
+    REQUIRE_FALSE(controller.startSync());
+    REQUIRE_FALSE(controller.respondToDirectShare(QString::fromStdString(peer.to_string()),
+        "old-channel", "User", true, false, ""));
+    REQUIRE(settings.value("sync/workspace_name").toString() == "Saved workspace");
+    REQUIRE(settings.value("sync/device_name").toString() == "Saved device");
+    REQUIRE(QMetaObject::invokeMethod(&controller, "shutdownWorkspaceSession"));
+    REQUIRE(controller.configureTransientEphemeral("New workspace", "New device"));
+    REQUIRE(controller.startSync());
 }

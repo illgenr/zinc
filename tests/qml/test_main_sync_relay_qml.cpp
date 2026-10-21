@@ -24,7 +24,7 @@ TEST_CASE("QML: Main relays incoming snapshots after applying updates", "[qml][s
     REQUIRE(main.contains(QStringLiteral("applyIncomingEnabled: !(pairingDialog && pairingDialog.visible)")));
     REQUIRE(main.contains(QStringLiteral("localAutoSyncEnabled: SyncPreferences.autoSyncEnabled")));
     REQUIRE(main.contains(QStringLiteral("pairingFlowActive: root.pairingFlowActive")));
-    REQUIRE(main.contains(QStringLiteral("debugSyncUiEnabled")));
+    REQUIRE(main.contains(QStringLiteral("developerConsoleController.debugSyncUi")));
     REQUIRE(!main.contains(QStringLiteral("onIncomingSnapshotsApplied: function() {")));
 }
 
@@ -64,7 +64,7 @@ TEST_CASE("QML: Main displays remote title preview in active page title", "[qml]
 
     REQUIRE(main.contains(QStringLiteral("function remoteTitlePreviewForPage(pageId)")));
     REQUIRE(main.contains(QStringLiteral("function displayPageTitle(pageId, fallbackTitle)")));
-    REQUIRE(main.contains(QStringLiteral("pageTitle: currentPage ? root.displayPageTitle(currentPage.id, currentPage.title) : \"\"")));
+    REQUIRE(main.contains(QStringLiteral("pageTitle: tabPage ? root.displayPageTitle(tabPage.id, tabPage.title) : \"\"")));
 }
 
 TEST_CASE("QML: Main does not persist title cursor as block cursor", "[qml][sync][title]") {
@@ -83,15 +83,15 @@ TEST_CASE("QML: Main refreshes paired device metadata from live peer announcemen
     REQUIRE(main.contains(QStringLiteral("DataStore.setPairedDeviceName(deviceId, deviceName)")));
 }
 
-TEST_CASE("QML: Main approves pairing bootstrap after acceptance", "[qml][sync][devices]") {
+TEST_CASE("QML: Main adopts the requested workspace after device pairing acceptance", "[qml][sync][devices]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("onManualDeviceAddRequested: function(host, port, deviceId, deviceName)")));
-    REQUIRE(main.contains(QStringLiteral("peerDeviceId: deviceId ? deviceId : \"\"")));
-    REQUIRE(main.contains(QStringLiteral("peerDeviceName: deviceName ? deviceName : \"\"")));
-    REQUIRE(main.contains(QStringLiteral("function onPairingResponseReceived(deviceId, accepted, reason, workspaceId)")));
-    REQUIRE(main.contains(QStringLiteral("appSyncController.approvePeer(deviceId, true)")));
+    REQUIRE(main.contains(QStringLiteral("id: incomingHostnamePairDialog")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.sendPairingResponse(id, true, \"\", ws)")));
+    REQUIRE(main.contains(QStringLiteral("DataStore.savePairedDevice(id, name, ws)")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.approvePeer(id, true)")));
+    REQUIRE(main.contains(QStringLiteral("appSyncController.configure(ws, currentDeviceName)")));
 }
 
 TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][sync][devices]") {
@@ -104,11 +104,23 @@ TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][syn
     REQUIRE(main.contains(QStringLiteral("function adoptPeerWorkspaceAndRepair(deviceId, workspaceName)")));
     REQUIRE(main.contains(QStringLiteral("if (isRepairRejected(deviceId))")));
     REQUIRE(main.contains(QStringLiteral("if (isRepairRejected(id)) {")));
-    REQUIRE(main.contains(QStringLiteral("text: \"Close\"")));
-    REQUIRE(main.contains(QStringLiteral("text: \"Use Peer Workspace\"")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Close\")")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Use Peer Workspace\")")));
     REQUIRE(main.contains(QStringLiteral("id: repairDetailsScroll")));
     REQUIRE(main.contains(QStringLiteral("rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)")));
     REQUIRE(main.contains(QStringLiteral("adoptPeerWorkspaceAndRepair(")));
+}
+
+TEST_CASE("QML: Main warns on sync compatibility mismatches", "[qml][sync][devices]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("function onPeerSchemaMismatch(deviceId, remoteDbSchemaVersion, localDbSchemaVersion, deviceName, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("repairRequiredDialog.titleText = qsTr(\"Sync Blocked\")")));
+    REQUIRE(main.contains(QStringLiteral("Update both devices to compatible Zinc versions before syncing.")));
+    REQUIRE(main.contains(QStringLiteral("function onPeerClientVersionMismatch(deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("repairRequiredDialog.titleText = qsTr(\"Sync Warning\")")));
+    REQUIRE(main.contains(QStringLiteral("Sync will continue, but behavior may differ.")));
 }
 
 TEST_CASE("QML: Main coalesces incoming snapshots before applying", "[qml][sync][performance]") {

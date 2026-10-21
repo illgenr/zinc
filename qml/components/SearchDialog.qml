@@ -2,12 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "PagePaths.js" as PagePaths
+import "Placeholders.js" as Placeholders
 
 Popup {
     id: root
     
     signal resultSelected(string pageId, string blockId, int blockIndex)
-    readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
+    property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
     
     anchors.centerIn: parent
 
@@ -56,7 +58,7 @@ Popup {
                     
                     Layout.fillWidth: true
                     
-                    placeholderText: "Find..."
+                    placeholderText: qsTr("Find...")
                     color: ThemeManager.text
                     font.pixelSize: ThemeManager.fontSizeNormal
                     
@@ -86,7 +88,8 @@ Popup {
                 }
                 
                 Text {
-                    text: "ESC"
+                    //: key cap label for the Escape key
+                    text: qsTr("ESC")
                     color: ThemeManager.textMuted
                     font.pixelSize: ThemeManager.fontSizeSmall
                     
@@ -118,16 +121,17 @@ Popup {
             
             delegate: Rectangle {
                 width: resultsList.width
-                height: 64
+                height: Math.max(64, labels.implicitHeight + ThemeManager.spacingMedium * 2)
                 color: resultsList.currentIndex === index ? ThemeManager.surfaceHover : "transparent"
                 
                 ColumnLayout {
+                    id: labels
                     anchors.fill: parent
                     anchors.margins: ThemeManager.spacingMedium
                     spacing: ThemeManager.spacingTiny
                     
                     Text {
-                        text: model.pageTitle
+                        text: Placeholders.pageTitle(model.pageTitle)
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         font.weight: Font.Medium
@@ -135,6 +139,16 @@ Popup {
                         Layout.fillWidth: true
                     }
                     
+                    Text {
+                        objectName: "pagePath_" + model.pageId
+                        text: model.pagePath
+                        visible: text.length > 0
+                        color: ThemeManager.textSecondary
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+
                     Text {
                         text: model.snippet
                         color: ThemeManager.textSecondary
@@ -172,7 +186,7 @@ Popup {
             // Empty state
             Text {
                 anchors.centerIn: parent
-                text: searchField.text.length > 0 ? "No results found" : "Type to search..."
+                text: searchField.text.length > 0 ? qsTr("No results found") : qsTr("Type to search...")
                 color: ThemeManager.textMuted
                 font.pixelSize: ThemeManager.fontSizeNormal
                 visible: resultsModel.count === 0
@@ -213,6 +227,7 @@ Popup {
         if (query.length === 0) return
 
         const results = DataStore ? DataStore.searchPages(query, 50) : []
+        const paths = PagePaths.duplicatePaths(DataStore.getAllPages(), DataStore.getAllNotebooks())
         if (root.debugSearchUi) {
             console.log("SEARCHUI: performSearch query=", query, "count=", results.length)
             if (results.length > 0) {
@@ -224,6 +239,7 @@ Popup {
             }
         }
         for (let i = 0; i < results.length; i++) {
+            results[i].pagePath = paths[results[i].pageId] || ""
             resultsModel.append(results[i])
         }
     }

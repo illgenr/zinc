@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "blocks"
+import "TextPosition.js" as TextPosition
 
 Item {
     id: root
@@ -16,9 +17,22 @@ Item {
     property bool collapsed: false
     property string language: ""
     property int headingLevel: 1
+    property bool debugKanban: false
     property var editor: null
     property var textControl: (blockLoader.item && blockLoader.item.textControl) ? blockLoader.item.textControl : null
+    property var todoCheckboxControl: (blockLoader.item && ("checkboxControl" in blockLoader.item)) ? blockLoader.item.checkboxControl : null
+    property var remoteCursorTextControl: (blockLoader.item && ("remoteCursorTextControl" in blockLoader.item)) ? blockLoader.item.remoteCursorTextControl : textControl
+    // The text item currently on screen: the rendered view of an unfocused text block, else textControl.
+    readonly property var displayedTextControl: remoteCursorTextControl || textControl
     property var blockControl: blockLoader.item
+
+    // Text blocks build their editable control lazily; this creates it when the editor needs it
+    // (focus, cross-block selection, caret mapping). Other blocks just return textControl.
+    function ensureTextControl() {
+        const block = blockLoader.item
+        if (block && ("ensureTextControl" in block)) return block.ensureTextControl()
+        return root.textControl
+    }
     property var inlineRuns: (blockLoader.item && ("inlineRuns" in blockLoader.item)) ? blockLoader.item.inlineRuns : []
     property var typingAttrs: (blockLoader.item && ("typingAttrs" in blockLoader.item)) ? blockLoader.item.typingAttrs : ({})
     readonly property bool rangeSelected: editor &&
@@ -26,6 +40,8 @@ Item {
         blockIndex >= editor.selectionStartBlockIndex &&
         blockIndex <= editor.selectionEndBlockIndex
     readonly property bool searchHighlighted: editor && editor.searchHighlightBlockIndex === blockIndex
+    // Touch platforms keep the gutters free for scrolling: no range-select gutter, and reordering needs a press-and-hold.
+    property bool touchPlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     signal contentEdited(string newContent)
     signal blockEnterPressed()
@@ -43,6 +59,24 @@ Item {
 
     implicitHeight: blockLoader.height
 
+    Binding {
+        target: root.textControl
+        property: "selectionColor"
+        value: "transparent"
+        when: root.rangeSelected && root.editor.hasCrossBlockSelection &&
+              root.textControl !== null
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
+    Binding {
+        target: root.textControl
+        property: "selectedTextColor"
+        value: root.textControl ? root.textControl.color : ThemeManager.text
+        when: root.rangeSelected && root.editor.hasCrossBlockSelection &&
+              root.textControl !== null
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
     Rectangle {
         anchors.fill: parent
         color: root.rangeSelected ? ThemeManager.accentLight : (root.searchHighlighted ? ThemeManager.accentLight : "transparent")
@@ -52,6 +86,17 @@ Item {
     }
 
     property var activeRemoteCursors: []
+
+    Timer {
+        id: remoteCursorRefreshTimer
+        interval: 0
+        repeat: false
+        onTriggered: root.refreshRemoteCursorIndicator()
+    }
+
+    function scheduleRemoteCursorRefresh() {
+        remoteCursorRefreshTimer.restart()
+    }
 
     Item {
         id: remoteCursorLayer
@@ -72,19 +117,9 @@ Item {
         }
     }
 
-    Rectangle {
-        id: localCursorIndicator
-        objectName: "localCursorIndicator"
-        visible: false
-        color: ThemeManager.text
-        width: 2
-        height: 0
-        x: 0
-        y: 0
-    }
-
     function refreshRemoteCursorIndicator() {
-        if (!root.editor || !root.textControl) {
+        const cursorControl = root.remoteCursorTextControl
+        if (!root.editor || !cursorControl) {
             root.activeRemoteCursors = []
             return
         }
@@ -97,17 +132,16 @@ Item {
             return
         }
 
-        const textLen = (root.textControl.text || "").length
         const entries = []
 
         const addEntry = function(cursorPos, slotIndex) {
             if (cursorPos < 0) return
-            const pos = Math.max(0, Math.min(cursorPos, textLen))
-            const rect = root.textControl.positionToRectangle(pos)
-            const p = root.textControl.mapToItem(root, rect.x, rect.y)
-            const h = rect.height > 0 ? rect.height : root.textControl.cursorRectangle.height
+            const rect = TextPosition.rectangleAt(cursorControl, cursorPos)
+            const p = cursorControl.mapToItem(root, rect.x, rect.y)
+            const controlOrigin = cursorControl.mapToItem(root, 0, 0)
+            const h = rect.height > 0 ? rect.height : cursorControl.cursorRectangle.height
             entries.push({
-                x: p.x + (slotIndex * 3),
+                x: Math.max(p.x, controlOrigin.x) + (slotIndex * 3),
                 y: p.y,
                 height: h
             })
@@ -143,32 +177,6 @@ Item {
         root.activeRemoteCursors = entries
     }
 
-    function refreshLocalCursorIndicator() {
-        if (!root.editor || !root.textControl) {
-            localCursorIndicator.visible = false
-            return
-        }
-        if (!("cursorMotionIndicatorActive" in root.editor) || !root.editor.cursorMotionIndicatorActive) {
-            localCursorIndicator.visible = false
-            return
-        }
-        if (!root.textControl.activeFocus) {
-            localCursorIndicator.visible = false
-            return
-        }
-        if (!("cursorRectangle" in root.textControl) || !("mapToItem" in root.textControl)) {
-            localCursorIndicator.visible = false
-            return
-        }
-
-        localCursorIndicator.visible = true
-        const rect = root.textControl.cursorRectangle
-        const p = root.textControl.mapToItem(root, rect.x, rect.y)
-        localCursorIndicator.x = p.x
-        localCursorIndicator.y = p.y
-        localCursorIndicator.height = rect.height > 0 ? rect.height : root.textControl.cursorRectangle.height
-    }
-
     RowLayout {
         anchors.fill: parent
         spacing: 0
@@ -185,13 +193,18 @@ Item {
 
             Layout.fillWidth: true
 
+            onLoaded: root.scheduleRemoteCursorRefresh()
+
             sourceComponent: {
                 switch (blockType) {
                     case "heading": return headingComponent
                     case "todo": return todoComponent
                     case "image": return imageComponent
                     case "columns": return columnsComponent
+                    case "table": return tableComponent
                     case "kanban": return kanbanComponent
+                    case "recurring": return recurringComponent
+                    case "chat": return chatComponent
                     case "code": return codeComponent
                     case "quote": return quoteComponent
                     case "divider": return dividerComponent
@@ -202,12 +215,44 @@ Item {
         }
     }
 
+    Text {
+        id: lineNumberLabel
+        objectName: "blockLineNumber"
+        visible: EditorPreferences.showLineNumbers && root.editor !== null
+        text: root.editor ? (root.editor.blockLineNumbers[root.blockIndex] || "") : ""
+        // Share the first text line's baseline; geometry reads below are binding dependencies for mapToItem.
+        y: {
+            const control = root.displayedTextControl
+            if (!visible || !control) return ThemeManager.spacingSmall
+            void (root.height + blockLoader.y + control.y + control.height + control.baselineOffset)
+            return control.mapToItem(root, 0, control.baselineOffset).y - baselineOffset
+        }
+        anchors.right: gutterLayer.left
+        anchors.rightMargin: ThemeManager.spacingSmall
+        color: ThemeManager.textMuted
+        font.family: ThemeManager.monoFontFamily
+        font.pixelSize: ThemeManager.fontSizeSmall
+    }
+
     // Selection + drag gutter (position-adjustable; placed outside layout so it doesn't shift content).
     Item {
         id: gutterLayer
         width: 38
         height: parent.height
         x: indentSpacer.width + ThemeManager.spacingSmall + EditorPreferences.gutterPositionPx - width
+
+        MouseArea {
+            anchors.fill: parent
+            z: 2
+            objectName: "tableMarginContextArea"
+            enabled: root.blockType === "table" && !root.touchPlatform
+            acceptedButtons: Qt.RightButton
+            onClicked: function(mouse) {
+                if (!blockLoader.item) return
+                const point = mapToItem(blockLoader.item, mouse.x, mouse.y)
+                blockLoader.item.openDesignatorsMenu(point.x, point.y)
+            }
+        }
 
         // Selection gutter (drag to select a range of blocks)
         Item {
@@ -217,6 +262,7 @@ Item {
             MouseArea {
                 id: selectionGutter
                 anchors.fill: parent
+                enabled: !root.touchPlatform
                 hoverEnabled: true
                 cursorShape: Qt.IBeamCursor
                 preventStealing: true
@@ -253,12 +299,14 @@ Item {
             height: parent.height
 
             Rectangle {
+                id: dragHandleVisual
+                objectName: "blockDragHandleVisual"
                 anchors.centerIn: parent
                 width: 18
                 height: 18
                 radius: ThemeManager.radiusSmall
                 color: dragHandle.containsMouse ? ThemeManager.surfaceHover : "transparent"
-                visible: blockHover.containsMouse || dragHandle.containsMouse
+                visible: blockHover.hovered || dragHandle.containsMouse || dragHandle.reordering
 
                 Text {
                     anchors.centerIn: parent
@@ -266,45 +314,64 @@ Item {
                     color: ThemeManager.textMuted
                     font.pixelSize: 10
                 }
+            }
 
-                MouseArea {
-                    id: dragHandle
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.SizeAllCursor
-                    preventStealing: true
+            // Kept outside the visual so a touch that starts here survives the hover-driven visibility change.
+            MouseArea {
+                id: dragHandle
+                objectName: "blockDragHandle"
+                anchors.fill: dragHandleVisual
+                hoverEnabled: true
+                cursorShape: Qt.SizeAllCursor
+                preventStealing: reordering
+                pressAndHoldInterval: 400
 
-                    onPressed: function(mouse) {
-                        if (!root.editor) return
-                        root.editor.startReorderBlock(root.blockIndex)
-                        var p = dragHandle.mapToItem(root.editor, mouse.x, mouse.y)
-                        root.editor.updateReorderBlockByEditorY(p.y)
-                    }
+                property bool reordering: false
 
-                    onPositionChanged: function(mouse) {
-                        if (!pressed || !root.editor) return
-                        var p = dragHandle.mapToItem(root.editor, mouse.x, mouse.y)
-                        root.editor.updateReorderBlockByEditorY(p.y)
-                    }
-
-                    onReleased: {
-                        if (root.editor) root.editor.endReorderBlock()
-                    }
+                function startReorder(mouse) {
+                    if (!root.editor) return
+                    reordering = true
+                    root.editor.startReorderBlock(root.blockIndex)
+                    var p = dragHandle.mapToItem(root.editor, mouse.x, mouse.y)
+                    root.editor.updateReorderBlockByEditorY(p.y)
                 }
+
+                function endReorder() {
+                    if (!reordering) return
+                    reordering = false
+                    if (root.editor) root.editor.endReorderBlock()
+                }
+
+                onPressed: function(mouse) {
+                    if (!root.touchPlatform) startReorder(mouse)
+                }
+
+                onPressAndHold: function(mouse) {
+                    if (root.touchPlatform && !reordering) startReorder(mouse)
+                }
+
+                onPositionChanged: function(mouse) {
+                    if (!pressed || !reordering || !root.editor) return
+                    var p = dragHandle.mapToItem(root.editor, mouse.x, mouse.y)
+                    root.editor.updateReorderBlockByEditorY(p.y)
+                }
+
+                onReleased: endReorder()
+                onCanceled: endReorder()
             }
         }
     }
 
-    MouseArea {
+    // Passive, so hover still reaches the block content (link cursors and tooltips).
+    HoverHandler {
         id: blockHover
-        anchors.fill: parent
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
     }
 
     MouseArea {
         id: multiSelectContextMenuMouse
+        cursorShape: undefined
         anchors.fill: parent
+        enabled: !root.touchPlatform
         acceptedButtons: Qt.RightButton
         z: 10
 
@@ -332,7 +399,6 @@ Item {
             if (root.textControl.activeFocus) {
                 root.cursorMoved(root.textControl.cursorPosition)
             }
-            root.refreshLocalCursorIndicator()
         }
 
         function onActiveFocusChanged() {
@@ -340,13 +406,27 @@ Item {
             if (root.textControl.activeFocus) {
                 root.cursorMoved(root.textControl.cursorPosition)
             }
-            root.refreshLocalCursorIndicator()
         }
 
         function onTextChanged() {
             root.refreshRemoteCursorIndicator()
-            root.refreshLocalCursorIndicator()
         }
+
+        function onXChanged() { root.scheduleRemoteCursorRefresh() }
+        function onYChanged() { root.scheduleRemoteCursorRefresh() }
+        function onWidthChanged() { root.scheduleRemoteCursorRefresh() }
+        function onHeightChanged() { root.scheduleRemoteCursorRefresh() }
+    }
+
+    Connections {
+        target: root.remoteCursorTextControl
+        enabled: root.remoteCursorTextControl !== null && root.remoteCursorTextControl !== root.textControl
+
+        function onTextChanged() { root.scheduleRemoteCursorRefresh() }
+        function onXChanged() { root.scheduleRemoteCursorRefresh() }
+        function onYChanged() { root.scheduleRemoteCursorRefresh() }
+        function onWidthChanged() { root.scheduleRemoteCursorRefresh() }
+        function onHeightChanged() { root.scheduleRemoteCursorRefresh() }
     }
 
     Connections {
@@ -360,17 +440,16 @@ Item {
         function onRemoteCursorBlockIndexChanged() { root.refreshRemoteCursorIndicator() }
         function onRemoteCursorPosChanged() { root.refreshRemoteCursorIndicator() }
         function onPageIdChanged() { root.refreshRemoteCursorIndicator() }
-        function onCursorMotionIndicatorActiveChanged() { root.refreshLocalCursorIndicator() }
     }
 
     Component.onCompleted: {
-        root.refreshRemoteCursorIndicator()
-        root.refreshLocalCursorIndicator()
+        root.scheduleRemoteCursorRefresh()
     }
     onBlockIndexChanged: {
-        root.refreshRemoteCursorIndicator()
-        root.refreshLocalCursorIndicator()
+        root.scheduleRemoteCursorRefresh()
     }
+    onWidthChanged: root.scheduleRemoteCursorRefresh()
+    onHeightChanged: root.scheduleRemoteCursorRefresh()
 
     // Block type components
     Component {
@@ -449,8 +528,8 @@ Item {
     }
 
     Component {
-        id: kanbanComponent
-        KanbanBlock {
+        id: tableComponent
+        TableBlock {
             content: root.content
             editor: root.editor
             blockIndex: root.blockIndex
@@ -462,8 +541,48 @@ Item {
     }
 
     Component {
+        id: kanbanComponent
+        KanbanBlock {
+            content: root.content
+            editor: root.editor
+            blockIndex: root.blockIndex
+            debugKanban: root.debugKanban
+            onContentEdited: (newContent) => root.contentEdited(newContent)
+            onEnterPressed: root.blockEnterPressed()
+            onBackspaceOnEmpty: root.blockBackspaceOnEmpty()
+            onBlockFocused: root.blockFocused()
+        }
+    }
+
+    Component {
+        id: recurringComponent
+        RecurringListBlock {
+            content: root.content
+            editor: root.editor
+            blockIndex: root.blockIndex
+            onContentEdited: (newContent) => root.contentEdited(newContent)
+            onEnterPressed: root.blockEnterPressed()
+            onBackspaceOnEmpty: root.blockBackspaceOnEmpty()
+            onBlockFocused: root.blockFocused()
+        }
+    }
+
+    Component {
+        id: chatComponent
+        ChatBlock {
+            content: root.content
+            editor: root.editor
+            blockIndex: root.blockIndex
+            onContentEdited: (newContent) => root.contentEdited(newContent)
+            onBackspaceOnEmpty: root.blockBackspaceOnEmpty()
+            onBlockFocused: root.blockFocused()
+        }
+    }
+
+    Component {
         id: codeComponent
         CodeBlock {
+            blockSelected: root.rangeSelected
             content: root.content
             codeLanguage: root.language
             editor: root.editor
@@ -471,6 +590,7 @@ Item {
             multiBlockSelectionActive: root.editor ? root.editor.hasCrossBlockSelection : false
             onContentEdited: (newContent) => root.contentEdited(newContent)
             onLanguageEdited: (newLanguage) => root.languageEdited(newLanguage)
+            onEnterPressed: root.blockEnterPressed()
             onBlockFocused: root.blockFocused()
         }
     }

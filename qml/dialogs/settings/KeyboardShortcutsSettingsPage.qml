@@ -7,37 +7,67 @@ SettingsPage {
     id: page
 
     readonly property var shortcutRows: [
-        { key: "newPageShortcut", label: "New page" },
-        { key: "findShortcut", label: "Find" },
-        { key: "toggleSidebarShortcut", label: "Toggle sidebar" },
-        { key: "focusPageTreeShortcut", label: "Focus page tree" },
-        { key: "openSettingsShortcut", label: "Open settings" },
-        { key: "showShortcutHelpShortcut", label: "Show keyboard shortcuts" },
-        { key: "focusDocumentEndShortcut", label: "Focus document end" },
-        { key: "boldShortcut", label: "Bold (hybrid editor)" },
-        { key: "italicShortcut", label: "Italic (hybrid editor)" },
-        { key: "underlineShortcut", label: "Underline (hybrid editor)" },
-        { key: "linkShortcut", label: "Insert link (hybrid editor)" },
-        { key: "toggleFormatBarShortcut", label: "Toggle formatting bar (hybrid editor)" }
+        { key: "newPageShortcut", label: qsTr("New page") },
+        { key: "findShortcut", label: qsTr("Find") },
+        { key: "increaseLayoutSizeShortcut", label: qsTr("Increase layout size") },
+        { key: "decreaseLayoutSizeShortcut", label: qsTr("Decrease layout size") },
+        { key: "toggleSidebarShortcut", label: qsTr("Toggle sidebar") },
+        { key: "focusPageTreeShortcut", label: qsTr("Show/hide page tree") },
+        { key: "openZincMenuShortcut", label: qsTr("Open Zinc menu") },
+        { key: "openSettingsShortcut", label: qsTr("Open settings") },
+        { key: "focusConsoleShortcut", label: qsTr("Toggle console / focus command input") },
+        { key: "showShortcutHelpShortcut", label: qsTr("Show keyboard shortcuts") },
+        { key: "focusDocumentEndShortcut", label: qsTr("Focus document end") },
+        { key: "navigateBackShortcut", label: qsTr("Navigate back") },
+        { key: "navigateForwardShortcut", label: qsTr("Navigate forward") },
+        { key: "navigateParentShortcut", label: qsTr("Go to parent page") },
+        { key: "openCurrentPageInNewTabShortcut", label: qsTr("Open current page in new tab") },
+        { key: "closeEditorTabShortcut", label: qsTr("Close tab") },
+        { key: "reopenClosedEditorTabShortcut", label: qsTr("Reopen last closed tab") },
+        { key: "previousEditorTabShortcut", label: qsTr("Previous tab") },
+        { key: "nextEditorTabShortcut", label: qsTr("Next tab") },
+        { key: "boldShortcut", label: qsTr("Bold (hybrid editor)") },
+        { key: "italicShortcut", label: qsTr("Italic (hybrid editor)") },
+        { key: "underlineShortcut", label: qsTr("Underline (hybrid editor)") },
+        { key: "linkShortcut", label: qsTr("Insert link (hybrid editor)") },
+        { key: "toggleFormatBarShortcut", label: qsTr("Toggle formatting bar (hybrid editor)") }
     ]
+
+    readonly property var filteredShortcutRows: {
+        const query = shortcutSearch.text.trim().toLowerCase()
+        return shortcutRows.filter(row => row.label.toLowerCase().includes(query)
+                                   || sequenceForKey(row.key).toLowerCase().includes(query))
+    }
 
     property string editingShortcutKey: ""
 
     function focusFirstControl() {
-        if (!firstChangeButton || !firstChangeButton.visible || !firstChangeButton.enabled) return false
-        firstChangeButton.forceActiveFocus()
+        if (!shortcutSearch.visible || !shortcutSearch.enabled) return false
+        shortcutSearch.forceActiveFocus()
         return true
     }
 
     function sequenceForKey(prefKey) {
         switch (prefKey) {
         case "newPageShortcut": return ShortcutPreferences.newPageShortcut
+        case "increaseLayoutSizeShortcut": return ShortcutPreferences.increaseLayoutSizeShortcut
+        case "decreaseLayoutSizeShortcut": return ShortcutPreferences.decreaseLayoutSizeShortcut
         case "findShortcut": return ShortcutPreferences.findShortcut
         case "toggleSidebarShortcut": return ShortcutPreferences.toggleSidebarShortcut
         case "focusPageTreeShortcut": return ShortcutPreferences.focusPageTreeShortcut
+        case "openZincMenuShortcut": return ShortcutPreferences.openZincMenuShortcut
         case "openSettingsShortcut": return ShortcutPreferences.openSettingsShortcut
+        case "focusConsoleShortcut": return ShortcutPreferences.focusConsoleShortcut
         case "showShortcutHelpShortcut": return ShortcutPreferences.showShortcutHelpShortcut
         case "focusDocumentEndShortcut": return ShortcutPreferences.focusDocumentEndShortcut
+        case "navigateBackShortcut": return ShortcutPreferences.navigateBackShortcut
+        case "navigateForwardShortcut": return ShortcutPreferences.navigateForwardShortcut
+        case "navigateParentShortcut": return ShortcutPreferences.navigateParentShortcut
+        case "openCurrentPageInNewTabShortcut": return ShortcutPreferences.openCurrentPageInNewTabShortcut
+        case "closeEditorTabShortcut": return ShortcutPreferences.closeEditorTabShortcut
+        case "reopenClosedEditorTabShortcut": return ShortcutPreferences.reopenClosedEditorTabShortcut
+        case "previousEditorTabShortcut": return ShortcutPreferences.previousEditorTabShortcut
+        case "nextEditorTabShortcut": return ShortcutPreferences.nextEditorTabShortcut
         case "boldShortcut": return ShortcutPreferences.boldShortcut
         case "italicShortcut": return ShortcutPreferences.italicShortcut
         case "underlineShortcut": return ShortcutPreferences.underlineShortcut
@@ -50,12 +80,24 @@ SettingsPage {
     function setSequenceForKey(prefKey, sequence) {
         switch (prefKey) {
         case "newPageShortcut": ShortcutPreferences.newPageShortcut = sequence; break
+        case "increaseLayoutSizeShortcut": ShortcutPreferences.increaseLayoutSizeShortcut = sequence; break
+        case "decreaseLayoutSizeShortcut": ShortcutPreferences.decreaseLayoutSizeShortcut = sequence; break
         case "findShortcut": ShortcutPreferences.findShortcut = sequence; break
         case "toggleSidebarShortcut": ShortcutPreferences.toggleSidebarShortcut = sequence; break
         case "focusPageTreeShortcut": ShortcutPreferences.focusPageTreeShortcut = sequence; break
+        case "openZincMenuShortcut": ShortcutPreferences.openZincMenuShortcut = sequence; break
         case "openSettingsShortcut": ShortcutPreferences.openSettingsShortcut = sequence; break
+        case "focusConsoleShortcut": ShortcutPreferences.focusConsoleShortcut = sequence; break
         case "showShortcutHelpShortcut": ShortcutPreferences.showShortcutHelpShortcut = sequence; break
         case "focusDocumentEndShortcut": ShortcutPreferences.focusDocumentEndShortcut = sequence; break
+        case "navigateBackShortcut": ShortcutPreferences.navigateBackShortcut = sequence; break
+        case "navigateForwardShortcut": ShortcutPreferences.navigateForwardShortcut = sequence; break
+        case "navigateParentShortcut": ShortcutPreferences.navigateParentShortcut = sequence; break
+        case "openCurrentPageInNewTabShortcut": ShortcutPreferences.openCurrentPageInNewTabShortcut = sequence; break
+        case "closeEditorTabShortcut": ShortcutPreferences.closeEditorTabShortcut = sequence; break
+        case "reopenClosedEditorTabShortcut": ShortcutPreferences.reopenClosedEditorTabShortcut = sequence; break
+        case "previousEditorTabShortcut": ShortcutPreferences.previousEditorTabShortcut = sequence; break
+        case "nextEditorTabShortcut": ShortcutPreferences.nextEditorTabShortcut = sequence; break
         case "boldShortcut": ShortcutPreferences.boldShortcut = sequence; break
         case "italicShortcut": ShortcutPreferences.italicShortcut = sequence; break
         case "underlineShortcut": ShortcutPreferences.underlineShortcut = sequence; break
@@ -78,6 +120,7 @@ SettingsPage {
         case Qt.Key_Period: return "."
         case Qt.Key_Comma: return ","
         case Qt.Key_Semicolon: return ";"
+        case Qt.Key_QuoteLeft: return "`"
         case Qt.Key_Apostrophe: return "'"
         case Qt.Key_BracketLeft: return "["
         case Qt.Key_BracketRight: return "]"
@@ -114,14 +157,38 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Keyboard Shortcuts"
+        title: qsTr("Keyboard Shortcuts")
 
         Text {
             Layout.fillWidth: true
-            text: "Edit app and editor shortcuts. Select a row, press Change, then press the new key sequence."
+            text: qsTr("Edit app and editor shortcuts. Select a row, press Change, then press the new key sequence.")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap
+        }
+
+        TextField {
+            id: shortcutSearch
+            objectName: "shortcutSearch"
+            Layout.fillWidth: true
+            placeholderText: qsTr("Search shortcuts")
+            color: ThemeManager.text
+            placeholderTextColor: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeNormal
+            selectByMouse: true
+            background: Rectangle {
+                color: ThemeManager.background
+                border.color: shortcutSearch.activeFocus ? ThemeManager.accent : ThemeManager.border
+                radius: ThemeManager.radiusSmall
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: page.filteredShortcutRows.length === 0
+            text: qsTr("No shortcuts found")
+            color: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeNormal
         }
 
         Rectangle {
@@ -139,7 +206,7 @@ SettingsPage {
                 spacing: ThemeManager.spacingSmall
 
                 Repeater {
-                    model: page.shortcutRows
+                    model: page.filteredShortcutRows
 
                     delegate: Item {
                         width: parent.width
@@ -192,21 +259,18 @@ SettingsPage {
                                         id: changeButton
                                         objectName: index === 0 ? "keyboardShortcutFirstChangeButton" : ""
                                         width: 92
-                                        text: "Change"
+                                        text: qsTr("Change")
                                         onClicked: {
                                             page.editingShortcutKey = modelData.key
                                             shortcutCaptureDialog.capturedSequence = page.sequenceForKey(modelData.key)
                                             shortcutCaptureDialog.open()
-                                        }
-                                        Component.onCompleted: {
-                                            if (index === 0) firstChangeButton = changeButton
                                         }
                                     }
                                 }
                             }
 
                             Rectangle {
-                                visible: index < page.shortcutRows.length - 1
+                                visible: index < page.filteredShortcutRows.length - 1
                                 width: parent.width
                                 height: 1
                                 color: ThemeManager.borderLight
@@ -218,11 +282,9 @@ SettingsPage {
         }
     }
 
-    property var firstChangeButton: null
-
     property var shortcutCaptureDialogInstance: Dialog {
         id: shortcutCaptureDialog
-        title: "Set Shortcut"
+        title: qsTr("Set Shortcut")
         modal: true
         anchors.centerIn: Overlay.overlay
         width: Math.min(420, page.width - ThemeManager.spacingLarge * 2)
@@ -245,7 +307,7 @@ SettingsPage {
 
             Text {
                 Layout.fillWidth: true
-                text: "Press the keyboard sequence now."
+                text: qsTr("Press the keyboard sequence now.")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -267,7 +329,7 @@ SettingsPage {
 
                 Text {
                     anchors.centerIn: parent
-                    text: shortcutCaptureDialog.capturedSequence === "" ? "Waiting for keys..." : shortcutCaptureDialog.capturedSequence
+                    text: shortcutCaptureDialog.capturedSequence === "" ? qsTr("Waiting for keys...") : shortcutCaptureDialog.capturedSequence
                     color: ThemeManager.text
                     font.family: ThemeManager.monoFontFamily
                     font.pixelSize: ThemeManager.fontSizeNormal
@@ -302,7 +364,7 @@ SettingsPage {
 
                     SettingsButton {
                         Layout.fillWidth: true
-                        text: "Set"
+                        text: qsTr("Set")
                         enabled: shortcutCaptureDialog.capturedSequence !== ""
                         onClicked: {
                             page.setSequenceForKey(page.editingShortcutKey, shortcutCaptureDialog.capturedSequence)
@@ -312,7 +374,7 @@ SettingsPage {
 
                     SettingsButton {
                         Layout.fillWidth: true
-                        text: "Cancel"
+                        text: qsTr("Cancel")
                         onClicked: shortcutCaptureDialog.close()
                     }
                 }

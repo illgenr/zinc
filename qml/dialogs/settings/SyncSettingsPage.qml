@@ -5,6 +5,7 @@ import zinc
 
 SettingsPage {
     id: page
+    enabled: DataStore && DataStore.schemaVersion >= 0
     property var syncController: null
     property string pendingWorkspaceName: ""
     property string statusMessage: ""
@@ -15,17 +16,17 @@ SettingsPage {
 
     function saveIdentity() {
         if (!page.syncController || !page.syncController.saveIdentity) {
-            statusMessage = "Sync controller unavailable"
+            statusMessage = qsTr("Sync controller unavailable")
             return
         }
         if (!page.syncController.saveIdentity(pendingWorkspaceName, page.syncController.deviceName)) {
-            statusMessage = "Failed to save workspace"
+            statusMessage = qsTr("Failed to save workspace")
             return
         }
         page.syncFromController()
         statusMessage = page.syncController.syncing
-                ? "Workspace saved and sync restarted."
-                : "Workspace saved."
+                ? qsTr("Workspace saved and sync restarted.")
+                : qsTr("Workspace saved.")
     }
 
     function focusFirstControl() {
@@ -49,10 +50,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Sync Settings"
+        title: qsTr("Sync Settings")
 
         SettingsRow {
-            label: "Enable sync"
+            label: qsTr("Enable sync")
             SettingsSwitch {
                 id: syncEnabledSwitch
                 checked: true
@@ -60,13 +61,13 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Workspace name"
+            label: qsTr("Workspace name")
 
             TextField {
                 id: workspaceNameField
                 Layout.fillWidth: true
                 text: page.pendingWorkspaceName
-                placeholderText: "Unnamed workspace"
+                placeholderText: qsTr("Unnamed workspace")
                 onTextChanged: page.pendingWorkspaceName = text
                 onAccepted: page.saveIdentity()
             }
@@ -77,7 +78,7 @@ SettingsPage {
             spacing: ThemeManager.spacingSmall
 
             SettingsButton {
-                text: "Save Workspace"
+                text: qsTr("Save Workspace")
                 enabled: page.pendingWorkspaceName.trim().length > 0
                 onClicked: page.saveIdentity()
             }
@@ -92,7 +93,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Auto sync"
+            label: qsTr("Auto sync")
 
             SettingsSwitch {
                 id: autoSyncSwitch
@@ -102,7 +103,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Deleted pages history"
+            label: qsTr("Deleted pages history")
 
             SpinBox {
                 id: deletedPagesRetentionSpin
@@ -110,6 +111,13 @@ SettingsPage {
                 to: 10000
                 value: DataStore ? DataStore.deletedPagesRetentionLimit() : 100
                 editable: true
+
+                Connections {
+                    target: DataStore
+                    function onDatabasePathChanged() {
+                        deletedPagesRetentionSpin.value = DataStore.deletedPagesRetentionLimit()
+                    }
+                }
 
                 onValueModified: {
                     if (DataStore) {

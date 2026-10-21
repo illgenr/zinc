@@ -1,5 +1,6 @@
 #include "ui/qml_types.hpp"
 #include "ui/Clipboard.hpp"
+#include "ui/AutoUpdater.hpp"
 #include "ui/DataStore.hpp"
 #include "ui/Cmark.hpp"
 #include "ui/MarkdownBlocks.hpp"
@@ -7,14 +8,22 @@
 #include "ui/InlineFormatting.hpp"
 #include "ui/InlineRichText.hpp"
 #include "ui/InlineRichTextHighlighter.hpp"
+#include "ui/SpellChecker.hpp"
+#include "ui/SpellingUnderline.hpp"
 #include "ui/FontUtils.hpp"
+#include "ui/LocaleManager.hpp"
+#include "ui/TextAnalysis.hpp"
 #include "ui/models/BlockModel.hpp"
 #include "ui/models/PageTreeModel.hpp"
+#include "ui/models/VisibleRowsProxyModel.hpp"
 #include "ui/models/SearchResultModel.hpp"
 #include "ui/controllers/EditorController.hpp"
 #include "ui/controllers/SyncController.hpp"
+#include "ui/controllers/LlmController.hpp"
 #include "ui/TextDiff.hpp"
 #include "ui/controllers/PairingController.hpp"
+#include "ui/controllers/DeveloperConsoleController.hpp"
+#include "ui/graph/PageGraphController.hpp"
 #include "platform/android/android_utils.hpp"
 
 namespace zinc::ui {
@@ -31,11 +40,27 @@ void registerQmlTypes() {
     qmlRegisterSingletonType<SnapshotBuilder>("zinc", 1, 0, "SyncSnapshotBuilder", SnapshotBuilder::create);
     qmlRegisterSingletonType<TextDiff>("zinc", 1, 0, "TextDiff", TextDiff::create);
     qmlRegisterSingletonType<Clipboard>("zinc", 1, 0, "Clipboard", Clipboard::create);
+    qmlRegisterSingletonType<AutoUpdater>("zinc", 1, 0, "AutoUpdater", AutoUpdater::create);
 	qmlRegisterSingletonType<MarkdownBlocks>("zinc", 1, 0, "MarkdownBlocks", MarkdownBlocks::create);
 	qmlRegisterSingletonType<Cmark>("zinc", 1, 0, "Cmark", Cmark::create);
 	qmlRegisterSingletonType<InlineFormatting>("zinc", 1, 0, "InlineFormatting", InlineFormatting::create);
 	qmlRegisterSingletonType<InlineRichText>("zinc", 1, 0, "InlineRichText", InlineRichText::create);
 	qmlRegisterSingletonType<FontUtils>("zinc", 1, 0, "FontUtils", FontUtils::create);
+	qmlRegisterSingletonType<TextAnalysis>("zinc", 1, 0, "TextAnalysis", TextAnalysis::create);
+    qmlRegisterSingletonType<graph::PageGraphController>("zinc", 1, 0, "PageGraphController", graph::PageGraphController::create);
+	qmlRegisterSingletonType<SpellChecker>("zinc", 1, 0, "SpellChecker",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* checker = &SpellChecker::instance();
+            QQmlEngine::setObjectOwnership(checker, QQmlEngine::CppOwnership);
+            return checker;
+        });
+	qmlRegisterSingletonType<LocaleManager>("zinc", 1, 0, "LocaleManager",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* manager = &LocaleManager::instance();
+            QQmlEngine::setObjectOwnership(manager, QQmlEngine::CppOwnership);
+            return manager;
+        });
+	qmlRegisterType<SpellingUnderline>("zinc", 1, 0, "SpellingUnderline");
 	qmlRegisterType<InlineRichTextHighlighter>("zinc", 1, 0, "InlineRichTextHighlighter");
 	    
 	// Platform utilities
@@ -44,15 +69,19 @@ void registerQmlTypes() {
     // Models
     qmlRegisterType<BlockModel>("Zinc", 1, 0, "BlockModel");
     qmlRegisterType<PageTreeModel>("Zinc", 1, 0, "PageTreeModel");
+    qmlRegisterType<VisibleRowsProxyModel>("Zinc", 1, 0, "VisibleRowsProxyModel");
     qmlRegisterType<SearchResultModel>("Zinc", 1, 0, "SearchResultModel");
     qmlRegisterType<BlockModel>("zinc", 1, 0, "BlockModel");
     qmlRegisterType<PageTreeModel>("zinc", 1, 0, "PageTreeModel");
+    qmlRegisterType<VisibleRowsProxyModel>("zinc", 1, 0, "VisibleRowsProxyModel");
     qmlRegisterType<SearchResultModel>("zinc", 1, 0, "SearchResultModel");
     
     // Controllers
     qmlRegisterType<EditorController>("Zinc", 1, 0, "EditorController");
     qmlRegisterType<SyncController>("Zinc", 1, 0, "SyncController");
+    qmlRegisterType<LlmController>("zinc", 1, 0, "LlmController");
     qmlRegisterType<PairingController>("Zinc", 1, 0, "PairingController");
+    qmlRegisterType<DeveloperConsoleController>("Zinc", 1, 0, "DeveloperConsoleController");
 }
 
 } // namespace zinc::ui

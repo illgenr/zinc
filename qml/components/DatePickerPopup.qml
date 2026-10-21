@@ -11,6 +11,13 @@ Popup {
     property bool includeTime: false
     property date viewDate: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
     readonly property bool debugLayout: Qt.application.arguments.indexOf("--debug-date-picker") !== -1
+    // The default locale follows the UI language; reading LocaleManager.language re-evaluates on a switch.
+    readonly property var uiLocale: {
+        LocaleManager.language
+        return Qt.locale()
+    }
+    //: Month and year above the date picker's calendar. A Qt date format: MMMM is the month name, M the month number, yyyy the year.
+    readonly property string monthTitle: viewDate.toLocaleDateString(uiLocale, qsTr("MMMM yyyy"))
     signal accepted(date selectedDate)
     signal canceled()
 
@@ -56,7 +63,10 @@ Popup {
         root.y = clamp(desiredY, margin, Math.max(margin, maxY))
     }
 
-    onOpened: updatePosition()
+    onOpened: {
+        updatePosition()
+        okButton.forceActiveFocus(Qt.TabFocusReason)
+    }
     onWidthChanged: updatePosition()
     onHeightChanged: updatePosition()
 
@@ -77,7 +87,7 @@ Popup {
         spacing: ThemeManager.spacingMedium
 
         Text {
-            text: "Pick a date"
+            text: qsTr("Pick a date")
             color: ThemeManager.text
             font.pixelSize: ThemeManager.fontSizeNormal
             font.weight: Font.DemiBold
@@ -85,7 +95,7 @@ Popup {
 
         CheckBox {
             id: includeTimeCheckbox
-            text: "Include time"
+            text: qsTr("Include time")
             checked: root.includeTime
             onToggled: root.includeTime = checked
         }
@@ -96,7 +106,7 @@ Popup {
             visible: root.includeTime
 
             Text {
-                text: "Time"
+                text: qsTr("Time")
                 color: ThemeManager.textSecondary
             }
 
@@ -137,7 +147,7 @@ Popup {
             Text {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: monthGrid.title
+                text: root.monthTitle
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
             }
@@ -153,12 +163,16 @@ Popup {
         }
 
         Basic.DayOfWeekRow {
+            objectName: "datePickerDayOfWeekRow"
             Layout.fillWidth: true
+            locale: root.uiLocale
             spacing: ThemeManager.spacingMedium
         }
 
         Basic.MonthGrid {
             id: monthGrid
+            objectName: "datePickerMonthGrid"
+            locale: root.uiLocale
             Layout.fillWidth: true
             Layout.preferredHeight: topPadding + bottomPadding + (6 * cellHeight) + (5 * spacing)
             Layout.minimumHeight: Layout.preferredHeight
@@ -248,7 +262,7 @@ Popup {
             Item { Layout.fillWidth: true }
 
             Button {
-                text: "Cancel"
+                text: qsTr("Cancel")
                 onClicked: {
                     root.close()
                     root.canceled()
@@ -256,7 +270,11 @@ Popup {
             }
 
             Button {
-                text: "OK"
+                id: okButton
+                text: qsTr("OK")
+                highlighted: activeFocus
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
                 onClicked: {
                     const d = root.selectedDate
                     const out = new Date(

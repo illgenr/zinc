@@ -1,0 +1,3 @@
+/* Bundle names shown by iOS and macOS. Zinc is the product name in every language. */
+CFBundleDisplayName = "Zinc";
+CFBundleName = "Zinc";

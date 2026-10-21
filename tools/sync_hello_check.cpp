@@ -18,6 +18,8 @@ int main(int argc, char **argv) {
 
     zinc::network::SyncManager a;
     zinc::network::SyncManager b;
+    a.setTrustedPeerIds({deviceB});
+    b.setTrustedPeerIds({deviceA});
 
     a.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("A"), deviceA);
     b.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("B"), deviceB);
@@ -28,6 +30,10 @@ int main(int argc, char **argv) {
     QObject::connect(&b, &zinc::network::SyncManager::error, &app, [&](const QString &msg) {
         qCritical().noquote() << "B error:" << msg;
     });
+    QObject::connect(&b, &zinc::network::SyncManager::peerApprovalRequired,
+                     &b, [&](const zinc::Uuid &id, const QString &, const QString &, uint16_t) {
+                         b.approvePeer(id, true);
+                     });
 
     if (!a.start(0)) {
         return 1;

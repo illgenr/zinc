@@ -3,12 +3,21 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QHash>
+#include <QJsonObject>
 #include <QSqlDatabase>
+#include <QTimer>
+#include <memory>
+
+class QSettings;
 
 namespace zinc::ui {
+
+class WorkspaceDirectory;
 
 /**
  * DataStore - SQLite-backed storage for pages and blocks.
@@ -19,17 +28,28 @@ class DataStore : public QObject {
     QML_ELEMENT
     QML_SINGLETON
 
+    Q_PROPERTY(bool documentImportBusy READ documentImportBusy NOTIFY documentImportBusyChanged)
+    Q_PROPERTY(bool documentRefreshBusy READ documentRefreshBusy NOTIFY documentImportBusyChanged)
+    Q_PROPERTY(QString attachmentSessionId READ attachmentSessionId NOTIFY attachmentContextChanged)
     Q_PROPERTY(QString databasePath READ databasePath NOTIFY databasePathChanged)
+    Q_PROPERTY(QUrl workspaceFolder READ workspaceFolder NOTIFY databasePathChanged)
+    Q_PROPERTY(bool workspaceMode READ workspaceMode NOTIFY databasePathChanged)
+    Q_PROPERTY(QString syncSettingsPath READ syncSettingsPath NOTIFY databasePathChanged)
     Q_PROPERTY(int schemaVersion READ schemaVersion NOTIFY schemaVersionChanged)
+    Q_PROPERTY(int pageHistoryDefaultDays READ pageHistoryDefaultDays WRITE setPageHistoryDefaultDays NOTIFY pageHistoryDefaultDaysChanged)
+    Q_PROPERTY(QVariantMap pageTitles READ pageTitles NOTIFY pageTitlesChanged)
+    Q_PROPERTY(int trashRetentionDays READ trashRetentionDays WRITE setTrashRetentionDays NOTIFY trashRetentionDaysChanged)
     
 public:
     explicit DataStore(QObject* parent = nullptr);
     ~DataStore() override;
     
     static DataStore* create(QQmlEngine* engine, QJSEngine*);
+    static constexpr int kCurrentSchemaVersion = 28;
     
     // Page operations
     Q_INVOKABLE QVariantList getAllPages();
+    QVariantMap pageTitles();
     Q_INVOKABLE QVariantList getPagesForNotebook(const QString& notebookId);
     Q_INVOKABLE QVariantList getPagesForSync();
     Q_INVOKABLE QVariantList getPagesForSyncSince(const QString& updatedAtCursor,
@@ -67,21 +87,36 @@ public:
                                    const QString& notebookId,
                                    int depth,
                                    int sortOrder);
+    // expandMacros replaces template %macros (dates, %title, ...) in the new page's title and content.
     Q_INVOKABLE QString createPageFromTemplate(const QString& templatePageId,
                                                const QString& title,
                                                const QString& parentId,
                                                const QString& notebookId,
                                                int depth,
-                                               int sortOrder);
-    Q_INVOKABLE void renamePage(const QString& pageId, const QString& title);
+                                               int sortOrder,
+                                               bool expandMacros = false);
+    // Copies or moves a subtree beneath a page or into a notebook; empty on invalid input.
+    // A transferred notebook becomes a parent page bearing the notebook's name.
+    Q_INVOKABLE QString transferTreeNode(const QString& sourceKind,
+                                         const QString& sourceId,
+                                         const QString& targetKind,
+                                         const QString& targetId,
+                                         bool copy);
+    Q_INVOKABLE bool renamePage(const QString& pageId, const QString& title);
+    Q_INVOKABLE void setPageIcon(const QString& pageId, const QString& icon);
+    Q_INVOKABLE void setPageFullWidth(const QString& pageId, bool fullWidth);
+    Q_INVOKABLE QStringList fullWidthPageIds() const;
     Q_INVOKABLE void savePage(const QVariantMap& page);
     Q_INVOKABLE void deletePage(const QString& pageId);
     Q_INVOKABLE void saveAllPages(const QVariantList& pages);
     Q_INVOKABLE void savePagesForNotebook(const QString& notebookId, const QVariantList& pages);
+    Q_INVOKABLE void updatePageTreePlacements(const QVariantList& pages);
     Q_INVOKABLE void applyPageUpdates(const QVariantList& pages);
     Q_INVOKABLE void applyDeletedPageUpdates(const QVariantList& deletedPages);
     Q_INVOKABLE QVariantList searchPages(const QString& query, int limit = 50);
 
+    Q_INVOKABLE bool syncAutoSyncEnabled() const;
+    Q_INVOKABLE bool setSyncAutoSyncEnabled(bool enabled);
     Q_INVOKABLE int deletedPagesRetentionLimit() const;
     Q_INVOKABLE void setDeletedPagesRetentionLimit(int limit);
 
@@ -116,6 +151,24 @@ public:
     Q_INVOKABLE QVariantMap pageTreeExpansionState(const QString& clientScope) const;
     Q_INVOKABLE void setPageTreeExpansionState(const QString& clientScope,
                                                const QVariantMap& state);
+
+    Q_INVOKABLE QVariantMap windowGeometry();
+    Q_INVOKABLE bool setWindowGeometry(const QVariantMap& geometry);
+    Q_INVOKABLE QString editorTabLayout() const;
+    Q_INVOKABLE void setEditorTabLayout(const QString& layout);
+    Q_INVOKABLE int pageTreeSidebarWidth(int defaultWidth) const;
+    Q_INVOKABLE void setPageTreeSidebarWidth(int width);
+
+    // Human-facing author name used for page createdBy/lastUpdatedBy metadata.
+    Q_INVOKABLE QString currentUserName() const;
+    Q_INVOKABLE void setCurrentUserName(const QString& userName);
+    // Local profile shown to share peers: { color: "#rrggbb", avatar: PNG data URL or "" }.
+    // A random palette color is chosen and persisted the first time it is read.
+    Q_INVOKABLE QVariantMap currentUserProfile() const;
+    Q_INVOKABLE QStringList profileColorPalette() const;
+    Q_INVOKABLE bool setCurrentUserColor(const QString& color);
+    // Empty clears the picture; otherwise it must be a PNG data URL (see Clipboard.importAvatarImage).
+    Q_INVOKABLE bool setCurrentUserAvatar(const QString& avatarDataUrl);
     
     // Block operations  
     Q_INVOKABLE QVariantList getBlocksForPage(const QString& pageId);
@@ -128,7 +181,16 @@ public:
 
     // Plume-style storage: one markdown document per page.
     Q_INVOKABLE QString getPageContentMarkdown(const QString& pageId);
-    Q_INVOKABLE void savePageContentMarkdown(const QString& pageId, const QString& markdown);
+    Q_INVOKABLE bool savePageContentMarkdown(const QString& pageId, const QString& markdown);
+
+    // Local revision history. An override of -1 inherits the default; 0 disables capture.
+    int pageHistoryDefaultDays() const;
+    void setPageHistoryDefaultDays(int days);
+    Q_INVOKABLE int pageHistoryOverrideDays(const QString& pageId) const;
+    Q_INVOKABLE int pageHistoryDays(const QString& pageId) const;
+    Q_INVOKABLE void setPageHistoryDays(const QString& pageId, int days);
+    Q_INVOKABLE bool capturePageHistory();
+    Q_INVOKABLE QVariantList getPageHistory(const QString& pageId);
 
     // Attachments (images, etc)
     // Data URL format: data:<mime>;base64,<payload>
@@ -154,7 +216,72 @@ public:
                                                       const QString& host,
                                                       int port);
     Q_INVOKABLE void removePairedDevice(const QString& deviceId);
+    Q_INVOKABLE bool isDevicePaired(const QString& deviceId);
     Q_INVOKABLE void clearPairedDevices();
+
+    // Human users paired through the page/notebook sharing flow.
+    Q_INVOKABLE QVariantList getSharedUsers();
+    Q_INVOKABLE void saveSharedUser(const QString& displayName,
+                                    const QString& deviceName);
+    Q_INVOKABLE void saveSharedContact(const QString& contactId,
+                                       const QString& displayName,
+                                       const QString& deviceName,
+                                       const QString& shareChannelId,
+                                       const QString& host,
+                                       int port);
+    Q_INVOKABLE void removeSharedContact(const QString& contactId);
+    // Profile received from a share peer; invalid fields are dropped. Emits sharedUsersChanged on change.
+    Q_INVOKABLE void applySharedUserProfile(const QString& contactId, const QVariantMap& profile);
+    Q_INVOKABLE QVariantMap sharedUserProfile(const QString& contactId) const;
+    // includeChildPages also grants every current descendant of pageId.
+    Q_INVOKABLE void setPageShareAccess(const QString& pageId,
+                                        const QString& contactId,
+                                        const QString& accessMode,
+                                        bool includeChildPages = false);
+    Q_INVOKABLE void setNotebookShareAccess(const QString& notebookId,
+                                            const QString& contactId,
+                                            const QString& accessMode);
+    Q_INVOKABLE QVariantList getPageShareGrants(const QString& pageId);
+    Q_INVOKABLE QVariantList getNotebookShareGrants(const QString& notebookId);
+    // Every page and notebook this user shares out, one row per contact grant, for the page tree.
+    Q_INVOKABLE QVariantList getOutgoingShareGrants();
+    Q_INVOKABLE void revokePageShareAccess(const QString& pageId,
+                                           const QString& contactId);
+    Q_INVOKABLE void revokeNotebookShareAccess(const QString& notebookId,
+                                               const QString& contactId);
+    Q_INVOKABLE QVariantList getPendingShareRevocations(const QString& contactId);
+    Q_INVOKABLE void freezeIncomingSharedPages(const QString& contactId,
+                                               const QVariantList& sourcePageIds);
+    Q_INVOKABLE void revokeIncomingSharedPages(const QString& contactId,
+                                               const QVariantList& sourcePageIds);
+    Q_INVOKABLE QVariantList getSharePagesForContact(const QString& contactId);
+    Q_INVOKABLE void applyIncomingSharedPages(const QString& contactId,
+                                              const QVariantList& pages);
+
+    // Page sharing is deliberately separate from workspace sync. Incoming pages
+    // retain their source id so later direct-share updates can target the copy.
+    Q_INVOKABLE QVariantMap pageShareState(const QString& pageId) const;
+    // Resolves a zinc://page/ link target, including an owner's id for an incoming mirror.
+    // Returns { pageId, status } where status is "ok", "revoked" or "notShared".
+    Q_INVOKABLE QVariantMap resolvePageLink(const QString& pageId) const;
+    Q_INVOKABLE void setIncomingPageShare(const QString& pageId,
+                                          const QString& sourcePageId,
+                                          const QString& ownerName,
+                                          const QString& accessMode);
+    Q_INVOKABLE void freezeIncomingPageShare(const QString& pageId);
+    Q_INVOKABLE QString duplicateIncomingSharedPage(const QString& pageId);
+
+    // Unpaired device blocklist: explicitly unpaired peers that must not
+    // reconnect or re-trigger approval prompts until re-paired on purpose.
+    Q_INVOKABLE QVariantList getUnpairedDevices();
+    Q_INVOKABLE bool isDeviceUnpaired(const QString& deviceId);
+    Q_INVOKABLE void addUnpairedDevice(const QString& deviceId,
+                                       const QString& deviceName,
+                                       const QString& lastHost);
+    void blockAndRemovePairedDevice(const QString& deviceId,
+                                    const QString& deviceName,
+                                    const QString& lastHost);
+    Q_INVOKABLE void removeUnpairedDevice(const QString& deviceId);
 
     // Seed the initial "Getting Started" style pages using a sentinel old timestamp so
     // they never win sync conflicts against real user edits from other clients.
@@ -165,7 +292,7 @@ public:
     Q_INVOKABLE QVariantList getAllNotebooks();
     Q_INVOKABLE QVariantMap getNotebook(const QString& notebookId);
     Q_INVOKABLE QString createNotebook(const QString& name);
-    Q_INVOKABLE void renameNotebook(const QString& notebookId, const QString& name);
+    Q_INVOKABLE bool renameNotebook(const QString& notebookId, const QString& name);
     Q_INVOKABLE void deleteNotebook(const QString& notebookId);
     Q_INVOKABLE void deleteNotebook(const QString& notebookId, bool deletePages);
     Q_INVOKABLE QVariantList getNotebooksForSync();
@@ -187,10 +314,74 @@ public:
     Q_INVOKABLE bool runMigrations();
     Q_INVOKABLE int schemaVersion() const;
     Q_INVOKABLE QUrl databaseFolder() const;
+    // Bytes on disk used by the database file plus its SQLite WAL/SHM/journal sidecars.
+    Q_INVOKABLE qint64 databaseSizeBytes() const;
     Q_INVOKABLE bool moveDatabaseToFolder(const QUrl& folder);
     Q_INVOKABLE bool openDatabaseFile(const QUrl& file);
     Q_INVOKABLE bool createNewDatabase(const QUrl& folder, const QString& fileName);
-    Q_INVOKABLE void closeDatabase();
+    Q_INVOKABLE bool closeDatabase();
+
+    // Native lifecycle API; UI orchestration must flush editors and stop sync before calling.
+    bool openWorkspaceDirectory(const QUrl& directory);
+    Q_INVOKABLE bool openAndRememberWorkspace(const QUrl& directory);
+    Q_INVOKABLE bool closeAndRememberWorkspace();
+    // Remember only after a coordinated switch/close succeeds; restore only at startup.
+    bool rememberWorkspaceSelection();
+    bool restoreWorkspaceSelection();
+    QString workspaceStorageId() const;
+    QUrl workspaceFolder() const;
+    bool workspaceMode() const;
+    bool documentImportBusy() const { return bool(m_documentCopy); }
+    bool documentRefreshBusy() const;
+    Q_INVOKABLE bool startDocumentRefresh();
+    Q_INVOKABLE bool startDocumentImport(const QUrl& source);
+    Q_INVOKABLE void cancelDocumentImport();
+    Q_INVOKABLE QVariantList workspaceFileEntries(const QString& relativePath = {}) const;
+    Q_INVOKABLE bool openWorkspaceFile(const QString& relativePath);
+    Q_INVOKABLE QString copyDocumentToWorkspace(const QUrl& source);
+    Q_INVOKABLE QVariantList workspaceDocuments() const;
+    // Document sync: bounded bytes, stable IDs, seen-state convergence (see workspace-refactor-spec.md).
+    bool documentMatches(const QString& documentId, const QString& name, const QString& hash,
+                         const QString& versionOf = {}, const QString& versionHash = {});
+    // Actual bytes (or a tombstone) with this device's ancestor/preserved heads.
+    QByteArray documentPayload(const QString& documentId, bool allowLarge = false);
+    // Returns created/updated/current/version/deleted/kept, or empty when rejected.
+    QString applyIncomingDocument(const QByteArray& payload, const QString& session, bool allowLarge = false);
+    bool applyDocumentPayload(const QByteArray& payload, const QString& session, bool allowLarge = false) {
+        return !applyIncomingDocument(payload, session, allowLarge).isEmpty();
+    }
+    QStringList workspaceTombstoneIds() const;
+    Q_INVOKABLE bool deleteWorkspaceDocument(const QString& documentId);
+    Q_INVOKABLE bool restoreWorkspaceDocument(const QString& documentId);
+    Q_INVOKABLE QVariantList trashedDocuments() const;
+    // Days workspace trash entries are kept before the purge run on workspace open; 0 keeps them indefinitely.
+    int trashRetentionDays() const;
+    void setTrashRetentionDays(int days);
+    // File pages: Markdown files under Files edited in Zinc's editors through the ordinary page API.
+    // Ids are "doc:<documentId>" (a copied file), "doc:<documentId>/<path in a copied folder>" or
+    // "link:<linkId>" (a file symbolic link). Saves write the file itself; nothing enters the pages table.
+    Q_INVOKABLE bool isFilePageId(const QString& pageId) const;
+    Q_INVOKABLE QString filePageIdForEntry(const QVariantMap& entry) const;
+    // Copied Markdown files placed in the page tree, shaped like getAllPages() rows.
+    Q_INVOKABLE QVariantList filePages() const;
+    // Empty notebook and parent return the file to the Files group. Placement syncs with the document.
+    Q_INVOKABLE bool setFilePagePlacement(const QString& pageId, const QString& notebookId,
+                                          const QString& parentId, int sortOrder);
+    Q_INVOKABLE bool openFilePageExternally(const QString& pageId);
+    // Opens any file or folder reference ("doc:..." or "link:...") with the platform handler.
+    Q_INVOKABLE bool openFileReference(const QString& reference);
+    // Newest placement wins; returns true when the local placement changed.
+    bool applyDocumentPlacement(const QString& documentId, const QJsonObject& placement);
+    static constexpr int kChunkedDocumentByteLimit = 8 * 1024 * 1024;
+    static constexpr int kChunkedDocumentPayloadLimit = 16 * 1024 * 1024;
+    Q_INVOKABLE QString localLinkCapabilityError() const;
+    Q_INVOKABLE QString createLocalLink(const QUrl& source);
+    Q_INVOKABLE QVariantList localLinks() const;
+    Q_INVOKABLE bool openLocalLink(const QString& id);
+    Q_INVOKABLE bool removeLocalLink(const QString& id);
+    QString syncSettingsPath() const;
+    QString attachmentsPath() const;
+    QString attachmentSessionId() const { return m_attachmentSessionId; }
 
     // Export folder preferences
     // - defaults to user's home directory when unset/invalid
@@ -234,25 +425,106 @@ public:
     Q_INVOKABLE QUrl createFolder(const QUrl& parentFolder, const QString& name);
     
 signals:
+    void syncAutoSyncEnabledChanged();
+    void pageHistoryDefaultDaysChanged();
+    void trashRetentionDaysChanged();
+    void pageHistorySettingsChanged(const QString& pageId);
+    void pageHistoryChanged(const QString& pageId);
+    void pageTitlesChanged();
     void databasePathChanged();
+    void attachmentContextChanged();
     void schemaVersionChanged();
     void pagesChanged();
     void pageContentChanged(const QString& pageId);
     void attachmentsChanged();
+    void workspaceDocumentsChanged();
+    // A local import, refresh, delete or restore changed managed documents (not incoming sync).
+    void localDocumentsChanged();
+    void localLinksChanged();
+    void documentImportBusyChanged();
+    void documentImportFinished(const QString& documentId);
+    void documentRefreshFinished(bool success, int changedCount);
     void pairedDevicesChanged();
+    void sharedUsersChanged();
+    void sharedContactRevocationReady(const QString& contactId);
+    void pageShareStateChanged(const QString& pageId);
+    void incomingSharedPageRevoked(const QString& pageId);
+    void unpairedDevicesChanged();
     void pageConflictsChanged();
     void pageConflictDetected(const QVariantMap& conflict);
+    void currentUserNameChanged();
+    void currentUserProfileChanged();
+    // Emitted when incoming content patches could not be applied because the
+    // local content matched neither the patch base nor its expected result.
+    void pageContentPatchRejected(const QStringList& pageIds);
+    // Emitted when concurrent edits merged cleanly; the merged pages are queued to send back.
+    void pagesAutoMerged(const QStringList& pageIds);
     void notebooksChanged();
     void importProgress(const QString& message);
     void error(const QString& message);
 
 private:
+    std::unique_ptr<QSettings> windowGeometrySettings() const;
+    std::unique_ptr<QSettings> uiStateSettings() const;
+    std::unique_ptr<QSettings> syncSettings() const;
+    bool writeSyncSetting(const QString& key, const QVariant& value);
+    void ensurePageHistoryBaseline(const QString& pageId);
+    void updatePageHistoryRetention();
+    bool prunePageHistory();
+    bool migrateLegacyWorkspace();
+    bool recoverDocumentImports();
+    QJsonObject documentPayloadObject(const QString& documentId, bool allowLarge, QString& failure);
+    QString applyDocument(const QJsonObject& object, const QString& session, bool allowLarge, bool versionDedupe);
+    QString currentDocumentHead(const QString& documentId) const;
+    struct DocumentStates { QStringList ancestors, preserved; };
+    DocumentStates documentStates(const QString& documentId) const;
+    bool recordDocumentStates(const QString& documentId, const QStringList& heads, const QString& kind);
+    QString replaceDocument(const QString& documentId, const QString& name, const QString& head, bool priorDeleted);
+    bool moveDocumentToTrash(const QString& documentId, const QString& head);
+    QString trashRoot() const;
+    void purgeExpiredTrash();
+    void recoverLocalLinks();
+    struct DocumentCopy;
+    // The local mirror page of an owner's shared page, or empty when none is active.
+    QVariantMap activeIncomingMirror(const QString& ownerContactId, const QString& sourcePageId);
+    std::shared_ptr<DocumentCopy> m_documentCopy;
+    std::shared_ptr<DocumentCopy> prepareDocumentCopy(const QUrl& source);
+    void startDocumentWorker(const std::shared_ptr<DocumentCopy>& copy);
+    static void hashDocuments(const std::shared_ptr<DocumentCopy>& copy);
+    int finishDocumentRefresh(const std::shared_ptr<DocumentCopy>& copy);
+    static void stageDocumentCopy(const std::shared_ptr<DocumentCopy>& copy);
+    QString finishDocumentCopy(const std::shared_ptr<DocumentCopy>& copy);
+    void stopDocumentImport();
+    QString workspaceFilePath(const QString& relativePath) const;
+    QString filePagePath(const QString& pageId) const;
+    QVariantMap filePage(const QString& pageId) const;
+    QString readFilePage(const QString& pageId);
+    bool saveFilePage(const QString& pageId, const QString& markdown);
+    bool backupExternalFileEdit(const QString& pageId, const QString& path, const QByteArray& bytes);
+    void notifyFilePagesChanged(const QString& documentId);
+    QJsonObject documentPlacement(const QString& documentId) const;
+    // Applies tree placements of file pages and returns the note pages. A note moved under a
+    // file page keeps its stored placement: file pages are leaves.
+    QVariantList placeFilePages(const QVariantList& pages);
+    // Bytes last read or written per open file page, and the editor text they correspond to.
+    struct FilePageState { QByteArray hash; QString editorText; };
+    QHash<QString, FilePageState> m_filePages;
+    bool closeConnection();
+    bool closeWorkspace(bool rememberSelection);
+    bool openWorkspace(const QUrl& directory, bool rememberSelection);
+    QString attachmentFilePath(QString id) const;
+    QTimer* m_pageHistoryTimer = nullptr;
     void createTables();
     QString getDatabasePath();
     QString ensureDefaultNotebook();
     
+    std::unique_ptr<WorkspaceDirectory> m_workspace;
+    bool m_workspaceClosed = false;
+    QString m_attachmentSessionId;
     QSqlDatabase m_db;
     bool m_ready = false;
+    QVariantMap m_pageTitles;
+    bool m_pageTitlesValid = false;
 };
 
 } // namespace zinc::ui

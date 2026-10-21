@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QUrl>
 
@@ -131,9 +132,47 @@ TEST_CASE("DataStore: export notebooks as html", "[qml][datastore][export]") {
     REQUIRE(html.contains(QStringLiteral("<")));
     REQUIRE(html.contains(QStringLiteral("<style>")));
     REQUIRE(html.contains(QStringLiteral("input type=\"checkbox\"")));
-    REQUIRE(html.contains(QStringLiteral("onclick=\"return false\"")));
-    REQUIRE(html.contains(QStringLiteral("disabled")));
-    REQUIRE(html.contains(QStringLiteral("checked")));
+    // Sanitized task inputs are inert without an inline JavaScript handler.
+    auto inputs = QRegularExpression(QStringLiteral("<input\\b[^>]*>")).globalMatch(html);
+    int taskCount = 0;
+    int checkedCount = 0;
+    while (inputs.hasNext()) {
+        const auto input = inputs.next().captured();
+        REQUIRE(input.contains(QStringLiteral("type=\"checkbox\"")));
+        REQUIRE(input.contains(QStringLiteral("disabled")));
+        REQUIRE_FALSE(input.contains(QStringLiteral("onclick")));
+        checkedCount += input.contains(QStringLiteral("checked")) ? 1 : 0;
+        ++taskCount;
+    }
+    REQUIRE(taskCount == 2);
+    REQUIRE(checkedCount == 1);
+}
+
+TEST_CASE("DataStore: html export includes a canonical URL for its exported file", "[qml][datastore][export][canonical]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto notebookId = store.createNotebook(QStringLiteral("Canonical"));
+    REQUIRE_FALSE(notebookId.isEmpty());
+    const auto pageId = QStringLiteral("canonical-page");
+    const auto title = QStringLiteral("Notes & #日本語");
+    store.savePage(makePage(pageId, notebookId, title, QStringLiteral("Body")));
+
+    for (const auto& currentTitle : {title, QStringLiteral("Renamed page")}) {
+        store.renamePage(pageId, currentTitle);
+        QTemporaryDir tmp;
+        REQUIRE(tmp.isValid());
+        REQUIRE(store.exportNotebooks({notebookId}, QUrl::fromLocalFile(tmp.path()), QStringLiteral("html"), false));
+        const auto files = filterBySuffix(listFilesRecursively(tmp.path()), QStringLiteral(".html"));
+        REQUIRE(files.size() == 1);
+        const auto html = readAllText(files.first());
+        const auto canonicalUrl = QString::fromLatin1(QUrl::toPercentEncoding(QFileInfo(files.first()).fileName()));
+        const auto tag = QStringLiteral("<link rel=\"canonical\" href=\"%1\" />").arg(canonicalUrl);
+        REQUIRE(html.count(tag) == 1);
+        REQUIRE(html.indexOf(tag) > html.indexOf(QStringLiteral("<head>")));
+        REQUIRE(html.indexOf(tag) < html.indexOf(QStringLiteral("</head>")));
+        REQUIRE(store.getPage(pageId).value("contentMarkdown").toString() == QStringLiteral("Body"));
+    }
 }
 
 TEST_CASE("DataStore: html export rewrites zinc page links", "[qml][datastore][export]") {
@@ -175,6 +214,7 @@ TEST_CASE("DataStore: html export rewrites zinc page links", "[qml][datastore][e
 
     const auto expectedTarget = QStringLiteral("Target.html");
     REQUIRE(sourceHtml.contains(expectedTarget));
+    REQUIRE(sourceHtml.contains(QStringLiteral(">Target</a>")));
     REQUIRE_FALSE(sourceHtml.contains(QStringLiteral("href=\"zinc://page/")));
 }
 

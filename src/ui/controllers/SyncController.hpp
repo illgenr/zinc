@@ -3,8 +3,12 @@
 #include "network/sync_manager.hpp"
 #include <QObject>
 #include <QPointer>
+#include <QList>
 #include <QThreadPool>
+#include <QTimer>
 #include <QQmlEngine>
+#include <QHash>
+#include <QSet>
 #include <QVariantList>
 #include <map>
 #include <optional>
@@ -24,10 +28,15 @@ class SyncController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     
+    Q_PROPERTY(bool documentTransferBusy READ documentTransferBusy NOTIFY documentTransferBusyChanged)
+    // True only for transfers worth offering Cancel on: manual batches and large (chunked) copies.
+    // Quiet automatic batches of small files, such as those started by editing a file page, are excluded.
+    Q_PROPERTY(bool documentTransferCancelable READ documentTransferCancelable NOTIFY documentTransferBusyChanged)
     Q_PROPERTY(bool syncing READ isSyncing NOTIFY syncingChanged)
     Q_PROPERTY(QObject* dataStore READ dataStore WRITE setDataStore NOTIFY dataStoreChanged)
     Q_PROPERTY(bool applyIncomingEnabled READ applyIncomingEnabled WRITE setApplyIncomingEnabled NOTIFY applyIncomingEnabledChanged)
     Q_PROPERTY(bool applyingIncomingSnapshots READ applyingIncomingSnapshots NOTIFY applyingIncomingSnapshotsChanged)
+    Q_PROPERTY(bool syncActivity READ syncActivity NOTIFY syncActivityChanged)
     Q_PROPERTY(bool localAutoSyncEnabled READ localAutoSyncEnabled WRITE setLocalAutoSyncEnabled NOTIFY localAutoSyncEnabledChanged)
     Q_PROPERTY(bool pairingFlowActive READ pairingFlowActive WRITE setPairingFlowActive NOTIFY pairingFlowActiveChanged)
     Q_PROPERTY(int peerCount READ peerCount NOTIFY peerCountChanged)
@@ -53,6 +62,7 @@ public:
     [[nodiscard]] bool applyIncomingEnabled() const;
     void setApplyIncomingEnabled(bool enabled);
     [[nodiscard]] bool applyingIncomingSnapshots() const;
+    [[nodiscard]] bool syncActivity() const;
     [[nodiscard]] bool localAutoSyncEnabled() const;
     void setLocalAutoSyncEnabled(bool enabled);
     [[nodiscard]] bool pairingFlowActive() const;
@@ -80,17 +90,39 @@ public:
     Q_INVOKABLE bool startSync();
     Q_INVOKABLE bool startPairingListener(const QString& defaultDeviceName);
     Q_INVOKABLE void stopSync();
+    Q_INVOKABLE void shutdownWorkspaceSession();
     Q_INVOKABLE void connectToPeer(const QString& deviceId,
                                    const QString& host,
                                    int port);
     Q_INVOKABLE void connectToHost(const QString& host);
     Q_INVOKABLE void connectToHostWithPort(const QString& host, int port);
-    Q_INVOKABLE void pairToHostWithPort(const QString& host, int port);
+    Q_INVOKABLE bool requestDevicePairing(const QString& deviceId,
+                                          const QString& host,
+                                          int port);
     Q_INVOKABLE void sendPairingResponse(const QString& deviceId,
                                          bool accepted,
                                          const QString& reason,
                                          const QString& workspaceId);
+    Q_INVOKABLE QString requestDirectShare(const QString& deviceId,
+                                           const QString& host,
+                                           int port,
+                                           const QString& userName);
+    Q_INVOKABLE bool respondToDirectShare(const QString& deviceId,
+                                          const QString& shareChannelId,
+                                          const QString& userName,
+                                          bool accepted,
+                                          bool blocked,
+                                          const QString& reason);
+    Q_INVOKABLE void connectDirectSharePeer(const QString& deviceId,
+                                            const QString& host,
+                                            int port);
+    Q_INVOKABLE bool sendDirectSharePayload(const QString& deviceId,
+                                            const QString& shareChannelId,
+                                            const QString& jsonPayload);
     Q_INVOKABLE void approvePeer(const QString& deviceId, bool approved);
+    // Unpair a device: notify it if connected, remove the local pairing, and
+    // add it to the persisted blocklist so it cannot reconnect until re-paired.
+    Q_INVOKABLE void unpairDevice(const QString& deviceId);
     Q_INVOKABLE int listeningPort() const;
     Q_INVOKABLE bool isPeerConnected(const QString& deviceId) const;
     Q_INVOKABLE void sendPageSnapshot(const QString& jsonPayload);
@@ -98,6 +130,11 @@ public:
     Q_INVOKABLE void resetPendingIncomingSnapshots();
     Q_INVOKABLE void notifyLocalContentChanged();
     Q_INVOKABLE void requestManualSync();
+    Q_INVOKABLE int sendWorkspaceDocument(const QString& documentId, bool keepBoth = false);
+    Q_INVOKABLE bool sendAllWorkspaceVersions();
+    [[nodiscard]] bool documentTransferBusy() const;
+    [[nodiscard]] bool documentTransferCancelable() const;
+    Q_INVOKABLE void cancelDocumentTransfers();
     Q_INVOKABLE void flushPendingSend();
     Q_INVOKABLE void resetSyncSessionState();
     Q_INVOKABLE void sendPresence(const QString& pageId,
@@ -107,10 +144,15 @@ public:
                                   const QString& titlePreview = QString());
 
 signals:
+    void documentTransferBusyChanged();
+    // kind is "outgoing" (a copy this device sends) or "incoming"; message is translated.
+    void documentCopyStatus(const QString& documentId, const QString& message, const QString& kind);
+    void documentBatchStatus(const QString& message);
     void syncingChanged();
     void dataStoreChanged();
     void applyIncomingEnabledChanged();
     void applyingIncomingSnapshotsChanged();
+    void syncActivityChanged();
     void localAutoSyncEnabledChanged();
     void pairingFlowActiveChanged();
     void peerCountChanged();
@@ -142,19 +184,51 @@ signals:
                                const QString& deviceName,
                                const QString& host,
                                int port);
+    void peerSchemaMismatch(const QString& deviceId,
+                            int remoteDbSchemaVersion,
+                            int localDbSchemaVersion,
+                            const QString& deviceName,
+                            const QString& host,
+                            int port);
+    void peerClientVersionMismatch(const QString& deviceId,
+                                   const QString& remoteClientVersion,
+                                   const QString& localClientVersion,
+                                   const QString& deviceName,
+                                   const QString& host,
+                                   int port);
     void pairingRequestReceived(const QString& deviceId,
                                 const QString& deviceName,
                                 const QString& host,
                                 int port,
-                                const QString& workspaceId);
+                                const QString& workspaceId,
+                                const QString& userName);
     void pairingResponseReceived(const QString& deviceId,
                                  bool accepted,
                                  const QString& reason,
                                  const QString& workspaceId);
+    void directShareRequestReceived(const QString& deviceId,
+                                    const QString& deviceName,
+                                    const QString& userName,
+                                    const QString& host,
+                                    int port,
+                                    const QString& shareChannelId);
+    void directShareResponseReceived(const QString& deviceId,
+                                     const QString& deviceName,
+                                     const QString& userName,
+                                     bool accepted,
+                                     bool blocked,
+                                     const QString& reason,
+                                     const QString& shareChannelId,
+                                     const QString& host,
+                                     int port);
+    void directSharePayloadReceived(const QString& deviceId,
+                                    const QString& shareChannelId,
+                                    const QString& jsonPayload);
     void peerApprovalRequired(const QString& deviceId,
                               const QString& deviceName,
                               const QString& host,
-                              int port);
+                              int port,
+                              const QString& userName);
     void pageSnapshotReceived(const QString& jsonPayload);
     // Emitted when a manifest-only snapshot is received. The map contains:
     //   "pageManifest"       QVariantList of {pageId, updatedAt, contentHash}
@@ -168,10 +242,20 @@ signals:
     void deletedNotebookSnapshotReceivedNotebooks(const QVariantList& deletedNotebooks);
     void incomingSnapshotsApplied();
     void remotePresenceChanged();
+    // A paired peer unpaired (or blocked) this device; the local pairing has been removed.
+    void pairingRemovedByPeer(const QString& deviceId, const QString& deviceName);
+    // An unpaired peer refused this device because it has this device blocked.
+    void blockedByPeer(const QString& deviceId, const QString& deviceName);
     void error(const QString& message);
+    // Something worth telling the user about while sync carries on; never a failure.
+    void warning(const QString& message);
 
 private:
     void dispatchParsedPageSnapshot(ParsedPageSnapshot result);
+    void beginInboundSyncActivity();
+    void finishInboundSyncActivity();
+    void holdSyncActivity();
+    void notifySyncActivityIfChanged();
 private slots:
     void handleIncomingPageSnapshot(const QByteArray& payload, const QJsonObject& parsed);
     void handleIncomingPageSnapshot(const QByteArray& payload,
@@ -184,26 +268,113 @@ private:
                            const QString& deviceName,
                            bool persist_settings,
                            bool use_persisted_device_id);
+    void sendPendingDirectShareRequest(const Uuid& deviceId);
+    bool sendPendingDirectShareResponse(const Uuid& deviceId);
+    void sendPendingDevicePairingRequest(const Uuid& deviceId);
+    void clearDiscoveredPeerFailures(const QString& deviceId);
+    void recordDiscoveredPeerFailure(const QString& deviceId);
+    bool removeDiscoveredPeer(const QString& deviceId);
     std::unique_ptr<network::SyncManager> sync_manager_;
     QThreadPool snapshot_parse_pool_;
+    QTimer sync_activity_hold_timer_;
     bool configured_ = false;
     QString workspace_name_;
     QString device_name_;
     QVariantList discovered_peers_;
+    QHash<QString, int> discovered_peer_failure_counts_;
     std::map<Uuid, SyncPresence> remote_presences_;
     QPointer<QObject> data_store_;
+    QList<QMetaObject::Connection> datastore_connections_;
+    quint64 datastore_binding_generation_ = 0;
     QPointer<SyncInboundCoordinator> inbound_coordinator_;
     QPointer<SyncOutboundCoordinator> outbound_coordinator_;
     bool apply_incoming_enabled_ = true;
     bool local_auto_sync_enabled_ = true;
     bool pairing_flow_active_ = false;
+    struct PendingDocumentReceipt {
+        Uuid peer;
+        QString documentId;
+        QString hash;
+        QString session;
+        QPointer<network::Connection> connection;
+        QTimer* timer;
+        QByteArray payload;
+        int offset = 0;
+        bool chunked = false, offering = false;
+    };
+    struct IncomingDocumentTransfer {
+        Uuid peer;
+        QString token, documentId, hash, session, payloadHash;
+        QPointer<network::Connection> connection;
+        QTimer* timer;
+        QByteArray payload;
+        int total;
+    };
+    struct DocumentBatch {
+        QString token, session, active;
+        QStringList remaining, failures;
+        QHash<QString, QString> names;
+        std::vector<Uuid> targets;
+        int total = 0, completed = 0, failed = 0, unchanged = 0;
+        bool activeFailed = false, activeSent = false;
+        bool automatic = false;
+    };
+    std::optional<DocumentBatch> document_batch_;
+    // Automatic document sync: local document changes and newly ready document peers start a
+    // quiet Send-changes batch while local auto sync is enabled.
+    QTimer document_auto_sync_timer_;
+    bool document_auto_sync_pending_ = false;
+    // Retries after an automatic batch had failures, e.g. a peer busy with its own batch.
+    int document_auto_sync_retries_ = 0;
+    QSet<QString> document_auto_sync_peers_;
+    void scheduleAutomaticDocumentSync();
+    void runAutomaticDocumentSync();
+    void noteDocumentPeersForAutomaticSync();
+    bool startDocumentBatch(bool automatic);
+    int sendDocumentCopy(const QString& documentId, bool keepBoth);
+    void scheduleDocumentBatch();
+    void advanceDocumentBatch();
+    std::optional<IncomingDocumentTransfer> incoming_document_transfer_;
+    void handleDocumentOffer(const Uuid& peer, const QByteArray& payload);
+    bool sendOfferedDocument(const QString& token);
+    void handleDocumentChunk(const Uuid& peer, const QByteArray& payload);
+    // status is the translated summary ("Incoming copy cancelled"); documentOutcome is the receipt code.
+    void finishIncomingDocumentTransfer(bool accepted, const QString& status, const QString& documentOutcome = {});
+    QHash<QString, PendingDocumentReceipt> pending_document_receipts_;
+    // status is the translated summary ("Copy received"); detail is a receipt outcome code.
+    void finishDocumentReceipt(const QString& transferId, bool received, const QString& status, const QString& detail = {});
+    quint64 snapshot_session_generation_ = 0;
+    int pending_snapshot_parses_ = 0;
+    bool sync_activity_hold_ = false;
+    bool notified_sync_activity_ = false;
 
-    struct PendingPairToHost {
+    struct PendingDevicePairingRequest {
+        Uuid device_id;
+        bool sent = false;
         QString host;
         int port = 0;
-        qint64 started_ms = 0;
     };
-    std::optional<PendingPairToHost> pending_pair_to_host_;
+    void rememberAcceptedPairing(const PendingDevicePairingRequest& request);
+    std::optional<PendingDevicePairingRequest> pending_device_pairing_request_;
+    struct PendingDirectShareRequest {
+        Uuid device_id;
+        QString channel_id;
+        QString user_name;
+        bool sent = false;
+    };
+    std::optional<PendingDirectShareRequest> pending_direct_share_request_;
+    struct PendingDirectShareResponse {
+        Uuid device_id;
+        QString host;
+        uint16_t port = 0;
+        QString channel_id;
+        QString user_name;
+        QString reason;
+        bool accepted = false;
+        bool blocked = false;
+        bool decision_set = false;
+    };
+    std::optional<PendingDirectShareResponse> pending_direct_share_response_;
 };
 
 } // namespace zinc::ui

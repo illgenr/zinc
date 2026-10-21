@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
+#include <QVariantMap>
 
 namespace zinc::ui {
 
@@ -23,7 +24,7 @@ public:
         return &instance;
     }
 
-    Q_INVOKABLE QString toHtml(const QString& markdown) const;
+    Q_INVOKABLE QString toHtml(const QString& markdown, const QVariantMap& pageTitles = {}) const;
 };
 
 } // namespace zinc::ui

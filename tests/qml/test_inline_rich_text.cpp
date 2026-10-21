@@ -32,6 +32,62 @@ QString hrefFrom(const QVariantMap& run) {
 
 } // namespace
 
+TEST_CASE("InlineRichText: page labels resolve by ID without changing stored markup", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+    const auto markup = QStringLiteral("See <a href='zinc://page/child'>Old</a> and <a href='https://example.com'>Web</a>.");
+    const QVariantMap titles{{"child", "Longer & <new> title"}};
+    const auto parsed = rt.parse(markup, titles);
+    REQUIRE(textFrom(parsed) == QStringLiteral("See Longer & <new> title and Web."));
+    REQUIRE(rt.linkAt(runsFrom(parsed), 8).value("href").toString() == QStringLiteral("zinc://page/child"));
+    REQUIRE(rt.linkAt(runsFrom(parsed), textFrom(parsed).indexOf("Web") + 1).value("href").toString() ==
+            QStringLiteral("https://example.com"));
+    REQUIRE(textFrom(rt.parse(markup)) == QStringLiteral("See Old and Web."));
+    REQUIRE(textFrom(rt.parse(markup, {{"child", ""}})) == QStringLiteral("See Untitled and Web."));
+}
+
+TEST_CASE("InlineRichText: newline exits page link formatting", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+    const auto parsed = rt.parse(QStringLiteral("<a href='zinc://page/child'>Child</a>"));
+    const auto newline = rt.reconcileTextChange(QStringLiteral("Child"), QStringLiteral("Child\n"),
+                                               runsFrom(parsed), rt.attrsAt(runsFrom(parsed), 4), 6);
+    const auto typed = rt.reconcileTextChange(QStringLiteral("Child\n"), QStringLiteral("Child\nPlain"),
+                                             runsFrom(newline), newline.value("typingAttrs").toMap(), 11);
+    REQUIRE(rt.serialize(QStringLiteral("Child\nPlain"), runsFrom(typed)) ==
+            QStringLiteral("<a href='zinc://page/child'>Child</a>\nPlain"));
+}
+
+TEST_CASE("InlineRichText: two spaces after a link exit link formatting", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+    const auto parsed = rt.parse(QStringLiteral("See <a href='zinc://page/child'>Child</a>"));
+    const auto reconcile = [&](const QString& before, const QString& after, const QVariantMap& state) {
+        return rt.reconcileTextChange(before, after, runsFrom(state), state.value("typingAttrs").toMap(), after.size());
+    };
+    QVariantMap start = parsed;
+    start.insert(QStringLiteral("typingAttrs"), rt.attrsAt(runsFrom(parsed), 9));
+
+    // One space still belongs to the title, since page titles can contain spaces.
+    const auto oneSpace = reconcile(QStringLiteral("See Child"), QStringLiteral("See Child "), start);
+    REQUIRE(rt.serialize(QStringLiteral("See Child "), runsFrom(oneSpace)) ==
+            QStringLiteral("See <a href='zinc://page/child'>Child </a>"));
+
+    // The second space ends the link: both spaces and everything typed after are plain text.
+    const auto twoSpaces = reconcile(QStringLiteral("See Child "), QStringLiteral("See Child  "), oneSpace);
+    const auto typed = reconcile(QStringLiteral("See Child  "), QStringLiteral("See Child  more"), twoSpaces);
+    REQUIRE(rt.serialize(QStringLiteral("See Child  more"), runsFrom(typed)) ==
+            QStringLiteral("See <a href='zinc://page/child'>Child</a>  more"));
+    REQUIRE(twoSpaces.value("typingAttrs").toMap().value("href").toString().isEmpty());
+}
+
+TEST_CASE("InlineRichText: two spaces inside a link title keep the link", "[qml][formatting][links]") {
+    zinc::ui::InlineRichText rt;
+    const auto parsed = rt.parse(QStringLiteral("<a href='zinc://page/child'>Ab cd</a>"));
+    // Typing a second space next to the existing one in the middle of the title.
+    const auto midTitle = rt.reconcileTextChange(QStringLiteral("Ab cd"), QStringLiteral("Ab  cd"),
+                                                 runsFrom(parsed), rt.attrsAt(runsFrom(parsed), 3), 4);
+    REQUIRE(rt.serialize(QStringLiteral("Ab  cd"), runsFrom(midTitle)) ==
+            QStringLiteral("<a href='zinc://page/child'>Ab  cd</a>"));
+}
+
 TEST_CASE("InlineRichText: parse strips supported tags and returns runs", "[qml][formatting]") {
     zinc::ui::InlineRichText rt;
 
@@ -214,4 +270,50 @@ TEST_CASE("InlineRichText: replaceLinkWithMarkdown expands a live link back to m
 
     const auto link = rt.linkAt(out.value(QStringLiteral("runs")).toList(), 10);
     REQUIRE(link.value(QStringLiteral("href")).toString().isEmpty());
+}
+
+TEST_CASE("InlineRichText: imported Markdown links stay live in editable text", "[qml][formatting][links][importedlinks]") {
+    zinc::ui::InlineRichText rt;
+    QString markup, expected, href;
+    SECTION("Notion page link") {
+        markup = "See [Child](zinc://page/child) next";
+        expected = "See Child next";
+        href = "zinc://page/child";
+    }
+    SECTION("URL with parentheses and a title") {
+        markup = "See [Child](https://example.com/a_(b) \"Title\") next";
+        expected = "See Child next";
+        href = "https://example.com/a_(b)";
+    }
+    SECTION("Unicode and entities") {
+        markup = QString::fromUtf8("前 [Child & **bold**](https://example.com/?a=1&b=2) 後");
+        expected = QString::fromUtf8("前 Child & bold 後");
+        href = "https://example.com/?a=1&b=2";
+    }
+    SECTION("Multiple links across lines") {
+        markup = "See [Child](https://example.com)\n[Other](https://other.example)";
+        expected = "See Child\nOther";
+        href = "https://example.com";
+    }
+    const auto parsed = rt.parse(markup);
+    REQUIRE(textFrom(parsed) == expected);
+    const int pos = expected.indexOf("Child") + 1;
+    REQUIRE(rt.linkAt(runsFrom(parsed), pos).value("href").toString() == href);
+    const auto saved = rt.serialize(expected, runsFrom(parsed));
+    INFO(saved.toStdString());
+    INFO(textFrom(rt.parse(saved)).toStdString());
+    REQUIRE(textFrom(rt.parse(saved)) == expected);
+    REQUIRE(rt.linkAt(runsFrom(rt.parse(saved)), pos).value("href").toString() == href);
+    const auto editable = rt.replaceLinkWithMarkdown(expected, runsFrom(parsed), pos);
+    REQUIRE(textFrom(editable).contains("[Child"));
+    REQUIRE(rt.linkAt(runsFrom(editable), pos).value("href").toString().isEmpty());
+}
+
+TEST_CASE("InlineRichText: incomplete and escaped Markdown links stay literal", "[qml][formatting][links][importedlinks]") {
+    zinc::ui::InlineRichText rt;
+    for (const auto& markup : {QStringLiteral("[unfinished](https://example.com"),
+                              QStringLiteral("\\[example](https://example.com)"),
+                              QStringLiteral("![image](https://example.com/image.png)")}) {
+        REQUIRE(textFrom(rt.parse(markup)) == markup);
+    }
 }

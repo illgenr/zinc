@@ -49,16 +49,6 @@ replace_in_file \
   "android:versionName=\"${version}\""
 
 replace_in_file \
-  "${repo_root}/qml/dialogs/settings/AboutSettingsPage.qml" \
-  'text: "Version [0-9]+\.[0-9]+\.[0-9]+"' \
-  "text: \"Version ${version}\""
-
-replace_in_file \
-  "${repo_root}/src/main.cpp" \
-  'app\.setApplicationVersion\("[0-9]+\.[0-9]+\.[0-9]+"\);' \
-  "app.setApplicationVersion(\"${version}\");"
-
-replace_in_file \
   "${repo_root}/install/wininstaller/config/config.xml" \
   '<Version>[0-9]+\.[0-9]+\.[0-9]+</Version>' \
   "<Version>${version}</Version>"

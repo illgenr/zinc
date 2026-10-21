@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import QtCore
+import zinc
 
 Item {
     id: root
@@ -17,12 +18,18 @@ Item {
             category: "Appearance"
             property int themeMode: ThemeManager.Mode.Dark
             property int fontScale: ThemeManager.FontScale.Medium
+            property bool formattingBarCollapsed: false
+            property bool mobileFormattingBarHidden: false
+            property int layoutPadding: ThemeManager.LayoutPadding.Normal
         }
 
         onLoaded: {
             if (item) {
                 root.currentMode = item.themeMode
                 root.fontSizeScale = item.fontScale
+                root.formattingBarCollapsed = item.formattingBarCollapsed
+                root.mobileFormattingBarHidden = item.mobileFormattingBarHidden
+                root.layoutPadding = item.layoutPadding
             }
         }
     }
@@ -37,9 +44,23 @@ Item {
             }
         }
 
+        function onFormattingBarCollapsedChanged() {
+            root.formattingBarCollapsed = settingsLoader.item.formattingBarCollapsed
+        }
+
+        function onMobileFormattingBarHiddenChanged() {
+            root.mobileFormattingBarHidden = settingsLoader.item.mobileFormattingBarHidden
+        }
+
         function onFontScaleChanged() {
             if (root.fontSizeScale !== settingsLoader.item.fontScale) {
                 root.fontSizeScale = settingsLoader.item.fontScale
+            }
+        }
+
+        function onLayoutPaddingChanged() {
+            if (root.layoutPadding !== settingsLoader.item.layoutPadding) {
+                root.layoutPadding = settingsLoader.item.layoutPadding
             }
         }
     }
@@ -54,9 +75,23 @@ Item {
             }
         }
 
+        function onFormattingBarCollapsedChanged() {
+            if (settingsLoader.item) settingsLoader.item.formattingBarCollapsed = root.formattingBarCollapsed
+        }
+
+        function onMobileFormattingBarHiddenChanged() {
+            if (settingsLoader.item) settingsLoader.item.mobileFormattingBarHidden = root.mobileFormattingBarHidden
+        }
+
         function onFontSizeScaleChanged() {
             if (settingsLoader.item && settingsLoader.item.fontScale !== root.fontSizeScale) {
                 settingsLoader.item.fontScale = root.fontSizeScale
+            }
+        }
+
+        function onLayoutPaddingChanged() {
+            if (settingsLoader.item && settingsLoader.item.layoutPadding !== root.layoutPadding) {
+                settingsLoader.item.layoutPadding = root.layoutPadding
             }
         }
     }
@@ -72,9 +107,23 @@ Item {
     enum FontScale {
         Small,
         Medium,
-        Large
+        Large,
+        ExtraSmall,
+        ExtraLarge
     }
     
+    // Padding density for list rows and action buttons
+    enum LayoutPadding {
+        Compact,
+        Normal,
+        Wide
+    }
+
+    property bool formattingBarCollapsed: false
+    // Mobile always shows the (collapsible) bar unless hidden from the editor ⋯ menu.
+    property bool mobileFormattingBarHidden: false
+    property int layoutPadding: ThemeManager.LayoutPadding.Normal
+
     property int currentMode: ThemeManager.Mode.Dark
     property int fontSizeScale: ThemeManager.FontScale.Medium
     
@@ -93,15 +142,47 @@ Item {
         fontSizeScale = scale
     }
     
+    function setLayoutPadding(padding) {
+        layoutPadding = padding
+    }
+
+    function adjustLayoutSize(delta) {
+        const levels = [ThemeManager.FontScale.ExtraSmall, ThemeManager.FontScale.Small,
+                        ThemeManager.FontScale.Medium, ThemeManager.FontScale.Large,
+                        ThemeManager.FontScale.ExtraLarge]
+        const index = levels.indexOf(fontSizeScale)
+        setFontScale(levels[Math.max(0, Math.min(levels.length - 1, index + delta))])
+    }
+
     // Font scale multiplier
     readonly property real fontMultiplier: {
         switch (fontSizeScale) {
+            case ThemeManager.FontScale.ExtraSmall: return 0.75
+            case ThemeManager.FontScale.ExtraLarge: return 1.3
             case ThemeManager.FontScale.Small: return 0.9
             case ThemeManager.FontScale.Large: return 1.15
             default: return 1.0
         }
     }
     
+    readonly property real layoutPaddingMultiplier: {
+        switch (layoutPadding) {
+            case ThemeManager.LayoutPadding.Compact: return 0.5
+            case ThemeManager.LayoutPadding.Wide: return 1.5
+            default: return 1.0
+        }
+    }
+
+    // Padding that follows both the layout size and the layout padding settings.
+    function scaledPadding(base) {
+        return Math.round(base * fontMultiplier * layoutPaddingMultiplier)
+    }
+
+    // Row and button heights: one line of normal text plus vertical padding.
+    readonly property int controlLineHeight: Math.round(fontSizeNormal * 1.45)
+    readonly property int treeRowHeight: controlLineHeight + 2 * scaledPadding(4)
+    readonly property int mobileControlHeight: controlLineHeight + 2 * scaledPadding(8)
+
     // Color palette - switches based on isDark
     readonly property color background: isDark ? "#191919" : "#ffffff"
     readonly property color surface: isDark ? "#202020" : "#f7f7f7"
@@ -128,8 +209,12 @@ Item {
     readonly property color codeBorder: isDark ? "#303030" : "#ddd"
     
     // Typography
-    readonly property string fontFamily: "Inter, SF Pro Text, -apple-system, BlinkMacSystemFont, sans-serif"
-    readonly property string monoFontFamily: "JetBrains Mono, SF Mono, Menlo, Consolas, monospace"
+    // font.family takes a single name; a "Inter, SF Pro Text" string would be read as one missing family.
+    // The first installed family is used, else the system font.
+    readonly property var fontFamilies: ["Inter", "SF Pro Text"]
+    readonly property var monoFontFamilies: ["JetBrains Mono", "SF Mono", "Menlo", "Consolas"]
+    readonly property string fontFamily: FontUtils.resolveFamily(fontFamilies)
+    readonly property string monoFontFamily: FontUtils.resolveFamily(monoFontFamilies, true)
     
     readonly property int fontSizeSmall: Math.round(12 * fontMultiplier)
     readonly property int fontSizeNormal: Math.round(14 * fontMultiplier)
@@ -140,12 +225,12 @@ Item {
     readonly property int fontSizeH3: Math.round(20 * fontMultiplier)
     
     // Spacing
-    readonly property int spacingTiny: 4
-    readonly property int spacingSmall: 8
-    readonly property int spacingMedium: 12
-    readonly property int spacingLarge: 16
-    readonly property int spacingXLarge: 24
-    readonly property int spacingXXLarge: 32
+    readonly property int spacingTiny: Math.round(4 * fontMultiplier)
+    readonly property int spacingSmall: Math.round(8 * fontMultiplier)
+    readonly property int spacingMedium: Math.round(12 * fontMultiplier)
+    readonly property int spacingLarge: Math.round(16 * fontMultiplier)
+    readonly property int spacingXLarge: Math.round(24 * fontMultiplier)
+    readonly property int spacingXXLarge: Math.round(32 * fontMultiplier)
     
     // Border radius
     readonly property int radiusSmall: 4

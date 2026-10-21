@@ -1,50 +1,32 @@
 pragma Singleton
 import QtQuick
-import QtCore
+import zinc
 
 Item {
     id: root
 
     readonly property bool settingsEnabled: Qt.application.name !== "zinc_qml_tests"
-    property var settings: settingsLoader.item
-
+        || DataStore.syncSettingsPath !== ""
+    property bool loadingSettings: false
     property bool autoSyncEnabled: true
 
-    Loader {
-        id: settingsLoader
-        active: settingsEnabled
-        sourceComponent: Settings {
-            category: "Sync"
-            property bool autoSyncEnabled: true
-        }
+    function reloadSettings() {
+        loadingSettings = true
+        autoSyncEnabled = settingsEnabled ? DataStore.syncAutoSyncEnabled() : true
+        loadingSettings = false
+    }
 
-        onLoaded: {
-            if (item) {
-                root.autoSyncEnabled = item.autoSyncEnabled
-            }
+    onAutoSyncEnabledChanged: {
+        if (!loadingSettings && settingsEnabled && !DataStore.setSyncAutoSyncEnabled(autoSyncEnabled)) {
+            reloadSettings()
         }
     }
 
-    Connections {
-        target: settingsLoader.item
-        enabled: settingsLoader.item
-
-        function onAutoSyncEnabledChanged() {
-            if (root.autoSyncEnabled !== settingsLoader.item.autoSyncEnabled) {
-                root.autoSyncEnabled = settingsLoader.item.autoSyncEnabled
-            }
-        }
-    }
+    Component.onCompleted: reloadSettings()
 
     Connections {
-        target: root
-        enabled: settingsLoader.item
-
-        function onAutoSyncEnabledChanged() {
-            if (settingsLoader.item && settingsLoader.item.autoSyncEnabled !== root.autoSyncEnabled) {
-                settingsLoader.item.autoSyncEnabled = root.autoSyncEnabled
-            }
-        }
+        target: DataStore
+        function onDatabasePathChanged() { root.reloadSettings() }
+        function onSyncAutoSyncEnabledChanged() { root.reloadSettings() }
     }
 }
-

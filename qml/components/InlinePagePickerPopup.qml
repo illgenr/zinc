@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "PagePaths.js" as PagePaths
+import "Placeholders.js" as Placeholders
 
 Popup {
     id: root
@@ -14,15 +16,20 @@ Popup {
     property var availablePages: []
     property string queryText: ""
     property string parentPageId: ""
+    // When false the picker only selects existing entries (e.g. templates) and never offers creation.
+    property bool allowCreate: true
+    property string placeholderText: qsTr("Page…")
 
     signal pageSelected(string pageId, string pageTitle)
     signal createPageRequested(string title)
 
     property var matches: []
+    property var duplicatePaths: ({})
     property int currentIndex: 0
 
     function updateMatches() {
         const pages = availablePages || []
+        duplicatePaths = PagePaths.duplicatePaths(pages, DataStore.getAllNotebooks())
         const q = (queryText || "").trim().toLowerCase()
         if (q === "") {
             matches = pages.slice(0, 20)
@@ -45,7 +52,7 @@ Popup {
         const q = (queryText || "").trim()
         const exactMatch = matches.length > 0 &&
             ((matches[currentIndex] && (matches[currentIndex].title || "").trim().toLowerCase()) === q.toLowerCase())
-        if (q !== "" && exactMatch) {
+        if (q !== "" && exactMatch && root.allowCreate) {
             createPageRequested(q)
             close()
             return
@@ -53,12 +60,12 @@ Popup {
         if (matches.length > 0) {
             const m = matches[currentIndex]
             if (m && m.pageId) {
-                pageSelected(m.pageId, m.title || "Untitled")
+                pageSelected(m.pageId, m.title || Placeholders.untitledPage)
                 close()
                 return
             }
         }
-        if (q !== "") {
+        if (q !== "" && root.allowCreate) {
             createPageRequested(q)
             close()
         }
@@ -84,7 +91,7 @@ Popup {
         TextField {
             id: query
             Layout.fillWidth: true
-            placeholderText: "Page…"
+            placeholderText: root.placeholderText
             text: root.queryText
             color: ThemeManager.text
             placeholderTextColor: ThemeManager.textMuted
@@ -118,18 +125,33 @@ Popup {
 
             delegate: Rectangle {
                 width: list.width
-                height: 34
+                height: Math.max(34, labels.implicitHeight + ThemeManager.spacingSmall * 2)
                 radius: ThemeManager.radiusSmall
                 color: ListView.isCurrentItem ? ThemeManager.surfaceHover : "transparent"
 
-                Text {
+                Column {
+                    id: labels
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: ThemeManager.spacingSmall
-                    text: modelData.title || "Untitled"
-                    color: ThemeManager.text
-                    elide: Text.ElideRight
                     width: parent.width - ThemeManager.spacingSmall * 2
+                    spacing: ThemeManager.spacingTiny
+
+                    Text {
+                        width: parent.width
+                        text: Placeholders.pageTitle(modelData.title)
+                        color: ThemeManager.text
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        objectName: "pagePath_" + modelData.pageId
+                        width: parent.width
+                        text: root.duplicatePaths[modelData.pageId] || ""
+                        visible: text.length > 0
+                        color: ThemeManager.textSecondary
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                        wrapMode: Text.Wrap
+                    }
                 }
 
                 MouseArea {
@@ -137,7 +159,7 @@ Popup {
                     hoverEnabled: true
                     onEntered: root.currentIndex = index
                     onClicked: {
-                        root.pageSelected(modelData.pageId, modelData.title || "Untitled")
+                        root.pageSelected(modelData.pageId, modelData.title || Placeholders.untitledPage)
                         root.close()
                     }
                 }
@@ -151,8 +173,9 @@ Popup {
 
         Button {
             Layout.fillWidth: true
-            visible: (root.queryText || "").trim().length > 0
-            text: "Create \"" + ((root.queryText || "").trim()) + "\" as child page"
+            visible: root.allowCreate && (root.queryText || "").trim().length > 0
+            //: %1 is the page title the user typed
+            text: qsTr("Create \"%1\" as child page").arg((root.queryText || "").trim())
 
             background: Rectangle {
                 radius: ThemeManager.radiusSmall
@@ -170,7 +193,10 @@ Popup {
                 verticalAlignment: Text.AlignVCenter
             }
 
-            onClicked: root.acceptCurrent()
+            onClicked: {
+                root.createPageRequested((root.queryText || "").trim())
+                root.close()
+            }
         }
     }
 }

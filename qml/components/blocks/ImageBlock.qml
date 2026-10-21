@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "ImeGuard.js" as ImeGuard
 
 Item {
     id: root
@@ -10,12 +11,14 @@ Item {
     property var editor: null
     property int blockIndex: -1
     property string imageSource: ""
+    property int attachmentRetry: 0
     property real desiredWidth: 0
     property real desiredHeight: 0
     property bool updatingFromModel: false
     property bool selected: false
     property bool resizing: false
     property bool pendingResizeEmit: false
+    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     signal contentEdited(string newContent)
     signal enterPressed()
@@ -64,6 +67,14 @@ Item {
     Component.onCompleted: loadFromContent()
     onContentChanged: loadFromContent()
 
+    Connections {
+        target: DataStore
+        function onAttachmentsChanged() {
+            if (root.imageSource.startsWith("image://attachments/") && image.status !== Image.Ready)
+                root.attachmentRetry += 1
+        }
+    }
+
     implicitHeight: Math.max(imageWrap.implicitHeight + ThemeManager.spacingSmall * 2, 80)
 
     Timer {
@@ -104,7 +115,11 @@ Item {
                     id: image
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectFit
-                    source: root.imageSource
+                    source: root.imageSource.startsWith("image://attachments/")
+                            ? root.imageSource + (root.imageSource.indexOf("?") >= 0 ? "&" : "?")
+                              + "session=" + DataStore.attachmentSessionId
+                              + "&retry=" + root.attachmentRetry
+                            : root.imageSource
                     sourceSize.width: Math.max(1, Math.round(width))
                     sourceSize.height: Math.max(1, Math.round(height))
                     cache: true
@@ -113,6 +128,66 @@ Item {
                     onStatusChanged: {
                         if (status === Image.Error) {
                             console.log("ImageBlock: load error source=", source, "error=", image.errorString)
+                        }
+                    }
+                }
+
+                // Pointer input only over the painted picture, so the letterbox space beside it scrolls the page.
+                Item {
+                    id: imageHitArea
+                    objectName: "imageHitArea"
+                    anchors.centerIn: parent
+                    width: image.paintedWidth > 0 ? image.paintedWidth : parent.width
+                    height: image.paintedHeight > 0 ? image.paintedHeight : parent.height
+
+                    TapHandler {
+                        acceptedButtons: Qt.LeftButton
+                        onTapped: {
+                            root.selected = true
+                            keyCatcher.forceActiveFocus()
+                        }
+                    }
+
+                    TapHandler {
+                        enabled: !root._mobilePlatform
+                        acceptedButtons: Qt.RightButton
+                        onTapped: contextMenu.popup()
+                    }
+
+                    TapHandler {
+                        enabled: root._mobilePlatform
+                        acceptedButtons: Qt.LeftButton
+                        longPressThreshold: 900
+                        onLongPressed: contextMenu.popup()
+                    }
+
+                    DragHandler {
+                        target: null
+                        acceptedButtons: Qt.LeftButton
+                        enabled: !root.resizing && root.editor
+                        // Touch swipes scroll the page unless the image was tapped to select it first.
+                        acceptedDevices: root.selected
+                                         ? PointerDevice.AllDevices
+                                         : PointerDevice.AllDevices & ~PointerDevice.TouchScreen
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
+                        dragThreshold: 2
+
+                        onActiveChanged: {
+                            if (!root.editor) return
+                            if (active) {
+                                root.selected = true
+                                root.editor.startReorderBlock(root.blockIndex)
+                                const p = imageHitArea.mapToItem(root.editor, centroid.position.x, centroid.position.y)
+                                root.editor.updateReorderBlockByEditorY(p.y)
+                            } else {
+                                root.editor.endReorderBlock()
+                            }
+                        }
+
+                        onTranslationChanged: {
+                            if (!active || !root.editor) return
+                            const p = imageHitArea.mapToItem(root.editor, centroid.position.x, centroid.position.y)
+                            root.editor.updateReorderBlockByEditorY(p.y)
                         }
                     }
                 }
@@ -215,50 +290,13 @@ Item {
                 Handle { key: "s"; label: "↕"; cursorShape: Qt.SizeVerCursor; dirX: 0; dirY: 1; anchors.horizontalCenter: paintedBox.horizontalCenter; anchors.bottom: paintedBox.bottom; anchors.bottomMargin: -9 }
                 Handle { key: "se"; label: "↖↘"; cursorShape: Qt.SizeFDiagCursor; dirX: 1; dirY: 1; anchors.right: paintedBox.right; anchors.bottom: paintedBox.bottom; anchors.rightMargin: -9; anchors.bottomMargin: -9 }
 
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    onTapped: {
-                        root.selected = true
-                        keyCatcher.forceActiveFocus()
-                    }
-                }
-
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: contextMenu.popup()
-                }
-
-                DragHandler {
-                    target: null
-                    acceptedButtons: Qt.LeftButton
-                    enabled: !root.resizing && root.editor
-                    grabPermissions: PointerHandler.CanTakeOverFromAnything
-                    dragThreshold: 2
-
-                    onActiveChanged: {
-                        if (!root.editor) return
-                        if (active) {
-                            root.selected = true
-                            root.editor.startReorderBlock(root.blockIndex)
-                            const p = imageFrame.mapToItem(root.editor, centroid.position.x, centroid.position.y)
-                            root.editor.updateReorderBlockByEditorY(p.y)
-                        } else {
-                            root.editor.endReorderBlock()
-                        }
-                    }
-
-                    onTranslationChanged: {
-                        if (!active || !root.editor) return
-                        const p = imageFrame.mapToItem(root.editor, centroid.position.x, centroid.position.y)
-                        root.editor.updateReorderBlockByEditorY(p.y)
-                    }
-                }
             }
         }
 
         Text {
             Layout.fillWidth: true
-            text: "Paste an image (Ctrl+V) or use /image to upload"
+            //: "/image" is a slash command; keep it as is
+            text: qsTr("Paste an image (Ctrl+V) or use /image to upload")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.WordWrap
@@ -279,23 +317,24 @@ Item {
                 root.selected = false
             }
         }
-
-        Keys.onShortcutOverride: function(event) {
-            if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
-                    event.accepted = true
-                }
-            }
-        }
-
         Keys.onReturnPressed: function(event) {
+            if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                event.accepted = true
+                return
+            }
             event.accepted = true
             root.enterPressed()
         }
 
         Keys.onPressed: function(event) {
+            if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                event.accepted = true
+                return
+            }
             if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                // Handled via Keys.onShortcutOverride to avoid duplicate handling.
+                if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
+                    event.accepted = true
+                }
                 return
             }
             if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
@@ -322,7 +361,7 @@ Item {
     Menu {
         id: contextMenu
         MenuItem {
-            text: "Delete"
+            text: qsTr("Delete")
             onTriggered: {
                 if (root.editor && root.editor.deleteBlockAt) {
                     root.editor.deleteBlockAt(root.blockIndex)
@@ -330,7 +369,7 @@ Item {
             }
         }
         MenuItem {
-            text: "Reset size"
+            text: qsTr("Reset size")
             enabled: root.desiredHeight > 0 || root.desiredWidth > 0
             onTriggered: {
                 root.desiredWidth = 0

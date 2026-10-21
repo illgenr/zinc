@@ -99,6 +99,8 @@ QObject* SyncInboundCoordinator::dataStore() const {
 }
 
 void SyncInboundCoordinator::setDataStore(QObject* store) {
+    if (data_store_ == store) return;
+    resetPendingIncomingSnapshots();
     data_store_ = store;
 }
 
@@ -113,6 +115,17 @@ void SyncInboundCoordinator::enqueueSnapshot(const QVariantList& attachments,
                                              const QVariantList& deletedNotebooks,
                                              const QVariantList& blocks) {
     if (!data_store_) {
+        return;
+    }
+
+    const bool hasUpdates =
+        !attachments.isEmpty() ||
+        !pages.isEmpty() ||
+        !deletedPages.isEmpty() ||
+        !notebooks.isEmpty() ||
+        !deletedNotebooks.isEmpty() ||
+        !blocks.isEmpty();
+    if (!hasUpdates) {
         return;
     }
 
@@ -147,10 +160,15 @@ void SyncInboundCoordinator::enqueueSnapshot(const QVariantList& attachments,
                 << "flushQueued=" << flush_pending_queued_;
     }
 
+    if (!applying_incoming_snapshots_) {
+        applying_incoming_snapshots_ = true;
+        emit applyingIncomingSnapshotsChanged();
+    }
     queueFlush();
 }
 
 void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
+    const auto generation = session_generation_;
     QElapsedTimer flushTimer;
     const auto debugEnabled = inboundSyncDebugEnabled();
     if (debugEnabled) {
@@ -187,6 +205,10 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
                     << "totalBatches=" << totalBatches
                     << "hasDataStore=" << (data_store_ != nullptr);
         }
+        if (applying_incoming_snapshots_) {
+            applying_incoming_snapshots_ = false;
+            emit applyingIncomingSnapshotsChanged();
+        }
         return;
     }
 
@@ -212,32 +234,35 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
         {QStringLiteral("attachmentItems"), static_cast<int>(queuedItemCount(pendingAttachments))},
     });
 
-    applying_incoming_snapshots_ = true;
-    emit applyingIncomingSnapshotsChanged();
-
     for (const auto& batch : pendingAttachments) {
         invokeApply("applyAttachmentUpdates", batch.toList());
+        if (session_generation_ != generation) return;
     }
 
     const auto pageUpdates = flattenBatches(pendingPages);
     if (!pageUpdates.isEmpty()) {
         invokeApply("applyPageUpdates", pageUpdates);
+        if (session_generation_ != generation) return;
     }
 
     for (const auto& batch : pendingDeletedPages) {
         invokeApply("applyDeletedPageUpdates", batch.toList());
+        if (session_generation_ != generation) return;
     }
 
     for (const auto& batch : pendingNotebooks) {
         invokeApply("applyNotebookUpdates", batch.toList(), true);
+        if (session_generation_ != generation) return;
     }
 
     for (const auto& batch : pendingDeletedNotebooks) {
         invokeApply("applyDeletedNotebookUpdates", batch.toList(), true);
+        if (session_generation_ != generation) return;
     }
 
     for (const auto& batch : pendingBlocks) {
         invokeApply("applyBlockUpdates", batch.toList());
+        if (session_generation_ != generation) return;
     }
 
     applying_incoming_snapshots_ = false;
@@ -256,6 +281,7 @@ void SyncInboundCoordinator::flushPendingIncomingSnapshots() {
 }
 
 void SyncInboundCoordinator::resetPendingIncomingSnapshots() {
+    ++session_generation_;
     flush_timer_.stop();
     flush_pending_queued_ = false;
     pending_pages_.clear();
@@ -264,6 +290,10 @@ void SyncInboundCoordinator::resetPendingIncomingSnapshots() {
     pending_deleted_notebooks_.clear();
     pending_attachments_.clear();
     pending_blocks_.clear();
+    if (applying_incoming_snapshots_) {
+        applying_incoming_snapshots_ = false;
+        emit applyingIncomingSnapshotsChanged();
+    }
 }
 
 void SyncInboundCoordinator::queueFlush() {

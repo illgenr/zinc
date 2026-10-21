@@ -1,4 +1,5 @@
 #include "ui/DataStore.hpp"
+#include "ui/WorkspaceDirectory.hpp"
 #include "ui/MarkdownBlocks.hpp"
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -22,18 +23,25 @@
 #include <QSet>
 #include <QDebug>
 #include <QHash>
+#include <QSignalBlocker>
 #include <QRegularExpression>
 #include <QStringConverter>
 #include <QTextStream>
 #include <QUuid>
 #include <algorithm>
+#include <array>
+#include <numeric>
+#include <tuple>
 #include <optional>
 
 #include "core/three_way_merge.hpp"
 #include "network/sync_trace.hpp"
 #include "ui/Cmark.hpp"
+#include "ui/LocaleManager.hpp"
 #include "ui/PageSyncDelta.hpp"
+#include "ui/TemplateMacros.hpp"
 #include "ui/TextDiff.hpp"
+#include "ui/UserProfile.hpp"
 
 namespace zinc::ui {
 
@@ -74,21 +82,135 @@ constexpr const char* kSettingsExportLastFolder = "ui/export_last_folder";
 constexpr const char* kSettingsPageTreeExpansionState = "ui/page_tree_expansion_state";
 constexpr const char* kSettingsDatabasePath = "storage/database_path";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
+constexpr const char* kSettingsUserDisplayName = "user/display_name";
+constexpr const char* kSettingsUserDisplayNameAliases = "user/display_name_aliases";
+constexpr const char* kSettingsUserProfileColor = "user/profile_color";
+constexpr const char* kSettingsUserAvatar = "user/avatar";
 constexpr int kDefaultDeletedPagesRetention = 100;
 constexpr int kMaxDeletedPagesRetention = 10000;
 constexpr qint64 kDeleteConflictSkewToleranceMs = 1000;
 constexpr auto kDefaultPagesSeedTimestamp = "1900-01-01 00:00:00.000";
+const QString kDefaultPageIcon = QStringLiteral("📄");
+
+const QStringList kWindowGeometryKeys{QStringLiteral("x"), QStringLiteral("y"),
+                                      QStringLiteral("width"), QStringLiteral("height")};
+
+QString local_ui_state_path() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+        + QStringLiteral("/ui-state.ini");
+}
+
+std::unique_ptr<QSettings> local_ui_state_settings() {
+    const auto path = local_ui_state_path();
+    if (QFileInfo::exists(path) && !QFileInfo(path).isFile()) return nullptr;
+    return std::make_unique<QSettings>(path, QSettings::IniFormat);
+}
+
+QString normalize_page_icon(const QVariant& value) {
+    const auto icon = value.toString().trimmed();
+    return icon.isEmpty() ? kDefaultPageIcon : icon.left(16);
+}
 constexpr auto kDefaultNotebookId = "00000000-0000-0000-0000-000000000001";
-constexpr auto kDefaultNotebookName = "My Notebook";
+// Seed text in the UI language (decision 31): the user's to rename afterwards.
+QString default_notebook_name() {
+    //: Name of the notebook created on first run, which holds the default pages.
+    return DataStore::tr("My Notebook");
+}
+
+// The resource folder with the default pages for `language`: `default_pages/<language>/My_Notebook/`
+// when `languageFolders` has one, else the English `default_pages/My_Notebook/` (L5.1).
+QString default_pages_folder(const QString& language, const QStringList& languageFolders) {
+    QStringList available{QStringLiteral("en")};
+    available += languageFolders;
+    const auto match = resolveLanguage(language, {}, available);
+    return match == QStringLiteral("en")
+        ? QStringLiteral(":/zinc/default_pages/My_Notebook/")
+        : QStringLiteral(":/zinc/default_pages/%1/My_Notebook/").arg(match);
+}
+
+QString default_pages_folder_for_ui_language() {
+    auto folders = QDir(QStringLiteral(":/zinc/default_pages")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    folders.removeAll(QStringLiteral("My_Notebook"));
+    return default_pages_folder(LocaleManager::instance().language(), folders);
+}
 
 QString now_timestamp_utc() {
     return QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd HH:mm:ss.zzz");
 }
 
+// Content-only MD5 used to validate content patch bases on receive; collision
+// resistance is not required here.
+QString content_markdown_hash(const QString& content) {
+    return QString::fromLatin1(
+        QCryptographicHash::hash(content.toUtf8(), QCryptographicHash::Md5).toHex());
+}
+
 QString current_device_name() {
     QSettings settings;
     const auto name = settings.value(QString::fromLatin1(kSettingsDeviceName)).toString().trimmed();
-    return name.isEmpty() ? QStringLiteral("This Device") : name;
+    return name.isEmpty() ? QStringLiteral("This Device") : name; // i18n-ignore: advertised to peers
+}
+
+QString normalized_user_name(const QString& name) {
+    const auto trimmed = name.trimmed();
+    return trimmed.isEmpty() ? current_device_name() : trimmed;
+}
+
+QString current_user_name() {
+    QSettings settings;
+    return normalized_user_name(settings.value(QString::fromLatin1(kSettingsUserDisplayName)).toString());
+}
+
+QStringList local_author_aliases(QSettings& settings) {
+    QStringList aliases = settings.value(QString::fromLatin1(kSettingsUserDisplayNameAliases)).toStringList();
+    aliases.removeAll(QString());
+    aliases.removeDuplicates();
+    return aliases;
+}
+
+void add_local_author_alias(QSettings& settings, const QString& name) {
+    const auto normalized = normalized_user_name(name);
+    auto aliases = local_author_aliases(settings);
+    if (!aliases.contains(normalized)) {
+        aliases.append(normalized);
+        settings.setValue(QString::fromLatin1(kSettingsUserDisplayNameAliases), aliases);
+    }
+}
+
+QSet<QString> local_author_names() {
+    QSettings settings;
+    QSet<QString> names;
+    names.insert(current_user_name());
+    names.insert(current_device_name());
+    for (const auto& alias : local_author_aliases(settings)) {
+        const auto normalized = alias.trimmed();
+        if (!normalized.isEmpty()) {
+            names.insert(normalized);
+        }
+    }
+    return names;
+}
+
+bool page_authors_are_shared(const QString& createdBy,
+                             const QString& lastUpdatedBy,
+                             const QSet<QString>& localAuthors) {
+    const auto created = createdBy.trimmed();
+    const auto updated = lastUpdatedBy.trimmed();
+    if (!created.isEmpty() && !localAuthors.contains(created)) return true;
+    if (!updated.isEmpty() && !localAuthors.contains(updated)) return true;
+    return false;
+}
+
+bool incoming_page_is_read_only(const QSqlDatabase& database, const QString& pageId) {
+    if (pageId.isEmpty()) return false;
+    QSqlQuery query(database);
+    query.prepare(R"SQL(
+        SELECT 1
+        FROM incoming_page_shares
+        WHERE page_id = ? AND state = 'active' AND access_mode = 'view'
+    )SQL");
+    query.addBindValue(pageId);
+    return query.exec() && query.next();
 }
 
 int normalize_startup_mode(int mode) {
@@ -127,10 +249,6 @@ QString read_utf8_text_file_or_empty(const QString& path) {
         bytes = bytes.mid(3);
     }
     return QString::fromUtf8(bytes);
-}
-
-QString default_page_resource_path(const char* relativePath) {
-    return QStringLiteral(":/zinc/") + QString::fromLatin1(relativePath);
 }
 
 QString default_notebook_id_if_exists(QSqlDatabase& db) {
@@ -269,7 +387,7 @@ bool write_text_file(const QString& filePath, const QString& text, QString* outE
     stream << text;
     stream.flush();
     if (stream.status() != QTextStream::Ok) {
-        if (outError) *outError = QStringLiteral("Write failed");
+        if (outError) *outError = DataStore::tr("Write failed");
         return false;
     }
     if (!f.commit()) {
@@ -283,7 +401,8 @@ QString html_document_for_page(const QString& title,
                                const QString& markdown,
                                const QString& pageId,
                                const QString& notebookId,
-                               const QHash<QString, QString>& pageIdToFileName) {
+                               const QHash<QString, QString>& pageIdToFileName,
+                               const QVariantMap& pageTitles) {
     const Cmark cmark;
     const auto render_task_list_checkboxes = [](const QString& html) -> QString {
         if (html.isEmpty()) return html;
@@ -339,10 +458,11 @@ QString html_document_for_page(const QString& title,
         return out;
     };
 
-    auto body = cmark.toHtml(markdown);
+    auto body = cmark.toHtml(markdown, pageTitles);
     body = render_task_list_checkboxes(body);
     body = rewrite_page_links(body);
     const auto embeddedMarkdown = markdown.toHtmlEscaped();
+    const auto canonicalUrl = QString::fromLatin1(QUrl::toPercentEncoding(pageIdToFileName.value(pageId)));
     return QStringLiteral(
                "<!doctype html>\n"
                "<html>\n"
@@ -352,6 +472,7 @@ QString html_document_for_page(const QString& title,
                "  <meta name=\"zinc-page-id\" content=\"%3\" />\n"
                "  <meta name=\"zinc-notebook-id\" content=\"%4\" />\n"
                "  <meta name=\"zinc-export\" content=\"1\" />\n"
+               "  <link rel=\"canonical\" href=\"%6\" />\n"
                "  <title>%1</title>\n"
                "  <style>\n"
                "    :root { color-scheme: light dark; }\n"
@@ -369,7 +490,7 @@ QString html_document_for_page(const QString& title,
                "%2\n"
                "</body>\n"
                "</html>\n")
-        .arg(title.toHtmlEscaped(), body, pageId.toHtmlEscaped(), notebookId.toHtmlEscaped(), embeddedMarkdown);
+        .arg(title.toHtmlEscaped(), body, pageId.toHtmlEscaped(), notebookId.toHtmlEscaped(), embeddedMarkdown, canonicalUrl);
 }
 
 QString attachment_extension_for_mime(const QString& mime) {
@@ -543,7 +664,7 @@ QString notion_workspace_name_from_index_html(const QString& rootPath) {
     QFile f(QDir(rootPath).filePath(QStringLiteral("index.html")));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
     const auto html = QString::fromUtf8(f.readAll());
-    static const QRegularExpression re(QStringLiteral(R"(Workspace name:\s*([^<\r\n]+))"));
+    static const QRegularExpression re(QStringLiteral(R"(Workspace name:\s*([^<\r\n]+))")); // i18n-ignore: parses an export
     if (const auto m = re.match(html); m.hasMatch()) {
         return m.captured(1).trimmed();
     }
@@ -983,12 +1104,6 @@ QString rewrite_zinc_page_links(const QString& markdown, const QHash<QString, QS
     return out;
 }
 
-int deleted_pages_retention_limit() {
-    QSettings settings;
-    return normalize_retention_limit(
-        settings.value(QString::fromLatin1(kSettingsDeletedPagesRetention),
-                       kDefaultDeletedPagesRetention).toInt());
-}
 
 int startup_page_mode() {
     QSettings settings;
@@ -998,31 +1113,6 @@ int startup_page_mode() {
 int editor_mode() {
     QSettings settings;
     return normalize_editor_mode(settings.value(QString::fromLatin1(kSettingsEditorMode), 0).toInt());
-}
-
-QString startup_fixed_page_id() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsStartupFixedPageId), QString{}).toString();
-}
-
-QString last_viewed_page_id() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsLastViewedPageId), QString{}).toString();
-}
-
-QString last_viewed_cursor_page_id() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsLastViewedCursorPageId), QString{}).toString();
-}
-
-int last_viewed_cursor_block_index() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsLastViewedCursorBlockIndex), -1).toInt();
-}
-
-int last_viewed_cursor_pos() {
-    QSettings settings;
-    return settings.value(QString::fromLatin1(kSettingsLastViewedCursorPos), -1).toInt();
 }
 
 QString export_last_folder_path() {
@@ -1252,10 +1342,6 @@ bool is_safe_attachment_id(const QString& id) {
     return true;
 }
 
-QString attachment_file_path_for_id(QString id) {
-    id = normalize_attachment_id(std::move(id));
-    return resolve_attachments_dir() + "/" + id;
-}
 
 bool write_bytes_atomic(const QString& path, const QByteArray& bytes) {
     QSaveFile file(path);
@@ -1292,7 +1378,7 @@ QString normalize_title(const QVariant& value) {
 QString normalize_notebook_name(const QVariant& value) {
     const auto raw = value.toString().trimmed();
     if (raw.isEmpty()) {
-        return QStringLiteral("Untitled Notebook");
+        return QStringLiteral("Untitled Notebook"); // i18n-ignore: stored sentinel, shown by Placeholders.js
     }
     return raw;
 }
@@ -1341,6 +1427,15 @@ bool sync_conflict_debug_enabled() {
            qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC_CONFLICTS");
 }
 
+// Two peers holding different bodies under the same updated_at must pick the same winner,
+// otherwise each adopts the other's version on every sync. Real content beats an empty body.
+bool remote_wins_equal_timestamp_tie(const QString& localMd, const QString& remoteMd) {
+    if (localMd.isEmpty() != remoteMd.isEmpty()) {
+        return localMd.isEmpty();
+    }
+    return remoteMd > localMd;
+}
+
 bool sync_profile_enabled() {
     return qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC") ||
            qEnvironmentVariableIsSet("ZINC_PROFILE_SYNC");
@@ -1382,14 +1477,45 @@ QString merge_conflict_title(const QString& baseTitle,
     return QStringLiteral("%1 | %2").arg(local, remote);
 }
 
+// The merged text when local and remote edits since base do not overlap.
+std::optional<QString> clean_three_way_merge(const QString& baseMd, const QString& localMd, const QString& remoteMd) {
+    const auto base = baseMd.toUtf8();
+    const auto ours = localMd.toUtf8();
+    const auto theirs = remoteMd.toUtf8();
+    const auto result = zinc::three_way_merge_text(
+        std::string_view(base.constData(), static_cast<size_t>(base.size())),
+        std::string_view(ours.constData(), static_cast<size_t>(ours.size())),
+        std::string_view(theirs.constData(), static_cast<size_t>(theirs.size())));
+    if (!result.clean()) return std::nullopt;
+    return QString::fromUtf8(result.merged);
+}
+
+// The merged title unless both sides renamed the page differently.
+std::optional<QString> clean_title_merge(const QString& baseTitle, const QString& localTitle, const QString& remoteTitle) {
+    const auto base = normalize_title(baseTitle);
+    const auto local = normalize_title(localTitle);
+    const auto remote = normalize_title(remoteTitle);
+    if (local != remote && local != base && remote != base) return std::nullopt;
+    return merge_conflict_title(base, local, remote);
+}
+
 } // namespace
 
 DataStore::DataStore(QObject* parent)
     : QObject(parent)
 {
+    m_pageHistoryTimer = new QTimer(this);
+    m_pageHistoryTimer->setInterval(30000);
+    connect(m_pageHistoryTimer, &QTimer::timeout, this, &DataStore::capturePageHistory);
+    connect(this, &DataStore::pagesChanged, this, [this] {
+        m_pageTitlesValid = false;
+        emit pageTitlesChanged();
+    });
 }
 
 DataStore::~DataStore() {
+    stopDocumentImport();
+    capturePageHistory();
     if (m_db.isOpen()) {
         m_db.close();
     }
@@ -1403,11 +1529,12 @@ DataStore::~DataStore() {
 }
 
 QString DataStore::getDatabasePath() {
-    return resolve_database_path();
+    return databasePath();
 }
 
 bool DataStore::initialize() {
     if (m_ready) return true;
+    if (m_workspaceClosed) return false;
     
     QString dbPath = getDatabasePath();
     qDebug() << "DataStore: Opening database at" << dbPath;
@@ -1425,18 +1552,36 @@ bool DataStore::initialize() {
     
     if (!m_db.isOpen() && !m_db.open()) {
         qWarning() << "DataStore: Failed to open database:" << m_db.lastError().text();
-        emit error("Failed to open database: " + m_db.lastError().text());
+        emit error(tr("Failed to open database: %1").arg(m_db.lastError().text()));
         return false;
     }
     
     createTables();
     m_ready = true;
-    runMigrations();
-    if (is_fresh_database_for_default_seeding(m_db)) {
+    if (!runMigrations()) {
+        m_ready = false;
+        m_db.close();
+        return false;
+    }
+    if (!m_workspace && is_fresh_database_for_default_seeding(m_db)) {
         seedDefaultPages();
     }
     ensureDefaultNotebook();
+    QDir().mkpath(attachmentsPath());
+    if (m_workspace && !recoverDocumentImports()) {
+        m_ready = false;
+        m_db.close();
+        return false;
+    }
+    if (m_workspace) {
+        recoverLocalLinks();
+        purgeExpiredTrash();
+    }
+    m_pageHistoryTimer->start();
     qDebug() << "DataStore: Database initialized successfully";
+    m_attachmentSessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_filePages.clear();
+    emit attachmentContextChanged();
     emit databasePathChanged();
     emit schemaVersionChanged();
     return true;
@@ -1451,8 +1596,10 @@ void DataStore::createTables() {
             id TEXT PRIMARY KEY,
             notebook_id TEXT NOT NULL DEFAULT '',
             title TEXT NOT NULL DEFAULT 'Untitled',
+            icon TEXT NOT NULL DEFAULT '📄',
             parent_id TEXT,
             content_markdown TEXT NOT NULL DEFAULT '',
+            full_width INTEGER NOT NULL DEFAULT 0,
             depth INTEGER DEFAULT 0,
             sort_order INTEGER DEFAULT 0,
             last_synced_at TEXT DEFAULT '',
@@ -1555,6 +1702,56 @@ void DataStore::createTables() {
         )
     )");
 
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS shared_users (
+            display_name TEXT PRIMARY KEY COLLATE NOCASE,
+            contact_id TEXT NOT NULL DEFAULT '',
+            device_name TEXT NOT NULL DEFAULT '',
+            share_channel_id TEXT NOT NULL DEFAULT '',
+            host TEXT NOT NULL DEFAULT '',
+            port INTEGER NOT NULL DEFAULT 0,
+            paired_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    )SQL");
+
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS shared_user_profiles (
+            contact_id TEXT PRIMARY KEY,
+            color TEXT NOT NULL DEFAULT '',
+            avatar TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+        )
+    )SQL");
+
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS incoming_page_shares (
+            page_id TEXT PRIMARY KEY,
+            source_page_id TEXT NOT NULL,
+            owner_contact_id TEXT NOT NULL DEFAULT '',
+            owner_name TEXT NOT NULL DEFAULT '',
+            source_notebook_id TEXT NOT NULL DEFAULT '',
+            source_notebook_name TEXT NOT NULL DEFAULT '',
+            source_parent_page_id TEXT NOT NULL DEFAULT '',
+            access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+            state TEXT NOT NULL CHECK(state IN ('active', 'frozen', 'revoked')) DEFAULT 'active',
+            received_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+        )
+    )SQL");
+
+    // Unpaired device blocklist: explicitly unpaired peers that must not
+    // reconnect or re-trigger approval prompts until re-paired on purpose.
+    query.exec(R"(
+        CREATE TABLE IF NOT EXISTS unpaired_devices (
+            device_id TEXT PRIMARY KEY,
+            device_name TEXT NOT NULL DEFAULT '',
+            last_host TEXT,
+            unpaired_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    )");
+
     // Attachments table (file-backed; bytes live on disk)
     query.exec(R"(
         CREATE TABLE IF NOT EXISTS attachments (
@@ -1574,9 +1771,53 @@ void DataStore::createTables() {
     query.exec("CREATE INDEX IF NOT EXISTS idx_deleted_pages_deleted_at ON deleted_pages(deleted_at)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_deleted_notebooks_deleted_at ON deleted_notebooks(deleted_at)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_paired_devices_workspace_id ON paired_devices(workspace_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_shared_users_updated_at ON shared_users(updated_at, display_name)");
+    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_users_contact_id ON shared_users(contact_id) WHERE contact_id <> ''");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_incoming_page_shares_source ON incoming_page_shares(source_page_id)");
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS page_share_grants (
+            page_id TEXT NOT NULL,
+            contact_id TEXT NOT NULL,
+            access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (page_id, contact_id),
+            FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+        )
+    )SQL");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_page_share_grants_contact ON page_share_grants(contact_id, page_id)");
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS notebook_share_grants (
+            notebook_id TEXT NOT NULL,
+            contact_id TEXT NOT NULL,
+            access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (notebook_id, contact_id),
+            FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+        )
+    )SQL");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_notebook_share_grants_contact ON notebook_share_grants(contact_id, notebook_id)");
+    query.exec(R"SQL(
+        CREATE TABLE IF NOT EXISTS pending_share_revocations (
+            contact_id TEXT NOT NULL,
+            source_page_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (contact_id, source_page_id)
+        )
+    )SQL");
     query.exec("CREATE INDEX IF NOT EXISTS idx_attachments_updated_at ON attachments(updated_at, id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_page_conflicts_created_at ON page_conflicts(created_at, page_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_pending_page_sync_updated_at_id ON pending_page_sync(updated_at, page_id)");
+}
+
+QVariantMap DataStore::pageTitles() {
+    if (!m_ready) return {};
+    if (m_pageTitlesValid) return m_pageTitles;
+    m_pageTitles.clear();
+    QSqlQuery query(m_db);
+    query.exec("SELECT id, title FROM pages");
+    while (query.next()) m_pageTitles.insert(query.value(0).toString(), query.value(1).toString());
+    m_pageTitlesValid = true;
+    return m_pageTitles;
 }
 
 QVariantList DataStore::getAllPages() {
@@ -1587,21 +1828,32 @@ QVariantList DataStore::getAllPages() {
         return pages;
     }
     
+    const auto localAuthors = local_author_names();
+
     QSqlQuery query(m_db);
-    query.exec("SELECT id, notebook_id, title, parent_id, depth, sort_order, created_by, last_updated_by, created_at, updated_at FROM pages ORDER BY sort_order, created_at");
+    query.exec("SELECT id, notebook_id, title, icon, parent_id, depth, sort_order, created_by, last_updated_by, created_at, updated_at FROM pages ORDER BY sort_order, created_at");
     
     while (query.next()) {
         QVariantMap page;
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
         page["title"] = query.value(2).toString();
-        page["parentId"] = query.value(3).toString();
-        page["depth"] = query.value(4).toInt();
-        page["sortOrder"] = query.value(5).toInt();
-        page["createdBy"] = query.value(6).toString();
-        page["lastUpdatedBy"] = query.value(7).toString();
-        page["createdAt"] = query.value(8).toString();
-        page["updatedAt"] = query.value(9).toString();
+        page["icon"] = normalize_page_icon(query.value(3));
+        page["parentId"] = query.value(4).toString();
+        page["depth"] = query.value(5).toInt();
+        page["sortOrder"] = query.value(6).toInt();
+        const auto createdBy = query.value(7).toString();
+        const auto lastUpdatedBy = query.value(8).toString();
+        page["createdBy"] = createdBy;
+        page["lastUpdatedBy"] = lastUpdatedBy;
+        const auto shareState = pageShareState(page.value(QStringLiteral("pageId")).toString());
+        for (auto it = shareState.cbegin(); it != shareState.cend(); ++it) {
+            page.insert(it.key(), it.value());
+        }
+        page["isShared"] = shareState.value(QStringLiteral("isIncomingSharedPage")).toBool()
+            || page_authors_are_shared(createdBy, lastUpdatedBy, localAuthors);
+        page["createdAt"] = query.value(9).toString();
+        page["updatedAt"] = query.value(10).toString();
         pages.append(page);
     }
     
@@ -1617,9 +1869,11 @@ QVariantList DataStore::getPagesForNotebook(const QString& notebookId) {
     // Empty notebookId means "loose notes" (no notebook).
     const auto resolvedNotebookId = notebookId;
 
+    const auto localAuthors = local_author_names();
+
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        SELECT id, notebook_id, title, parent_id, depth, sort_order, created_by, last_updated_by, created_at, updated_at
+        SELECT id, notebook_id, title, icon, parent_id, depth, sort_order, created_by, last_updated_by, created_at, updated_at
         FROM pages
         WHERE notebook_id = ?
         ORDER BY sort_order, created_at
@@ -1632,13 +1886,22 @@ QVariantList DataStore::getPagesForNotebook(const QString& notebookId) {
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
         page["title"] = query.value(2).toString();
-        page["parentId"] = query.value(3).toString();
-        page["depth"] = query.value(4).toInt();
-        page["sortOrder"] = query.value(5).toInt();
-        page["createdBy"] = query.value(6).toString();
-        page["lastUpdatedBy"] = query.value(7).toString();
-        page["createdAt"] = query.value(8).toString();
-        page["updatedAt"] = query.value(9).toString();
+        page["icon"] = normalize_page_icon(query.value(3));
+        page["parentId"] = query.value(4).toString();
+        page["depth"] = query.value(5).toInt();
+        page["sortOrder"] = query.value(6).toInt();
+        const auto createdBy = query.value(7).toString();
+        const auto lastUpdatedBy = query.value(8).toString();
+        page["createdBy"] = createdBy;
+        page["lastUpdatedBy"] = lastUpdatedBy;
+        const auto shareState = pageShareState(page.value(QStringLiteral("pageId")).toString());
+        for (auto it = shareState.cbegin(); it != shareState.cend(); ++it) {
+            page.insert(it.key(), it.value());
+        }
+        page["isShared"] = shareState.value(QStringLiteral("isIncomingSharedPage")).toBool()
+            || page_authors_are_shared(createdBy, lastUpdatedBy, localAuthors);
+        page["createdAt"] = query.value(9).toString();
+        page["updatedAt"] = query.value(10).toString();
         pages.append(page);
     }
 
@@ -1794,20 +2057,22 @@ QVariantList DataStore::getPagesForSync() {
     }
 
     QSqlQuery query(m_db);
-    query.exec("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at FROM pages ORDER BY sort_order, created_at");
+    query.exec("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
         QVariantMap page;
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
         page["title"] = query.value(2).toString();
-        page["parentId"] = query.value(3).toString();
-        page["contentMarkdown"] = query.value(4).toString();
-        page["depth"] = query.value(5).toInt();
-        page["sortOrder"] = query.value(6).toInt();
-        page["createdBy"] = query.value(7).toString();
-        page["lastUpdatedBy"] = query.value(8).toString();
-        page["updatedAt"] = query.value(9).toString();
+        page["icon"] = normalize_page_icon(query.value(3));
+        page["parentId"] = query.value(4).toString();
+        page["contentMarkdown"] = query.value(5).toString();
+        page["depth"] = query.value(6).toInt();
+        page["sortOrder"] = query.value(7).toInt();
+        page["createdBy"] = query.value(8).toString();
+        page["lastUpdatedBy"] = query.value(9).toString();
+        page["updatedAt"] = query.value(10).toString();
+        page["fullWidth"] = query.value(11).toBool();
         pages.append(page);
     }
 
@@ -1838,7 +2103,7 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at
+        SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at, full_width
         FROM pages
         WHERE updated_at > ?
            OR (updated_at = ? AND id > ?)
@@ -1858,13 +2123,15 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
         page["title"] = query.value(2).toString();
-        page["parentId"] = query.value(3).toString();
-        page["contentMarkdown"] = query.value(4).toString();
-        page["depth"] = query.value(5).toInt();
-        page["sortOrder"] = query.value(6).toInt();
-        page["createdBy"] = query.value(7).toString();
-        page["lastUpdatedBy"] = query.value(8).toString();
-        page["updatedAt"] = query.value(9).toString();
+        page["icon"] = normalize_page_icon(query.value(3));
+        page["parentId"] = query.value(4).toString();
+        page["contentMarkdown"] = query.value(5).toString();
+        page["depth"] = query.value(6).toInt();
+        page["sortOrder"] = query.value(7).toInt();
+        page["createdBy"] = query.value(8).toString();
+        page["lastUpdatedBy"] = query.value(9).toString();
+        page["updatedAt"] = query.value(10).toString();
+        page["fullWidth"] = query.value(11).toBool();
         pages.append(page);
     }
 
@@ -1887,9 +2154,10 @@ QVariantList DataStore::getPendingPagesForSync() {
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
-        SELECT p.id, p.notebook_id, p.title, p.parent_id, p.depth, p.sort_order,
+        SELECT p.id, p.notebook_id, p.title, p.icon, p.parent_id, p.depth, p.sort_order,
                p.created_by, p.last_updated_by, p.updated_at,
-               s.base_updated_at, s.content_patch, s.content_markdown, s.force_full
+               s.base_updated_at, s.content_patch, s.content_markdown, s.force_full,
+               s.base_content_markdown, p.content_markdown, p.full_width
         FROM pending_page_sync s
         JOIN pages p ON p.id = s.page_id
         ORDER BY s.updated_at, s.page_id
@@ -1904,25 +2172,33 @@ QVariantList DataStore::getPendingPagesForSync() {
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
         page["title"] = query.value(2).toString();
-        page["parentId"] = query.value(3).toString();
-        page["depth"] = query.value(4).toInt();
-        page["sortOrder"] = query.value(5).toInt();
-        page["createdBy"] = query.value(6).toString();
-        page["lastUpdatedBy"] = query.value(7).toString();
-        page["updatedAt"] = query.value(8).toString();
+        page["icon"] = normalize_page_icon(query.value(3));
+        page["parentId"] = query.value(4).toString();
+        page["depth"] = query.value(5).toInt();
+        page["sortOrder"] = query.value(6).toInt();
+        page["createdBy"] = query.value(7).toString();
+        page["lastUpdatedBy"] = query.value(8).toString();
+        page["updatedAt"] = query.value(9).toString();
+        page["fullWidth"] = query.value(16).toBool();
 
-        const auto patch = query.value(10).toString();
-        const bool forceFull = query.value(12).toInt() != 0;
+        const auto patch = query.value(11).toString();
+        const bool forceFull = query.value(13).toInt() != 0;
         if (!patch.isEmpty() && !forceFull) {
             page["contentPatch"] = patch;
-            page["baseUpdatedAt"] = query.value(9).toString();
-        } else if (forceFull || !query.value(11).isNull()) {
-            page["contentMarkdown"] = query.value(11).toString();
+            page["baseUpdatedAt"] = query.value(10).toString();
+            // The pending row's patch always rebases onto the latest content,
+            // so the page's current markdown is the patch result.
+            page["baseHash"] = content_markdown_hash(query.value(14).toString());
+            page["resultHash"] = content_markdown_hash(query.value(15).toString());
+        } else if (forceFull || !query.value(12).isNull()) {
+            page["contentMarkdown"] = query.value(12).toString();
         }
         pages.append(page);
     }
 
-    qDebug() << "DataStore: getPendingPagesForSync count=" << pages.size();
+    if (sync_profile_enabled()) {
+        qDebug() << "DataStore: getPendingPagesForSync count=" << pages.size();
+    }
     return pages;
 }
 
@@ -1958,12 +2234,16 @@ void DataStore::markPendingPagesSynced(const QVariantList& pages) {
 }
 
 namespace {
-// Hash title + content with MD5 — fast enough, collision resistance is not required here.
-QString page_content_hash(const QString& title, const QString& content) {
+// Hash page display metadata + content with MD5; collision resistance is not required here.
+// Full width only contributes when set, so narrow pages hash like peers that predate the field.
+QString page_content_hash(const QString& title, const QString& icon, const QString& content, bool fullWidth) {
     QCryptographicHash h(QCryptographicHash::Md5);
     h.addData(title.toUtf8());
     h.addData("\n");
+    h.addData(icon.toUtf8());
+    h.addData("\n");
     h.addData(content.toUtf8());
+    if (fullWidth) h.addData("\nfull-width");
     return QString::fromLatin1(h.result().toHex());
 }
 
@@ -2062,14 +2342,16 @@ QVariantList DataStore::getPageManifest() const {
     if (sync_profile_enabled()) timer.start();
 
     QSqlQuery query(m_db);
-    query.exec("SELECT id, updated_at, title, content_markdown FROM pages ORDER BY sort_order, created_at");
+    query.exec("SELECT id, updated_at, title, icon, content_markdown, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
         QVariantMap entry;
         entry["pageId"]      = query.value(0).toString();
         entry["updatedAt"]   = query.value(1).toString();
         entry["contentHash"] = page_content_hash(query.value(2).toString(),
-                                                 query.value(3).toString());
+                                                 normalize_page_icon(query.value(3)),
+                                                 query.value(4).toString(),
+                                                 query.value(5).toBool());
         manifest.append(entry);
     }
 
@@ -2077,7 +2359,6 @@ QVariantList DataStore::getPageManifest() const {
         qInfo() << "[SYNC_PROFILE] DataStore::getPageManifest count=" << manifest.size()
                 << "elapsed_ms=" << timer.elapsed();
     }
-    qDebug() << "DataStore: getPageManifest count=" << manifest.size();
     return manifest;
 }
 
@@ -2099,15 +2380,17 @@ QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest
 
     QVariantList pages;
     QSqlQuery query(m_db);
-    query.exec("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, "
-               "created_by, last_updated_by, updated_at FROM pages ORDER BY sort_order, created_at");
+    query.exec("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, "
+               "created_by, last_updated_by, updated_at, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
         const QString id      = query.value(0).toString();
         const QString title   = query.value(2).toString();
-        const QString content = query.value(4).toString();
+        const QString icon    = normalize_page_icon(query.value(3));
+        const QString content = query.value(5).toString();
 
-        const QString localHash = page_content_hash(title, content);
+        const bool fullWidth  = query.value(11).toBool();
+        const QString localHash = page_content_hash(title, icon, content, fullWidth);
         const auto it = peerHashes.constFind(id);
         if (it != peerHashes.constEnd() && it.value() == localHash) {
             continue; // peer already has this exact page
@@ -2117,13 +2400,15 @@ QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest
         page["pageId"]          = id;
         page["notebookId"]      = query.value(1).toString();
         page["title"]           = title;
-        page["parentId"]        = query.value(3).toString();
+        page["icon"]            = icon;
+        page["parentId"]        = query.value(4).toString();
         page["contentMarkdown"] = content;
-        page["depth"]           = query.value(5).toInt();
-        page["sortOrder"]       = query.value(6).toInt();
-        page["createdBy"]       = query.value(7).toString();
-        page["lastUpdatedBy"]   = query.value(8).toString();
-        page["updatedAt"]       = query.value(9).toString();
+        page["depth"]           = query.value(6).toInt();
+        page["sortOrder"]       = query.value(7).toInt();
+        page["createdBy"]       = query.value(8).toString();
+        page["lastUpdatedBy"]   = query.value(9).toString();
+        page["updatedAt"]       = query.value(10).toString();
+        page["fullWidth"]       = fullWidth;
         pages.append(page);
     }
 
@@ -2135,8 +2420,6 @@ QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest
                 << "sending=" << pages.size()
                 << "elapsed_ms=" << timer.elapsed();
     }
-    qDebug() << "DataStore: getPagesForSyncFiltered peer_manifest=" << peerManifest.size()
-             << "sending=" << pages.size();
     return pages;
 }
 
@@ -2295,6 +2578,12 @@ void DataStore::resolvePageConflict(const QString& pageId, const QString& resolu
         resolvedMd = remoteMd;
     } else if (resolution == QStringLiteral("merge")) {
         const auto preview = previewMergeForPageConflict(pageId);
+        if (preview.value(QStringLiteral("kind")).toString() != QStringLiteral("clean")) {
+            qWarning() << "DataStore: refusing non-clean conflict merge"
+                       << "pageId=" << pageId
+                       << "kind=" << preview.value(QStringLiteral("kind")).toString();
+            return;
+        }
         resolvedTitle = merge_conflict_title(baseTitle, localTitle, remoteTitle);
         resolvedMd = preview.value(QStringLiteral("mergedMarkdown")).toString();
     } else {
@@ -2424,7 +2713,7 @@ QString DataStore::saveAttachmentFromDataUrl(const QString& dataUrl) {
     const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto updatedAt = now_timestamp_utc();
 
-    if (!write_bytes_atomic(attachment_file_path_for_id(id), parsed->bytes)) {
+    if (!write_bytes_atomic(attachmentFilePath(id), parsed->bytes)) {
         qWarning() << "DataStore: saveAttachmentFromDataUrl failed to write file id=" << id;
         return {};
     }
@@ -2465,7 +2754,7 @@ QVariantList DataStore::getAttachmentsForSync() {
     while (query.next()) {
         const auto id = query.value(0).toString();
         const auto fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
-        const auto path = attachment_file_path_for_id(fileName);
+        const auto path = attachmentFilePath(fileName);
         const auto bytes = read_file_bytes(path);
         if (!bytes || bytes->isEmpty()) {
             qWarning() << "DataStore: Missing attachment file id=" << id << "path=" << path;
@@ -2509,7 +2798,7 @@ QVariantList DataStore::getAttachmentsForSyncSince(const QString& updatedAtCurso
     while (query.next()) {
         const auto id = query.value(0).toString();
         const auto fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
-        const auto path = attachment_file_path_for_id(fileName);
+        const auto path = attachmentFilePath(fileName);
         const auto bytes = read_file_bytes(path);
         if (!bytes || bytes->isEmpty()) {
             qWarning() << "DataStore: Missing attachment file id=" << id << "path=" << path;
@@ -2569,7 +2858,7 @@ QVariantList DataStore::getAttachmentsForSyncFiltered(const QVariantList& peerMa
         if (peerIds.contains(id)) continue; // peer already has this attachment
 
         const QString fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
-        const auto bytes = read_file_bytes(attachment_file_path_for_id(fileName));
+        const auto bytes = read_file_bytes(attachmentFilePath(fileName));
         if (!bytes || bytes->isEmpty()) {
             qWarning() << "DataStore: Missing attachment file id=" << id;
             continue;
@@ -2588,8 +2877,6 @@ QVariantList DataStore::getAttachmentsForSyncFiltered(const QVariantList& peerMa
                 << "sending=" << out.size()
                 << "elapsed_ms=" << timer.elapsed();
     }
-    qDebug() << "DataStore: getAttachmentsForSyncFiltered peer_manifest=" << peerManifest.size()
-             << "sending=" << out.size();
     return out;
 }
 
@@ -2630,7 +2917,7 @@ QVariantList DataStore::getAttachmentsByIds(const QVariantList& attachmentIds) {
     while (query.next()) {
         const auto id = query.value(0).toString();
         const auto fileName = query.value(2).toString().isEmpty() ? id : query.value(2).toString();
-        const auto path = attachment_file_path_for_id(fileName);
+        const auto path = attachmentFilePath(fileName);
         const auto bytes = read_file_bytes(path);
         if (!bytes || bytes->isEmpty()) {
             qWarning() << "DataStore: Missing attachment file id=" << id << "path=" << path;
@@ -2703,7 +2990,7 @@ void DataStore::applyAttachmentUpdates(const QVariantList& attachments) {
 
         const auto bytes = QByteArray::fromBase64(b64.toLatin1(), QByteArray::Base64Encoding);
         if (bytes.isEmpty()) continue;
-        if (!write_bytes_atomic(attachment_file_path_for_id(normalizedId), bytes)) continue;
+        if (!write_bytes_atomic(attachmentFilePath(normalizedId), bytes)) continue;
 
         upsert.bindValue(0, normalizedId);
         upsert.bindValue(1, mime);
@@ -2773,23 +3060,35 @@ QVariantMap DataStore::getPage(const QString& pageId) {
     QVariantMap page;
     
     if (!m_ready) return page;
+    if (isFilePageId(pageId)) return filePage(pageId);
     
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, created_at, updated_at FROM pages WHERE id = ?");
+    query.prepare("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, created_at, updated_at, full_width FROM pages WHERE id = ?");
     query.addBindValue(pageId);
     
     if (query.exec() && query.next()) {
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
         page["title"] = query.value(2).toString();
-        page["parentId"] = query.value(3).toString();
-        page["contentMarkdown"] = query.value(4).toString();
-        page["depth"] = query.value(5).toInt();
-        page["sortOrder"] = query.value(6).toInt();
-        page["createdBy"] = query.value(7).toString();
-        page["lastUpdatedBy"] = query.value(8).toString();
-        page["createdAt"] = query.value(9).toString();
-        page["updatedAt"] = query.value(10).toString();
+        page["icon"] = normalize_page_icon(query.value(3));
+        page["parentId"] = query.value(4).toString();
+        page["contentMarkdown"] = query.value(5).toString();
+        page["depth"] = query.value(6).toInt();
+        page["sortOrder"] = query.value(7).toInt();
+        const auto createdBy = query.value(8).toString();
+        const auto lastUpdatedBy = query.value(9).toString();
+        page["createdBy"] = createdBy;
+        page["lastUpdatedBy"] = lastUpdatedBy;
+        page["isShared"] = page_authors_are_shared(createdBy, lastUpdatedBy, local_author_names());
+        page["createdAt"] = query.value(10).toString();
+        page["updatedAt"] = query.value(11).toString();
+        page["fullWidth"] = query.value(12).toBool();
+        const auto shareState = pageShareState(pageId);
+        for (auto it = shareState.cbegin(); it != shareState.cend(); ++it) {
+            page.insert(it.key(), it.value());
+        }
+        page["isShared"] = shareState.value(QStringLiteral("isIncomingSharedPage")).toBool()
+            || page.value(QStringLiteral("isShared")).toBool();
     }
     
     return page;
@@ -2800,11 +3099,12 @@ QString DataStore::createPage(const QString& title,
                               const QString& notebookId,
                               int depth,
                               int sortOrder) {
-    if (!m_ready) return {};
+    // File pages are leaves: notes cannot be nested under a file another device may lack.
+    if (!m_ready || isFilePageId(parentId)) return {};
 
     const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto updatedAt = now_timestamp_utc();
-    const auto deviceName = current_device_name();
+    const auto authorName = current_user_name();
     const auto resolvedNotebookId =
         notebookId.isEmpty()
             ? (parentId.isEmpty() ? ensureDefaultNotebook() : QStringLiteral(""))
@@ -2814,24 +3114,25 @@ QString DataStore::createPage(const QString& title,
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
         INSERT INTO pages (
-            id, notebook_id, title, parent_id, content_markdown, depth, sort_order,
+            id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order,
             created_by, last_updated_by, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     )SQL");
     query.addBindValue(pageId);
     query.addBindValue(resolvedNotebookId);
     query.addBindValue(resolvedTitle);
+    query.addBindValue(kDefaultPageIcon);
     query.addBindValue(normalize_parent_id(parentId));
     query.addBindValue(QStringLiteral(""));
     query.addBindValue(std::max(depth, 0));
     query.addBindValue(sortOrder);
-    query.addBindValue(deviceName);
-    query.addBindValue(deviceName);
+    query.addBindValue(authorName);
+    query.addBindValue(authorName);
     query.addBindValue(updatedAt);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to create page:" << query.lastError().text();
-        emit error("Failed to create page: " + query.lastError().text());
+        emit error(tr("Failed to create page: %1").arg(query.lastError().text()));
         return {};
     }
 
@@ -2845,8 +3146,9 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
                                           const QString& parentId,
                                           const QString& notebookId,
                                           int depth,
-                                          int sortOrder) {
-    if (!m_ready || templatePageId.isEmpty()) {
+                                          int sortOrder,
+                                          bool expandMacros) {
+    if (!m_ready || templatePageId.isEmpty() || isFilePageId(templatePageId) || isFilePageId(parentId)) {
         return {};
     }
 
@@ -2855,16 +3157,34 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
         return {};
     }
 
-    const auto resolvedTitle = normalize_title(
+    TemplateMacroContext macros;
+    macros.userName = current_user_name();
+    macros.parentTitle = parentId.isEmpty() ? QString() : getPage(parentId).value(QStringLiteral("title")).toString();
+    const auto expandTitle = [&](const QString& text) {
+        return expandMacros ? expandTemplateMacros(text, macros) : text;
+    };
+    const auto resolvedTitle = normalize_title(expandTitle(
         title.trimmed().isEmpty()
             ? templatePage.value(QStringLiteral("title")).toString()
-            : title);
+            : title));
     const auto pageId = createPage(resolvedTitle, parentId, notebookId, depth, sortOrder);
     if (pageId.isEmpty()) {
         return {};
     }
+    // Content macros see the final title (after de-duplication) and resolved notebook.
+    const auto createdPage = getPage(pageId);
+    macros.title = createdPage.value(QStringLiteral("title")).toString();
+    macros.notebookName = getNotebook(createdPage.value(QStringLiteral("notebookId")).toString())
+                              .value(QStringLiteral("name")).toString();
 
-    savePageContentMarkdown(pageId, getPageContentMarkdown(templatePageId));
+    const auto templateIcon = normalize_page_icon(templatePage.value(QStringLiteral("icon")));
+    if (templateIcon != kDefaultPageIcon) {
+        setPageIcon(pageId, templateIcon);
+    }
+    setPageFullWidth(pageId, templatePage.value(QStringLiteral("fullWidth")).toBool());
+    const auto templateMarkdown = getPageContentMarkdown(templatePageId);
+    savePageContentMarkdown(pageId, expandMacros ? expandTemplateMacrosInMarkdown(templateMarkdown, macros)
+                                                 : templateMarkdown);
 
     const auto templateBlocks = getBlocksForPage(templatePageId);
     if (!templateBlocks.isEmpty()) {
@@ -2874,6 +3194,12 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
             auto block = entry.toMap();
             block.insert(QStringLiteral("blockId"),
                          QUuid::createUuid().toString(QUuid::WithoutBraces));
+            if (expandMacros) {
+                block.insert(QStringLiteral("content"),
+                             expandTemplateMacrosInBlock(block.value(QStringLiteral("blockType")).toString(),
+                                                         block.value(QStringLiteral("content")).toString(),
+                                                         macros));
+            }
             clonedBlocks.append(block);
         }
         saveBlocksForPage(pageId, clonedBlocks);
@@ -2882,9 +3208,125 @@ QString DataStore::createPageFromTemplate(const QString& templatePageId,
     return pageId;
 }
 
-void DataStore::renamePage(const QString& pageId, const QString& title) {
-    if (!m_ready) return;
-    if (pageId.isEmpty()) return;
+QString DataStore::transferTreeNode(const QString& sourceKind,
+                                     const QString& sourceId,
+                                     const QString& targetKind,
+                                     const QString& targetId,
+                                     bool copy) {
+    if (!m_ready || sourceId.isEmpty() || targetId.isEmpty()) return {};
+    if (sourceKind != "page" && sourceKind != "notebook") return {};
+    if (targetKind != "page" && targetKind != "notebook") return {};
+    if (targetKind == "page" && isFilePageId(targetId)) return {};
+    if (sourceKind == "page" && isFilePageId(sourceId)) {
+        // A copied Markdown file moves (never copies) by changing its synced placement.
+        if (copy) return {};
+        int nextOrder = 0;
+        const auto siblings = getAllPages() + filePages();
+        for (const auto& entry : siblings) {
+            const auto page = entry.toMap();
+            const bool sibling = targetKind == "page" ? page.value("parentId").toString() == targetId
+                : page.value("parentId").toString().isEmpty() && page.value("notebookId").toString() == targetId;
+            if (sibling) nextOrder = std::max(nextOrder, page.value("sortOrder").toInt() + 1);
+        }
+        return setFilePagePlacement(sourceId, targetKind == "notebook" ? targetId : QString(),
+                                    targetKind == "page" ? targetId : QString(), nextOrder) ? sourceId : QString();
+    }
+
+    const auto source = sourceKind == "page" ? getPage(sourceId) : getNotebook(sourceId);
+    const auto target = targetKind == "page" ? getPage(targetId) : getNotebook(targetId);
+    if (source.isEmpty() || target.isEmpty()) return {};
+    // Incoming shares have their own hierarchy and cannot be relocated locally.
+    if (source.value("isIncomingSharedPage").toBool()
+        || target.value("isIncomingSharedPage").toBool()) return {};
+    const QString notebookId = targetKind == "page"
+        ? target.value("notebookId").toString() : targetId;
+    const QString parentId = targetKind == "page" ? targetId : QString();
+
+    // Capture the complete source before creating anything, including for copies into descendants.
+    const auto pages = getAllPages();
+    QHash<QString, QVariantMap> byId;
+    QHash<QString, QStringList> children;
+    QStringList orderedIds;
+    int nextOrder = 0;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        const auto id = page.value("pageId").toString();
+        byId.insert(id, page);
+        children[page.value("parentId").toString()].append(id);
+        if (page.value("notebookId").toString() == notebookId
+            && page.value("parentId").toString() == parentId) {
+            nextOrder = std::max(nextOrder, page.value("sortOrder").toInt() + 1);
+        }
+        if (sourceKind == "notebook" && page.value("notebookId").toString() == sourceId
+            && page.value("parentId").toString().isEmpty()) {
+            orderedIds.append(id);
+        }
+    }
+    int depth = notebookId.isEmpty() ? 0 : 1;
+    QSet<QString> ancestors;
+    for (QString ancestor = parentId; !ancestor.isEmpty();
+         ancestor = byId.value(ancestor).value("parentId").toString()) {
+        if (ancestors.contains(ancestor)) return {};
+        ancestors.insert(ancestor);
+        ++depth;
+    }
+    if (sourceKind == "page") orderedIds.append(sourceId);
+    QSet<QString> included;
+    for (int i = 0; i < orderedIds.size(); ++i) {
+        const auto id = orderedIds[i];
+        if (included.contains(id)) return {};
+        included.insert(id);
+        if (byId.value(id).value("isIncomingSharedPage").toBool()) return {};
+        orderedIds.append(children.value(id));
+    }
+    if (!copy && ((targetKind == "page" && included.contains(targetId))
+        || (sourceKind == "notebook" && notebookId == sourceId))) return {};
+
+    // Existing helpers persist sync metadata; publish only the finished hierarchy to the UI.
+    QSignalBlocker blocker(this);
+    QString resultId = sourceId;
+    QString destinationParent = parentId;
+    int rootDepth = depth;
+    if (sourceKind == "notebook") {
+        resultId = createPage(source.value("name").toString(), parentId, notebookId, depth, nextOrder);
+        if (resultId.isEmpty()) return {};
+        destinationParent = resultId;
+        rootDepth++;
+    }
+    QHash<QString, QString> transferredIds;
+    QHash<QString, int> transferredDepths;
+    QVariantList placements;
+    for (const auto& id : orderedIds) {
+        const auto page = byId.value(id);
+        const auto oldParent = page.value("parentId").toString();
+        const bool isRoot = !included.contains(oldParent);
+        const QString newParent = isRoot ? destinationParent : transferredIds.value(oldParent);
+        const int newDepth = isRoot ? rootDepth : transferredDepths.value(oldParent) + 1;
+        const int order = isRoot && sourceKind == "page" ? nextOrder : page.value("sortOrder").toInt();
+        const QString newId = copy
+            ? createPageFromTemplate(id, page.value("title").toString(), newParent, notebookId, newDepth, order)
+            : id;
+        if (newId.isEmpty()) return {};
+        transferredIds.insert(id, newId);
+        transferredDepths.insert(id, newDepth);
+        placements.append(QVariantMap{{"pageId", newId}, {"notebookId", notebookId},
+                                     {"parentId", newParent}, {"depth", newDepth}, {"sortOrder", order}});
+        if (sourceKind == "page" && id == sourceId) resultId = newId;
+    }
+    updatePageTreePlacements(placements);
+    if (sourceKind == "notebook" && !copy) deleteNotebook(sourceId, false);
+    blocker.unblock();
+    if (sourceKind == "notebook" && !copy) emit notebooksChanged();
+    emit pagesChanged();
+    return resultId;
+}
+
+bool DataStore::renamePage(const QString& pageId, const QString& title) {
+    if (!m_ready) return false;
+    if (pageId.isEmpty() || isFilePageId(pageId)) return false;
+    if (incoming_page_is_read_only(m_db, pageId)) return false;
+
+    ensurePageHistoryBaseline(pageId);
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -2899,28 +3341,28 @@ void DataStore::renamePage(const QString& pageId, const QString& title) {
     }
 
     const auto updatedAt = timestamp_after(oldUpdatedAt);
-    const auto deviceName = current_device_name();
+    const auto authorName = current_user_name();
     QSqlQuery query(m_db);
     query.prepare("UPDATE pages SET title = ?, last_updated_by = ?, updated_at = ? WHERE id = ?");
     query.addBindValue(normalize_title(title));
-    query.addBindValue(deviceName);
+    query.addBindValue(authorName);
     query.addBindValue(updatedAt);
     query.addBindValue(pageId);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to rename page:" << query.lastError().text();
-        emit error("Failed to rename page: " + query.lastError().text());
-        return;
+        emit error(tr("Failed to rename page: %1").arg(query.lastError().text()));
+        return false;
     }
-    if (query.numRowsAffected() <= 0) return;
+    if (query.numRowsAffected() <= 0) return false;
     mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, std::nullopt);
     emit pagesChanged();
+    return true;
 }
 
-void DataStore::savePage(const QVariantMap& page) {
+void DataStore::setPageIcon(const QString& pageId, const QString& icon) {
     if (!m_ready) return;
-    
-    const QString pageId = page.value(QStringLiteral("pageId")).toString();
-    if (pageId.isEmpty()) return;
+    if (pageId.isEmpty() || isFilePageId(pageId)) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -2934,6 +3376,90 @@ void DataStore::savePage(const QVariantMap& page) {
         }
     }
 
+    const auto updatedAt = timestamp_after(oldUpdatedAt);
+    const auto authorName = current_user_name();
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE pages SET icon = ?, last_updated_by = ?, updated_at = ? WHERE id = ?");
+    query.addBindValue(normalize_page_icon(icon));
+    query.addBindValue(authorName);
+    query.addBindValue(updatedAt);
+    query.addBindValue(pageId);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to set page icon:" << query.lastError().text();
+        emit error(tr("Failed to set page icon: %1").arg(query.lastError().text()));
+        return;
+    }
+    if (query.numRowsAffected() <= 0) return;
+    mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, std::nullopt);
+    emit pagesChanged();
+}
+
+void DataStore::setPageFullWidth(const QString& pageId, bool fullWidth) {
+    if (!m_ready) return;
+    if (pageId.isEmpty() || isFilePageId(pageId)) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
+
+    QString oldUpdatedAt;
+    QString oldMarkdown;
+    {
+        QSqlQuery existing(m_db);
+        existing.prepare(QStringLiteral("SELECT updated_at, content_markdown, full_width FROM pages WHERE id = ?"));
+        existing.addBindValue(pageId);
+        if (!existing.exec() || !existing.next()) return;
+        if (existing.value(2).toBool() == fullWidth) return;
+        oldUpdatedAt = existing.value(0).toString();
+        oldMarkdown = existing.value(1).toString();
+    }
+
+    const auto updatedAt = timestamp_after(oldUpdatedAt);
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE pages SET full_width = ?, last_updated_by = ?, updated_at = ? WHERE id = ?");
+    query.addBindValue(fullWidth ? 1 : 0);
+    query.addBindValue(current_user_name());
+    query.addBindValue(updatedAt);
+    query.addBindValue(pageId);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to set page full width:" << query.lastError().text();
+        emit error(tr("Failed to set page full width: %1").arg(query.lastError().text()));
+        return;
+    }
+    if (query.numRowsAffected() <= 0) return;
+    mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, std::nullopt);
+    emit pagesChanged();
+}
+
+QStringList DataStore::fullWidthPageIds() const {
+    QStringList ids;
+    if (!m_ready) return ids;
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT id FROM pages WHERE full_width != 0 ORDER BY id"))) return ids;
+    while (query.next()) ids.append(query.value(0).toString());
+    return ids;
+}
+
+void DataStore::savePage(const QVariantMap& page) {
+    if (!m_ready) return;
+    
+    const QString pageId = page.value(QStringLiteral("pageId")).toString();
+    if (pageId.isEmpty() || isFilePageId(pageId)) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
+
+    ensurePageHistoryBaseline(pageId);
+
+    QString oldUpdatedAt;
+    QString oldMarkdown;
+    bool oldFullWidth = false;
+    {
+        QSqlQuery existing(m_db);
+        existing.prepare(QStringLiteral("SELECT updated_at, content_markdown, full_width FROM pages WHERE id = ?"));
+        existing.addBindValue(pageId);
+        if (existing.exec() && existing.next()) {
+            oldUpdatedAt = existing.value(0).toString();
+            oldMarkdown = existing.value(1).toString();
+            oldFullWidth = existing.value(2).toBool();
+        }
+    }
+
     const bool hasNotebookId = page.contains(QStringLiteral("notebookId"));
     const QString notebookId = hasNotebookId
         ? page.value(QStringLiteral("notebookId")).toString()
@@ -2942,15 +3468,17 @@ void DataStore::savePage(const QVariantMap& page) {
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
         INSERT INTO pages (
-            id, notebook_id, title, parent_id, content_markdown, depth, sort_order,
-            created_by, last_updated_by, updated_at
+            id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order,
+            created_by, last_updated_by, updated_at, full_width
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             notebook_id = excluded.notebook_id,
             title = excluded.title,
+            icon = excluded.icon,
             parent_id = excluded.parent_id,
             content_markdown = excluded.content_markdown,
+            full_width = excluded.full_width,
             depth = excluded.depth,
             sort_order = excluded.sort_order,
             created_by = COALESCE(NULLIF(excluded.created_by, ''), pages.created_by),
@@ -2959,25 +3487,29 @@ void DataStore::savePage(const QVariantMap& page) {
     )SQL");
     
     const QString updatedAt = timestamp_after(oldUpdatedAt);
-    const QString deviceName = current_device_name();
+    const QString authorName = current_user_name();
     query.addBindValue(pageId);
     query.addBindValue(notebookId);
     query.addBindValue(normalize_title(page.value("title")));
+    query.addBindValue(normalize_page_icon(page.value(QStringLiteral("icon"))));
     query.addBindValue(normalize_parent_id(page.value("parentId")));
     query.addBindValue(page.value("contentMarkdown").toString());
     query.addBindValue(page["depth"].toInt());
     query.addBindValue(page["sortOrder"].toInt());
     query.addBindValue(page.value(QStringLiteral("createdBy")).toString().trimmed().isEmpty()
-                           ? deviceName
+                           ? authorName
                            : page.value(QStringLiteral("createdBy")).toString().trimmed());
     query.addBindValue(page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed().isEmpty()
-                           ? deviceName
+                           ? authorName
                            : page.value(QStringLiteral("lastUpdatedBy")).toString().trimmed());
     query.addBindValue(updatedAt);
+    query.addBindValue(page.contains(QStringLiteral("fullWidth"))
+                           ? page.value(QStringLiteral("fullWidth")).toBool()
+                           : oldFullWidth);
     
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save page:" << query.lastError().text();
-        emit error("Failed to save page: " + query.lastError().text());
+        emit error(tr("Failed to save page: %1").arg(query.lastError().text()));
         return;
     }
 
@@ -2991,7 +3523,7 @@ void DataStore::savePage(const QVariantMap& page) {
 }
 
 void DataStore::deletePage(const QString& pageId) {
-    if (!m_ready) return;
+    if (!m_ready || isFilePageId(pageId)) return;
     
     const QString deletedAt = now_timestamp_utc();
 
@@ -3004,18 +3536,19 @@ void DataStore::deletePage(const QString& pageId) {
     
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to delete page:" << query.lastError().text();
-        emit error("Failed to delete page: " + query.lastError().text());
+        emit error(tr("Failed to delete page: %1").arg(query.lastError().text()));
     }
 
     delete_pending_page_sync(m_db, pageId);
     upsert_deleted_page(m_db, pageId, deletedAt);
-    prune_deleted_pages(m_db, deleted_pages_retention_limit());
+    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     
     emit pagesChanged();
 }
 
-void DataStore::saveAllPages(const QVariantList& pages) {
+void DataStore::saveAllPages(const QVariantList& treePages) {
     if (!m_ready) return;
+    const auto pages = placeFilePages(treePages);
     
     m_db.transaction();
     const QString updatedAt = now_timestamp_utc();
@@ -3076,21 +3609,21 @@ void DataStore::saveAllPages(const QVariantList& pages) {
         deleteAll.exec("DELETE FROM pages");
     }
 
-    prune_deleted_pages(m_db, deleted_pages_retention_limit());
+    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
 
     QSqlQuery selectQuery(m_db);
-    selectQuery.prepare("SELECT notebook_id, title, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
+    selectQuery.prepare("SELECT notebook_id, title, icon, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
 
     QSqlQuery insertQuery(m_db);
     insertQuery.prepare(R"SQL(
-        INSERT INTO pages (id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO pages (id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     )SQL");
 
     QSqlQuery updateContentQuery(m_db);
     updateContentQuery.prepare(R"SQL(
         UPDATE pages
-        SET notebook_id = ?, title = ?, parent_id = ?, depth = ?, sort_order = ?, updated_at = ?
+        SET notebook_id = ?, title = ?, icon = ?, parent_id = ?, depth = ?, sort_order = ?, updated_at = ?
         WHERE id = ?
     )SQL");
 
@@ -3111,6 +3644,7 @@ void DataStore::saveAllPages(const QVariantList& pages) {
             ? page.value(QStringLiteral("notebookId")).toString()
             : ensureDefaultNotebook();
         const QString title = normalize_title(page.value("title"));
+        const QString icon = normalize_page_icon(page.value(QStringLiteral("icon")));
         const QString parentId = normalize_parent_id(page.value("parentId"));
         const int depth = page.value("depth").toInt();
         const int sortOrder = page.contains("sortOrder") ? page.value("sortOrder").toInt() : i;
@@ -3119,6 +3653,7 @@ void DataStore::saveAllPages(const QVariantList& pages) {
         bool exists = false;
         QString existingNotebook;
         QString existingTitle;
+        QString existingIcon;
         QString existingParent;
         int existingDepth = 0;
         int existingOrder = 0;
@@ -3128,11 +3663,12 @@ void DataStore::saveAllPages(const QVariantList& pages) {
             exists = true;
             existingNotebook = selectQuery.value(0).toString();
             existingTitle = selectQuery.value(1).toString();
-            existingParent = selectQuery.value(2).toString();
-            existingDepth = selectQuery.value(3).toInt();
-            existingOrder = selectQuery.value(4).toInt();
-            existingUpdatedAt = selectQuery.value(5).toString();
-            existingMarkdown = selectQuery.value(6).toString();
+            existingIcon = normalize_page_icon(selectQuery.value(2));
+            existingParent = selectQuery.value(3).toString();
+            existingDepth = selectQuery.value(4).toInt();
+            existingOrder = selectQuery.value(5).toInt();
+            existingUpdatedAt = selectQuery.value(6).toString();
+            existingMarkdown = selectQuery.value(7).toString();
         }
         selectQuery.finish();
 
@@ -3140,11 +3676,12 @@ void DataStore::saveAllPages(const QVariantList& pages) {
             insertQuery.bindValue(0, pageId);
             insertQuery.bindValue(1, notebookId);
             insertQuery.bindValue(2, title);
-            insertQuery.bindValue(3, parentId);
-            insertQuery.bindValue(4, QStringLiteral(""));
-            insertQuery.bindValue(5, depth);
-            insertQuery.bindValue(6, sortOrder);
-            insertQuery.bindValue(7, updatedAt);
+            insertQuery.bindValue(3, icon);
+            insertQuery.bindValue(4, parentId);
+            insertQuery.bindValue(5, QStringLiteral(""));
+            insertQuery.bindValue(6, depth);
+            insertQuery.bindValue(7, sortOrder);
+            insertQuery.bindValue(8, updatedAt);
             if (!insertQuery.exec()) {
                 qWarning() << "DataStore: Failed to insert page:" << insertQuery.lastError().text();
             }
@@ -3156,6 +3693,7 @@ void DataStore::saveAllPages(const QVariantList& pages) {
         const bool notebookChanged = (existingNotebook != notebookId);
         const bool contentChanged = notebookChanged ||
                                     (existingTitle != title) ||
+                                    (existingIcon != icon) ||
                                     (existingParent != parentId) ||
                                     (existingDepth != depth);
         const bool orderChanged = (existingOrder != sortOrder);
@@ -3163,11 +3701,12 @@ void DataStore::saveAllPages(const QVariantList& pages) {
         if (contentChanged) {
             updateContentQuery.bindValue(0, notebookId);
             updateContentQuery.bindValue(1, title);
-            updateContentQuery.bindValue(2, parentId);
-            updateContentQuery.bindValue(3, depth);
-            updateContentQuery.bindValue(4, sortOrder);
-            updateContentQuery.bindValue(5, updatedAt);
-            updateContentQuery.bindValue(6, pageId);
+            updateContentQuery.bindValue(2, icon);
+            updateContentQuery.bindValue(3, parentId);
+            updateContentQuery.bindValue(4, depth);
+            updateContentQuery.bindValue(5, sortOrder);
+            updateContentQuery.bindValue(6, updatedAt);
+            updateContentQuery.bindValue(7, pageId);
             if (!updateContentQuery.exec()) {
                 qWarning() << "DataStore: Failed to update page:" << updateContentQuery.lastError().text();
             }
@@ -3192,8 +3731,9 @@ void DataStore::saveAllPages(const QVariantList& pages) {
     emit pagesChanged();
 }
 
-void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantList& pages) {
+void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantList& treePages) {
     if (!m_ready) return;
+    const auto pages = placeFilePages(treePages);
 
     // Empty notebookId means "loose notes" (no notebook).
     const auto resolvedNotebookId = notebookId;
@@ -3256,21 +3796,21 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         deleteAll.exec();
     }
 
-    prune_deleted_pages(m_db, deleted_pages_retention_limit());
+    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
 
     QSqlQuery selectQuery(m_db);
-    selectQuery.prepare("SELECT title, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
+    selectQuery.prepare("SELECT title, icon, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
 
     QSqlQuery insertQuery(m_db);
     insertQuery.prepare(R"SQL(
-        INSERT INTO pages (id, notebook_id, title, parent_id, content_markdown, depth, sort_order, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO pages (id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     )SQL");
 
     QSqlQuery updateContentQuery(m_db);
     updateContentQuery.prepare(R"SQL(
         UPDATE pages
-        SET notebook_id = ?, title = ?, parent_id = ?, depth = ?, sort_order = ?, updated_at = ?
+        SET notebook_id = ?, title = ?, icon = ?, parent_id = ?, depth = ?, sort_order = ?, updated_at = ?
         WHERE id = ?
     )SQL");
 
@@ -3287,6 +3827,7 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         if (pageId.isEmpty()) continue;
 
         const QString title = normalize_title(page.value("title"));
+        const QString icon = normalize_page_icon(page.value(QStringLiteral("icon")));
         const QString parentId = normalize_parent_id(page.value("parentId"));
         const int depth = page.value("depth").toInt();
         const int sortOrder = page.contains("sortOrder") ? page.value("sortOrder").toInt() : i;
@@ -3294,6 +3835,7 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         selectQuery.bindValue(0, pageId);
         bool exists = false;
         QString existingTitle;
+        QString existingIcon;
         QString existingParent;
         int existingDepth = 0;
         int existingOrder = 0;
@@ -3302,11 +3844,12 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         if (selectQuery.exec() && selectQuery.next()) {
             exists = true;
             existingTitle = selectQuery.value(0).toString();
-            existingParent = selectQuery.value(1).toString();
-            existingDepth = selectQuery.value(2).toInt();
-            existingOrder = selectQuery.value(3).toInt();
-            existingUpdatedAt = selectQuery.value(4).toString();
-            existingMarkdown = selectQuery.value(5).toString();
+            existingIcon = normalize_page_icon(selectQuery.value(1));
+            existingParent = selectQuery.value(2).toString();
+            existingDepth = selectQuery.value(3).toInt();
+            existingOrder = selectQuery.value(4).toInt();
+            existingUpdatedAt = selectQuery.value(5).toString();
+            existingMarkdown = selectQuery.value(6).toString();
         }
         selectQuery.finish();
 
@@ -3314,11 +3857,12 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
             insertQuery.bindValue(0, pageId);
             insertQuery.bindValue(1, resolvedNotebookId);
             insertQuery.bindValue(2, title);
-            insertQuery.bindValue(3, parentId);
-            insertQuery.bindValue(4, QStringLiteral(""));
-            insertQuery.bindValue(5, depth);
-            insertQuery.bindValue(6, sortOrder);
-            insertQuery.bindValue(7, updatedAt);
+            insertQuery.bindValue(3, icon);
+            insertQuery.bindValue(4, parentId);
+            insertQuery.bindValue(5, QStringLiteral(""));
+            insertQuery.bindValue(6, depth);
+            insertQuery.bindValue(7, sortOrder);
+            insertQuery.bindValue(8, updatedAt);
             if (!insertQuery.exec()) {
                 qWarning() << "DataStore: Failed to insert page:" << insertQuery.lastError().text();
             }
@@ -3328,6 +3872,7 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         }
 
         const bool contentChanged = (existingTitle != title) ||
+                                    (existingIcon != icon) ||
                                     (existingParent != parentId) ||
                                     (existingDepth != depth);
         const bool orderChanged = (existingOrder != sortOrder);
@@ -3335,11 +3880,12 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         if (contentChanged) {
             updateContentQuery.bindValue(0, resolvedNotebookId);
             updateContentQuery.bindValue(1, title);
-            updateContentQuery.bindValue(2, parentId);
-            updateContentQuery.bindValue(3, depth);
-            updateContentQuery.bindValue(4, sortOrder);
-            updateContentQuery.bindValue(5, updatedAt);
-            updateContentQuery.bindValue(6, pageId);
+            updateContentQuery.bindValue(2, icon);
+            updateContentQuery.bindValue(3, parentId);
+            updateContentQuery.bindValue(4, depth);
+            updateContentQuery.bindValue(5, sortOrder);
+            updateContentQuery.bindValue(6, updatedAt);
+            updateContentQuery.bindValue(7, pageId);
             if (!updateContentQuery.exec()) {
                 qWarning() << "DataStore: Failed to update page:" << updateContentQuery.lastError().text();
             }
@@ -3362,6 +3908,82 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
 
     m_db.commit();
     emit pagesChanged();
+}
+
+void DataStore::updatePageTreePlacements(const QVariantList& treePages) {
+    if (!m_ready || treePages.isEmpty()) return;
+    const auto pages = placeFilePages(treePages);
+    if (pages.isEmpty()) return;
+
+    m_db.transaction();
+    const QString updatedAt = now_timestamp_utc();
+
+    QSqlQuery selectQuery(m_db);
+    selectQuery.prepare(R"SQL(
+        SELECT notebook_id, parent_id, depth, sort_order, updated_at, content_markdown
+        FROM pages
+        WHERE id = ?
+    )SQL");
+
+    QSqlQuery updateQuery(m_db);
+    updateQuery.prepare(R"SQL(
+        UPDATE pages
+        SET notebook_id = ?, parent_id = ?, depth = ?, sort_order = ?, updated_at = ?
+        WHERE id = ?
+    )SQL");
+
+    bool changed = false;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        const QString pageId = page.value(QStringLiteral("pageId")).toString();
+        if (pageId.isEmpty()) continue;
+
+        const QString notebookId = page.value(QStringLiteral("notebookId")).toString();
+        const QString parentId = normalize_parent_id(page.value(QStringLiteral("parentId")));
+        const int depth = std::max(0, page.value(QStringLiteral("depth")).toInt());
+        const int sortOrder = page.value(QStringLiteral("sortOrder")).toInt();
+
+        selectQuery.bindValue(0, pageId);
+        if (!selectQuery.exec() || !selectQuery.next()) {
+            selectQuery.finish();
+            continue;
+        }
+
+        const QString existingNotebook = selectQuery.value(0).toString();
+        const QString existingParent = selectQuery.value(1).toString();
+        const int existingDepth = selectQuery.value(2).toInt();
+        const int existingOrder = selectQuery.value(3).toInt();
+        const QString existingUpdatedAt = selectQuery.value(4).toString();
+        const QString existingMarkdown = selectQuery.value(5).toString();
+        selectQuery.finish();
+
+        if (existingNotebook == notebookId &&
+            existingParent == parentId &&
+            existingDepth == depth &&
+            existingOrder == sortOrder) {
+            continue;
+        }
+
+        updateQuery.bindValue(0, notebookId);
+        updateQuery.bindValue(1, parentId);
+        updateQuery.bindValue(2, depth);
+        updateQuery.bindValue(3, sortOrder);
+        updateQuery.bindValue(4, updatedAt);
+        updateQuery.bindValue(5, pageId);
+        if (!updateQuery.exec()) {
+            qWarning() << "DataStore: Failed to update page tree placement:" << updateQuery.lastError().text();
+            updateQuery.finish();
+            continue;
+        }
+        updateQuery.finish();
+        mark_page_pending_for_sync(m_db, pageId, existingUpdatedAt, existingMarkdown, updatedAt, std::nullopt);
+        changed = true;
+    }
+
+    m_db.commit();
+    if (changed) {
+        emit pagesChanged();
+    }
 }
 
 void DataStore::applyPageUpdates(const QVariantList& pages) {
@@ -3421,15 +4043,17 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     QSqlQuery upsertQuery(m_db);
     upsertQuery.prepare(R"SQL(
         INSERT INTO pages (
-            id, notebook_id, title, parent_id, content_markdown, depth, sort_order,
+            id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order,
             created_by, last_updated_by,
             last_synced_at, last_synced_title, last_synced_content_markdown,
-            updated_at
+            updated_at, full_width
         )
-        VALUES (?, ?, ?, ?, COALESCE(?, ''), ?, ?, ?, ?, ?, ?, COALESCE(?, ''), ?)
+        VALUES (?, ?, ?, ?, ?, COALESCE(?, ''), ?, ?, ?, ?, ?, ?, COALESCE(?, ''), ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             notebook_id = excluded.notebook_id,
             title = excluded.title,
+            icon = excluded.icon,
+            full_width = excluded.full_width,
             parent_id = excluded.parent_id,
             content_markdown = COALESCE(excluded.content_markdown, pages.content_markdown),
             depth = excluded.depth,
@@ -3443,7 +4067,12 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     )SQL");
 
     QSet<QString> contentChangedPages;
+    // Content-only edits (the per-keystroke case) skip pagesChanged, which reloads the page
+    // tree, tabs and title bindings; local saves already signal only pageContentChanged.
+    bool treeChanged = false;
     QSet<QString> resolvedConflictPageIds;
+    QStringList rejectedPatchPageIds;
+    QStringList autoMergedPageIds;
 
     // Batch pre-fetch: collect page IDs and load pages, tombstones, conflicts in bulk.
     QStringList pageIds;
@@ -3458,12 +4087,19 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     struct PageRow {
         QString localUpdated;
         QString localTitle;
+        QString localIcon;
+        bool localFullWidth = false;
         QString localMd;
         QString localCreatedBy;
         QString localLastUpdatedBy;
         QString baseUpdated;
         QString baseTitle;
         QString baseMd;
+        QString localNotebook;
+        QString localParent;
+        int localDepth = 0;
+        int localSortOrder = 0;
+        bool exists = false;
     };
     QHash<QString, PageRow> localPageMap;
     QHash<QString, QString> tombstoneMap;
@@ -3494,10 +4130,11 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
 
         QSqlQuery batchPages(m_db);
         batchPages.prepare(QStringLiteral(
-            "SELECT id, updated_at, title, content_markdown, "
+            "SELECT id, updated_at, title, icon, content_markdown, "
             "COALESCE(created_by, ''), COALESCE(last_updated_by, ''), "
             "COALESCE(last_synced_at, ''), COALESCE(last_synced_title, ''), "
-            "COALESCE(last_synced_content_markdown, '') "
+            "COALESCE(last_synced_content_markdown, ''), full_width, "
+            "COALESCE(notebook_id, ''), parent_id, depth, sort_order "
             "FROM pages WHERE id IN (%1)").arg(placeholders));
         for (int i = 0; i < batch.size(); ++i) {
             batchPages.addBindValue(batch[i]);
@@ -3508,12 +4145,19 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                 PageRow row;
                 row.localUpdated = batchPages.value(1).toString();
                 row.localTitle = batchPages.value(2).toString();
-                row.localMd = batchPages.value(3).toString();
-                row.localCreatedBy = batchPages.value(4).toString();
-                row.localLastUpdatedBy = batchPages.value(5).toString();
-                row.baseUpdated = batchPages.value(6).toString();
-                row.baseTitle = batchPages.value(7).toString();
-                row.baseMd = batchPages.value(8).toString();
+                row.localIcon = normalize_page_icon(batchPages.value(3));
+                row.localMd = batchPages.value(4).toString();
+                row.localCreatedBy = batchPages.value(5).toString();
+                row.localLastUpdatedBy = batchPages.value(6).toString();
+                row.baseUpdated = batchPages.value(7).toString();
+                row.baseTitle = batchPages.value(8).toString();
+                row.baseMd = batchPages.value(9).toString();
+                row.localFullWidth = batchPages.value(10).toBool();
+                row.localNotebook = batchPages.value(11).toString();
+                row.localParent = normalize_parent_id(batchPages.value(12));
+                row.localDepth = batchPages.value(13).toInt();
+                row.localSortOrder = batchPages.value(14).toInt();
+                row.exists = true;
                 localPageMap.insert(id, row);
             }
         }
@@ -3565,6 +4209,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
           AND NOT EXISTS (SELECT 1 FROM page_conflicts WHERE page_id = ?)
     )SQL");
 
+    const QString fallbackAuthorName = current_user_name();
     const QString fallbackDeviceName = current_device_name();
 
     for (const auto& entry : pages) {
@@ -3581,18 +4226,58 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString remoteUpdated = normalize_timestamp(page.value("updatedAt"));
         QDateTime remoteTime = parse_timestamp(remoteUpdated);
         const QString remoteTitle = normalize_title(page.value("title"));
+        const QString remoteIcon = normalize_page_icon(page.value(QStringLiteral("icon")));
         bool hasRemoteContent = page.contains(QStringLiteral("contentMarkdown"));
         QString remoteMd = hasRemoteContent ? page.value("contentMarkdown").toString() : QString();
+        // A patch verified against our current content was made with all our edits in view.
+        bool patchBuiltOnLocal = false;
 
         if (!hasRemoteContent && page.contains(QStringLiteral("contentPatch"))) {
             const QString patchJson = page.value(QStringLiteral("contentPatch")).toString();
             const PageRow& localRowForPatch = localPageMap.value(pageId);
             const QString baseMd = localRowForPatch.localMd;
-            if (!patchJson.isEmpty() && !baseMd.isEmpty()) {
+            // Patches are applied to the current local content, so validate that it
+            // actually matches the base the sender diffed against. Without this check
+            // a re-delivered patch duplicates its inserted lines.
+            const QString expectedBaseHash = page.value(QStringLiteral("baseHash")).toString();
+            const QString expectedResultHash = page.value(QStringLiteral("resultHash")).toString();
+            const QString expectedBaseUpdatedRaw = page.value(QStringLiteral("baseUpdatedAt")).toString();
+            const QString expectedBaseUpdated = expectedBaseUpdatedRaw.isEmpty()
+                ? QString()
+                : normalize_timestamp(expectedBaseUpdatedRaw);
+            const QString localHash = (expectedBaseHash.isEmpty() && expectedResultHash.isEmpty())
+                ? QString()
+                : content_markdown_hash(baseMd);
+            if (!expectedResultHash.isEmpty() && localHash == expectedResultHash) {
+                // Patch already applied locally; converge without re-applying.
+                remoteMd = baseMd;
+                hasRemoteContent = true;
+            } else if (!expectedBaseHash.isEmpty() && localHash != expectedBaseHash) {
+                if (sync_conflict_debug_enabled()) {
+                    qInfo() << "DataStore: rejected content patch (base diverged)"
+                            << "pageId=" << pageId
+                            << "remoteUpdatedAt=" << remoteUpdated;
+                }
+                rejectedPatchPageIds.append(pageId);
+                continue;
+            } else if (expectedBaseHash.isEmpty() && expectedResultHash.isEmpty()
+                       && !expectedBaseUpdated.isEmpty()
+                       && localRowForPatch.localUpdated != expectedBaseUpdated) {
+                if (localRowForPatch.localUpdated == remoteUpdated) {
+                    // A legacy peer without content hashes re-delivered the same update.
+                    // Its base timestamp proves the current content is already beyond
+                    // the patch base, so applying it again would duplicate insertions.
+                    continue;
+                }
+                rejectedPatchPageIds.append(pageId);
+                continue;
+            } else if (!patchJson.isEmpty() && !baseMd.isEmpty()) {
                 const QString applied = TextDiff::applyContentPatchStatic(baseMd, patchJson);
                 if (!applied.isEmpty()) {
                     remoteMd = applied;
                     hasRemoteContent = true;
+                    patchBuiltOnLocal = !expectedBaseHash.isEmpty()
+                        || (!expectedBaseUpdated.isEmpty() && localRowForPatch.localUpdated == expectedBaseUpdated);
                 }
             }
         }
@@ -3622,12 +4307,16 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const PageRow& localRow = localPageMap.value(pageId);
         const QString localUpdated = localRow.localUpdated;
         const QString localTitle = localRow.localTitle;
+        const QString localIcon = localRow.localIcon;
+        const bool localFullWidth = localRow.localFullWidth;
+        // Peers that predate per-page width omit the field; keep the local value for them.
+        const bool remoteFullWidth = page.contains(QStringLiteral("fullWidth"))
+            ? page.value(QStringLiteral("fullWidth")).toBool()
+            : localFullWidth;
         const QString localMd = localRow.localMd;
         const QString localCreatedBy = localRow.localCreatedBy;
         const QString localLastUpdatedBy = localRow.localLastUpdatedBy;
-        const QString localDeviceName = localLastUpdatedBy.isEmpty()
-            ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
-            : localLastUpdatedBy;
+        const QString localDeviceName = fallbackDeviceName;
         const QString baseUpdated = localRow.baseUpdated;
         const QString baseTitle = localRow.baseTitle;
         const QString baseMd = localRow.baseMd;
@@ -3648,7 +4337,7 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
         const QString remoteDeviceName = !remoteDeviceNameFromSync.isEmpty()
             ? remoteDeviceNameFromSync
             : remoteLastUpdatedBy.isEmpty()
-                ? (remoteCreatedBy.isEmpty() ? QStringLiteral("Other device") : remoteCreatedBy)
+                ? (remoteCreatedBy.isEmpty() ? QStringLiteral("Other device") : remoteCreatedBy) // i18n-ignore: stored sentinel, shown by Placeholders.js
                 : remoteLastUpdatedBy;
 
         const auto tryResolveExistingConflict = [&]() -> bool {
@@ -3701,6 +4390,43 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             continue;
         }
 
+        const QString remoteParent = normalize_parent_id(page.value("parentId"));
+        const int remoteDepth = page.value("depth").toInt();
+        const int remoteSortOrder = page.value("sortOrder").toInt();
+        // Peers that omit notebookId cannot move a page between notebooks.
+        const QString comparedRemoteNotebook = hasNotebookId ? remoteNotebook : localRow.localNotebook;
+
+        const bool equalTimestampTie = !resolvedExistingConflict &&
+            localTime.isValid() && remoteTime.isValid() && localTime == remoteTime;
+        // Both peers must pick the same side of a tie, or each adopts the other's version and they
+        // swap on every exchange. Content decides first; otherwise the metadata tuple decides.
+        const bool localWinsTie = equalTimestampTie &&
+            ((hasRemoteContent && localMd != remoteMd)
+                 ? !remote_wins_equal_timestamp_tie(localMd, remoteMd)
+                 : std::make_tuple(normalize_title(localTitle), localIcon, localFullWidth,
+                                   localRow.localNotebook, localRow.localParent,
+                                   localRow.localDepth, localRow.localSortOrder) >
+                       std::make_tuple(remoteTitle, remoteIcon, remoteFullWidth,
+                                       comparedRemoteNotebook, remoteParent,
+                                       remoteDepth, remoteSortOrder));
+        if (localWinsTie) {
+            if (sync_conflict_debug_enabled()) {
+                qInfo() << "DataStore: skip incoming page (local wins equal-timestamp tie)"
+                        << "pageId=" << pageId
+                        << "updatedAt=" << remoteUpdated
+                        << "localBytes=" << localMd.toUtf8().size()
+                        << "remoteBytes=" << remoteMd.toUtf8().size();
+            }
+            continue;
+        }
+
+        struct AutoMerge {
+            QString title;
+            QString md;
+            QString updatedAt;
+        };
+        std::optional<AutoMerge> autoMerge;
+
         const auto maybeStoreConflict = [&]() -> bool {
             if (resolvedExistingConflict) return false;
             if (localUpdated.isEmpty()) return false;
@@ -3727,10 +4453,44 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
 
             if (!hasRemoteContent) return false;
 
+            // nullopt when both sides changed the same title or lines.
+            const auto mergedTitle = clean_title_merge(baseTitle, localTitle, remoteTitle);
+            const bool localTitleKept = mergedTitle && *mergedTitle == remoteTitle;
+            const auto mergedMd = (mergedTitle && !(localTitleKept && patchBuiltOnLocal))
+                ? clean_three_way_merge(baseMd, localMd, remoteMd)
+                : std::nullopt;
+
+            // The sync base only advances on receive, so a peer sending our edits back with its
+            // own on top looks like both sides diverged even though applying it loses nothing.
+            if (localTitleKept && (patchBuiltOnLocal || mergedMd == remoteMd)) {
+                if (sync_conflict_debug_enabled()) {
+                    qInfo() << "DataStore: conflict skipped (remote already includes local edits)"
+                            << "pageId=" << pageId
+                            << "patchBuiltOnLocal=" << patchBuiltOnLocal
+                            << "baseUpdatedAt=" << baseUpdated
+                            << "localUpdatedAt=" << localUpdated
+                            << "remoteUpdatedAt=" << remoteUpdated;
+                }
+                return false;
+            }
+
+            if (localTime == remoteTime) {
+                if (sync_conflict_debug_enabled()) {
+                    qInfo() << "DataStore: conflict skipped (equal update timestamp)"
+                            << "pageId=" << pageId
+                            << "baseUpdatedAt=" << baseUpdated
+                            << "localUpdatedAt=" << localUpdated
+                            << "remoteUpdatedAt=" << remoteUpdated;
+                }
+                return false;
+            }
+
             const bool sameTitle = normalize_title(localTitle) == remoteTitle;
+            const bool sameIcon = normalize_page_icon(localIcon) == remoteIcon;
             const bool sameContent = localMd == remoteMd;
-            if (sameTitle && sameContent) {
-                // Both changed timestamps but converged to same content; treat as synced.
+            if (sameTitle && sameIcon && sameContent) {
+                // Both changed timestamps but converged to same content; a width-only
+                // difference falls through to last-writer-wins below.
                 if (sync_conflict_debug_enabled()) {
                     qInfo() << "DataStore: conflict skipped (content converged)"
                             << "pageId=" << pageId
@@ -3738,6 +4498,20 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
                             << "localUpdatedAt=" << localUpdated
                             << "remoteUpdatedAt=" << remoteUpdated;
                 }
+                return false;
+            }
+
+            // Non-overlapping edits merge silently; the merge is newer than both sides so the
+            // peer adopts it when it is sent back.
+            if (mergedMd) {
+                autoMerge = AutoMerge{*mergedTitle, *mergedMd,
+                                      timestamp_after(localTime > remoteTime ? localUpdated : remoteUpdated)};
+                qInfo() << "DataStore: conflict auto-merged"
+                        << "pageId=" << pageId
+                        << "baseUpdatedAt=" << baseUpdated
+                        << "localUpdatedAt=" << localUpdated
+                        << "remoteUpdatedAt=" << remoteUpdated
+                        << "mergedUpdatedAt=" << autoMerge->updatedAt;
                 return false;
             }
 
@@ -3772,8 +4546,15 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
 
         if (!localUpdated.isEmpty() && hasRemoteContent) {
             const bool sameTitle = normalize_title(localTitle) == remoteTitle;
+            const bool sameIcon = normalize_page_icon(localIcon) == remoteIcon;
             const bool sameContent = localMd == remoteMd;
-            if (sameTitle && sameContent) {
+            // A move or reorder leaves title and content unchanged, so position must match too.
+            const bool samePosition =
+                localRow.localNotebook == comparedRemoteNotebook &&
+                localRow.localParent == remoteParent &&
+                localRow.localDepth == remoteDepth &&
+                localRow.localSortOrder == remoteSortOrder;
+            if (sameTitle && sameIcon && sameContent && localFullWidth == remoteFullWidth && samePosition) {
                 markSynced.bindValue(0, pageId);
                 markSynced.bindValue(1, pageId);
                 markSynced.exec();
@@ -3785,50 +4566,77 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             }
         }
 
+        // An auto-merge stores the merged page while the sync base stays at the remote version.
+        const QString appliedTitle = autoMerge ? autoMerge->title : remoteTitle;
+        const QString appliedMd = autoMerge ? autoMerge->md : remoteMd;
+        const QString appliedUpdated = autoMerge ? autoMerge->updatedAt : remoteUpdated;
+
         upsertQuery.bindValue(0, pageId);
         upsertQuery.bindValue(1, remoteNotebook);
-        upsertQuery.bindValue(2, remoteTitle);
-        upsertQuery.bindValue(3, normalize_parent_id(page.value("parentId")));
+        upsertQuery.bindValue(2, appliedTitle);
+        upsertQuery.bindValue(3, remoteIcon);
+        upsertQuery.bindValue(4, remoteParent);
         if (hasRemoteContent) {
-            upsertQuery.bindValue(4, remoteMd);
+            upsertQuery.bindValue(5, appliedMd);
             contentChangedPages.insert(pageId);
         } else {
-            upsertQuery.bindValue(4, QVariant());
+            upsertQuery.bindValue(5, QVariant());
         }
-        upsertQuery.bindValue(5, page.value("depth").toInt());
-        upsertQuery.bindValue(6, page.value("sortOrder").toInt());
-        upsertQuery.bindValue(7,
-                              remoteCreatedBy.isEmpty()
-                                  ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
-                                  : remoteCreatedBy);
+        upsertQuery.bindValue(6, remoteDepth);
+        upsertQuery.bindValue(7, remoteSortOrder);
         upsertQuery.bindValue(8,
+                              remoteCreatedBy.isEmpty()
+                                  ? (localCreatedBy.isEmpty() ? fallbackAuthorName : localCreatedBy)
+                                  : remoteCreatedBy);
+        upsertQuery.bindValue(9,
                               remoteLastUpdatedBy.isEmpty()
-                                  ? (localLastUpdatedBy.isEmpty() ? fallbackDeviceName : localLastUpdatedBy)
+                                  ? (localLastUpdatedBy.isEmpty() ? fallbackAuthorName : localLastUpdatedBy)
                                   : remoteLastUpdatedBy);
-        upsertQuery.bindValue(9, remoteUpdated);
-        upsertQuery.bindValue(10, remoteTitle);
+        upsertQuery.bindValue(10, remoteUpdated);
+        upsertQuery.bindValue(11, remoteTitle);
         if (hasRemoteContent) {
-            upsertQuery.bindValue(11, remoteMd);
+            upsertQuery.bindValue(12, remoteMd);
         } else {
-            upsertQuery.bindValue(11, QVariant());
+            upsertQuery.bindValue(12, QVariant());
         }
-        upsertQuery.bindValue(12, remoteUpdated);
+        upsertQuery.bindValue(13, appliedUpdated);
+        upsertQuery.bindValue(14, remoteFullWidth);
         if (!upsertQuery.exec()) {
             qWarning() << "DataStore: Failed to apply page update:" << upsertQuery.lastError().text();
         } else {
             changed = true;
             PageRow updatedRow = localPageMap.value(pageId);
-            updatedRow.localUpdated = remoteUpdated;
-            updatedRow.localTitle = remoteTitle;
+            const bool contentOnlyEdit =
+                updatedRow.exists &&
+                hasRemoteContent &&
+                normalize_title(updatedRow.localTitle) == appliedTitle &&
+                updatedRow.localIcon == remoteIcon &&
+                updatedRow.localFullWidth == remoteFullWidth &&
+                updatedRow.localNotebook == remoteNotebook &&
+                updatedRow.localParent == remoteParent &&
+                updatedRow.localDepth == remoteDepth &&
+                updatedRow.localSortOrder == remoteSortOrder;
+            if (!contentOnlyEdit) {
+                treeChanged = true;
+            }
+            updatedRow.exists = true;
+            updatedRow.localNotebook = remoteNotebook;
+            updatedRow.localParent = remoteParent;
+            updatedRow.localDepth = remoteDepth;
+            updatedRow.localSortOrder = remoteSortOrder;
+            updatedRow.localUpdated = appliedUpdated;
+            updatedRow.localTitle = appliedTitle;
+            updatedRow.localIcon = remoteIcon;
+            updatedRow.localFullWidth = remoteFullWidth;
             if (hasRemoteContent) {
-                updatedRow.localMd = remoteMd;
+                updatedRow.localMd = appliedMd;
                 updatedRow.baseMd = remoteMd;
             }
             updatedRow.localCreatedBy = remoteCreatedBy.isEmpty()
-                ? (localCreatedBy.isEmpty() ? fallbackDeviceName : localCreatedBy)
+                ? (localCreatedBy.isEmpty() ? fallbackAuthorName : localCreatedBy)
                 : remoteCreatedBy;
             updatedRow.localLastUpdatedBy = remoteLastUpdatedBy.isEmpty()
-                ? (localLastUpdatedBy.isEmpty() ? fallbackDeviceName : localLastUpdatedBy)
+                ? (localLastUpdatedBy.isEmpty() ? fallbackAuthorName : localLastUpdatedBy)
                 : remoteLastUpdatedBy;
             updatedRow.baseUpdated = remoteUpdated;
             updatedRow.baseTitle = remoteTitle;
@@ -3836,6 +4644,10 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             pendingDelete.bindValue(0, pageId);
             pendingDelete.exec();
             pendingDelete.finish();
+            if (autoMerge) {
+                mark_page_pending_for_sync(m_db, pageId, remoteUpdated, remoteMd, appliedUpdated, appliedMd);
+                autoMergedPageIds.append(pageId);
+            }
         }
         upsertQuery.finish();
     }
@@ -3868,7 +4680,9 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
             });
             emit pageContentChanged(pageId);
         }
-        emit pagesChanged();
+        if (treeChanged) {
+            emit pagesChanged();
+        }
     }
     if (!conflictPageIds.isEmpty()) {
         emit pageConflictsChanged();
@@ -3882,12 +4696,19 @@ void DataStore::applyPageUpdates(const QVariantList& pages) {
     if (!resolvedConflictPageIds.isEmpty()) {
         emit pageConflictsChanged();
     }
+    if (!rejectedPatchPageIds.isEmpty()) {
+        emit pageContentPatchRejected(rejectedPatchPageIds);
+    }
+    if (!autoMergedPageIds.isEmpty()) {
+        emit pagesAutoMerged(autoMergedPageIds);
+    }
 }
 
 QString DataStore::getPageContentMarkdown(const QString& pageId) {
     if (!m_ready || pageId.isEmpty()) {
         return {};
     }
+    if (isFilePageId(pageId)) return readFilePage(pageId);
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral("SELECT content_markdown FROM pages WHERE id = ?"));
     query.addBindValue(pageId);
@@ -3897,10 +4718,14 @@ QString DataStore::getPageContentMarkdown(const QString& pageId) {
     return query.value(0).toString();
 }
 
-void DataStore::savePageContentMarkdown(const QString& pageId, const QString& markdown) {
+bool DataStore::savePageContentMarkdown(const QString& pageId, const QString& markdown) {
     if (!m_ready || pageId.isEmpty()) {
-        return;
+        return false;
     }
+    if (isFilePageId(pageId)) return saveFilePage(pageId, markdown);
+    if (incoming_page_is_read_only(m_db, pageId)) return false;
+
+    ensurePageHistoryBaseline(pageId);
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -3912,13 +4737,13 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
             oldUpdatedAt = existing.value(0).toString();
             oldMarkdown = existing.value(1).toString();
             if (oldMarkdown == markdown) {
-                return;
+                return true;
             }
         }
     }
 
     const QString updatedAt = timestamp_after(oldUpdatedAt);
-    const QString deviceName = current_device_name();
+    const QString authorName = current_user_name();
     network::write_sync_trace(QStringLiteral("local_edit"), {
         {QStringLiteral("pageId"), pageId},
         {QStringLiteral("contentBytes"), markdown.toUtf8().size()},
@@ -3952,14 +4777,14 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
     query.addBindValue(pageId);
     query.addBindValue(pageId);
     query.addBindValue(pageId);
-    query.addBindValue(deviceName);
-    query.addBindValue(deviceName);
+    query.addBindValue(authorName);
+    query.addBindValue(authorName);
     query.addBindValue(updatedAt);
 
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save page content:" << query.lastError().text();
-        emit error("Failed to save page content: " + query.lastError().text());
-        return;
+        emit error(tr("Failed to save page content: %1").arg(query.lastError().text()));
+        return false;
     }
 
     mark_page_pending_for_sync(m_db, pageId, oldUpdatedAt, oldMarkdown, updatedAt, markdown);
@@ -3972,6 +4797,7 @@ void DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
         {QStringLiteral("source"), QStringLiteral("savePageContentMarkdown")},
     });
     emit pageContentChanged(pageId);
+    return true;
 }
 
 void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
@@ -4019,6 +4845,9 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
     QSqlQuery pageDelete(m_db);
     pageDelete.prepare("DELETE FROM pages WHERE id = ?");
 
+    QSqlQuery pageExists(m_db);
+    pageExists.prepare("SELECT 1 FROM pages WHERE id = ? LIMIT 1");
+
     for (const auto& entry : deletedPages) {
         const auto deleted = entry.toMap();
         const QString pageId = deleted.value("pageId").toString();
@@ -4047,6 +4876,15 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
             if (localDeletedTime.isValid() && remoteDeletedTime.isValid() &&
                 localDeletedTime > remoteDeletedTime) {
                 continue;
+            }
+            // Peers re-send every tombstone on connect; one already applied is a no-op.
+            if (localDeletedTime.isValid() && localDeletedTime == remoteDeletedTime) {
+                pageExists.bindValue(0, pageId);
+                const bool stillPresent = pageExists.exec() && pageExists.next();
+                pageExists.finish();
+                if (!stillPresent) {
+                    continue;
+                }
             }
         }
 
@@ -4095,30 +4933,92 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
         for (const auto& id : ids) {
             deleteBlocksForPage(id);
             pageDelete.bindValue(0, id);
-            pageDelete.exec();
+            if (pageDelete.exec() && pageDelete.numRowsAffected() > 0) {
+                changed = true;
+            }
             pageDelete.finish();
             upsert_deleted_page(m_db, id, remoteDeletedAt);
-            changed = true;
         }
     }
 
-    prune_deleted_pages(m_db, deleted_pages_retention_limit());
+    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     m_db.commit();
     if (changed) {
         emit pagesChanged();
     }
 }
 
+std::unique_ptr<QSettings> DataStore::windowGeometrySettings() const {
+    auto settings = local_ui_state_settings();
+    if (!settings) return nullptr;
+    settings->beginGroup(QStringLiteral("WindowGeometry"));
+    return settings;
+}
+
+std::unique_ptr<QSettings> DataStore::uiStateSettings() const {
+    if (m_workspaceClosed) return nullptr;
+    if (workspaceStorageId().isEmpty()) return std::make_unique<QSettings>();
+    auto settings = local_ui_state_settings();
+    if (!settings) return nullptr;
+    settings->beginGroup(QStringLiteral("workspaces/") + workspaceStorageId());
+    return settings;
+}
+
+std::unique_ptr<QSettings> DataStore::syncSettings() const {
+    if (m_workspaceClosed) return nullptr;
+    const auto path = syncSettingsPath();
+    if (!path.isEmpty() && QFileInfo::exists(path) && !QFileInfo(path).isFile()) return nullptr;
+    return path.isEmpty() ? std::make_unique<QSettings>()
+        : std::make_unique<QSettings>(path, QSettings::IniFormat);
+}
+
+bool DataStore::writeSyncSetting(const QString& key, const QVariant& value) {
+    auto settings = syncSettings();
+    if (!settings) {
+        emit error(tr("Cannot save sync settings: workspace settings are unavailable"));
+        return false;
+    }
+    if (!settings->isWritable()) {
+        emit error(tr("Failed to save sync settings"));
+        return false;
+    }
+    const auto previous = settings->value(key);
+    if (settings->status() != QSettings::NoError) {
+        emit error(tr("Failed to read sync settings"));
+        return false;
+    }
+    settings->setValue(key, value);
+    settings->sync();
+    if (settings->status() == QSettings::NoError) return true;
+    if (previous.isValid()) settings->setValue(key, previous);
+    else settings->remove(key);
+    emit error(tr("Failed to save sync settings"));
+    return false;
+}
+
+bool DataStore::syncAutoSyncEnabled() const {
+    auto settings = syncSettings();
+    return settings ? settings->value(QStringLiteral("Sync/autoSyncEnabled"), true).toBool() : true;
+}
+
+bool DataStore::setSyncAutoSyncEnabled(bool enabled) {
+    if (!writeSyncSetting(QStringLiteral("Sync/autoSyncEnabled"), enabled)) return false;
+    emit syncAutoSyncEnabledChanged();
+    return true;
+}
+
 int DataStore::deletedPagesRetentionLimit() const {
-    return deleted_pages_retention_limit();
+    auto settings = syncSettings();
+    return settings ? normalize_retention_limit(settings->value(
+        QString::fromLatin1(kSettingsDeletedPagesRetention), kDefaultDeletedPagesRetention).toInt())
+        : kDefaultDeletedPagesRetention;
 }
 
 void DataStore::setDeletedPagesRetentionLimit(int limit) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsDeletedPagesRetention),
-                      normalize_retention_limit(limit));
+    if (!writeSyncSetting(QString::fromLatin1(kSettingsDeletedPagesRetention),
+                          normalize_retention_limit(limit))) return;
     if (m_ready) {
-        prune_deleted_pages(m_db, deleted_pages_retention_limit());
+        prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     }
 }
 
@@ -4132,27 +5032,31 @@ void DataStore::setStartupPageMode(int mode) {
 }
 
 QString DataStore::startupFixedPageId() const {
-    return startup_fixed_page_id();
+    auto settings = uiStateSettings();
+    return settings ? settings->value(QString::fromLatin1(kSettingsStartupFixedPageId)).toString() : QString{};
 }
 
 void DataStore::setStartupFixedPageId(const QString& pageId) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsStartupFixedPageId), pageId);
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QString::fromLatin1(kSettingsStartupFixedPageId), pageId);
 }
 
 QString DataStore::lastViewedPageId() const {
-    return last_viewed_page_id();
+    auto settings = uiStateSettings();
+    return settings ? settings->value(QString::fromLatin1(kSettingsLastViewedPageId)).toString() : QString{};
 }
 
 void DataStore::setLastViewedPageId(const QString& pageId) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsLastViewedPageId), pageId);
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QString::fromLatin1(kSettingsLastViewedPageId), pageId);
 }
 
 QString DataStore::resolveStartupPageId(const QVariantList& pages) const {
     return resolve_startup_page_id(startup_page_mode(),
-                                  last_viewed_page_id(),
-                                  startup_fixed_page_id(),
+                                  lastViewedPageId(),
+                                  startupFixedPageId(),
                                   pages);
 }
 
@@ -4166,34 +5070,36 @@ void DataStore::setEditorMode(int mode) {
 }
 
 QVariantMap DataStore::lastViewedCursor() const {
-    QVariantMap cursor;
-    cursor.insert(QStringLiteral("pageId"), last_viewed_cursor_page_id());
-    cursor.insert(QStringLiteral("blockIndex"), last_viewed_cursor_block_index());
-    cursor.insert(QStringLiteral("cursorPos"), last_viewed_cursor_pos());
-    return cursor;
+    auto settings = uiStateSettings();
+    return {{QStringLiteral("pageId"), settings ? settings->value(QString::fromLatin1(kSettingsLastViewedCursorPageId)).toString() : QString{}},
+            {QStringLiteral("blockIndex"), settings ? settings->value(QString::fromLatin1(kSettingsLastViewedCursorBlockIndex), -1).toInt() : -1},
+            {QStringLiteral("cursorPos"), settings ? settings->value(QString::fromLatin1(kSettingsLastViewedCursorPos), -1).toInt() : -1}};
 }
 
 void DataStore::setLastViewedCursor(const QString& pageId, int blockIndex, int cursorPos) {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(kSettingsLastViewedCursorPageId), pageId);
-    settings.setValue(QString::fromLatin1(kSettingsLastViewedCursorBlockIndex),
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QString::fromLatin1(kSettingsLastViewedCursorPageId), pageId);
+    settings->setValue(QString::fromLatin1(kSettingsLastViewedCursorBlockIndex),
                       normalize_cursor_int(blockIndex));
-    settings.setValue(QString::fromLatin1(kSettingsLastViewedCursorPos),
+    settings->setValue(QString::fromLatin1(kSettingsLastViewedCursorPos),
                       normalize_cursor_int(cursorPos));
 }
 
 QVariantMap DataStore::resolveStartupCursorHint(const QString& startupPageId) const {
+    const auto cursor = lastViewedCursor();
     return startup_cursor_hint(startup_page_mode(),
                                startupPageId,
-                               last_viewed_cursor_page_id(),
-                               last_viewed_cursor_block_index(),
-                               last_viewed_cursor_pos());
+                               cursor.value(QStringLiteral("pageId")).toString(),
+                               cursor.value(QStringLiteral("blockIndex")).toInt(),
+                               cursor.value(QStringLiteral("cursorPos")).toInt());
 }
 
 QVariantMap DataStore::pageTreeExpansionState(const QString& clientScope) const {
-    QSettings settings;
+    auto settings = uiStateSettings();
+    if (!settings) return {};
     const auto stored =
-        settings.value(page_tree_expansion_settings_key(clientScope), QVariantMap{}).toMap();
+        settings->value((workspaceStorageId().isEmpty() ? page_tree_expansion_settings_key(clientScope) : QString::fromLatin1(kSettingsPageTreeExpansionState)), QVariantMap{}).toMap();
     QVariantMap normalized;
     for (auto it = stored.constBegin(); it != stored.constEnd(); ++it) {
         const auto key = it.key().trimmed();
@@ -4215,8 +5121,139 @@ void DataStore::setPageTreeExpansionState(const QString& clientScope,
         }
         normalized.insert(key, it.value().toBool());
     }
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue((workspaceStorageId().isEmpty() ? page_tree_expansion_settings_key(clientScope) : QString::fromLatin1(kSettingsPageTreeExpansionState)), normalized);
+}
+
+QVariantMap DataStore::windowGeometry() {
+    QSettings legacy;
+    legacy.beginGroup(QStringLiteral("WindowGeometry"));
+    auto settings = windowGeometrySettings();
+    const bool canMigrate = settings && settings->isWritable()
+        && settings->status() == QSettings::NoError;
+    QVariantMap geometry;
+    QStringList copiedKeys;
+    for (const auto& key : kWindowGeometryKeys) {
+        const auto saved = settings ? settings->value(key) : QVariant{};
+        const auto value = saved.isValid() ? saved : legacy.value(key);
+        if (value.isValid()) geometry.insert(key, value);
+        if (canMigrate && !saved.isValid() && value.isValid()) {
+            settings->setValue(key, value);
+            copiedKeys.append(key);
+        }
+    }
+    if (canMigrate) {
+        settings->sync();
+        if (settings->status() == QSettings::NoError) {
+            for (const auto& key : kWindowGeometryKeys) legacy.remove(key);
+            legacy.sync();
+        } else {
+            for (const auto& key : copiedKeys) settings->remove(key);
+        }
+    }
+    return geometry;
+}
+
+bool DataStore::setWindowGeometry(const QVariantMap& geometry) {
+    windowGeometry();
+    auto settings = windowGeometrySettings();
+    if (settings && settings->isWritable() && settings->status() == QSettings::NoError) {
+        for (const auto& key : kWindowGeometryKeys) {
+            if (geometry.contains(key)) settings->setValue(key, geometry.value(key));
+        }
+        settings->sync();
+        if (settings->status() == QSettings::NoError) return true;
+    }
+    emit error(tr("Failed to save window geometry"));
+    return false;
+}
+
+QString DataStore::editorTabLayout() const {
+    auto settings = uiStateSettings();
+    return settings ? settings->value(QStringLiteral("EditorTabs/layout")).toString() : QString{};
+}
+
+void DataStore::setEditorTabLayout(const QString& layout) {
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QStringLiteral("EditorTabs/layout"), layout);
+    settings->sync();
+}
+
+int DataStore::pageTreeSidebarWidth(int defaultWidth) const {
+    auto settings = uiStateSettings();
+    return settings ? settings->value(QStringLiteral("UILayout/pageTreeWidth"), defaultWidth).toInt() : defaultWidth;
+}
+
+void DataStore::setPageTreeSidebarWidth(int width) {
+    auto settings = uiStateSettings();
+    if (!settings) return;
+    settings->setValue(QStringLiteral("UILayout/pageTreeWidth"), width);
+    settings->sync();
+}
+
+QString DataStore::currentUserName() const {
+    return current_user_name();
+}
+
+void DataStore::setCurrentUserName(const QString& userName) {
+    const auto normalized = normalized_user_name(userName);
+    const auto previous = current_user_name();
+
     QSettings settings;
-    settings.setValue(page_tree_expansion_settings_key(clientScope), normalized);
+    add_local_author_alias(settings, previous);
+    add_local_author_alias(settings, current_device_name());
+    settings.setValue(QString::fromLatin1(kSettingsUserDisplayName), normalized);
+
+    if (previous != normalized) {
+        emit currentUserNameChanged();
+        emit pagesChanged();
+    }
+}
+
+QVariantMap DataStore::currentUserProfile() const {
+    QSettings settings;
+    auto color = user_profile::sanitized_profile_color(
+        settings.value(QString::fromLatin1(kSettingsUserProfileColor)).toString());
+    if (color.isEmpty()) {
+        color = user_profile::random_profile_color();
+        settings.setValue(QString::fromLatin1(kSettingsUserProfileColor), color);
+    }
+    const auto avatar = user_profile::sanitized_avatar_data_url(
+        settings.value(QString::fromLatin1(kSettingsUserAvatar)).toString());
+    return {
+        {QStringLiteral("color"), color},
+        {QStringLiteral("avatar"), avatar},
+        {QStringLiteral("avatarHash"), user_profile::avatar_hash(avatar)},
+    };
+}
+
+QStringList DataStore::profileColorPalette() const {
+    return user_profile::color_palette();
+}
+
+bool DataStore::setCurrentUserColor(const QString& color) {
+    const auto sanitized = user_profile::sanitized_profile_color(color);
+    if (sanitized.isEmpty()) return false;
+    QSettings settings;
+    if (settings.value(QString::fromLatin1(kSettingsUserProfileColor)).toString() != sanitized) {
+        settings.setValue(QString::fromLatin1(kSettingsUserProfileColor), sanitized);
+        emit currentUserProfileChanged();
+    }
+    return true;
+}
+
+bool DataStore::setCurrentUserAvatar(const QString& avatarDataUrl) {
+    const auto sanitized = user_profile::sanitized_avatar_data_url(avatarDataUrl);
+    if (sanitized.isEmpty() && !avatarDataUrl.isEmpty()) return false;
+    QSettings settings;
+    if (settings.value(QString::fromLatin1(kSettingsUserAvatar)).toString() != sanitized) {
+        if (sanitized.isEmpty()) settings.remove(QString::fromLatin1(kSettingsUserAvatar));
+        else settings.setValue(QString::fromLatin1(kSettingsUserAvatar), sanitized);
+        emit currentUserProfileChanged();
+    }
+    return true;
 }
 
 QVariantList DataStore::getBlocksForSync() {
@@ -4410,7 +5447,8 @@ QVariantList DataStore::getBlocksForPage(const QString& pageId) {
 }
 
 void DataStore::saveBlocksForPage(const QString& pageId, const QVariantList& blocks) {
-    if (!m_ready) return;
+    if (!m_ready || isFilePageId(pageId)) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
     
     m_db.transaction();
     const QString updatedAt = now_timestamp_utc();
@@ -4452,7 +5490,8 @@ void DataStore::saveBlocksForPage(const QString& pageId, const QVariantList& blo
 }
 
 void DataStore::deleteBlocksForPage(const QString& pageId) {
-    if (!m_ready) return;
+    if (!m_ready || isFilePageId(pageId)) return;
+    if (incoming_page_is_read_only(m_db, pageId)) return;
     
     QSqlQuery query(m_db);
     query.prepare("DELETE FROM blocks WHERE page_id = ?");
@@ -4526,7 +5565,1077 @@ void DataStore::savePairedDevice(const QString& deviceId,
         return;
     }
 
+    // Explicit re-pairing clears any unpair block for this device.
+    removeUnpairedDevice(deviceId);
+
     emit pairedDevicesChanged();
+}
+
+QVariantList DataStore::getSharedUsers() {
+    QVariantList users;
+    if (!m_ready) return users;
+
+    QSqlQuery query(m_db);
+    query.exec(R"SQL(
+        SELECT display_name, contact_id, device_name, share_channel_id, host, port, paired_at, updated_at
+        FROM shared_users
+        ORDER BY updated_at DESC, display_name COLLATE NOCASE ASC
+    )SQL");
+
+    while (query.next()) {
+        QVariantMap user;
+        user["displayName"] = query.value(0).toString();
+        user["contactId"] = query.value(1).toString();
+        user["deviceName"] = query.value(2).toString();
+        user["shareChannelId"] = query.value(3).toString();
+        user["host"] = query.value(4).toString();
+        user["port"] = query.value(5).toInt();
+        user["pairedAt"] = query.value(6).toString();
+        user["updatedAt"] = query.value(7).toString();
+        users.append(user);
+    }
+
+    return users;
+}
+
+void DataStore::saveSharedUser(const QString& displayName,
+                               const QString& deviceName) {
+    if (!m_ready) return;
+    const auto trimmedDisplayName = displayName.trimmed();
+    if (trimmedDisplayName.isEmpty()) return;
+
+    const auto now = now_timestamp_utc();
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO shared_users (display_name, device_name, paired_at, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(display_name) DO UPDATE SET
+            device_name = excluded.device_name,
+            updated_at = excluded.updated_at;
+    )SQL");
+    query.addBindValue(trimmedDisplayName);
+    query.addBindValue(deviceName.trimmed());
+    query.addBindValue(now);
+    query.addBindValue(now);
+
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save shared user:" << query.lastError().text();
+        return;
+    }
+
+    emit sharedUsersChanged();
+}
+
+void DataStore::saveSharedContact(const QString& contactId,
+                                  const QString& displayName,
+                                  const QString& deviceName,
+                                  const QString& shareChannelId,
+                                  const QString& host,
+                                  int port) {
+    if (!m_ready) return;
+    const auto id = contactId.trimmed();
+    const auto name = displayName.trimmed();
+    const auto channel = shareChannelId.trimmed();
+    if (id.isEmpty() || name.isEmpty() || channel.isEmpty()) return;
+
+    QSqlQuery removeDuplicate(m_db);
+    removeDuplicate.prepare("DELETE FROM shared_users WHERE contact_id = ? AND display_name <> ?");
+    removeDuplicate.addBindValue(id);
+    removeDuplicate.addBindValue(name);
+    removeDuplicate.exec();
+
+    const auto now = now_timestamp_utc();
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO shared_users (
+            display_name, contact_id, device_name, share_channel_id, host, port, paired_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(display_name) DO UPDATE SET
+            contact_id = excluded.contact_id,
+            device_name = excluded.device_name,
+            share_channel_id = excluded.share_channel_id,
+            host = excluded.host,
+            port = excluded.port,
+            updated_at = excluded.updated_at
+    )SQL");
+    query.addBindValue(name);
+    query.addBindValue(id);
+    query.addBindValue(deviceName.trimmed());
+    query.addBindValue(channel);
+    query.addBindValue(host.trimmed());
+    query.addBindValue(std::max(port, 0));
+    query.addBindValue(now);
+    query.addBindValue(now);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save shared contact:" << query.lastError().text();
+        return;
+    }
+    emit sharedUsersChanged();
+}
+
+void DataStore::removeSharedContact(const QString& contactId) {
+    if (!m_ready) return;
+    const auto id = contactId.trimmed();
+    if (id.isEmpty()) return;
+
+    QStringList revokedIncomingPageIds;
+    QSqlQuery incomingPages(m_db);
+    incomingPages.prepare(
+        "SELECT page_id FROM incoming_page_shares "
+        "WHERE owner_contact_id = ? AND state = 'active'");
+    incomingPages.addBindValue(id);
+    if (incomingPages.exec()) {
+        while (incomingPages.next()) {
+            revokedIncomingPageIds.append(incomingPages.value(0).toString());
+        }
+    }
+
+    QSet<QString> revokedOutgoingPageIds;
+    QSqlQuery outgoingPages(m_db);
+    outgoingPages.prepare(R"SQL(
+        SELECT page_id FROM page_share_grants WHERE contact_id = ?
+        UNION
+        SELECT p.id
+        FROM pages p
+        JOIN notebook_share_grants g ON g.notebook_id = p.notebook_id
+        WHERE g.contact_id = ?
+    )SQL");
+    outgoingPages.addBindValue(id);
+    outgoingPages.addBindValue(id);
+    if (outgoingPages.exec()) {
+        while (outgoingPages.next()) {
+            revokedOutgoingPageIds.insert(outgoingPages.value(0).toString());
+        }
+    }
+
+    if (!m_db.transaction()) return;
+    const auto execute = [this, &id](const QString& sql) {
+        QSqlQuery query(m_db);
+        query.prepare(sql);
+        query.addBindValue(id);
+        return query.exec();
+    };
+    const auto now = now_timestamp_utc();
+    QSqlQuery queueRevocation(m_db);
+    queueRevocation.prepare(R"SQL(
+        INSERT INTO pending_share_revocations (contact_id, source_page_id, created_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(contact_id, source_page_id) DO NOTHING
+    )SQL");
+    bool queuedAll = true;
+    for (const auto& pageId : revokedOutgoingPageIds) {
+        queueRevocation.bindValue(0, id);
+        queueRevocation.bindValue(1, pageId);
+        queueRevocation.bindValue(2, now);
+        queuedAll = queueRevocation.exec() && queuedAll;
+        queueRevocation.finish();
+    }
+
+    QSqlQuery revokeIncoming(m_db);
+    revokeIncoming.prepare(
+        "UPDATE incoming_page_shares SET state = 'revoked', updated_at = ? "
+        "WHERE owner_contact_id = ? AND state = 'active'");
+    revokeIncoming.addBindValue(now);
+    revokeIncoming.addBindValue(id);
+
+    if (!queuedAll ||
+        !execute(QStringLiteral("DELETE FROM page_share_grants WHERE contact_id = ?")) ||
+        !execute(QStringLiteral("DELETE FROM notebook_share_grants WHERE contact_id = ?")) ||
+        !revokeIncoming.exec() ||
+        !m_db.commit()) {
+        m_db.rollback();
+        return;
+    }
+
+    qInfo() << "SHARE: removing shared contact"
+            << "contact_id=" << id
+            << "outgoing_revocations=" << revokedOutgoingPageIds.size()
+            << "incoming_revocations=" << revokedIncomingPageIds.size();
+    for (const auto& pageId : revokedIncomingPageIds) {
+        emit pageShareStateChanged(pageId);
+        emit incomingSharedPageRevoked(pageId);
+    }
+    emit pagesChanged();
+
+    // QML direct-share workers handle this synchronously while the contact and
+    // its channel are still available.
+    emit sharedContactRevocationReady(id);
+
+    if (!execute(QStringLiteral("DELETE FROM shared_users WHERE contact_id = ?"))) {
+        qWarning() << "SHARE: failed to remove shared contact" << "contact_id=" << id;
+        return;
+    }
+    execute(QStringLiteral("DELETE FROM shared_user_profiles WHERE contact_id = ?"));
+    emit sharedUsersChanged();
+}
+
+void DataStore::applySharedUserProfile(const QString& contactId, const QVariantMap& profile) {
+    const auto id = contactId.trimmed();
+    if (!m_ready || id.isEmpty()) return;
+    const auto color = user_profile::sanitized_profile_color(profile.value(QStringLiteral("color")).toString());
+
+    QString storedColor;
+    QString storedAvatar;
+    bool hasStored = false;
+    QSqlQuery existing(m_db);
+    existing.prepare(QStringLiteral("SELECT color, avatar FROM shared_user_profiles WHERE contact_id = ?"));
+    existing.addBindValue(id);
+    if (existing.exec() && existing.next()) {
+        hasStored = true;
+        storedColor = existing.value(0).toString();
+        storedAvatar = existing.value(1).toString();
+    }
+    existing.finish();
+
+    // Senders include the picture only when it changed; otherwise just its hash. An empty hash
+    // means the picture was removed, and an unknown hash keeps the last picture until it arrives.
+    QString avatar;
+    if (profile.contains(QStringLiteral("avatar"))) {
+        avatar = user_profile::sanitized_avatar_data_url(profile.value(QStringLiteral("avatar")).toString());
+    } else if (!profile.value(QStringLiteral("avatarHash")).toString().isEmpty()) {
+        avatar = storedAvatar;
+    }
+
+    if (hasStored && storedColor == color && storedAvatar == avatar) return;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO shared_user_profiles (contact_id, color, avatar, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(contact_id) DO UPDATE SET
+            color = excluded.color,
+            avatar = excluded.avatar,
+            updated_at = excluded.updated_at
+    )SQL");
+    // Sanitizers return null strings for rejected input; bind empty text, not SQL NULL.
+    query.addBindValue(id);
+    query.addBindValue(color.isNull() ? QStringLiteral("") : color);
+    query.addBindValue(avatar.isNull() ? QStringLiteral("") : avatar);
+    query.addBindValue(now_timestamp_utc());
+    if (!query.exec()) {
+        qWarning() << "SHARE: failed to save shared user profile" << "contact_id=" << id
+                   << "error=" << query.lastError().text();
+        return;
+    }
+    emit sharedUsersChanged();
+}
+
+QVariantMap DataStore::sharedUserProfile(const QString& contactId) const {
+    const auto id = contactId.trimmed();
+    QString color;
+    QString avatar;
+    if (m_ready && !id.isEmpty()) {
+        QSqlQuery query(m_db);
+        query.prepare(QStringLiteral("SELECT color, avatar FROM shared_user_profiles WHERE contact_id = ?"));
+        query.addBindValue(id);
+        if (query.exec() && query.next()) {
+            color = query.value(0).toString();
+            avatar = query.value(1).toString();
+        }
+    }
+    return {
+        {QStringLiteral("color"), color.isEmpty() ? user_profile::fallback_profile_color(id) : color},
+        {QStringLiteral("avatar"), avatar},
+    };
+}
+
+void DataStore::setPageShareAccess(const QString& pageId,
+                                   const QString& contactId,
+                                   const QString& accessMode,
+                                   bool includeChildPages) {
+    if (!m_ready || pageId.trimmed().isEmpty() || contactId.trimmed().isEmpty()) return;
+    const auto mode = accessMode.trimmed().toLower() == QStringLiteral("edit")
+        ? QStringLiteral("edit")
+        : QStringLiteral("view");
+
+    QStringList pageIds{pageId.trimmed()};
+    if (includeChildPages) {
+        QSqlQuery descendants(m_db);
+        descendants.prepare(R"SQL(
+            WITH RECURSIVE subtree(id) AS (
+                SELECT id FROM pages WHERE parent_id = ?
+                UNION
+                SELECT p.id FROM pages p JOIN subtree s ON p.parent_id = s.id
+            )
+            SELECT id FROM subtree
+        )SQL");
+        descendants.addBindValue(pageId.trimmed());
+        if (descendants.exec()) {
+            while (descendants.next()) pageIds.append(descendants.value(0).toString());
+        }
+    }
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO page_share_grants (page_id, contact_id, access_mode, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(page_id, contact_id) DO UPDATE SET
+            access_mode = excluded.access_mode,
+            updated_at = excluded.updated_at
+    )SQL");
+    QSqlQuery clearRevocation(m_db);
+    clearRevocation.prepare(
+        "DELETE FROM pending_share_revocations WHERE contact_id = ? AND source_page_id = ?");
+    const auto now = now_timestamp_utc();
+    for (const auto& id : std::as_const(pageIds)) {
+        query.bindValue(0, id);
+        query.bindValue(1, contactId.trimmed());
+        query.bindValue(2, mode);
+        query.bindValue(3, now);
+        if (!query.exec()) {
+            qWarning() << "DataStore: Failed to save page share grant:" << query.lastError().text();
+            return;
+        }
+        clearRevocation.bindValue(0, contactId.trimmed());
+        clearRevocation.bindValue(1, id);
+        clearRevocation.exec();
+    }
+    emit pagesChanged();
+}
+
+void DataStore::setNotebookShareAccess(const QString& notebookId,
+                                       const QString& contactId,
+                                       const QString& accessMode) {
+    if (!m_ready || notebookId.trimmed().isEmpty() || contactId.trimmed().isEmpty()) return;
+    const auto mode = accessMode.trimmed().toLower() == QStringLiteral("edit")
+        ? QStringLiteral("edit")
+        : QStringLiteral("view");
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO notebook_share_grants (notebook_id, contact_id, access_mode, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(notebook_id, contact_id) DO UPDATE SET
+            access_mode = excluded.access_mode,
+            updated_at = excluded.updated_at
+    )SQL");
+    query.addBindValue(notebookId.trimmed());
+    query.addBindValue(contactId.trimmed());
+    query.addBindValue(mode);
+    query.addBindValue(now_timestamp_utc());
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save notebook share grant:" << query.lastError().text();
+        return;
+    }
+    QSqlQuery clearRevocations(m_db);
+    clearRevocations.prepare(R"SQL(
+        DELETE FROM pending_share_revocations
+        WHERE contact_id = ?
+          AND source_page_id IN (SELECT id FROM pages WHERE notebook_id = ?)
+    )SQL");
+    clearRevocations.addBindValue(contactId.trimmed());
+    clearRevocations.addBindValue(notebookId.trimmed());
+    clearRevocations.exec();
+    emit pagesChanged();
+}
+
+QVariantList DataStore::getOutgoingShareGrants() {
+    QVariantList grants;
+    if (!m_ready) return grants;
+
+    QSqlQuery query(m_db);
+    if (!query.exec(R"SQL(
+        SELECT 'page', g.page_id, g.contact_id,
+               COALESCE(NULLIF(u.display_name, ''), g.contact_id), g.access_mode
+        FROM page_share_grants g
+        JOIN pages p ON p.id = g.page_id
+        LEFT JOIN shared_users u ON u.contact_id = g.contact_id
+        UNION ALL
+        SELECT 'notebook', g.notebook_id, g.contact_id,
+               COALESCE(NULLIF(u.display_name, ''), g.contact_id), g.access_mode
+        FROM notebook_share_grants g
+        JOIN notebooks n ON n.id = g.notebook_id
+        LEFT JOIN shared_users u ON u.contact_id = g.contact_id
+    )SQL")) {
+        qWarning() << "DataStore: Failed to list outgoing share grants:" << query.lastError().text();
+        return grants;
+    }
+    while (query.next()) {
+        grants.append(QVariantMap{
+            {QStringLiteral("kind"), query.value(0).toString()},
+            {QStringLiteral("id"), query.value(1).toString()},
+            {QStringLiteral("contactId"), query.value(2).toString()},
+            {QStringLiteral("displayName"), query.value(3).toString()},
+            {QStringLiteral("accessMode"), query.value(4).toString()},
+        });
+    }
+    return grants;
+}
+
+QVariantList DataStore::getPageShareGrants(const QString& pageId) {
+    QVariantList grants;
+    if (!m_ready || pageId.trimmed().isEmpty()) return grants;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT g.contact_id,
+               COALESCE(NULLIF(u.display_name, ''), g.contact_id),
+               COALESCE(u.device_name, ''),
+               g.access_mode
+        FROM page_share_grants g
+        LEFT JOIN shared_users u ON u.contact_id = g.contact_id
+        WHERE g.page_id = ?
+        ORDER BY 2 COLLATE NOCASE, g.contact_id
+    )SQL");
+    query.addBindValue(pageId.trimmed());
+    if (!query.exec()) return grants;
+    while (query.next()) {
+        grants.append(QVariantMap{
+            {QStringLiteral("contactId"), query.value(0).toString()},
+            {QStringLiteral("displayName"), query.value(1).toString()},
+            {QStringLiteral("deviceName"), query.value(2).toString()},
+            {QStringLiteral("accessMode"), query.value(3).toString()},
+        });
+    }
+    return grants;
+}
+
+QVariantList DataStore::getNotebookShareGrants(const QString& notebookId) {
+    QVariantList grants;
+    if (!m_ready || notebookId.trimmed().isEmpty()) return grants;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT g.contact_id,
+               COALESCE(NULLIF(u.display_name, ''), g.contact_id),
+               COALESCE(u.device_name, ''),
+               g.access_mode
+        FROM notebook_share_grants g
+        LEFT JOIN shared_users u ON u.contact_id = g.contact_id
+        WHERE g.notebook_id = ?
+        ORDER BY 2 COLLATE NOCASE, g.contact_id
+    )SQL");
+    query.addBindValue(notebookId.trimmed());
+    if (!query.exec()) return grants;
+    while (query.next()) {
+        grants.append(QVariantMap{
+            {QStringLiteral("contactId"), query.value(0).toString()},
+            {QStringLiteral("displayName"), query.value(1).toString()},
+            {QStringLiteral("deviceName"), query.value(2).toString()},
+            {QStringLiteral("accessMode"), query.value(3).toString()},
+        });
+    }
+    return grants;
+}
+
+void DataStore::revokePageShareAccess(const QString& pageId, const QString& contactId) {
+    if (!m_ready || pageId.trimmed().isEmpty() || contactId.trimmed().isEmpty()) return;
+    QSqlQuery removeGrant(m_db);
+    removeGrant.prepare("DELETE FROM page_share_grants WHERE page_id = ? AND contact_id = ?");
+    removeGrant.addBindValue(pageId.trimmed());
+    removeGrant.addBindValue(contactId.trimmed());
+    if (!removeGrant.exec()) return;
+
+    QSqlQuery inheritedGrant(m_db);
+    inheritedGrant.prepare(R"SQL(
+        SELECT 1
+        FROM pages p
+        JOIN notebook_share_grants g ON g.notebook_id = p.notebook_id
+        WHERE p.id = ? AND g.contact_id = ?
+        LIMIT 1
+    )SQL");
+    inheritedGrant.addBindValue(pageId.trimmed());
+    inheritedGrant.addBindValue(contactId.trimmed());
+    if (inheritedGrant.exec() && inheritedGrant.next()) {
+        emit pagesChanged();
+        return;
+    }
+
+    QSqlQuery queue(m_db);
+    queue.prepare(R"SQL(
+        INSERT INTO pending_share_revocations (contact_id, source_page_id, created_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(contact_id, source_page_id) DO NOTHING
+    )SQL");
+    queue.addBindValue(contactId.trimmed());
+    queue.addBindValue(pageId.trimmed());
+    queue.addBindValue(now_timestamp_utc());
+    if (!queue.exec()) return;
+    qInfo() << "SHARE: queued page revocation"
+            << "contact_id=" << contactId.trimmed()
+            << "source_page_id=" << pageId.trimmed();
+    emit pagesChanged();
+}
+
+void DataStore::revokeNotebookShareAccess(const QString& notebookId,
+                                          const QString& contactId) {
+    if (!m_ready || notebookId.trimmed().isEmpty() || contactId.trimmed().isEmpty()) return;
+
+    QSqlQuery removeGrant(m_db);
+    removeGrant.prepare(
+        "DELETE FROM notebook_share_grants WHERE notebook_id = ? AND contact_id = ?");
+    removeGrant.addBindValue(notebookId.trimmed());
+    removeGrant.addBindValue(contactId.trimmed());
+    if (!removeGrant.exec()) return;
+
+    QSqlQuery pages(m_db);
+    pages.prepare(R"SQL(
+        SELECT p.id
+        FROM pages p
+        LEFT JOIN page_share_grants g
+          ON g.page_id = p.id AND g.contact_id = ?
+        WHERE p.notebook_id = ? AND g.page_id IS NULL
+    )SQL");
+    pages.addBindValue(contactId.trimmed());
+    pages.addBindValue(notebookId.trimmed());
+    if (!pages.exec()) return;
+
+    QStringList revokedPageIds;
+    while (pages.next()) revokedPageIds.append(pages.value(0).toString());
+
+    QSqlQuery queue(m_db);
+    queue.prepare(R"SQL(
+        INSERT INTO pending_share_revocations (contact_id, source_page_id, created_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(contact_id, source_page_id) DO NOTHING
+    )SQL");
+    for (const auto& pageId : revokedPageIds) {
+        queue.bindValue(0, contactId.trimmed());
+        queue.bindValue(1, pageId);
+        queue.bindValue(2, now_timestamp_utc());
+        queue.exec();
+        queue.finish();
+    }
+    qInfo() << "SHARE: queued notebook revocation"
+            << "contact_id=" << contactId.trimmed()
+            << "notebook_id=" << notebookId.trimmed()
+            << "page_count=" << revokedPageIds.size();
+    emit pagesChanged();
+}
+
+QVariantList DataStore::getPendingShareRevocations(const QString& contactId) {
+    QVariantList ids;
+    if (!m_ready || contactId.trimmed().isEmpty()) return ids;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT source_page_id FROM pending_share_revocations WHERE contact_id = ? ORDER BY created_at");
+    query.addBindValue(contactId.trimmed());
+    if (!query.exec()) return ids;
+    while (query.next()) ids.append(query.value(0).toString());
+    return ids;
+}
+
+void DataStore::freezeIncomingSharedPages(const QString& contactId,
+                                          const QVariantList& sourcePageIds) {
+    if (!m_ready || contactId.trimmed().isEmpty()) return;
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        UPDATE incoming_page_shares
+        SET state = 'frozen', updated_at = ?
+        WHERE owner_contact_id = ? AND source_page_id = ? AND state = 'active'
+    )SQL");
+    for (const auto& entry : sourcePageIds) {
+        const auto sourcePageId = entry.toString().trimmed();
+        if (sourcePageId.isEmpty()) continue;
+        query.bindValue(0, now_timestamp_utc());
+        query.bindValue(1, contactId.trimmed());
+        query.bindValue(2, sourcePageId);
+        if (!query.exec() || query.numRowsAffected() <= 0) continue;
+        QSqlQuery localPage(m_db);
+        localPage.prepare("SELECT page_id FROM incoming_page_shares WHERE owner_contact_id = ? AND source_page_id = ?");
+        localPage.addBindValue(contactId.trimmed());
+        localPage.addBindValue(sourcePageId);
+        if (localPage.exec() && localPage.next()) emit pageShareStateChanged(localPage.value(0).toString());
+    }
+    emit pagesChanged();
+}
+
+void DataStore::revokeIncomingSharedPages(const QString& contactId,
+                                          const QVariantList& sourcePageIds) {
+    const auto ownerContactId = contactId.trimmed();
+    if (!m_ready || ownerContactId.isEmpty()) return;
+
+    QSqlQuery localPage(m_db);
+    localPage.prepare(R"SQL(
+        SELECT page_id
+        FROM incoming_page_shares
+        WHERE owner_contact_id = ? AND source_page_id = ? AND state = 'active'
+    )SQL");
+    QSqlQuery revoke(m_db);
+    revoke.prepare(R"SQL(
+        UPDATE incoming_page_shares
+        SET state = 'revoked', updated_at = ?
+        WHERE owner_contact_id = ? AND source_page_id = ? AND state = 'active'
+    )SQL");
+
+    for (const auto& entry : sourcePageIds) {
+        const auto sourcePageId = entry.toString().trimmed();
+        if (sourcePageId.isEmpty()) continue;
+
+        localPage.bindValue(0, ownerContactId);
+        localPage.bindValue(1, sourcePageId);
+        if (!localPage.exec() || !localPage.next()) {
+            qInfo() << "SHARE: ignored incoming page revocation without active mapping"
+                    << "contact_id=" << ownerContactId
+                    << "source_page_id=" << sourcePageId;
+            localPage.finish();
+            continue;
+        }
+        const auto localPageId = localPage.value(0).toString();
+        localPage.finish();
+
+        revoke.bindValue(0, now_timestamp_utc());
+        revoke.bindValue(1, ownerContactId);
+        revoke.bindValue(2, sourcePageId);
+        if (!revoke.exec() || revoke.numRowsAffected() <= 0) {
+            qWarning() << "SHARE: failed to apply incoming page revocation"
+                       << "contact_id=" << ownerContactId
+                       << "source_page_id=" << sourcePageId
+                       << "rows_affected=" << revoke.numRowsAffected()
+                       << "error=" << revoke.lastError().text();
+            revoke.finish();
+            continue;
+        }
+        revoke.finish();
+
+        qInfo() << "SHARE: applied incoming page revocation"
+                << "contact_id=" << ownerContactId
+                << "source_page_id=" << sourcePageId
+                << "local_page_id=" << localPageId;
+        emit pageShareStateChanged(localPageId);
+        emit incomingSharedPageRevoked(localPageId);
+    }
+    emit pagesChanged();
+}
+
+QVariantList DataStore::getSharePagesForContact(const QString& contactId) {
+    QVariantList pages;
+    if (!m_ready || contactId.trimmed().isEmpty()) return pages;
+
+    QSet<QString> explicitlySharedNotebookIds;
+    QSqlQuery sharedNotebooks(m_db);
+    sharedNotebooks.prepare(
+        "SELECT notebook_id FROM notebook_share_grants WHERE contact_id = ?");
+    sharedNotebooks.addBindValue(contactId.trimmed());
+    if (sharedNotebooks.exec()) {
+        while (sharedNotebooks.next()) {
+            explicitlySharedNotebookIds.insert(sharedNotebooks.value(0).toString());
+        }
+    }
+
+    const auto buildSharePayload = [this](const QVariantMap& page,
+                                          const QString& sourcePageId,
+                                          const QString& accessMode,
+                                          bool includeNotebookMetadata,
+                                          bool collaboratorEdit) {
+        auto payload = page;
+        const bool incomingShare = page.value(QStringLiteral("isIncomingSharedPage")).toBool();
+        auto sourceNotebookId = incomingShare
+            ? page.value(QStringLiteral("shareSourceNotebookId")).toString()
+            : page.value(QStringLiteral("notebookId")).toString();
+        auto sourceNotebookName = incomingShare
+            ? page.value(QStringLiteral("shareSourceNotebookName")).toString()
+            : QString{};
+        if (!includeNotebookMetadata) {
+            sourceNotebookId.clear();
+            sourceNotebookName.clear();
+            payload[QStringLiteral("notebookId")] = QString{};
+        } else if (sourceNotebookName.isEmpty() && !sourceNotebookId.isEmpty()) {
+            sourceNotebookName = getNotebook(sourceNotebookId).value(QStringLiteral("name")).toString();
+        }
+
+        payload[QStringLiteral("sourcePageId")] = sourcePageId;
+        payload[QStringLiteral("sharePayloadKind")] = collaboratorEdit
+            ? QStringLiteral("collaboratorEdit")
+            : QStringLiteral("ownerShare");
+        payload[QStringLiteral("shareAccessMode")] = accessMode;
+        payload[QStringLiteral("shareOwnerName")] = currentUserName();
+        payload[QStringLiteral("shareSourceNotebookId")] = sourceNotebookId;
+        payload[QStringLiteral("shareSourceNotebookName")] = sourceNotebookName;
+        payload[QStringLiteral("shareSourceParentPageId")] = incomingShare
+            ? page.value(QStringLiteral("shareSourceParentPageId")).toString()
+            : page.value(QStringLiteral("parentId")).toString();
+        return payload;
+    };
+
+    QSet<QString> emittedPageIds;
+    QSqlQuery grants(m_db);
+    grants.prepare("SELECT page_id, access_mode FROM page_share_grants WHERE contact_id = ?");
+    grants.addBindValue(contactId.trimmed());
+    if (grants.exec()) {
+        while (grants.next()) {
+            const auto pageId = grants.value(0).toString();
+            const auto page = getPage(pageId);
+            if (page.isEmpty()) continue;
+            pages.append(buildSharePayload(
+                page,
+                pageId,
+                grants.value(1).toString(),
+                explicitlySharedNotebookIds.contains(
+                    page.value(QStringLiteral("notebookId")).toString()),
+                false));
+            emittedPageIds.insert(pageId);
+        }
+    }
+
+    QSqlQuery editableIncoming(m_db);
+    editableIncoming.prepare(R"SQL(
+        SELECT page_id, source_page_id
+        FROM incoming_page_shares
+        WHERE owner_contact_id = ? AND state = 'active' AND access_mode = 'edit'
+    )SQL");
+    editableIncoming.addBindValue(contactId.trimmed());
+    if (editableIncoming.exec()) {
+        while (editableIncoming.next()) {
+            const auto localPageId = editableIncoming.value(0).toString();
+            if (emittedPageIds.contains(localPageId)) continue;
+            const auto page = getPage(localPageId);
+            if (page.isEmpty()) continue;
+            pages.append(buildSharePayload(page,
+                                           editableIncoming.value(1).toString(),
+                                           QStringLiteral("edit"),
+                                           false,
+                                           true));
+        }
+    }
+
+    QSqlQuery notebookGrants(m_db);
+    notebookGrants.prepare(R"SQL(
+        SELECT p.id, g.access_mode
+        FROM pages p
+        JOIN notebook_share_grants g ON g.notebook_id = p.notebook_id
+        WHERE g.contact_id = ?
+    )SQL");
+    notebookGrants.addBindValue(contactId.trimmed());
+    if (notebookGrants.exec()) {
+        while (notebookGrants.next()) {
+            const auto pageId = notebookGrants.value(0).toString();
+            if (emittedPageIds.contains(pageId)) continue;
+            const auto page = getPage(pageId);
+            if (page.isEmpty()) continue;
+            pages.append(buildSharePayload(
+                page, pageId, notebookGrants.value(1).toString(), true, false));
+        }
+    }
+    return pages;
+}
+
+void DataStore::applyIncomingSharedPages(const QString& contactId,
+                                         const QVariantList& pages) {
+    if (!m_ready || contactId.trimmed().isEmpty() || pages.isEmpty()) return;
+    // Parents first, so shared child pages can nest under an already-mirrored parent.
+    auto ordered = pages;
+    std::stable_sort(ordered.begin(), ordered.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap().value(QStringLiteral("depth")).toInt()
+            < b.toMap().value(QStringLiteral("depth")).toInt();
+    });
+    for (const auto& entry : std::as_const(ordered)) {
+        auto incoming = entry.toMap();
+        const auto sourcePageId = incoming.value(QStringLiteral("sourcePageId")).toString().trimmed();
+        if (sourcePageId.isEmpty()) continue;
+        const auto payloadKind =
+            incoming.value(QStringLiteral("sharePayloadKind")).toString().trimmed();
+        const auto existingSourcePage = getPage(sourcePageId);
+        const bool collaboratorEdit = payloadKind == QStringLiteral("collaboratorEdit")
+            || (payloadKind.isEmpty() && !existingSourcePage.isEmpty()
+                && !existingSourcePage.value(
+                    QStringLiteral("isIncomingSharedPage")).toBool());
+        const auto nonNull = [](QString value) {
+            return value.isNull() ? QStringLiteral("") : value;
+        };
+        const auto ownerName = nonNull(incoming.value(QStringLiteral("shareOwnerName")).toString().trimmed().isEmpty()
+            ? incoming.value(QStringLiteral("createdBy")).toString().trimmed()
+            : incoming.value(QStringLiteral("shareOwnerName")).toString().trimmed());
+        const auto sourceNotebookId = nonNull(incoming.value(QStringLiteral("shareSourceNotebookId")).toString().trimmed());
+        const auto sourceNotebookName = nonNull(incoming.value(QStringLiteral("shareSourceNotebookName")).toString().trimmed());
+        const auto sourceParentPageId = nonNull(incoming.value(QStringLiteral("shareSourceParentPageId")).toString().trimmed());
+
+        QString localPageId;
+        QString state;
+        bool incomingMirror = false;
+        bool existingMirror = false;
+        QString newMirrorUpdatedAt;
+
+        if (collaboratorEdit) {
+            QSqlQuery editGrant(m_db);
+            editGrant.prepare(R"SQL(
+                SELECT COALESCE(pg.access_mode, ng.access_mode)
+                FROM pages p
+                LEFT JOIN page_share_grants pg
+                  ON pg.page_id = p.id AND pg.contact_id = ?
+                LEFT JOIN notebook_share_grants ng
+                  ON ng.notebook_id = p.notebook_id AND ng.contact_id = ?
+                WHERE p.id = ?
+                  AND COALESCE(pg.access_mode, ng.access_mode) = 'edit'
+                LIMIT 1
+            )SQL");
+            editGrant.addBindValue(contactId.trimmed());
+            editGrant.addBindValue(contactId.trimmed());
+            editGrant.addBindValue(sourcePageId);
+            if (!editGrant.exec() || !editGrant.next()) {
+                qInfo() << "SHARE: ignored collaborator edit without active grant"
+                        << "contact_id=" << contactId.trimmed()
+                        << "source_page_id=" << sourcePageId
+                        << "payload_kind=" << payloadKind;
+                continue;
+            }
+            localPageId = sourcePageId;
+            incoming[QStringLiteral("notebookId")] =
+                nonNull(existingSourcePage.value(QStringLiteral("notebookId")).toString());
+            incoming[QStringLiteral("parentId")] =
+                nonNull(existingSourcePage.value(QStringLiteral("parentId")).toString());
+            incoming[QStringLiteral("depth")] =
+                existingSourcePage.value(QStringLiteral("depth"));
+            incoming[QStringLiteral("sortOrder")] =
+                existingSourcePage.value(QStringLiteral("sortOrder"));
+            incoming[QStringLiteral("createdAt")] =
+                existingSourcePage.value(QStringLiteral("createdAt"));
+            incoming[QStringLiteral("createdBy")] =
+                existingSourcePage.value(QStringLiteral("createdBy"));
+            qInfo() << "SHARE: applying collaborator edit"
+                    << "contact_id=" << contactId.trimmed()
+                    << "source_page_id=" << sourcePageId;
+        }
+
+        QSqlQuery mapping(m_db);
+        mapping.prepare(R"SQL(
+            SELECT page_id, state FROM incoming_page_shares
+            WHERE source_page_id = ? AND owner_contact_id = ?
+        )SQL");
+        mapping.addBindValue(sourcePageId);
+        mapping.addBindValue(contactId.trimmed());
+        if (collaboratorEdit) {
+            // The active edit grant above targets the owner's existing page.
+        } else if (mapping.exec() && mapping.next()) {
+            localPageId = mapping.value(0).toString();
+            state = mapping.value(1).toString();
+            if (state == QStringLiteral("frozen")) continue;
+            const auto reactivating = state == QStringLiteral("revoked");
+            incomingMirror = true;
+            existingMirror = true;
+            QSqlQuery updateMapping(m_db);
+            updateMapping.prepare(R"SQL(
+                UPDATE incoming_page_shares
+                SET owner_name = ?, source_notebook_id = ?, source_notebook_name = ?,
+                    source_parent_page_id = ?, access_mode = ?, state = 'active', updated_at = ?
+                WHERE page_id = ?
+            )SQL");
+            updateMapping.addBindValue(ownerName);
+            updateMapping.addBindValue(sourceNotebookId);
+            updateMapping.addBindValue(sourceNotebookName);
+            updateMapping.addBindValue(sourceParentPageId);
+            updateMapping.addBindValue(
+                incoming.value(QStringLiteral("shareAccessMode")).toString()
+                        == QStringLiteral("edit")
+                    ? QStringLiteral("edit")
+                    : QStringLiteral("view"));
+            updateMapping.addBindValue(now_timestamp_utc());
+            updateMapping.addBindValue(localPageId);
+            updateMapping.exec();
+            if (reactivating) {
+                qInfo() << "SHARE: reactivated incoming shared page"
+                        << "contact_id=" << contactId.trimmed()
+                        << "source_page_id=" << sourcePageId
+                        << "local_page_id=" << localPageId;
+            }
+        } else {
+            localPageId = createPage(incoming.value(QStringLiteral("title")).toString(),
+                                     QString(), QString(), 0, 0);
+            if (localPageId.isEmpty()) continue;
+            incomingMirror = true;
+            newMirrorUpdatedAt = getPage(localPageId).value(QStringLiteral("updatedAt")).toString();
+            QSqlQuery insertMapping(m_db);
+            insertMapping.prepare(R"SQL(
+                INSERT INTO incoming_page_shares (
+                    page_id, source_page_id, owner_contact_id, owner_name,
+                    source_notebook_id, source_notebook_name, source_parent_page_id, access_mode,
+                    state, received_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+            )SQL");
+            const auto now = now_timestamp_utc();
+            insertMapping.addBindValue(localPageId);
+            insertMapping.addBindValue(sourcePageId);
+            insertMapping.addBindValue(contactId.trimmed());
+            insertMapping.addBindValue(ownerName);
+            insertMapping.addBindValue(sourceNotebookId);
+            insertMapping.addBindValue(sourceNotebookName);
+            insertMapping.addBindValue(sourceParentPageId);
+            insertMapping.addBindValue(incoming.value(QStringLiteral("shareAccessMode")).toString() == QStringLiteral("edit")
+                ? QStringLiteral("edit") : QStringLiteral("view"));
+            insertMapping.addBindValue(now);
+            insertMapping.addBindValue(now);
+            if (!insertMapping.exec()) {
+                qWarning() << "DataStore: Failed to save incoming share mapping:"
+                           << insertMapping.lastError().text();
+                continue;
+            }
+        }
+
+        incoming["pageId"] = localPageId;
+        if (incomingMirror) {
+            // The owner's tree position is meaningless here; keep where the mirror sits locally.
+            const auto localMirror = existingMirror ? getPage(localPageId) : QVariantMap();
+            if (!localMirror.isEmpty()) {
+                incoming["parentId"] = localMirror.value(QStringLiteral("parentId"));
+                incoming["notebookId"] = localMirror.value(QStringLiteral("notebookId"));
+                incoming["depth"] = localMirror.value(QStringLiteral("depth"));
+                incoming["sortOrder"] = localMirror.value(QStringLiteral("sortOrder"));
+            } else {
+                const auto parentMirror = sourceParentPageId.isEmpty()
+                    ? QVariantMap()
+                    : activeIncomingMirror(contactId.trimmed(), sourceParentPageId);
+                if (!parentMirror.isEmpty()) {
+                    incoming["parentId"] = parentMirror.value(QStringLiteral("pageId"));
+                    incoming["notebookId"] = parentMirror.value(QStringLiteral("notebookId"));
+                    incoming["depth"] = parentMirror.value(QStringLiteral("depth")).toInt() + 1;
+                } else {
+                    incoming["parentId"] = QString();
+                    incoming["notebookId"] = ensureDefaultNotebook();
+                    incoming["depth"] = 0;
+                }
+                incoming["sortOrder"] = 0;
+            }
+            const auto remoteTime = parse_timestamp(normalize_timestamp(incoming.value(QStringLiteral("updatedAt"))));
+            const auto mirrorTime = parse_timestamp(newMirrorUpdatedAt);
+            if (!newMirrorUpdatedAt.isEmpty() &&
+                (!remoteTime.isValid() || (mirrorTime.isValid() && remoteTime <= mirrorTime))) {
+                incoming["updatedAt"] = timestamp_after(newMirrorUpdatedAt);
+            }
+        }
+        applyPageUpdates(QVariantList{incoming});
+        emit pageShareStateChanged(localPageId);
+    }
+}
+
+QVariantMap DataStore::pageShareState(const QString& pageId) const {
+    QVariantMap state;
+    state["isIncomingSharedPage"] = false;
+    state["isReadOnly"] = false;
+    state["shareState"] = QStringLiteral("local");
+    state["shareAccessMode"] = QString();
+    state["shareOwnerContactId"] = QString();
+    state["shareOwnerName"] = QString();
+    state["sourcePageId"] = QString();
+    state["shareSourceNotebookId"] = QString();
+    state["shareSourceNotebookName"] = QString();
+    state["shareSourceParentPageId"] = QString();
+    if (!m_ready || pageId.isEmpty()) return state;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT source_page_id, owner_contact_id, owner_name,
+               source_notebook_id, source_notebook_name, source_parent_page_id,
+               access_mode, state
+        FROM incoming_page_shares
+        WHERE page_id = ?
+    )SQL");
+    query.addBindValue(pageId);
+    if (!query.exec() || !query.next()) return state;
+
+    const auto accessMode = query.value(6).toString();
+    const auto shareState = query.value(7).toString();
+    state["isIncomingSharedPage"] = true;
+    state["isReadOnly"] = shareState == QStringLiteral("revoked")
+        || (shareState == QStringLiteral("active") && accessMode == QStringLiteral("view"));
+    state["shareState"] = shareState;
+    state["shareAccessMode"] = accessMode;
+    state["shareOwnerContactId"] = query.value(1).toString();
+    state["shareOwnerName"] = query.value(2).toString();
+    state["sourcePageId"] = query.value(0).toString();
+    state["shareSourceNotebookId"] = query.value(3).toString();
+    state["shareSourceNotebookName"] = query.value(4).toString();
+    state["shareSourceParentPageId"] = query.value(5).toString();
+    return state;
+}
+
+QVariantMap DataStore::activeIncomingMirror(const QString& ownerContactId,
+                                            const QString& sourcePageId) {
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT page_id FROM incoming_page_shares
+        WHERE owner_contact_id = ? AND source_page_id = ? AND state != 'revoked'
+        LIMIT 1
+    )SQL");
+    query.addBindValue(ownerContactId);
+    query.addBindValue(sourcePageId);
+    if (!query.exec() || !query.next()) return {};
+    return getPage(query.value(0).toString());
+}
+
+QVariantMap DataStore::resolvePageLink(const QString& pageId) const {
+    const auto id = pageId.trimmed();
+    const auto result = [](const QString& resolvedId, const QString& status) {
+        return QVariantMap{{QStringLiteral("pageId"), resolvedId},
+                           {QStringLiteral("status"), status}};
+    };
+    if (!m_ready || id.isEmpty()) return result(QString(), QStringLiteral("notShared"));
+
+    // Prefer the page itself, then a mirror of it shared by its owner; an active mirror wins.
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        SELECT p.id, COALESCE(s.state, 'local')
+        FROM pages p
+        LEFT JOIN incoming_page_shares s ON s.page_id = p.id
+        WHERE p.id = ? OR s.source_page_id = ?
+        ORDER BY (p.id = ?) DESC, (COALESCE(s.state, 'local') = 'revoked') ASC
+        LIMIT 1
+    )SQL");
+    query.addBindValue(id);
+    query.addBindValue(id);
+    query.addBindValue(id);
+    if (!query.exec() || !query.next()) return result(QString(), QStringLiteral("notShared"));
+    const auto resolvedId = query.value(0).toString();
+    return query.value(1).toString() == QStringLiteral("revoked")
+        ? result(resolvedId, QStringLiteral("revoked"))
+        : result(resolvedId, QStringLiteral("ok"));
+}
+
+void DataStore::setIncomingPageShare(const QString& pageId,
+                                     const QString& sourcePageId,
+                                     const QString& ownerName,
+                                     const QString& accessMode) {
+    if (!m_ready || pageId.isEmpty() || sourcePageId.isEmpty()) return;
+    const auto mode = accessMode.trimmed().toLower() == QStringLiteral("edit")
+        ? QStringLiteral("edit")
+        : QStringLiteral("view");
+    const auto now = now_timestamp_utc();
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO incoming_page_shares (
+            page_id, source_page_id, owner_name, access_mode, state, received_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'active', ?, ?)
+        ON CONFLICT(page_id) DO UPDATE SET
+            source_page_id = excluded.source_page_id,
+            owner_name = excluded.owner_name,
+            access_mode = excluded.access_mode,
+            state = 'active',
+            updated_at = excluded.updated_at
+    )SQL");
+    query.addBindValue(pageId);
+    query.addBindValue(sourcePageId);
+    query.addBindValue(ownerName.trimmed());
+    query.addBindValue(mode);
+    query.addBindValue(now);
+    query.addBindValue(now);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save incoming page share:" << query.lastError().text();
+        return;
+    }
+    emit pageShareStateChanged(pageId);
+    emit pagesChanged();
+}
+
+void DataStore::freezeIncomingPageShare(const QString& pageId) {
+    if (!m_ready || pageId.isEmpty()) return;
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE incoming_page_shares SET state = 'frozen', updated_at = ? WHERE page_id = ?");
+    query.addBindValue(now_timestamp_utc());
+    query.addBindValue(pageId);
+    if (!query.exec() || query.numRowsAffected() <= 0) return;
+    emit pageShareStateChanged(pageId);
+    emit pagesChanged();
+}
+
+QString DataStore::duplicateIncomingSharedPage(const QString& pageId) {
+    if (!m_ready || pageId.isEmpty()) return {};
+    const auto source = getPage(pageId);
+    if (!source.value("isIncomingSharedPage").toBool()) return {};
+
+    const auto copyId = createPage(source.value("title").toString(), QString(),
+                                   QString(), 0, 0);
+    if (copyId.isEmpty()) return {};
+    setPageIcon(copyId, source.value("icon").toString());
+    setPageFullWidth(copyId, source.value("fullWidth").toBool());
+    savePageContentMarkdown(copyId, source.value("contentMarkdown").toString());
+    return copyId;
 }
 
 void DataStore::setPairedDeviceName(const QString& deviceId,
@@ -4643,6 +6752,120 @@ void DataStore::clearPairedDevices() {
     emit pairedDevicesChanged();
 }
 
+QVariantList DataStore::getUnpairedDevices() {
+    QVariantList devices;
+    if (!m_ready) return devices;
+
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral(
+            "SELECT device_id, device_name, last_host, unpaired_at "
+            "FROM unpaired_devices ORDER BY unpaired_at DESC, device_id"))) {
+        qWarning() << "DataStore: Failed to load unpaired devices:" << query.lastError().text();
+        return devices;
+    }
+    while (query.next()) {
+        devices.append(QVariantMap{
+            {QStringLiteral("deviceId"), query.value(0).toString()},
+            {QStringLiteral("deviceName"), query.value(1).toString()},
+            {QStringLiteral("lastHost"), query.value(2).toString()},
+            {QStringLiteral("unpairedAt"), query.value(3).toString()},
+        });
+    }
+    return devices;
+}
+
+bool DataStore::isDevicePaired(const QString& deviceId) {
+    if (!m_ready || deviceId.isEmpty()) return false;
+
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT 1 FROM paired_devices WHERE device_id = ?"));
+    query.addBindValue(deviceId);
+    return query.exec() && query.next();
+}
+
+bool DataStore::isDeviceUnpaired(const QString& deviceId) {
+    if (!m_ready || deviceId.isEmpty()) return false;
+
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT 1 FROM unpaired_devices WHERE device_id = ?"));
+    query.addBindValue(deviceId);
+    return query.exec() && query.next();
+}
+
+void DataStore::addUnpairedDevice(const QString& deviceId,
+                                  const QString& deviceName,
+                                  const QString& lastHost) {
+    if (!m_ready || deviceId.isEmpty()) return;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        INSERT INTO unpaired_devices (device_id, device_name, last_host, unpaired_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(device_id) DO UPDATE SET
+            device_name = excluded.device_name,
+            last_host = excluded.last_host,
+            unpaired_at = excluded.unpaired_at;
+    )SQL");
+    query.addBindValue(deviceId);
+    query.addBindValue(deviceName);
+    query.addBindValue(lastHost);
+
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to add unpaired device:" << query.lastError().text();
+        return;
+    }
+    emit unpairedDevicesChanged();
+}
+
+void DataStore::blockAndRemovePairedDevice(const QString& deviceId,
+                                          const QString& deviceName,
+                                          const QString& lastHost) {
+    if (!m_ready || deviceId.isEmpty() || !m_db.transaction()) return;
+
+    QSqlQuery block(m_db);
+    block.prepare(R"SQL(
+        INSERT INTO unpaired_devices (device_id, device_name, last_host, unpaired_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(device_id) DO UPDATE SET
+            device_name = excluded.device_name,
+            last_host = excluded.last_host,
+            unpaired_at = excluded.unpaired_at;
+    )SQL");
+    block.addBindValue(deviceId);
+    block.addBindValue(deviceName);
+    block.addBindValue(lastHost);
+    QSqlQuery remove(m_db);
+    remove.prepare("DELETE FROM paired_devices WHERE device_id = ?");
+    remove.addBindValue(deviceId);
+    if (!block.exec() || !remove.exec() || !m_db.commit()) {
+        m_db.rollback();
+        qWarning() << "DataStore: Failed to unpair device" << deviceId;
+        return;
+    }
+
+    // Both writes must finish before a notification can replace this workspace.
+    const auto session = m_attachmentSessionId;
+    emit unpairedDevicesChanged();
+    if (m_attachmentSessionId != session) return;
+    emit pairedDevicesChanged();
+}
+
+void DataStore::removeUnpairedDevice(const QString& deviceId) {
+    if (!m_ready || deviceId.isEmpty()) return;
+
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("DELETE FROM unpaired_devices WHERE device_id = ?"));
+    query.addBindValue(deviceId);
+
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to remove unpaired device:" << query.lastError().text();
+        return;
+    }
+    if (query.numRowsAffected() > 0) {
+        emit unpairedDevicesChanged();
+    }
+}
+
 bool DataStore::seedDefaultPages() {
     if (!m_ready) return false;
 
@@ -4650,17 +6873,19 @@ bool DataStore::seedDefaultPages() {
         const char* id;
         const char* title;
         const char* parent;
-        const char* resourceRelativePath;
+        const char* fileName;
         int depth;
         int sortOrder;
     };
 
     static constexpr DefaultPage defaults[] = {
-        {"default-getting-started", "Getting Started", "", "default_pages/My_Notebook/Getting_Started.md", 0, 0},
-        {"default-projects", "Projects", "", "default_pages/My_Notebook/Projects.md", 0, 1},
-        {"default-work-project", "Work Project", "default-projects", "default_pages/My_Notebook/Work_Project.md", 1, 2},
-        {"default-personal", "Personal", "", "default_pages/My_Notebook/Personal.md", 0, 3},
+        {"default-getting-started", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Getting Started"), "", "Getting_Started.md", 0, 0},
+        {"default-projects", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Projects"), "", "Projects.md", 0, 1},
+        {"default-work-project", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Work Project"), "default-projects", "Work_Project.md", 1, 2},
+        {"default-personal", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Personal"), "", "Personal.md", 0, 3},
     };
+    // Titles and content are seed text in the UI language (decision 31).
+    const auto folder = default_pages_folder_for_ui_language();
 
     bool insertedAny = false;
     m_db.transaction();
@@ -4675,10 +6900,10 @@ bool DataStore::seedDefaultPages() {
     const auto notebookId = ensureDefaultNotebook();
     const auto seedTs = QString::fromLatin1(kDefaultPagesSeedTimestamp);
     for (const auto& page : defaults) {
-        const auto content = read_utf8_text_file_or_empty(default_page_resource_path(page.resourceRelativePath));
+        const auto content = read_utf8_text_file_or_empty(folder + QString::fromLatin1(page.fileName));
         insert.bindValue(0, QString::fromLatin1(page.id));
         insert.bindValue(1, notebookId);
-        insert.bindValue(2, QString::fromLatin1(page.title));
+        insert.bindValue(2, tr(page.title));
         insert.bindValue(3, QString::fromLatin1(page.parent));
         insert.bindValue(4, content);
         insert.bindValue(5, page.depth);
@@ -4763,6 +6988,7 @@ QString DataStore::createNotebook(const QString& name) {
     q.addBindValue(now);
     if (!q.exec()) {
         qWarning() << "DataStore: Failed to create notebook:" << q.lastError().text();
+        emit error(tr("Failed to create notebook: %1").arg(q.lastError().text()));
         return {};
     }
 
@@ -4770,9 +6996,9 @@ QString DataStore::createNotebook(const QString& name) {
     return notebookId;
 }
 
-void DataStore::renameNotebook(const QString& notebookId, const QString& name) {
-    if (!m_ready) return;
-    if (notebookId.isEmpty()) return;
+bool DataStore::renameNotebook(const QString& notebookId, const QString& name) {
+    if (!m_ready) return false;
+    if (notebookId.isEmpty()) return false;
 
     const auto nbName = normalize_notebook_name(name);
     const auto now = now_timestamp_utc();
@@ -4784,9 +7010,12 @@ void DataStore::renameNotebook(const QString& notebookId, const QString& name) {
     q.addBindValue(notebookId);
     if (!q.exec()) {
         qWarning() << "DataStore: Failed to rename notebook:" << q.lastError().text();
-        return;
+        emit error(tr("Failed to rename notebook: %1").arg(q.lastError().text()));
+        return false;
     }
+    if (q.numRowsAffected() <= 0) return false;
     emit notebooksChanged();
+    return true;
 }
 
 void DataStore::deleteNotebook(const QString& notebookId) {
@@ -4829,7 +7058,7 @@ void DataStore::deleteNotebook(const QString& notebookId, bool deletePages) {
         for (const auto& pageId : pageIds) {
             upsert_deleted_page(m_db, pageId, deletedAt);
         }
-        prune_deleted_pages(m_db, deleted_pages_retention_limit());
+        prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     } else {
         // Preserve pages as "Loose notes" (empty notebookId).
         QSqlQuery move(m_db);
@@ -4926,7 +7155,7 @@ void DataStore::applyNotebookUpdates(const QVariantList& notebooks) {
     m_db.transaction();
 
     QSqlQuery select(m_db);
-    select.prepare("SELECT updated_at FROM notebooks WHERE id = ?");
+    select.prepare("SELECT updated_at, name, sort_order FROM notebooks WHERE id = ?");
 
     QSqlQuery upsert(m_db);
     upsert.prepare(R"SQL(
@@ -4946,10 +7175,17 @@ void DataStore::applyNotebookUpdates(const QVariantList& notebooks) {
         const auto remoteUpdated = normalize_timestamp(nb.value(QStringLiteral("updatedAt")));
         const auto remoteTime = parse_timestamp(remoteUpdated);
 
+        const auto remoteName = normalize_notebook_name(nb.value(QStringLiteral("name")));
+        const auto remoteSortOrder = nb.value(QStringLiteral("sortOrder")).toInt();
+
         select.bindValue(0, id);
         QString localUpdated;
+        QString localName;
+        int localSortOrder = 0;
         if (select.exec() && select.next()) {
             localUpdated = select.value(0).toString();
+            localName = select.value(1).toString();
+            localSortOrder = select.value(2).toInt();
         }
         select.finish();
 
@@ -4958,11 +7194,16 @@ void DataStore::applyNotebookUpdates(const QVariantList& notebooks) {
             if (localTime.isValid() && remoteTime.isValid() && localTime > remoteTime) {
                 continue;
             }
+            // Peers re-send every notebook on connect; skip ones we already hold unchanged.
+            if (localTime.isValid() && localTime == remoteTime &&
+                localName == remoteName && localSortOrder == remoteSortOrder) {
+                continue;
+            }
         }
 
         upsert.bindValue(0, id);
-        upsert.bindValue(1, normalize_notebook_name(nb.value(QStringLiteral("name"))));
-        upsert.bindValue(2, nb.value(QStringLiteral("sortOrder")).toInt());
+        upsert.bindValue(1, remoteName);
+        upsert.bindValue(2, remoteSortOrder);
         upsert.bindValue(3, remoteUpdated);
         if (upsert.exec()) {
             changed = true;
@@ -5041,6 +7282,9 @@ void DataStore::applyDeletedNotebookUpdates(const QVariantList& deletedNotebooks
     QSqlQuery del(m_db);
     del.prepare("DELETE FROM notebooks WHERE id = ?");
 
+    QSqlQuery tombstoneSelect(m_db);
+    tombstoneSelect.prepare("SELECT deleted_at FROM deleted_notebooks WHERE notebook_id = ?");
+
     QSqlQuery tombstone(m_db);
     tombstone.prepare(R"SQL(
         INSERT INTO deleted_notebooks (notebook_id, deleted_at)
@@ -5070,16 +7314,28 @@ void DataStore::applyDeletedNotebookUpdates(const QVariantList& deletedNotebooks
             if (localTime.isValid() && remoteTime.isValid() && localTime > remoteTime) {
                 continue;
             }
+        } else {
+            // Peers re-send every tombstone on connect; one already recorded is a no-op.
+            tombstoneSelect.bindValue(0, id);
+            QString localDeleted;
+            if (tombstoneSelect.exec() && tombstoneSelect.next()) {
+                localDeleted = tombstoneSelect.value(0).toString();
+            }
+            tombstoneSelect.finish();
+            const auto localDeletedTime = parse_timestamp(localDeleted);
+            if (localDeletedTime.isValid() && remoteTime.isValid() && localDeletedTime >= remoteTime) {
+                continue;
+            }
         }
 
         move.bindValue(0, id);
-        if (move.exec()) {
+        if (move.exec() && move.numRowsAffected() > 0) {
             pagesChangedAny = true;
         }
         move.finish();
 
         del.bindValue(0, id);
-        if (del.exec()) {
+        if (del.exec() && del.numRowsAffected() > 0) {
             notebooksChangedAny = true;
         }
         del.finish();
@@ -5096,13 +7352,27 @@ void DataStore::applyDeletedNotebookUpdates(const QVariantList& deletedNotebooks
 }
 
 QString DataStore::databasePath() const {
-    return resolve_database_path();
+    if (m_workspace) return m_workspace->databasePath();
+    return m_workspaceClosed ? QString() : resolve_database_path();
 }
 
 bool DataStore::resetDatabase() {
+    if (m_workspaceClosed) {
+        emit error(tr("Reset database failed: no workspace is open"));
+        return false;
+    }
+    if (m_workspace) {
+        QSqlQuery documents(m_db);
+        if (!documents.exec("SELECT 1 FROM workspace_documents LIMIT 1") || documents.next()) {
+            emit error(tr("Database reset is unavailable while this workspace has managed-document records."));
+            return false;
+        }
+    }
     qDebug() << "DataStore: Resetting database...";
 
     const auto pairedDevices = getPairedDevices();
+    const auto sharedUsers = getSharedUsers();
+    const auto unpairedDevices = getUnpairedDevices();
     
     if (m_db.isOpen()) {
         m_db.close();
@@ -5116,7 +7386,7 @@ bool DataStore::resetDatabase() {
     if (QFile::exists(dbPath)) {
         if (!QFile::remove(dbPath)) {
             qWarning() << "DataStore: Failed to remove database file";
-            emit error("Failed to remove database file");
+            emit error(tr("Failed to remove database file"));
             return false;
         }
         qDebug() << "DataStore: Database file removed";
@@ -5128,7 +7398,7 @@ bool DataStore::resetDatabase() {
     QFile::remove(dbPath + "-shm");
 
     // Remove attachments stored alongside the DB (best-effort).
-    QDir(resolve_attachments_dir()).removeRecursively();
+    QDir(attachmentsPath()).removeRecursively();
     
     // Reinitialize
     if (!initialize()) {
@@ -5146,7 +7416,7 @@ bool DataStore::resetDatabase() {
         }
 
         savePairedDevice(deviceId,
-                         deviceName.isEmpty() ? QStringLiteral("Paired device") : deviceName,
+                         deviceName.isEmpty() ? QStringLiteral("Paired device") : deviceName, // i18n-ignore: stored
                          workspaceName);
 
         const auto preferredHost = device.value(QStringLiteral("host")).toString().trimmed();
@@ -5162,11 +7432,34 @@ bool DataStore::resetDatabase() {
             updatePairedDeviceEndpoint(deviceId, lastSeenHost, lastSeenPort);
         }
     }
+
+    for (const auto& entry : unpairedDevices) {
+        const auto device = entry.toMap();
+        addUnpairedDevice(device.value(QStringLiteral("deviceId")).toString(),
+                          device.value(QStringLiteral("deviceName")).toString(),
+                          device.value(QStringLiteral("lastHost")).toString());
+    }
+
+    for (const auto& entry : sharedUsers) {
+        const auto user = entry.toMap();
+        if (user.value(QStringLiteral("contactId")).toString().isEmpty()) {
+            saveSharedUser(user.value(QStringLiteral("displayName")).toString(),
+                           user.value(QStringLiteral("deviceName")).toString());
+        } else {
+            saveSharedContact(user.value(QStringLiteral("contactId")).toString(),
+                              user.value(QStringLiteral("displayName")).toString(),
+                              user.value(QStringLiteral("deviceName")).toString(),
+                              user.value(QStringLiteral("shareChannelId")).toString(),
+                              user.value(QStringLiteral("host")).toString(),
+                              user.value(QStringLiteral("port")).toInt());
+        }
+    }
     
     qDebug() << "DataStore: Database reset complete";
     emit databasePathChanged();
     emit schemaVersionChanged();
     emit pairedDevicesChanged();
+    emit sharedUsersChanged();
     emit pagesChanged();
     return true;
 }
@@ -5441,7 +7734,7 @@ bool DataStore::runMigrations() {
                 if (hasData) {
                     const auto bytes = select.value(2).toByteArray();
                     if (!bytes.isEmpty()) {
-                        const auto path = attachment_file_path_for_id(id);
+                        const auto path = attachmentFilePath(id);
                         if (!QFile::exists(path)) {
                             write_bytes_atomic(path, bytes);
                         }
@@ -5594,7 +7887,7 @@ bool DataStore::runMigrations() {
                 updated_at = excluded.updated_at;
         )SQL");
         upsertDefault.addBindValue(QString::fromLatin1(kDefaultNotebookId));
-        upsertDefault.addBindValue(QString::fromLatin1(kDefaultNotebookName));
+        upsertDefault.addBindValue(default_notebook_name());
         upsertDefault.addBindValue(now);
         upsertDefault.addBindValue(now);
         upsertDefault.exec();
@@ -5769,7 +8062,7 @@ bool DataStore::runMigrations() {
             migration.exec("ALTER TABLE pages ADD COLUMN last_updated_by TEXT NOT NULL DEFAULT ''");
         }
 
-        const auto deviceName = current_device_name();
+        const auto deviceName = current_user_name();
         QSqlQuery backfill(m_db);
         backfill.prepare(R"SQL(
             UPDATE pages
@@ -5870,6 +8163,374 @@ bool DataStore::runMigrations() {
         currentVersion = 15;
     }
 
+    // Migration 16: Page icons.
+    if (currentVersion < 16) {
+        qDebug() << "DataStore: Running migration to version 16";
+        m_db.transaction();
+
+        QSet<QString> columns;
+        QSqlQuery info(m_db);
+        if (info.exec("PRAGMA table_info(pages)")) {
+            while (info.next()) {
+                columns.insert(info.value(1).toString());
+            }
+        }
+        info.finish();
+
+        QSqlQuery migration(m_db);
+        if (!columns.contains(QStringLiteral("icon"))) {
+            migration.exec("ALTER TABLE pages ADD COLUMN icon TEXT NOT NULL DEFAULT '📄'");
+        }
+        migration.exec("UPDATE pages SET icon = '📄' WHERE COALESCE(icon, '') = ''");
+        migration.exec("PRAGMA user_version = 16");
+        m_db.commit();
+        currentVersion = 16;
+    }
+
+    // Migration 17: Users paired through page/notebook sharing.
+    if (currentVersion < 17) {
+        qDebug() << "DataStore: Running migration to version 17";
+        m_db.transaction();
+
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS shared_users (
+                display_name TEXT PRIMARY KEY COLLATE NOCASE,
+                device_name TEXT NOT NULL DEFAULT '',
+                paired_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_shared_users_updated_at ON shared_users(updated_at, display_name)");
+        migration.exec("PRAGMA user_version = 17");
+        m_db.commit();
+        currentVersion = 17;
+    }
+
+    // Migration 18: independent incoming page-share state and access mode.
+    if (currentVersion < 18) {
+        qDebug() << "DataStore: Running migration to version 18";
+        m_db.transaction();
+
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS incoming_page_shares (
+                page_id TEXT PRIMARY KEY,
+                source_page_id TEXT NOT NULL,
+                owner_name TEXT NOT NULL DEFAULT '',
+                access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+                state TEXT NOT NULL CHECK(state IN ('active', 'frozen')) DEFAULT 'active',
+                received_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_incoming_page_shares_source ON incoming_page_shares(source_page_id)");
+        migration.exec("PRAGMA user_version = 18");
+        m_db.commit();
+        currentVersion = 18;
+    }
+
+    // Migration 19: direct-contact identity, endpoint, and page ACLs.
+    if (currentVersion < 19) {
+        qDebug() << "DataStore: Running migration to version 19";
+        m_db.transaction();
+
+        QSet<QString> sharedUserColumns;
+        QSqlQuery sharedUserInfo(m_db);
+        if (sharedUserInfo.exec("PRAGMA table_info(shared_users)")) {
+            while (sharedUserInfo.next()) sharedUserColumns.insert(sharedUserInfo.value(1).toString());
+        }
+        QSqlQuery migration(m_db);
+        if (!sharedUserColumns.contains(QStringLiteral("contact_id"))) {
+            migration.exec("ALTER TABLE shared_users ADD COLUMN contact_id TEXT NOT NULL DEFAULT ''");
+        }
+        if (!sharedUserColumns.contains(QStringLiteral("share_channel_id"))) {
+            migration.exec("ALTER TABLE shared_users ADD COLUMN share_channel_id TEXT NOT NULL DEFAULT ''");
+        }
+        if (!sharedUserColumns.contains(QStringLiteral("host"))) {
+            migration.exec("ALTER TABLE shared_users ADD COLUMN host TEXT NOT NULL DEFAULT ''");
+        }
+        if (!sharedUserColumns.contains(QStringLiteral("port"))) {
+            migration.exec("ALTER TABLE shared_users ADD COLUMN port INTEGER NOT NULL DEFAULT 0");
+        }
+
+        QSet<QString> incomingShareColumns;
+        QSqlQuery incomingShareInfo(m_db);
+        if (incomingShareInfo.exec("PRAGMA table_info(incoming_page_shares)")) {
+            while (incomingShareInfo.next()) incomingShareColumns.insert(incomingShareInfo.value(1).toString());
+        }
+        if (!incomingShareColumns.contains(QStringLiteral("owner_contact_id"))) {
+            migration.exec("ALTER TABLE incoming_page_shares ADD COLUMN owner_contact_id TEXT NOT NULL DEFAULT ''");
+        }
+
+        migration.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_shared_users_contact_id ON shared_users(contact_id) WHERE contact_id <> ''");
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS page_share_grants (
+                page_id TEXT NOT NULL,
+                contact_id TEXT NOT NULL,
+                access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (page_id, contact_id),
+                FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_page_share_grants_contact ON page_share_grants(contact_id, page_id)");
+        migration.exec("PRAGMA user_version = 19");
+        m_db.commit();
+        currentVersion = 19;
+    }
+
+    // Migration 20: notebook-level ACLs for future pages in a shared notebook.
+    if (currentVersion < 20) {
+        qDebug() << "DataStore: Running migration to version 20";
+        m_db.transaction();
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS notebook_share_grants (
+                notebook_id TEXT NOT NULL,
+                contact_id TEXT NOT NULL,
+                access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (notebook_id, contact_id),
+                FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+            )
+        )SQL");
+        migration.exec("CREATE INDEX IF NOT EXISTS idx_notebook_share_grants_contact ON notebook_share_grants(contact_id, notebook_id)");
+        migration.exec("PRAGMA user_version = 20");
+        m_db.commit();
+        currentVersion = 20;
+    }
+
+    // Migration 21: durable remote revocation events.
+    if (currentVersion < 21) {
+        qDebug() << "DataStore: Running migration to version 21";
+        m_db.transaction();
+        QSqlQuery migration(m_db);
+        migration.exec(R"SQL(
+            CREATE TABLE IF NOT EXISTS pending_share_revocations (
+                contact_id TEXT NOT NULL,
+                source_page_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (contact_id, source_page_id)
+            )
+        )SQL");
+        migration.exec("PRAGMA user_version = 21");
+        m_db.commit();
+        currentVersion = 21;
+    }
+
+    // Migration 22: source hierarchy for incoming direct-share mirrors.
+    if (currentVersion < 22) {
+        qDebug() << "DataStore: Running migration to version 22";
+        m_db.transaction();
+        QSet<QString> incomingShareColumns;
+        QSqlQuery incomingShareInfo(m_db);
+        if (incomingShareInfo.exec("PRAGMA table_info(incoming_page_shares)")) {
+            while (incomingShareInfo.next()) incomingShareColumns.insert(incomingShareInfo.value(1).toString());
+        }
+        QSqlQuery migration(m_db);
+        if (!incomingShareColumns.contains(QStringLiteral("source_notebook_id"))) {
+            migration.exec("ALTER TABLE incoming_page_shares ADD COLUMN source_notebook_id TEXT NOT NULL DEFAULT ''");
+        }
+        if (!incomingShareColumns.contains(QStringLiteral("source_notebook_name"))) {
+            migration.exec("ALTER TABLE incoming_page_shares ADD COLUMN source_notebook_name TEXT NOT NULL DEFAULT ''");
+        }
+        if (!incomingShareColumns.contains(QStringLiteral("source_parent_page_id"))) {
+            migration.exec("ALTER TABLE incoming_page_shares ADD COLUMN source_parent_page_id TEXT NOT NULL DEFAULT ''");
+        }
+        migration.exec("PRAGMA user_version = 22");
+        m_db.commit();
+        currentVersion = 22;
+    }
+
+    // Migration 23: distinguish ACL revocation from freezing a retained copy.
+    if (currentVersion < 23) {
+        qDebug() << "DataStore: Running migration to version 23";
+        if (!m_db.transaction()) return false;
+
+        QSqlQuery migration(m_db);
+        const auto execChecked = [&](const QString& sql) {
+            if (migration.exec(sql)) return true;
+            qWarning() << "DataStore: migration 23 failed:" << migration.lastError().text();
+            return false;
+        };
+        bool ok = execChecked(R"SQL(
+            CREATE TABLE incoming_page_shares_v23 (
+                page_id TEXT PRIMARY KEY,
+                source_page_id TEXT NOT NULL,
+                owner_name TEXT NOT NULL DEFAULT '',
+                access_mode TEXT NOT NULL CHECK(access_mode IN ('view', 'edit')),
+                state TEXT NOT NULL CHECK(state IN ('active', 'frozen', 'revoked')) DEFAULT 'active',
+                received_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                owner_contact_id TEXT NOT NULL DEFAULT '',
+                source_notebook_id TEXT NOT NULL DEFAULT '',
+                source_notebook_name TEXT NOT NULL DEFAULT '',
+                source_parent_page_id TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
+            )
+        )SQL");
+        ok = ok && execChecked(R"SQL(
+            INSERT INTO incoming_page_shares_v23 (
+                page_id, source_page_id, owner_name, access_mode, state,
+                received_at, updated_at, owner_contact_id, source_notebook_id,
+                source_notebook_name, source_parent_page_id
+            )
+            SELECT page_id, source_page_id, owner_name, access_mode, state,
+                   received_at, updated_at, owner_contact_id, source_notebook_id,
+                   source_notebook_name, source_parent_page_id
+            FROM incoming_page_shares
+        )SQL");
+        ok = ok && execChecked(QStringLiteral("DROP TABLE incoming_page_shares"));
+        ok = ok && execChecked(QStringLiteral(
+            "ALTER TABLE incoming_page_shares_v23 RENAME TO incoming_page_shares"));
+        ok = ok && execChecked(QStringLiteral(
+            "CREATE INDEX idx_incoming_page_shares_source "
+            "ON incoming_page_shares(source_page_id)"));
+        ok = ok && execChecked(QStringLiteral("PRAGMA user_version = 23"));
+
+        if (!ok || !m_db.commit()) {
+            m_db.rollback();
+            return false;
+        }
+        currentVersion = 23;
+    }
+
+    // Migration 24: local page-history checkpoints, inverse deltas and retention overrides.
+    if (currentVersion < 24) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        const QStringList statements{
+            QStringLiteral(R"SQL(CREATE TABLE page_history_settings (
+                page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                days INTEGER NOT NULL CHECK(days >= 0)))SQL"),
+            QStringLiteral(R"SQL(CREATE TABLE page_history_state (
+                page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                title TEXT NOT NULL, content_markdown TEXT NOT NULL,
+                recorded_at INTEGER NOT NULL, expires_at INTEGER NOT NULL))SQL"),
+            QStringLiteral(R"SQL(CREATE TABLE page_history_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+                recorded_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                previous_recorded_at INTEGER NOT NULL, previous_title TEXT NOT NULL,
+                reverse_patch TEXT NOT NULL, group_id TEXT NOT NULL,
+                group_started_at INTEGER NOT NULL, first_line INTEGER NOT NULL, last_line INTEGER NOT NULL))SQL"),
+            QStringLiteral("CREATE INDEX idx_page_history_page ON page_history_entries(page_id, id)"),
+            QStringLiteral("CREATE INDEX idx_page_history_expiry ON page_history_entries(expires_at)"),
+            QStringLiteral(R"SQL(CREATE TRIGGER delete_page_history AFTER DELETE ON pages BEGIN
+                DELETE FROM page_history_entries WHERE page_id = OLD.id;
+                DELETE FROM page_history_state WHERE page_id = OLD.id;
+                DELETE FROM page_history_settings WHERE page_id = OLD.id;
+            END)SQL"),
+            QStringLiteral("PRAGMA user_version = 24")
+        };
+        for (const auto& statement : statements) {
+            if (!migration.exec(statement)) {
+                qWarning() << "DataStore: migration 24 failed:" << migration.lastError().text();
+                m_db.rollback();
+                return false;
+            }
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 24;
+    }
+
+    // Migration 25: managed copies and restartable local import bookkeeping.
+    if (currentVersion < 25) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        if (!migration.exec(QStringLiteral(R"SQL(CREATE TABLE workspace_documents (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                is_directory INTEGER NOT NULL, content_hash TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL CHECK(state IN ('staging', 'prepared', 'ready'))))SQL"))
+            || !migration.exec(QStringLiteral("PRAGMA user_version = 25"))
+            || !m_db.commit()) {
+            m_db.rollback();
+            return false;
+        }
+        currentVersion = 25;
+    }
+
+    // Migration 26: names are labels, not identities; heads, recoverable replacement/deletion and seen states.
+    if (currentVersion < 26) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        const QStringList statements{
+            QStringLiteral(R"SQL(CREATE TABLE workspace_documents_v26 (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL,
+                is_directory INTEGER NOT NULL, content_hash TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL CHECK(state IN ('staging', 'prepared', 'ready', 'replacing', 'deleting', 'deleted')),
+                pending_hash TEXT NOT NULL DEFAULT '', trash_entry TEXT NOT NULL DEFAULT '',
+                version_of TEXT NOT NULL DEFAULT '', version_hash TEXT NOT NULL DEFAULT ''))SQL"),
+            QStringLiteral("INSERT INTO workspace_documents_v26(id, name, is_directory, content_hash, state) "
+                           "SELECT id, name, is_directory, content_hash, state FROM workspace_documents"),
+            QStringLiteral("DROP TABLE workspace_documents"),
+            QStringLiteral("ALTER TABLE workspace_documents_v26 RENAME TO workspace_documents"),
+            QStringLiteral(R"SQL(CREATE TABLE workspace_document_states (
+                document_id TEXT NOT NULL, head TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK(kind IN ('ancestor', 'preserved')),
+                recorded_at INTEGER NOT NULL, PRIMARY KEY(document_id, head)))SQL"),
+            QStringLiteral("INSERT INTO workspace_document_states(document_id, head, kind, recorded_at) "
+                           "SELECT id, content_hash, 'ancestor', 0 FROM workspace_documents "
+                           "WHERE state = 'ready' AND content_hash != ''"),
+            QStringLiteral("PRAGMA user_version = 26")
+        };
+        for (const auto& statement : statements) {
+            if (!migration.exec(statement)) {
+                qWarning() << "DataStore: migration 26 failed:" << migration.lastError().text();
+                m_db.rollback();
+                return false;
+            }
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 26;
+    }
+
+    // Migration 27: synced page-tree placement for copied Markdown files edited as pages.
+    if (currentVersion < 27) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        const QStringList statements{
+            QStringLiteral("ALTER TABLE workspace_documents ADD COLUMN placement_notebook_id TEXT NOT NULL DEFAULT ''"),
+            QStringLiteral("ALTER TABLE workspace_documents ADD COLUMN placement_parent_id TEXT NOT NULL DEFAULT ''"),
+            QStringLiteral("ALTER TABLE workspace_documents ADD COLUMN placement_sort_order INTEGER NOT NULL DEFAULT 0"),
+            QStringLiteral("ALTER TABLE workspace_documents ADD COLUMN placement_updated_at TEXT NOT NULL DEFAULT ''"),
+            QStringLiteral("PRAGMA user_version = 27")
+        };
+        for (const auto& statement : statements) {
+            if (!migration.exec(statement)) {
+                qWarning() << "DataStore: migration 27 failed:" << migration.lastError().text();
+                m_db.rollback();
+                return false;
+            }
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 27;
+    }
+
+    // Migration 28: synced per-page full-width editor layout.
+    if (currentVersion < 28) {
+        if (!m_db.transaction()) return false;
+        QSet<QString> columns;
+        QSqlQuery info(m_db);
+        if (info.exec(QStringLiteral("PRAGMA table_info(pages)"))) {
+            while (info.next()) columns.insert(info.value(1).toString());
+        }
+        info.finish();
+        QSqlQuery migration(m_db);
+        const bool ok = (columns.contains(QStringLiteral("full_width"))
+                         || migration.exec(QStringLiteral("ALTER TABLE pages ADD COLUMN full_width INTEGER NOT NULL DEFAULT 0")))
+            && migration.exec(QStringLiteral("PRAGMA user_version = 28"));
+        if (!ok) {
+            qWarning() << "DataStore: migration 28 failed:" << migration.lastError().text();
+            m_db.rollback();
+            return false;
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 28;
+    }
+
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;
     emit schemaVersionChanged();
     return true;
@@ -5886,28 +8547,28 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
                                 const QString& format,
                                 bool includeAttachments) {
     if (!m_ready) {
-        emit error(QStringLiteral("Export failed: database not initialized"));
+        emit error(tr("Export failed: database not initialized"));
         return false;
     }
 
     const auto normalizedFormat = normalize_export_format(format);
     if (normalizedFormat.isEmpty()) {
-        emit error(QStringLiteral("Export failed: unsupported format"));
+        emit error(tr("Export failed: unsupported format"));
         return false;
     }
 
     if (!destinationFolder.isValid() || !destinationFolder.isLocalFile()) {
-        emit error(QStringLiteral("Export failed: destination must be a local folder"));
+        emit error(tr("Export failed: destination must be a local folder"));
         return false;
     }
 
     const auto rootPath = QDir(destinationFolder.toLocalFile()).absolutePath();
     if (rootPath.isEmpty()) {
-        emit error(QStringLiteral("Export failed: invalid destination folder"));
+        emit error(tr("Export failed: invalid destination folder"));
         return false;
     }
     if (!QDir().mkpath(rootPath)) {
-        emit error(QStringLiteral("Export failed: could not create destination folder"));
+        emit error(tr("Export failed: could not create destination folder"));
         return false;
     }
 
@@ -5950,7 +8611,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
         usedNotebookDirNames.insert(notebookDirName);
         const auto notebookDirPath = QDir(rootPath).filePath(notebookDirName);
         if (!QDir().mkpath(notebookDirPath)) {
-            emit error(QStringLiteral("Export failed: could not create notebook folder"));
+            emit error(tr("Export failed: could not create notebook folder"));
             return false;
         }
 
@@ -5971,7 +8632,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
         )SQL");
         q.addBindValue(notebookId);
         if (!q.exec()) {
-            emit error(QStringLiteral("Export failed: could not query pages"));
+            emit error(tr("Export failed: could not query pages"));
             return false;
         }
 
@@ -6001,7 +8662,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
         if (includeAttachments && !attachmentIds.isEmpty()) {
             const auto attachmentsDirPath = QDir(notebookDirPath).filePath(QStringLiteral("attachments"));
             if (!QDir().mkpath(attachmentsDirPath)) {
-                emit error(QStringLiteral("Export failed: could not create attachments folder"));
+                emit error(tr("Export failed: could not create attachments folder"));
                 return false;
             }
 
@@ -6011,16 +8672,16 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
             for (const auto& attachmentId : attachmentIds) {
                 a.bindValue(0, attachmentId);
                 if (!a.exec() || !a.next()) {
-                    emit error(QStringLiteral("Export failed: missing attachment %1").arg(attachmentId));
+                    emit error(tr("Export failed: missing attachment %1").arg(attachmentId));
                     return false;
                 }
                 const auto mime = a.value(0).toString();
                 const auto fileName = a.value(1).toString().isEmpty() ? attachmentId : a.value(1).toString();
 
-                const auto srcPath = attachment_file_path_for_id(fileName);
+                const auto srcPath = attachmentFilePath(fileName);
                 const auto bytes = read_file_bytes(srcPath);
                 if (!bytes || bytes->isEmpty()) {
-                    emit error(QStringLiteral("Export failed: missing attachment file %1").arg(attachmentId));
+                    emit error(tr("Export failed: missing attachment file %1").arg(attachmentId));
                     return false;
                 }
 
@@ -6028,7 +8689,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
                 const auto outFileName = attachmentId + QLatin1Char('.') + ext;
                 const auto dstPath = QDir(attachmentsDirPath).filePath(outFileName);
                 if (!write_bytes_atomic(dstPath, *bytes)) {
-                    emit error(QStringLiteral("Export failed: could not write attachment %1").arg(attachmentId));
+                    emit error(tr("Export failed: could not write attachment %1").arg(attachmentId));
                     return false;
                 }
 
@@ -6080,12 +8741,12 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
             const auto filePath = QDir(notebookDirPath).filePath(fileName);
 
             const auto payload = (normalizedFormat == QStringLiteral("html"))
-                ? html_document_for_page(title, markdown, pageId, notebookId, pageIdToFileName)
+                ? html_document_for_page(title, markdown, pageId, notebookId, pageIdToFileName, pageTitles())
                 : (markdown.endsWith(QLatin1Char('\n')) ? markdown : (markdown + QLatin1Char('\n')));
 
             QString err;
             if (!write_text_file(filePath, payload, &err)) {
-                emit error(QStringLiteral("Export failed: %1").arg(err));
+                emit error(tr("Export failed: %1").arg(err));
                 return false;
             }
         }
@@ -6104,7 +8765,7 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
         const auto bytes = QJsonDocument(manifest).toJson(QJsonDocument::Indented);
         QString err;
         if (!write_text_file(outPath, QString::fromUtf8(bytes), &err)) {
-            emit error(QStringLiteral("Export failed: %1").arg(err));
+            emit error(tr("Export failed: %1").arg(err));
             return false;
         }
     }
@@ -6116,40 +8777,40 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                 const QString& format,
                                 bool replaceExisting) {
     if (!m_ready) {
-        emit error(QStringLiteral("Import failed: database not initialized"));
+        emit error(tr("Import failed: database not initialized"));
         return false;
     }
 
     const auto normalizedFormat = normalize_import_format(format);
     if (normalizedFormat.isEmpty()) {
-        emit error(QStringLiteral("Import failed: unsupported format"));
+        emit error(tr("Import failed: unsupported format"));
         return false;
     }
 
     if (!sourceFolder.isValid() || !sourceFolder.isLocalFile()) {
-        emit error(QStringLiteral("Import failed: source must be a local folder"));
+        emit error(tr("Import failed: source must be a local folder"));
         return false;
     }
 
     const auto rootPath = QDir(sourceFolder.toLocalFile()).absolutePath();
     if (rootPath.isEmpty()) {
-        emit error(QStringLiteral("Import failed: invalid source folder"));
+        emit error(tr("Import failed: invalid source folder"));
         return false;
     }
     if (!QDir(rootPath).exists()) {
-        emit error(QStringLiteral("Import failed: source folder does not exist"));
+        emit error(tr("Import failed: source folder does not exist"));
         return false;
     }
 
     if (normalizedFormat == QStringLiteral("notion")) {
         qInfo() << "DataStore: Notion import started from" << rootPath
                 << "replaceExisting=" << replaceExisting;
-        emit importProgress(QStringLiteral("Scanning Notion export..."));
+        emit importProgress(tr("Scanning Notion export..."));
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
         if (replaceExisting) {
             if (!resetDatabase()) {
-                emit error(QStringLiteral("Import failed: could not reset database"));
+                emit error(tr("Import failed: could not reset database"));
                 return false;
             }
         }
@@ -6197,7 +8858,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
 
         if (entries.isEmpty()) {
             qWarning() << "DataStore: Notion import found no page-like files in" << rootPath;
-            emit error(QStringLiteral("Import failed: no Notion pages found"));
+            emit error(tr("Import failed: no Notion pages found"));
             return false;
         }
 
@@ -6220,17 +8881,18 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             if (!workspace.isEmpty()) return workspace;
             const auto base = QFileInfo(rootPath).fileName().trimmed();
             if (!base.isEmpty()) return base;
-            return QStringLiteral("Imported Notion");
+            //: Notebook a Notion export is imported into when the export has no name
+            return tr("Imported Notion");
         }();
         const auto notebookName = unique_notebook_name_for_import(desiredName, existingNotebookNames);
         const auto notebookId = createNotebook(notebookName);
         if (notebookId.isEmpty()) {
             qWarning() << "DataStore: Notion import failed to create notebook name=" << notebookName;
-            emit error(QStringLiteral("Import failed: could not create notebook"));
+            emit error(tr("Import failed: could not create notebook"));
             return false;
         }
         qInfo() << "DataStore: Notion import target notebook" << notebookName << notebookId;
-        emit importProgress(QStringLiteral("Importing into notebook: %1").arg(notebookName));
+        emit importProgress(tr("Importing into notebook: %1").arg(notebookName));
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 
         QHash<QString, QString> replacementByRelativePath;
@@ -6298,20 +8960,20 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         QHash<QString, int> depthByPageId;
         QHash<QString, int> nextSortByParent;
         if (!m_db.transaction()) {
-            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            emit error(tr("Import failed: could not start page import transaction"));
             return false;
         }
         QSqlQuery pageUpsertQuery(m_db);
         if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            emit error(tr("Import failed: could not prepare page import query"));
             return false;
         }
 
         int processed = 0;
         for (const auto& entry : entries) {
             ++processed;
-            const auto progress = QStringLiteral("Importing %1/%2: %3")
+            const auto progress = tr("Importing %1/%2: %3")
                                       .arg(processed)
                                       .arg(entries.size())
                                       .arg(entry.relPath);
@@ -6324,7 +8986,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                 qWarning() << "DataStore: Notion import failed to open file" << entry.absPath
                            << "error=" << f.errorString();
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not read Notion file"));
+                emit error(tr("Import failed: could not read Notion file"));
                 return false;
             }
             auto markdown = QString::fromUtf8(f.readAll());
@@ -6354,7 +9016,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                     sortOrder,
                                     now)) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not save imported Notion page"));
+                emit error(tr("Import failed: could not save imported Notion page"));
                 return false;
             }
             qInfo() << "DataStore: Notion import saved page"
@@ -6365,13 +9027,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         }
         if (!m_db.commit()) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            emit error(tr("Import failed: could not commit page import transaction"));
             return false;
         }
 
         qInfo() << "DataStore: Notion import completed pages=" << processed;
         emit pagesChanged();
-        emit importProgress(QStringLiteral("Import complete."));
+        emit importProgress(tr("Import complete."));
         return true;
     }
 
@@ -6379,17 +9041,17 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
     QJsonObject manifest;
     if (manifestFile.exists()) {
         if (!manifestFile.open(QIODevice::ReadOnly)) {
-            emit error(QStringLiteral("Import failed: could not read zinc-export.json"));
+            emit error(tr("Import failed: could not read zinc-export.json"));
             return false;
         }
         const auto doc = QJsonDocument::fromJson(manifestFile.readAll());
         if (!doc.isObject()) {
-            emit error(QStringLiteral("Import failed: invalid zinc-export.json"));
+            emit error(tr("Import failed: invalid zinc-export.json"));
             return false;
         }
         manifest = doc.object();
     } else if (normalizedFormat == QStringLiteral("auto")) {
-        emit error(QStringLiteral("Import failed: missing zinc-export.json"));
+        emit error(tr("Import failed: missing zinc-export.json"));
         return false;
     }
 
@@ -6404,13 +9066,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         return normalizedFormat;
     }();
     if (resolvedFormat.isEmpty()) {
-        emit error(QStringLiteral("Import failed: could not determine format"));
+        emit error(tr("Import failed: could not determine format"));
         return false;
     }
 
     if (replaceExisting) {
         if (!resetDatabase()) {
-            emit error(QStringLiteral("Import failed: could not reset database"));
+            emit error(tr("Import failed: could not reset database"));
             return false;
         }
     }
@@ -6490,7 +9152,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
 
                 const auto newId = createNotebook(uniqueName);
                 if (newId.isEmpty()) {
-                    emit error(QStringLiteral("Import failed: could not create notebook"));
+                    emit error(tr("Import failed: could not create notebook"));
                     return false;
                 }
                 notebookIdMap.insert(oldId, newId);
@@ -6522,12 +9184,12 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
 
             const auto abs = safe_resolve_export_relative_path(rootPath, rel);
             if (abs.isEmpty()) {
-                emit error(QStringLiteral("Import failed: invalid attachment path"));
+                emit error(tr("Import failed: invalid attachment path"));
                 return false;
             }
             const auto bytes = read_file_bytes(abs);
             if (!bytes || bytes->isEmpty()) {
-                emit error(QStringLiteral("Import failed: missing attachment file %1").arg(oldId));
+                emit error(tr("Import failed: missing attachment file %1").arg(oldId));
                 return false;
             }
 
@@ -6546,13 +9208,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         }
 
         if (!m_db.transaction()) {
-            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            emit error(tr("Import failed: could not start page import transaction"));
             return false;
         }
         QSqlQuery pageUpsertQuery(m_db);
         if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            emit error(tr("Import failed: could not prepare page import query"));
             return false;
         }
 
@@ -6568,19 +9230,19 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             const auto abs = safe_resolve_export_relative_path(rootPath, rel);
             if (abs.isEmpty()) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: invalid page path"));
+                emit error(tr("Import failed: invalid page path"));
                 return false;
             }
 
             const auto read = read_markdown_from_file(abs);
             if (!read.ok) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not read page file"));
+                emit error(tr("Import failed: could not read page file"));
                 return false;
             }
             if (read.missingEmbeddedMarkdown) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: HTML file missing embedded markdown"));
+                emit error(tr("Import failed: HTML file missing embedded markdown"));
                 return false;
             }
 
@@ -6605,13 +9267,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                     sortOrder,
                                     now)) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not save imported page"));
+                emit error(tr("Import failed: could not save imported page"));
                 return false;
             }
         }
         if (!m_db.commit()) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            emit error(tr("Import failed: could not commit page import transaction"));
             return false;
         }
         emit pagesChanged();
@@ -6624,7 +9286,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
     // - Files in that notebook folder become pages.
     // - attachments/ is imported if present and markdown references are rewritten.
     if (normalizedFormat == QStringLiteral("auto")) {
-        emit error(QStringLiteral("Import failed: missing zinc-export.json"));
+        emit error(tr("Import failed: missing zinc-export.json"));
         return false;
     }
 
@@ -6642,7 +9304,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         existingNotebookNames.insert(uniqueName);
         const auto notebookId = createNotebook(uniqueName);
         if (notebookId.isEmpty()) {
-            emit error(QStringLiteral("Import failed: could not create notebook"));
+            emit error(tr("Import failed: could not create notebook"));
             return false;
         }
 
@@ -6680,13 +9342,13 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
         const auto pageFiles = nbDir.entryInfoList(QStringList{QStringLiteral("*.%1").arg(resolvedFormat == QStringLiteral("html") ? "html" : "md")},
                                                    QDir::Files | QDir::NoDotAndDotDot);
         if (!m_db.transaction()) {
-            emit error(QStringLiteral("Import failed: could not start page import transaction"));
+            emit error(tr("Import failed: could not start page import transaction"));
             return false;
         }
         QSqlQuery pageUpsertQuery(m_db);
         if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not prepare page import query"));
+            emit error(tr("Import failed: could not prepare page import query"));
             return false;
         }
 
@@ -6695,12 +9357,12 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
             const auto read = read_markdown_from_file(info.absoluteFilePath());
             if (!read.ok) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not read page file"));
+                emit error(tr("Import failed: could not read page file"));
                 return false;
             }
             if (read.missingEmbeddedMarkdown) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: HTML file missing embedded markdown"));
+                emit error(tr("Import failed: HTML file missing embedded markdown"));
                 return false;
             }
             auto markdown = read.markdown;
@@ -6722,14 +9384,14 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                     sortOrder,
                                     now)) {
                 m_db.rollback();
-                emit error(QStringLiteral("Import failed: could not save imported page"));
+                emit error(tr("Import failed: could not save imported page"));
                 return false;
             }
             insertedPages++;
         }
         if (!m_db.commit()) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+            emit error(tr("Import failed: could not commit page import transaction"));
             return false;
         }
         if (insertedPages > 0) {
@@ -6761,7 +9423,7 @@ bool DataStore::importNotebooks(const QUrl& sourceFolder,
     }
 
     if (!importedAny) {
-        emit error(QStringLiteral("Import failed: no notebooks found"));
+        emit error(tr("Import failed: no notebooks found"));
         return false;
     }
 
@@ -6773,7 +9435,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
                                              const QString& targetNotebookId) {
     QVariantList importedPageIds;
     if (!m_ready) {
-        emit error(QStringLiteral("Import failed: database not initialized"));
+        emit error(tr("Import failed: database not initialized"));
         return importedPageIds;
     }
 
@@ -6786,7 +9448,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
         parentQuery.prepare(QStringLiteral("SELECT notebook_id, depth FROM pages WHERE id = ? LIMIT 1"));
         parentQuery.addBindValue(resolvedParentId);
         if (!parentQuery.exec() || !parentQuery.next()) {
-            emit error(QStringLiteral("Import failed: target parent page not found"));
+            emit error(tr("Import failed: target parent page not found"));
             return importedPageIds;
         }
         resolvedNotebookId = parentQuery.value(0).toString();
@@ -6799,7 +9461,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
     siblingQuery.addBindValue(resolvedNotebookId);
     siblingQuery.addBindValue(resolvedParentId);
     if (!siblingQuery.exec()) {
-        emit error(QStringLiteral("Import failed: could not read current pages"));
+        emit error(tr("Import failed: could not read current pages"));
         return importedPageIds;
     }
 
@@ -6811,13 +9473,13 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
     }
 
     if (!m_db.transaction()) {
-        emit error(QStringLiteral("Import failed: could not start page import transaction"));
+        emit error(tr("Import failed: could not start page import transaction"));
         return importedPageIds;
     }
     QSqlQuery pageUpsertQuery(m_db);
     if (!prepare_import_page_upsert_query(pageUpsertQuery)) {
         m_db.rollback();
-        emit error(QStringLiteral("Import failed: could not prepare page import query"));
+        emit error(tr("Import failed: could not prepare page import query"));
         return importedPageIds;
     }
     const auto now = now_timestamp_utc();
@@ -6866,7 +9528,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
                                 nextSortOrder++,
                                 now)) {
             m_db.rollback();
-            emit error(QStringLiteral("Import failed: could not save imported page"));
+            emit error(tr("Import failed: could not save imported page"));
             return {};
         }
 
@@ -6874,7 +9536,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
     }
     if (!m_db.commit()) {
         m_db.rollback();
-        emit error(QStringLiteral("Import failed: could not commit page import transaction"));
+        emit error(tr("Import failed: could not commit page import transaction"));
         return {};
     }
     if (!importedPageIds.isEmpty()) {
@@ -6882,7 +9544,7 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
     }
 
     if (importedPageIds.isEmpty()) {
-        emit error(QStringLiteral("Import failed: no files were dropped"));
+        emit error(tr("Import failed: no files were dropped"));
     }
 
     return importedPageIds;
@@ -6890,24 +9552,24 @@ QVariantList DataStore::importPagesFromFiles(const QVariantList& fileUrls,
 
 QUrl DataStore::createFolder(const QUrl& parentFolder, const QString& name) {
     if (!parentFolder.isValid() || !parentFolder.isLocalFile()) {
-        emit error(QStringLiteral("Create folder failed: invalid parent folder"));
+        emit error(tr("Create folder failed: invalid parent folder"));
         return {};
     }
 
     const auto parentPath = QDir(parentFolder.toLocalFile()).absolutePath();
     if (parentPath.isEmpty() || !QDir(parentPath).exists()) {
-        emit error(QStringLiteral("Create folder failed: parent folder does not exist"));
+        emit error(tr("Create folder failed: parent folder does not exist"));
         return {};
     }
 
     const auto raw = name.trimmed();
     const auto cleaned = sanitize_export_component(raw);
     if (cleaned.isEmpty() || cleaned == QStringLiteral(".") || cleaned == QStringLiteral("..")) {
-        emit error(QStringLiteral("Create folder failed: invalid folder name"));
+        emit error(tr("Create folder failed: invalid folder name"));
         return {};
     }
     if (cleaned.contains('/') || cleaned.contains('\\')) {
-        emit error(QStringLiteral("Create folder failed: invalid folder name"));
+        emit error(tr("Create folder failed: invalid folder name"));
         return {};
     }
 
@@ -6917,7 +9579,7 @@ QUrl DataStore::createFolder(const QUrl& parentFolder, const QString& name) {
         return QUrl::fromLocalFile(QDir(full).absolutePath());
     }
     if (!dir.mkdir(cleaned)) {
-        emit error(QStringLiteral("Create folder failed: could not create folder"));
+        emit error(tr("Create folder failed: could not create folder"));
         return {};
     }
     return QUrl::fromLocalFile(QDir(full).absolutePath());
@@ -6942,7 +9604,7 @@ QString DataStore::ensureDefaultNotebook() {
     )SQL");
     const auto now = now_timestamp_utc();
     ensure.addBindValue(QString::fromLatin1(kDefaultNotebookId));
-    ensure.addBindValue(QString::fromLatin1(kDefaultNotebookName));
+    ensure.addBindValue(default_notebook_name());
     ensure.addBindValue(now);
     ensure.addBindValue(now);
     ensure.exec();
@@ -7002,6 +9664,16 @@ QUrl DataStore::databaseFolder() const {
     return QUrl::fromLocalFile(QDir(info.absolutePath()).absolutePath());
 }
 
+qint64 DataStore::databaseSizeBytes() const {
+    const auto path = databasePath();
+    if (path.isEmpty()) return 0;
+    const std::array<const char*, 4> suffixes{"", "-wal", "-shm", "-journal"};
+    return std::accumulate(suffixes.begin(), suffixes.end(), qint64{0}, [&](qint64 total, const char* suffix) {
+        const QFileInfo info(path + QLatin1String(suffix));
+        return total + (info.isFile() ? info.size() : 0);
+    });
+}
+
 namespace {
 
 bool copy_dir_recursive(const QString& srcPath, const QString& dstPath) {
@@ -7028,44 +9700,49 @@ bool copy_dir_recursive(const QString& srcPath, const QString& dstPath) {
 } // namespace
 
 bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
+    if (m_workspace || m_workspaceClosed) {
+        emit error(tr("Use workspace actions to change workspace storage."));
+        return false;
+    }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
-        emit error(QStringLiteral("Move database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
+        emit error(tr("Move database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
     }
     if (!m_ready) {
-        emit error(QStringLiteral("Move database failed: database not initialized"));
+        emit error(tr("Move database failed: database not initialized"));
         return false;
     }
     if (!folder.isValid() || !folder.isLocalFile()) {
-        emit error(QStringLiteral("Move database failed: destination must be a local folder"));
+        emit error(tr("Move database failed: destination must be a local folder"));
         return false;
     }
 
     const auto dstDirPath = QDir(folder.toLocalFile()).absolutePath();
     if (dstDirPath.isEmpty()) {
-        emit error(QStringLiteral("Move database failed: invalid destination folder"));
+        emit error(tr("Move database failed: invalid destination folder"));
         return false;
     }
     if (!QDir().mkpath(dstDirPath)) {
-        emit error(QStringLiteral("Move database failed: could not create destination folder"));
+        emit error(tr("Move database failed: could not create destination folder"));
         return false;
     }
 
     const auto oldDbPath = QFileInfo(m_db.databaseName()).absoluteFilePath();
     const auto newDbPath = QFileInfo(QDir(dstDirPath).filePath(QStringLiteral("zinc.db"))).absoluteFilePath();
     if (oldDbPath.isEmpty() || newDbPath.isEmpty()) {
-        emit error(QStringLiteral("Move database failed: invalid database path"));
+        emit error(tr("Move database failed: invalid database path"));
         return false;
     }
     if (QDir::cleanPath(oldDbPath) == QDir::cleanPath(newDbPath)) {
         return true;
     }
     if (QFileInfo::exists(newDbPath)) {
-        emit error(QStringLiteral("Move database failed: destination already contains zinc.db"));
+        emit error(tr("Move database failed: destination already contains zinc.db"));
         return false;
     }
 
-    const auto oldAttachmentsDir = resolve_attachments_dir();
+    if (!capturePageHistory()) return false;
+    const auto oldAttachmentsDir = attachmentsPath();
     const auto newAttachmentsDir = QDir(dstDirPath).filePath(QStringLiteral("attachments"));
 
     // Close the DB before copying.
@@ -7083,7 +9760,7 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
         !copy_one(oldDbPath + QStringLiteral("-wal"), newDbPath + QStringLiteral("-wal")) ||
         !copy_one(oldDbPath + QStringLiteral("-shm"), newDbPath + QStringLiteral("-shm")) ||
         !copy_one(oldDbPath + QStringLiteral("-journal"), newDbPath + QStringLiteral("-journal"))) {
-        emit error(QStringLiteral("Move database failed: could not copy database files"));
+        emit error(tr("Move database failed: could not copy database files"));
         // Best-effort reopen old DB.
         initialize();
         return false;
@@ -7092,7 +9769,7 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
     // Copy attachments unless they're controlled by env var.
     if (!qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
         if (!copy_dir_recursive(oldAttachmentsDir, newAttachmentsDir)) {
-            emit error(QStringLiteral("Move database failed: could not copy attachments"));
+            emit error(tr("Move database failed: could not copy attachments"));
             initialize();
             return false;
         }
@@ -7103,7 +9780,7 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
     if (!initialize()) {
         set_database_path_override_in_settings(prevOverride);
         initialize();
-        emit error(QStringLiteral("Move database failed: could not open database at new location"));
+        emit error(tr("Move database failed: could not open database at new location"));
         return false;
     }
 
@@ -7129,38 +9806,42 @@ bool DataStore::moveDatabaseToFolder(const QUrl& folder) {
 }
 
 bool DataStore::openDatabaseFile(const QUrl& file) {
+    if (m_workspace || m_workspaceClosed) {
+        emit error(tr("Use workspace actions to change workspace storage."));
+        return false;
+    }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
-        emit error(QStringLiteral("Open database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
+        emit error(tr("Open database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
     }
     if (!file.isValid() || !file.isLocalFile()) {
-        emit error(QStringLiteral("Open database failed: file must be a local path"));
+        emit error(tr("Open database failed: file must be a local path"));
         return false;
     }
 
     const auto path = QFileInfo(file.toLocalFile()).absoluteFilePath();
     if (path.isEmpty()) {
-        emit error(QStringLiteral("Open database failed: invalid file path"));
+        emit error(tr("Open database failed: invalid file path"));
         return false;
     }
     if (!QFileInfo::exists(path)) {
-        emit error(QStringLiteral("Open database failed: file does not exist"));
+        emit error(tr("Open database failed: file does not exist"));
         return false;
     }
     if (QFileInfo(path).isDir()) {
-        emit error(QStringLiteral("Open database failed: path is a directory"));
+        emit error(tr("Open database failed: path is a directory"));
         return false;
     }
 
     const auto prevOverride = database_path_override_from_settings();
     const auto prevDbPath = resolve_database_path();
 
-    closeDatabase();
+    if (!closeDatabase()) return false;
     set_database_path_override_in_settings(path);
     if (!initialize()) {
         set_database_path_override_in_settings(prevOverride);
         initialize();
-        emit error(QStringLiteral("Open database failed: could not open database"));
+        emit error(tr("Open database failed: could not open database"));
         return false;
     }
 
@@ -7175,28 +9856,32 @@ bool DataStore::openDatabaseFile(const QUrl& file) {
 }
 
 bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
+    if (m_workspace || m_workspaceClosed) {
+        emit error(tr("Use workspace actions to change workspace storage."));
+        return false;
+    }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH")) {
-        emit error(QStringLiteral("Create database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
+        emit error(tr("Create database failed: ZINC_DB_PATH is set (path is controlled by environment)"));
         return false;
     }
     if (!folder.isValid() || !folder.isLocalFile()) {
-        emit error(QStringLiteral("Create database failed: destination must be a local folder"));
+        emit error(tr("Create database failed: destination must be a local folder"));
         return false;
     }
 
     const auto dstDirPath = QDir(folder.toLocalFile()).absolutePath();
     if (dstDirPath.isEmpty()) {
-        emit error(QStringLiteral("Create database failed: invalid destination folder"));
+        emit error(tr("Create database failed: invalid destination folder"));
         return false;
     }
     if (!QDir().mkpath(dstDirPath)) {
-        emit error(QStringLiteral("Create database failed: could not create destination folder"));
+        emit error(tr("Create database failed: could not create destination folder"));
         return false;
     }
 
     const auto cleaned = sanitize_export_component(fileName.trimmed());
     if (cleaned.isEmpty()) {
-        emit error(QStringLiteral("Create database failed: invalid file name"));
+        emit error(tr("Create database failed: invalid file name"));
         return false;
     }
 
@@ -7205,23 +9890,23 @@ bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
         : (cleaned + QStringLiteral(".db"));
     const auto newDbPath = QFileInfo(QDir(dstDirPath).filePath(finalName)).absoluteFilePath();
     if (newDbPath.isEmpty()) {
-        emit error(QStringLiteral("Create database failed: invalid file path"));
+        emit error(tr("Create database failed: invalid file path"));
         return false;
     }
     if (QFileInfo::exists(newDbPath)) {
-        emit error(QStringLiteral("Create database failed: file already exists"));
+        emit error(tr("Create database failed: file already exists"));
         return false;
     }
 
     const auto prevOverride = database_path_override_from_settings();
     const auto prevDbPath = resolve_database_path();
 
-    closeDatabase();
+    if (!closeDatabase()) return false;
     set_database_path_override_in_settings(newDbPath);
     if (!initialize()) {
         set_database_path_override_in_settings(prevOverride);
         initialize();
-        emit error(QStringLiteral("Create database failed: could not create/open database"));
+        emit error(tr("Create database failed: could not create/open database"));
         return false;
     }
 
@@ -7235,26 +9920,472 @@ bool DataStore::createNewDatabase(const QUrl& folder, const QString& fileName) {
     return true;
 }
 
-void DataStore::closeDatabase() {
-    if (!m_ready && !m_db.isValid()) {
-        emit schemaVersionChanged();
-        return;
-    }
-
-    if (m_db.isOpen()) {
-        m_db.close();
-    }
+bool DataStore::closeConnection() {
+    m_filePages.clear();
+    if (documentImportBusy()) { emit error(tr("Cancel or finish the current file operation before changing workspaces.")); return false; }
+    if (!capturePageHistory()) return false;
+    m_pageHistoryTimer->stop();
+    if (m_db.isOpen()) m_db.close();
     const auto connection = m_db.connectionName();
     m_db = {};
     if (QCoreApplication::instance() && !connection.isEmpty() && QSqlDatabase::contains(connection)) {
         QSqlDatabase::removeDatabase(connection);
     }
     m_ready = false;
+    m_pageTitles.clear();
+    m_pageTitlesValid = false;
+    return true;
+}
 
+bool DataStore::closeDatabase() {
+    return closeWorkspace(false);
+}
+
+bool DataStore::closeAndRememberWorkspace() {
+    return closeWorkspace(true);
+}
+
+bool DataStore::closeWorkspace(bool rememberSelection) {
+    if (rememberSelection && (qEnvironmentVariableIsSet("ZINC_DB_PATH")
+                              || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR"))) {
+        emit error(tr("Workspace changes are disabled while storage paths are controlled by environment variables."));
+        return false;
+    }
+    const bool wasReady = m_ready;
+    const bool wasClosed = m_workspaceClosed;
+    if (!closeConnection()) return false;
+    if (rememberSelection) {
+        m_workspaceClosed = true;
+        if (!rememberWorkspaceSelection()) {
+            m_workspaceClosed = wasClosed;
+            if (wasReady && !initialize()) {
+                emit error(tr("Workspace closure failed and the previous database could not be reopened."));
+            }
+            return false;
+        }
+    }
+    m_attachmentSessionId.clear();
+    emit attachmentContextChanged();
+    if (m_workspace || rememberSelection) {
+        m_workspace.reset();
+        m_workspaceClosed = true;
+        emit databasePathChanged();
+    }
     emit schemaVersionChanged();
     emit notebooksChanged();
     emit pagesChanged();
     emit attachmentsChanged();
+    emit pairedDevicesChanged();
+    emit sharedUsersChanged();
+    return true;
+}
+
+bool DataStore::rememberWorkspaceSelection() {
+    if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")
+        || (!m_workspace && !m_workspaceClosed)) {
+        emit error(tr("Only an explicit workspace selection can be remembered."));
+        return false;
+    }
+    auto settings = local_ui_state_settings();
+    const auto key = QStringLiteral("Application/workspaceSelection");
+    if (settings) {
+        settings->sync();
+        if (settings->isWritable() && settings->status() == QSettings::NoError) {
+            const auto previous = settings->value(key);
+            settings->setValue(key, QVariantMap{
+                {QStringLiteral("closed"), m_workspaceClosed},
+                {QStringLiteral("path"), m_workspace && !m_workspaceClosed ? m_workspace->rootPath() : QString{}}});
+            settings->sync();
+            if (settings->status() == QSettings::NoError) return true;
+            if (previous.isValid()) settings->setValue(key, previous);
+            else settings->remove(key);
+        }
+    }
+    emit error(tr("Failed to remember workspace selection."));
+    return false;
+}
+
+namespace {
+QString legacy_migration_root() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+}
+
+QString legacy_migration_journal() {
+    return QDir(legacy_migration_root()).filePath("legacy-workspace-migration.json");
+}
+
+QJsonObject read_legacy_migration() {
+    const auto path = legacy_migration_journal();
+    QFile file(path);
+    if (QFileInfo(path).isSymLink() || !file.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+bool write_legacy_migration(const QJsonObject& record) {
+    QSaveFile file(legacy_migration_journal());
+    const auto bytes = QJsonDocument(record).toJson();
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+}
+
+QStringList legacy_view_keys(const QString& source) {
+    return {QString::fromLatin1(kSettingsStartupFixedPageId), QString::fromLatin1(kSettingsLastViewedPageId),
+            QString::fromLatin1(kSettingsLastViewedCursorPageId), QString::fromLatin1(kSettingsLastViewedCursorBlockIndex),
+            QString::fromLatin1(kSettingsLastViewedCursorPos), QStringLiteral("EditorTabs/layout"),
+            QStringLiteral("UILayout/pageTreeWidth"), page_tree_expansion_settings_key(source)};
+}
+
+bool finish_legacy_migration(QJsonObject record) {
+    if (record.value("cleanupDone").toBool()) return true;
+    QSettings legacy;
+    if (QFileInfo(legacy.fileName()).isDir() || !legacy.isWritable()
+        || legacy.status() != QSettings::NoError) return false;
+    const auto allowedKeys = legacy_view_keys(record.value("source").toString());
+    QVariantMap removed;
+    for (const auto& key : record.value("uiKeys").toArray()) {
+        if (allowedKeys.contains(key.toString()) && legacy.contains(key.toString())) {
+            removed.insert(key.toString(), legacy.value(key.toString()));
+            legacy.remove(key.toString());
+        }
+    }
+    legacy.sync();
+    if (legacy.status() != QSettings::NoError) {
+        // QSettings shares pending changes between instances, even after a failed write.
+        for (auto it = removed.cbegin(); it != removed.cend(); ++it) legacy.setValue(it.key(), it.value());
+        return false;
+    }
+    record.insert("cleanupDone", true);
+    return write_legacy_migration(record);
+}
+
+bool valid_legacy_snapshot(const QString& path) {
+    if (!QFileInfo(path).isFile() || QFileInfo(path).isSymLink()) return false;
+    const auto name = "zinc_legacy_check_" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    bool valid = false;
+    {
+        auto database = QSqlDatabase::addDatabase("QSQLITE", name);
+        database.setDatabaseName(path);
+        database.setConnectOptions("QSQLITE_OPEN_READONLY");
+        if (database.open()) {
+            QSqlQuery query(database);
+            valid = query.exec("PRAGMA quick_check") && query.next() && query.value(0).toString() == "ok";
+            query.finish();
+            valid = valid && query.exec("PRAGMA user_version") && query.next()
+                && query.value(0).toInt() <= DataStore::kCurrentSchemaVersion;
+        }
+    }
+    QSqlDatabase::removeDatabase(name);
+    return valid;
+}
+
+bool snapshot_legacy_database(const QString& source, const QString& destination) {
+    const auto name = "zinc_legacy_backup_" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    bool copied = false;
+    {
+        auto database = QSqlDatabase::addDatabase("QSQLITE", name);
+        database.setDatabaseName(source);
+        database.setConnectOptions("QSQLITE_OPEN_READONLY");
+        if (database.open()) {
+            QSqlQuery backup(database);
+            backup.prepare("VACUUM INTO ?");
+            backup.addBindValue(destination);
+            copied = backup.exec();
+        }
+    }
+    QSqlDatabase::removeDatabase(name);
+    return copied && valid_legacy_snapshot(destination);
+}
+
+bool copy_legacy_attachments(const QString& source, const QString& destination) {
+    const QFileInfo directory(source);
+    if (!directory.isDir() || !directory.isReadable() || directory.isSymLink()) return false;
+    const auto entries = QDir(source).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    for (const auto& entry : entries) {
+        if (entry.isSymLink()) return false;
+        const auto target = QDir(destination).filePath(entry.fileName());
+        if (entry.isDir()) {
+            if (!QDir().mkdir(target) || !copy_legacy_attachments(entry.absoluteFilePath(), target)) return false;
+        } else {
+            if (!entry.isFile() || !QFile::copy(entry.absoluteFilePath(), target)) return false;
+            QFile original(entry.absoluteFilePath()), copied(target);
+            QCryptographicHash originalHash(QCryptographicHash::Sha256), copiedHash(QCryptographicHash::Sha256);
+            if (!original.open(QIODevice::ReadOnly) || !copied.open(QIODevice::ReadOnly)
+                || !originalHash.addData(&original) || !copiedHash.addData(&copied)
+                || originalHash.result() != copiedHash.result()) return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+bool DataStore::migrateLegacyWorkspace() {
+    const auto source = QFileInfo(resolve_database_path()).absoluteFilePath();
+    const auto destination = QDir(legacy_migration_root()).filePath("Legacy Workspace"); // i18n-ignore: folder name
+    const auto stage = destination + ".migrating";
+    const auto fail = [this](const QString& message) {
+        //: %1 is a reason such as "cannot create migration staging."
+        emit error(tr("Legacy workspace migration failed: %1 Originals were retained; restart Zinc to retry.").arg(message));
+        return false;
+    };
+    if (!QDir().mkpath(legacy_migration_root())) return fail(tr("cannot create application-local storage."));
+    QLockFile migrationLock(QDir(legacy_migration_root()).filePath("legacy-workspace-migration.lock"));
+    migrationLock.setStaleLockTime(0);
+    if (!migrationLock.tryLock()) return fail(tr("another Zinc process is migrating this store."));
+
+    auto record = read_legacy_migration();
+    if (QFileInfo::exists(legacy_migration_journal()) || QFileInfo(legacy_migration_journal()).isSymLink()) {
+        if (record.value("formatVersion").toInt() != 1 || record.value("source").toString() != source)
+            return fail(tr("the migration journal is invalid or belongs to another legacy database."));
+    } else {
+        for (const auto& path : {destination, stage}) {
+            if (QFileInfo::exists(path) || QFileInfo(path).isSymLink()) return fail(tr("destination already exists: %1").arg(path));
+        }
+        record = {{"formatVersion", 1}, {"source", source}, {"ready", false}};
+        if (!write_legacy_migration(record)) return fail(tr("cannot record migration ownership."));
+        qInfo("DataStore: Legacy migration journal saved");
+    }
+    for (const auto& path : {destination, stage}) {
+        if (QFileInfo(path).isSymLink()) return fail(tr("migration storage must not be a symbolic link."));
+    }
+    if (!QFileInfo::exists(destination)) {
+        if (record.value("ready").toBool() && !QFileInfo(stage).isDir())
+            return fail(tr("the prepared workspace is missing."));
+        // The durable journal reserves this staging directory before its creation.
+        // Preserve completed workspace metadata on retry so storage identity stays stable.
+        if (!QFileInfo::exists(stage + "/.zinc/workspace.json")) {
+            if (QFileInfo::exists(stage) && !QDir(stage).removeRecursively()) return fail(tr("cannot clear incomplete staging."));
+            if (!QDir().mkdir(stage)) return fail(tr("cannot create migration staging."));
+        }
+        QFile pending(stage + "/.zinc-legacy-migration");
+        if (QFileInfo(pending.fileName()).isSymLink() || !pending.open(QIODevice::WriteOnly)
+            || pending.write("Migration pending\n") < 0) // i18n-ignore: marker file content
+            return fail(tr("cannot protect incomplete staging."));
+        pending.close();
+        QString failure;
+        auto workspace = WorkspaceDirectory::open(stage, failure, true);
+        if (!workspace) return fail(failure);
+        qInfo("DataStore: Legacy migration staging created");
+        if (!record.value("ready").toBool()) {
+            if (!valid_legacy_snapshot(source))
+                return fail(tr("the original database is unreadable or unsupported."));
+            for (const auto& suffix : {"", "-wal", "-shm", "-journal"}) {
+                const auto path = workspace->databasePath() + suffix;
+                if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFile::remove(path)))
+                    return fail(tr("cannot clear the previous staged snapshot."));
+            }
+            // Upgrade only the adopted copy when it opens; retain the source schema/data.
+            if (!snapshot_legacy_database(source, workspace->databasePath()))
+                return fail(tr("cannot create a consistent SQLite snapshot."));
+            qInfo("DataStore: Legacy migration snapshot copied");
+            if (!QDir(workspace->attachmentsPath()).removeRecursively()
+                || !QDir().mkdir(workspace->attachmentsPath())
+                || !copy_legacy_attachments(attachmentsPath(), workspace->attachmentsPath()))
+                return fail(tr("cannot copy or verify attachments; check permissions and remove symbolic links from the attachment source."));
+
+            QSettings legacy;
+            legacy.sync();
+            auto deviceId = legacy.value("sync/device_id").toString();
+            if (QUuid(deviceId).isNull()) {
+                deviceId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+                legacy.setValue("sync/device_id", deviceId);
+            }
+            legacy.setValue("sync/workspace_devices/" + workspace->storageId() + "/device_id", deviceId);
+            legacy.sync();
+            if (legacy.status() != QSettings::NoError) return fail(tr("cannot preserve this device's local identity."));
+            QSettings sync(QDir(stage).filePath(".zinc/local/sync.ini"), QSettings::IniFormat);
+            sync.clear();
+            for (const auto& key : legacy.allKeys()) {
+                if ((key.startsWith("sync/") || key.startsWith("Sync/"))
+                    && key != "sync/device_id" && !key.startsWith("sync/workspace_devices/"))
+                    sync.setValue(key, legacy.value(key));
+            }
+            sync.sync();
+            if (sync.status() != QSettings::NoError) return fail(tr("cannot preserve workspace sync configuration."));
+            auto state = local_ui_state_settings();
+            if (!state) return fail(tr("local UI state is unavailable."));
+            state->beginGroup("workspaces/" + workspace->storageId());
+            QJsonArray copiedKeys;
+            for (const auto& key : legacy_view_keys(source)) {
+                if (!legacy.contains(key)) continue;
+                const auto target = key.startsWith(QString::fromLatin1(kSettingsPageTreeExpansionState) + '/')
+                    ? QString::fromLatin1(kSettingsPageTreeExpansionState) : key;
+                state->setValue(target, legacy.value(key));
+                copiedKeys.append(key);
+            }
+            state->endGroup();
+            state->sync();
+            if (state->status() != QSettings::NoError) return fail(tr("cannot preserve scoped UI state."));
+            record.insert("uiKeys", copiedKeys);
+            record.insert("ready", true);
+            if (!write_legacy_migration(record)) return fail(tr("cannot record the validated migration snapshot."));
+            qInfo("DataStore: Legacy migration ready recorded");
+        }
+        if (!valid_legacy_snapshot(workspace->databasePath())) return fail(tr("the prepared database is invalid."));
+        workspace.reset();
+        if (!QDir().rename(stage, destination)) return fail(tr("cannot publish the prepared workspace."));
+        qInfo("DataStore: Legacy migration published");
+    } else if (!record.value("ready").toBool()) {
+        return fail(tr("an unexpected workspace occupies the migration destination."));
+    }
+    if (!valid_legacy_snapshot(destination + "/.zinc/zinc.db")) return fail(tr("the published database is invalid."));
+    const auto pending = destination + "/.zinc-legacy-migration";
+    if (QFileInfo(pending).isSymLink() || (QFileInfo::exists(pending) && !QFile::remove(pending)))
+        return fail(tr("cannot release the completed migration marker."));
+    if (!openAndRememberWorkspace(QUrl::fromLocalFile(destination))) return fail(tr("cannot open and remember the migrated workspace."));
+    qInfo("DataStore: Legacy migration selection committed");
+    if (!finish_legacy_migration(record)) emit error(tr("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup."));
+    return true;
+}
+
+bool DataStore::restoreWorkspaceSelection() {
+    if (m_ready || m_workspace) {
+        emit error(tr("Startup workspace restoration requires an inactive datastore."));
+        return false;
+    }
+    if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
+        return initialize();
+    }
+    auto settings = local_ui_state_settings();
+    if (settings) settings->sync();
+    if (!settings || settings->status() != QSettings::NoError) {
+        m_workspaceClosed = true;
+        emit error(tr("Failed to read saved workspace selection."));
+        return false;
+    }
+    const auto saved = settings->value(QStringLiteral("Application/workspaceSelection"));
+    if (!saved.isValid()) {
+        if (!QFileInfo::exists(resolve_database_path()) && !QFileInfo::exists(legacy_migration_journal())) return initialize();
+        if (migrateLegacyWorkspace()) return true;
+        closeConnection();
+        m_db.close();
+        m_ready = false;
+        m_workspace.reset();
+        m_workspaceClosed = true;
+        m_attachmentSessionId.clear();
+        return false;
+    }
+    const auto selection = saved.toMap();
+    m_workspaceClosed = true;
+    if (selection.value(QStringLiteral("closed")).toBool()) return true;
+    const auto path = selection.value(QStringLiteral("path")).toString();
+    if (path.isEmpty() || !QFileInfo(QDir(path).filePath(QStringLiteral(".zinc/workspace.json"))).isFile()) {
+        emit error(tr("Saved workspace is unavailable: %1").arg(path));
+        return false;
+    }
+    if (!openWorkspaceDirectory(QUrl::fromLocalFile(path))) return false;
+    const auto migration = read_legacy_migration();
+    if (path == QDir(legacy_migration_root()).filePath("Legacy Workspace") // i18n-ignore: folder name
+        && migration.value("ready").toBool() && !finish_legacy_migration(migration))
+        emit error(tr("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup."));
+    return true;
+}
+
+bool DataStore::openWorkspaceDirectory(const QUrl& directory) {
+    return openWorkspace(directory, false);
+}
+
+bool DataStore::openAndRememberWorkspace(const QUrl& directory) {
+    return openWorkspace(directory, true);
+}
+
+bool DataStore::openWorkspace(const QUrl& directory, bool rememberSelection) {
+    if (documentImportBusy()) { emit error(tr("Cancel or finish the current file operation before changing workspaces.")); return false; }
+    if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
+        emit error(tr("Workspace changes are disabled while storage paths are controlled by environment variables."));
+        return false;
+    }
+    if (!directory.isLocalFile()) {
+        emit error(tr("Workspace must be a writable local directory."));
+        return false;
+    }
+    if (m_workspace && QFileInfo(directory.toLocalFile()).canonicalFilePath() == m_workspace->rootPath()) {
+        if (!QFileInfo(m_workspace->databasePath()).isFile()) {
+            emit error(tr("The active workspace database is missing or is not a file."));
+            return false;
+        }
+        QString failure;
+        if (!m_workspace->validate(failure)) {
+            emit error(failure);
+            return false;
+        }
+        return !rememberSelection || rememberWorkspaceSelection();
+    }
+    QString failure;
+    auto candidate = WorkspaceDirectory::open(directory.toLocalFile(), failure);
+    if (!candidate) {
+        emit error(failure);
+        return false;
+    }
+    // Validate existing SQLite content read-only before releasing the usable session.
+    if (QFileInfo::exists(candidate->databasePath())) {
+        const auto connectionName = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        bool valid = false;
+        {
+            auto database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+            database.setDatabaseName(candidate->databasePath());
+            database.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+            if (database.open()) {
+                QSqlQuery query(database);
+                valid = query.exec(QStringLiteral("PRAGMA quick_check")) && query.next()
+                    && query.value(0).toString() == QStringLiteral("ok");
+                query.finish();
+                valid = valid && query.exec(QStringLiteral("PRAGMA user_version")) && query.next()
+                    && query.value(0).toInt() <= kCurrentSchemaVersion;
+            }
+        }
+        QSqlDatabase::removeDatabase(connectionName);
+        if (!valid) {
+            emit error(tr("Workspace database is invalid or uses an unsupported schema."));
+            return false;
+        }
+    }
+    const bool wasReady = m_ready;
+    if (!closeConnection()) return false;
+    auto previous = std::move(m_workspace);
+    const bool wasClosed = m_workspaceClosed;
+    m_workspace = std::move(candidate);
+    m_workspaceClosed = false;
+    if (!initialize() || (rememberSelection && !rememberWorkspaceSelection())) {
+        closeConnection();
+        m_workspace = std::move(previous);
+        m_workspaceClosed = wasClosed;
+        if (wasReady && !initialize()) {
+            emit error(tr("Workspace opening failed and the previous database could not be reopened."));
+        } else {
+            emit error(tr("Workspace opening failed; previous session restored."));
+        }
+        return false;
+    }
+    emit notebooksChanged();
+    emit pagesChanged();
+    emit attachmentsChanged();
+    emit pairedDevicesChanged();
+    emit sharedUsersChanged();
+    return true;
+}
+
+QString DataStore::syncSettingsPath() const {
+    return m_workspace ? QDir(m_workspace->rootPath()).filePath(QStringLiteral(".zinc/local/sync.ini")) : QString{};
+}
+
+QString DataStore::workspaceStorageId() const {
+    return m_workspace ? m_workspace->storageId() : QString();
+}
+
+QUrl DataStore::workspaceFolder() const {
+    return m_workspace ? QUrl::fromLocalFile(m_workspace->rootPath()) : QUrl{};
+}
+
+bool DataStore::workspaceMode() const {
+    return m_workspace || m_workspaceClosed;
+}
+
+QString DataStore::attachmentsPath() const {
+    if (m_workspace) return m_workspace->attachmentsPath();
+    return m_workspaceClosed ? QString() : resolve_attachments_dir();
+}
+
+QString DataStore::attachmentFilePath(QString id) const {
+    return QDir(attachmentsPath()).filePath(normalize_attachment_id(std::move(id)));
 }
 
 } // namespace zinc::ui

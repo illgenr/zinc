@@ -1,7 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQml.Models
 import zinc
+import "Placeholders.js" as Placeholders
 
 Item {
     id: root
@@ -37,11 +39,18 @@ Item {
     property string expansionStateScope: ""
     property string templatesNotebookName: "Templates"
     property string titleDisplayMode: GeneralPreferences.pageTreeTitleDisplayMode
-    readonly property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
-    readonly property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
+    property string leftClickFocusBehavior: GeneralPreferences.pageTreeLeftClickFocusBehavior
+    property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
+    property bool debugSyncUi: Qt.application.arguments.indexOf("--debug-sync-ui") !== -1
         || (typeof debugSyncUiEnabled !== "undefined" && debugSyncUiEnabled)
+    property bool typeaheadSearchCollapsed: GeneralPreferences.pageTreeTypeaheadSearchCollapsed
     property bool typeaheadCaseSensitive: GeneralPreferences.pageTreeTypeaheadCaseSensitive
-    property int typeaheadTimeoutMs: 700
+    property int typeaheadTimeoutMs: GeneralPreferences.pageTreeTypeaheadTimeoutMs
+    // Order digit runs in titles by value ("9" before "42") instead of character by character.
+    property bool numericTitleSort: GeneralPreferences.pageTreeNumericTitleSort
+    property bool sharedPagesFirst: GeneralPreferences.pageTreeSharedPagesFirst
+    // Show only incoming shared pages; local pages, notebooks and files are hidden, not removed.
+    property bool sharedOnly: false
 
     onRemoteCursorsChanged: {
         remoteCursorsRevision++
@@ -62,15 +71,69 @@ Item {
     }
     
     signal pageSelected(string pageId, string title)
+    signal createdPageSelected(string pageId)
     signal pagesChanged()
     signal pageActivatedByKeyboard(string pageId, string title)
+    signal editorFocusRequested()
     signal newNotebookRequested()
+    signal openPageInNewTabRequested(string pageId)
+    signal sharePageRequested(string pageId, string title)
+    signal shareNotebookRequested(string notebookId, string title)
+    signal sharedWithPageRequested(string pageId, string title)
+    signal sharedWithNotebookRequested(string notebookId, string title)
 
     property bool _dragActive: false
     property real _dragY: 0
+    property real _dragHotSpotX: 0
+    property real _dragHotSpotY: 0
+    property string _draggedPageId: ""
+    // Latest drag pointer, in scene coordinates and mapped into this item for the overlay chip.
+    property real _dragSceneX: 0
+    property real _dragSceneY: 0
+    property real _dragPointerX: 0
+    property real _dragPointerY: 0
+    // Snapshot of the lifted row shown by the overlay chip while a page drag is active.
+    property var _dragChip: ({ icon: "", title: "", titleWidth: 0, width: 0, height: 0, iconPixelSize: 0, titlePixelSize: 0 })
+    // Set once the list scrolls far mid-drag so the dragged row's delegate (which owns the pointer grab)
+    // is not recycled when it leaves the cache buffer.
+    property bool _dragKeepRowsAlive: false
+    property real _dragStartContentY: 0
+    // Edge auto-scroll while dragging a page: the band near each list edge where scrolling kicks in,
+    // the top speed reached at (and past) the edge, and the current smoothed velocity.
+    readonly property real _autoScrollZone: Math.max(36, Math.min(72, (pageList ? pageList.height : 0) * 0.2))
+    readonly property real _autoScrollMaxSpeed: 1600
+    property real _autoScrollVelocity: 0
+    property string _dragSource: ""
+    property int _dragPlaceholderIndex: -1
+    property real _dragLastPlaceholderUpdateAtMs: 0
+    readonly property int _desktopDragPlaceholderIntervalMs: 16
+    property int _dragProfileSlowFrameMs: 24
+    property int _dragProfileSlowLookupMs: 4
+    property bool _dragProfileActive: false
+    property string _dragProfileSource: ""
+    property string _dragProfilePageId: ""
+    property real _dragProfileStartedAtMs: 0
+    property real _dragProfileLastMoveAtMs: 0
+    property int _dragProfileMoveCount: 0
+    property int _dragProfileSkippedMoveCount: 0
+    property int _dragProfileSlowMoveCount: 0
+    property int _dragProfilePlaceholderChanges: 0
+    property real _dragProfileTotalLookupMs: 0
+    property real _dragProfileMaxLookupMs: 0
+    property real _dragProfileMaxFrameGapMs: 0
+    property var _pendingDragVerification: null
     property bool _componentReady: false
     readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
     readonly property int _inlineRowHeight: root._isMobile ? 44 : 36
+    readonly property int _treeIndentWidth: 12
+    readonly property int _treeIconSlotWidth: 18
+    // Bumped when share peers send new profiles so shared-user rows re-read their avatar.
+    property int _sharedUserProfileRevision: 0
+    // Mobile action buttons keep their full-height touch target but sit closer together.
+    readonly property int _actionButtonWidth: _isMobile ? Math.round(actionButtonSize * 0.75) : actionButtonSize
+    readonly property int _actionButtonSpacing: _isMobile ? 0 : 2
+    // Desktop adds child pages via the context menu / shortcuts; mobile keeps the inline button.
+    readonly property bool _showAddChildButton: root._isMobile
 
     property string _inlineMode: "" // "" | "newNotebook" | "rename"
     property string _inlineKind: "" // "page" | "notebook"
@@ -81,9 +144,19 @@ Item {
 
     property string _pendingDeleteNotebookId: ""
     property string _pendingDeleteNotebookTitle: ""
+    property var _copiedTreeNode: null
+    property var _movingTreeNode: null
     property string _pendingTemplateParentPageId: ""
+    readonly property bool interactionPopupVisible: typeaheadPopup.visible || sortMenu.visible
+        || (pageContextMenuLoader.item !== null && pageContextMenuLoader.item.visible)
+        || fileContextMenu.visible
+    // WorkspaceFilesPane that owns file pickers, confirmations and status for workspace file rows.
+    property var filesController: null
+    readonly property int workspaceFileRowLimit: 2000
+
     property string _typeaheadBuffer: ""
     property string _typeaheadLastSingleChar: ""
+    property bool _typeaheadPinnedByArrow: false
     property string _lastTreeSnapshotKey: ""
     property real _pendingViewportContentY: -1
     property var _pendingViewportSnapshot: null
@@ -147,12 +220,12 @@ Item {
     }
 
     function beginRenamePage(pageId, title) {
-        if (!pageId || pageId === "") return
+        if (!pageId || pageId === "" || isFilePageId(pageId)) return
         root._inlineMode = "rename"
         root._inlineKind = "page"
         root._inlinePageId = pageId
         root._inlineNotebookId = ""
-        root._inlineText = title || ""
+        root._inlineText = Placeholders.editablePageTitle(title)
         scheduleLater(() => {
             if (root._activeRenameField) {
                 root._activeRenameField.forceActiveFocus()
@@ -167,7 +240,7 @@ Item {
         root._inlineKind = "notebook"
         root._inlinePageId = ""
         root._inlineNotebookId = notebookId
-        root._inlineText = title || ""
+        root._inlineText = Placeholders.editableNotebookName(title)
         scheduleLater(() => {
             if (root._activeRenameField) {
                 root._activeRenameField.forceActiveFocus()
@@ -188,47 +261,48 @@ Item {
     function commitInlineEdit() {
         if (!root.databaseActive) {
             cancelInlineEdit()
-            return
+            return true
         }
         const text = (root._inlineText || "").trim()
         if (root._inlineMode === "newNotebook") {
             if (!text) {
                 cancelInlineEdit()
-                return
+                return true
             }
             if (DataStore && DataStore.createNotebook) {
-                DataStore.createNotebook(text)
+                if (!DataStore.createNotebook(text)) return false
             }
             cancelInlineEdit()
             loadPagesFromStorage()
             emitPagesChangedSafe()
-            return
+            return true
         }
         if (root._inlineMode === "rename" && root._inlineKind === "page") {
             if (!root._inlinePageId || root._inlinePageId === "") {
                 cancelInlineEdit()
-                return
+                return true
             }
             if (text) {
-                updatePageTitle(root._inlinePageId, text)
+                if (!updatePageTitle(root._inlinePageId, text)) return false
             }
             cancelInlineEdit()
-            return
+            return true
         }
         if (root._inlineMode === "rename" && root._inlineKind === "notebook") {
             if (!root._inlineNotebookId || root._inlineNotebookId === "") {
                 cancelInlineEdit()
-                return
+                return true
             }
             if (DataStore && DataStore.renameNotebook && text) {
-                DataStore.renameNotebook(root._inlineNotebookId, text)
+                if (!DataStore.renameNotebook(root._inlineNotebookId, text)) return false
             }
             cancelInlineEdit()
             loadPagesFromStorage()
             emitPagesChangedSafe()
-            return
+            return true
         }
         cancelInlineEdit()
+        return true
     }
 
     function emitPagesChangedSafe() {
@@ -271,7 +345,7 @@ Item {
                     "contentHeight=", pageList ? pageList.contentHeight : -1,
                     "height=", pageList ? pageList.height : -1,
                     "contentY=", pageList ? pageList.contentY : -1,
-                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "currentIndex=", pageList ? currentListRow() : -1,
                     "selectedPageId=", root.selectedPageId || "",
                     extraText)
     }
@@ -283,11 +357,204 @@ Item {
         })
     }
 
+    function debugRowSummary(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return "<none>"
+        const row = pageModel.get(rowIndex)
+        if (!row) return "<missing>"
+        return (row.kind || "page")
+            + ":idx=" + rowIndex
+            + ":pageId=" + (row.pageId || "")
+            + ":notebookId=" + (row.notebookId || "")
+            + ":title=" + (row.title || "")
+            + ":visible=" + rowVisible(rowIndex)
+    }
+
+    function resetDragProfile() {
+        root._dragProfileActive = false
+        root._dragProfileSource = ""
+        root._dragProfilePageId = ""
+        root._dragProfileStartedAtMs = 0
+        root._dragProfileLastMoveAtMs = 0
+        root._dragProfileMoveCount = 0
+        root._dragProfileSkippedMoveCount = 0
+        root._dragProfileSlowMoveCount = 0
+        root._dragProfilePlaceholderChanges = 0
+        root._dragProfileTotalLookupMs = 0
+        root._dragProfileMaxLookupMs = 0
+        root._dragProfileMaxFrameGapMs = 0
+    }
+
+    function beginDragProfile(source, pageId) {
+        if (!root.debugUi) return
+        const now = Date.now()
+        root._dragProfileActive = true
+        root._dragProfileSource = source || ""
+        root._dragProfilePageId = pageId || ""
+        root._dragProfileStartedAtMs = now
+        root._dragProfileLastMoveAtMs = now
+        root._dragProfileMoveCount = 0
+        root._dragProfileSkippedMoveCount = 0
+        root._dragProfileSlowMoveCount = 0
+        root._dragProfilePlaceholderChanges = 0
+        root._dragProfileTotalLookupMs = 0
+        root._dragProfileMaxLookupMs = 0
+        root._dragProfileMaxFrameGapMs = 0
+        root.uiDebugPageTree("drag:profileStart", {
+            source: root._dragProfileSource,
+            pageId: root._dragProfilePageId,
+            slowFrameMs: root._dragProfileSlowFrameMs,
+            slowLookupMs: root._dragProfileSlowLookupMs
+        })
+    }
+
+    function recordDragProfileSkippedMove(source) {
+        if (!root.debugUi || !root._dragProfileActive) return
+        root._dragProfileSkippedMoveCount++
+    }
+
+    function recordDragProfileMove(source, targetLookupMs, placeholderChanged, targetIndex) {
+        if (!root.debugUi || !root._dragProfileActive) return
+
+        const now = Date.now()
+        const frameGapMs = root._dragProfileLastMoveAtMs > 0 ? now - root._dragProfileLastMoveAtMs : 0
+        root._dragProfileLastMoveAtMs = now
+        root._dragProfileMoveCount++
+        root._dragProfileTotalLookupMs += targetLookupMs
+        root._dragProfileMaxLookupMs = Math.max(root._dragProfileMaxLookupMs, targetLookupMs)
+        root._dragProfileMaxFrameGapMs = Math.max(root._dragProfileMaxFrameGapMs, frameGapMs)
+        if (placeholderChanged) root._dragProfilePlaceholderChanges++
+
+        if (frameGapMs >= root._dragProfileSlowFrameMs) {
+            root._dragProfileSlowMoveCount++
+            root.uiDebugPageTree("drag:profileSlowMove", {
+                source: source || "",
+                pageId: root._dragProfilePageId,
+                frameGapMs: frameGapMs,
+                targetLookupMs: targetLookupMs,
+                targetIndex: targetIndex,
+                placeholderChanged: placeholderChanged
+            })
+        } else if (targetLookupMs >= root._dragProfileSlowLookupMs) {
+            root.uiDebugPageTree("drag:profileSlowLookup", {
+                source: source || "",
+                pageId: root._dragProfilePageId,
+                targetLookupMs: targetLookupMs,
+                targetIndex: targetIndex,
+                placeholderChanged: placeholderChanged
+            })
+        }
+    }
+
+    function finishDragProfile(source, reason) {
+        if (!root.debugUi || !root._dragProfileActive) {
+            resetDragProfile()
+            return
+        }
+
+        const durationMs = Math.max(0, Date.now() - root._dragProfileStartedAtMs)
+        root.uiDebugPageTree("drag:profileSummary", {
+            source: source || root._dragProfileSource,
+            reason: reason || "",
+            pageId: root._dragProfilePageId,
+            durationMs: durationMs,
+            moveCount: root._dragProfileMoveCount,
+            skippedMoveCount: root._dragProfileSkippedMoveCount,
+            slowMoveCount: root._dragProfileSlowMoveCount,
+            maxFrameGapMs: root._dragProfileMaxFrameGapMs,
+            totalLookupMs: root._dragProfileTotalLookupMs,
+            maxLookupMs: root._dragProfileMaxLookupMs,
+            avgLookupMs: root._dragProfileMoveCount > 0
+                ? Math.round(root._dragProfileTotalLookupMs / root._dragProfileMoveCount)
+                : 0,
+            placeholderChanges: root._dragProfilePlaceholderChanges
+        })
+        resetDragProfile()
+    }
+
+    function debugTypeahead(label, extra) {
+        if (!root.debugUi) return
+        const payload = extra || {}
+        payload.buffer = root._typeaheadBuffer
+        payload.lastSingleChar = root._typeaheadLastSingleChar
+        payload.pinnedByArrow = root._typeaheadPinnedByArrow
+        payload.timerRunning = typeaheadTimer.running
+        payload.popupOpened = typeaheadPopup.opened
+        payload.currentKeyboardIndex = currentKeyboardIndex()
+        payload.currentRow = debugRowSummary(currentKeyboardIndex())
+        root.uiDebugPageTree("typeahead:" + label, payload)
+    }
+
     Timer {
         id: typeaheadTimer
         interval: root.typeaheadTimeoutMs
         repeat: false
-        onTriggered: root._typeaheadBuffer = ""
+        onTriggered: {
+            root.debugTypeahead("timerTriggered")
+            root.clearTypeaheadSearch(false)
+        }
+    }
+
+    Popup {
+        id: typeaheadPopup
+        objectName: "pageTreeTypeaheadPopup"
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        parent: Overlay.overlay
+        x: root.typeaheadPopupPosition().x
+        y: root.typeaheadPopupPosition().y
+        width: Math.min(360, Math.max(240, root.width - 48))
+        padding: ThemeManager.spacingMedium
+        background: Rectangle {
+            color: ThemeManager.surface
+            radius: 8
+            border.color: ThemeManager.border
+            border.width: 1
+        }
+        onOpened: {
+            root.debugTypeahead("popupOpened")
+            root.scheduleLater(() => typeaheadSearchField.forceActiveFocus())
+        }
+        onClosed: {
+            root.debugTypeahead("popupClosed:beforeReset")
+            root._typeaheadBuffer = ""
+            root._typeaheadPinnedByArrow = false
+            typeaheadTimer.stop()
+            root.debugTypeahead("popupClosed:afterReset")
+        }
+
+        ColumnLayout {
+            width: parent.width
+            spacing: ThemeManager.spacingSmall
+
+            TextField {
+                id: typeaheadSearchField
+                objectName: "pageTreeTypeaheadSearchField"
+                Layout.fillWidth: true
+                readOnly: true
+                selectByMouse: false
+                text: root._typeaheadBuffer
+                placeholderText: qsTr("Type page title")
+                color: ThemeManager.text
+                selectedTextColor: ThemeManager.text
+                selectionColor: ThemeManager.accent
+                background: Rectangle {
+                    color: ThemeManager.background
+                    radius: 6
+                    border.color: typeaheadSearchField.activeFocus ? ThemeManager.accent : ThemeManager.border
+                    border.width: typeaheadSearchField.activeFocus ? 2 : 1
+                }
+                Keys.onPressed: function(event) { root.handleTypeaheadPopupKey(event) }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("Up/Down: previous/next match")
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+        }
     }
 
     Timer {
@@ -337,6 +604,90 @@ Item {
         uiDebugPageTree("storageReload:deferred", { reason: reason || "" })
     }
 
+    function isWorkspaceFileKind(kind) {
+        return kind === "files-root" || kind === "file-folder" || kind === "file"
+            || kind === "trash-root" || kind === "trash-item"
+    }
+
+    // Group and reference rows of the "Shared" section; none of them can receive a dropped page.
+    function isSharedSectionKind(kind) {
+        return (kind || "").indexOf("shared-") === 0
+    }
+
+    function workspaceRowHasMenu(kind, entry) {
+        const e = entry || {}
+        return kind === "file" || kind === "trash-item" || (kind === "file-folder" && !!e.documentId)
+    }
+
+    // Copied files, local links and trashed documents as tree rows, grouped after pages and the Shared section.
+    // Markdown files under Files open as pages ("doc:<id>" or "link:<id>"); they are leaves.
+    function isFilePageId(pageId) {
+        return !!DataStore && !!pageId && DataStore.isFilePageId(pageId)
+    }
+
+    function filePageIdForEntry(entry) {
+        return DataStore && entry && entry.available ? DataStore.filePageIdForEntry(entry) : ""
+    }
+
+    function fileRowTitle(entry) {
+        const name = entry.linkId ? entry.name + " → " + entry.target : entry.name
+        return entry.available ? name : qsTr("%1 (unavailable)").arg(name)
+    }
+
+    function workspaceTreeRows() {
+        if (!DataStore || DataStore.schemaVersion < 0 || DataStore.workspaceFolder.toString().length === 0) return []
+        let budget = root.workspaceFileRowLimit
+        // Copied Markdown files placed in the page tree appear there instead of under Files.
+        const placed = {}
+        DataStore.filePages().forEach(page => { placed[page.pageId] = true })
+        const fileRow = (entry, depth) => ({
+            kind: entry.isDirectory && !entry.linkId ? "file-folder" : "file",
+            notebookId: entry.linkId ? "link:" + entry.linkId : "file:" + entry.relativePath,
+            title: root.fileRowTitle(entry),
+            icon: entry.linkId ? "↗" : entry.isDirectory ? "📁" : root.filePageIdForEntry(entry) ? "📝" : "📎",
+            depth: depth,
+            expanded: false,
+            entry: entry
+        })
+        const walk = (entries, depth) => entries.reduce((rows, entry) => {
+            if (budget-- <= 0) return rows
+            const children = entry.isDirectory && entry.available && !entry.linkId
+                ? walk(DataStore.workspaceFileEntries(entry.relativePath), depth + 1) : []
+            return rows.concat([fileRow(entry, depth)], children)
+        }, [])
+        const trashRow = entry => ({
+            kind: "trash-item",
+            notebookId: "trash:" + entry.documentId,
+            title: entry.name,
+            icon: entry.isDirectory ? "📁" : "📎",
+            depth: 1,
+            entry: Object.assign({ trashed: true, available: true }, entry)
+        })
+        const group = (kind, title, icon, rows) => rows.length === 0 ? [] : [{
+            kind: kind, notebookId: kind, title: title, icon: icon, depth: 0,
+            expanded: kind === "files-root", entry: {}
+        }].concat(rows)
+        const roots = DataStore.workspaceFileEntries("").filter(entry => !placed["doc:" + entry.documentId])
+        return group("files-root", qsTr("Files"), "🗂", walk(roots.concat(DataStore.localLinks()), 1))
+            .concat(group("trash-root", qsTr("Trash"), "🗑", DataStore.trashedDocuments().map(trashRow)))
+    }
+
+    function workspaceRowEntry(kind, notebookId) {
+        const idx = indexOfNodeKey(nodeKeyForParts(kind, "", notebookId))
+        return idx >= 0 ? (pageModel.get(idx).entry || {}) : {}
+    }
+
+    // Markdown files open in Zinc; other files open with the platform handler; trashed documents
+    // only offer Restore from the menu.
+    function activateWorkspaceRow(kind, notebookId) {
+        if (kind !== "file") return false
+        const entry = workspaceRowEntry(kind, notebookId)
+        const filePageId = filePageIdForEntry(entry)
+        if (filePageId) root.pageSelected(filePageId, entry.name)
+        else if (root.filesController) root.filesController.openEntry(entry)
+        return true
+    }
+
     function requestStorageReload(reason) {
         if (shouldDeferStorageReload()) {
             deferStorageReload(reason)
@@ -358,8 +709,24 @@ Item {
     }
 
     function movePageTo(parentKind, targetPageId, targetNotebookId, draggedPageId) {
-        if (!DataStore) return
-        if (!draggedPageId || draggedPageId === "") return
+        root.uiDebugPageTree("drag:movePageTo:start", {
+            parentKind: parentKind,
+            targetPageId: targetPageId || "",
+            targetNotebookId: targetNotebookId || "",
+            draggedId: draggedPageId || ""
+        })
+        if (!DataStore) {
+            root.uiDebugPageTree("drag:movePageTo:abort", { reason: "missingDataStore" })
+            return
+        }
+        if (!draggedPageId || draggedPageId === "") {
+            root.uiDebugPageTree("drag:movePageTo:abort", { reason: "missingDraggedId" })
+            return
+        }
+        if (parentKind === "page" && isFilePageId(targetPageId)) {
+            root.uiDebugPageTree("drag:movePageTo:abort", { reason: "filePageIsLeaf" })
+            return
+        }
 
         const pages = getAllPages()
         const byId = {}
@@ -399,17 +766,32 @@ Item {
         }
 
         const dragged = byId[draggedPageId]
-        if (!dragged) return
+        if (!dragged) {
+            root.uiDebugPageTree("drag:movePageTo:abort", { reason: "draggedNotFound", draggedId: draggedPageId })
+            return
+        }
 
         let newParentId = ""
         let newNotebookId = ""
 
         if (parentKind === "page") {
-            if (!targetPageId || targetPageId === "") return
-            if (targetPageId === draggedPageId) return
-            if (isDescendant(targetPageId, draggedPageId)) return
+            if (!targetPageId || targetPageId === "") {
+                root.uiDebugPageTree("drag:movePageTo:abort", { reason: "missingTargetPage", draggedId: draggedPageId })
+                return
+            }
+            if (targetPageId === draggedPageId) {
+                root.uiDebugPageTree("drag:movePageTo:abort", { reason: "targetIsDraggedPage", draggedId: draggedPageId })
+                return
+            }
+            if (isDescendant(targetPageId, draggedPageId)) {
+                root.uiDebugPageTree("drag:movePageTo:abort", { reason: "targetIsDescendant", draggedId: draggedPageId, targetPageId: targetPageId })
+                return
+            }
             const target = byId[targetPageId]
-            if (!target) return
+            if (!target) {
+                root.uiDebugPageTree("drag:movePageTo:abort", { reason: "targetNotFound", draggedId: draggedPageId, targetPageId: targetPageId })
+                return
+            }
             newParentId = targetPageId
             newNotebookId = target.notebookId || ""
         } else if (parentKind === "notebook") {
@@ -419,6 +801,14 @@ Item {
             // Root drop => loose note
             newParentId = ""
             newNotebookId = ""
+        }
+
+        if (newParentId !== "") {
+            const parentIndex = indexOfPageId(newParentId)
+            if (parentIndex >= 0) {
+                pageModel.setProperty(parentIndex, "expanded", true)
+                persistExpandedState(snapshotExpandedState())
+            }
         }
 
         let maxOrder = 0
@@ -466,7 +856,378 @@ Item {
             })
         }
 
-        DataStore.saveAllPages(updated)
+        root.uiDebugPageTree("drag:movePageTo:save", {
+            draggedId: draggedPageId,
+            newParentId: newParentId,
+            newNotebookId: newNotebookId,
+            newSortOrder: byId[draggedPageId].sortOrder || 0,
+            updatedCount: updated.length
+        })
+        root._pendingDragVerification = {
+            draggedId: draggedPageId,
+            expectedParentId: newParentId,
+            expectedNotebookId: newNotebookId,
+            expectedSortOrder: byId[draggedPageId].sortOrder || 0,
+            expectedDepth: depthOf(draggedPageId),
+            targetKind: parentKind,
+            targetPageId: targetPageId || "",
+            targetNotebookId: targetNotebookId || "",
+            targetTitle: (parentKind === "page" && byId[targetPageId]) ? (byId[targetPageId].title || "") : "",
+            saveApi: DataStore.updatePageTreePlacements ? "updatePageTreePlacements" : "saveAllPages"
+        }
+        if (DataStore.updatePageTreePlacements) {
+            DataStore.updatePageTreePlacements(updated)
+        } else {
+            DataStore.saveAllPages(updated)
+        }
+        root.verifyPendingDragMove("afterSaveCall")
+    }
+
+    function rowSummaryAtIndex(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return "<none>"
+        const row = pageModel.get(rowIndex)
+        if (!row) return "<missing>"
+        return (row.kind || "page")
+            + ":idx=" + rowIndex
+            + ":pageId=" + (row.pageId || "")
+            + ":parentId=" + (row.parentId || "")
+            + ":notebookId=" + (row.notebookId || "")
+            + ":depth=" + (row.depth || 0)
+            + ":order=" + (row.sortOrder || 0)
+            + ":visible=" + root.rowVisible(rowIndex)
+            + ":expanded=" + !!row.expanded
+            + ":title=" + (row.title || "")
+    }
+
+    function nearbyRowSummary(rowIndex) {
+        if (rowIndex < 0) return "<not-in-model>"
+        const parts = []
+        const first = Math.max(0, rowIndex - 3)
+        const last = Math.min(pageModel.count - 1, rowIndex + 3)
+        for (let i = first; i <= last; i++) {
+            parts.push(rowSummaryAtIndex(i))
+        }
+        return parts.join(" | ")
+    }
+
+    function verifyPendingDragMove(stage) {
+        if (!root.debugUi) return
+        const pending = root._pendingDragVerification
+        if (!pending || !pending.draggedId) return
+
+        let dbPage = {}
+        if (DataStore && DataStore.getPage) {
+            dbPage = DataStore.getPage(pending.draggedId) || {}
+        }
+        const modelIndex = indexOfPageId(pending.draggedId)
+        const modelRow = modelIndex >= 0 ? pageModel.get(modelIndex) : {}
+        const parentIndex = pending.expectedParentId ? indexOfPageId(pending.expectedParentId) : -1
+        const parentRow = parentIndex >= 0 ? pageModel.get(parentIndex) : {}
+
+        root.uiDebugPageTree("drag:verify:" + stage, {
+            draggedId: pending.draggedId,
+            saveApi: pending.saveApi || "",
+            expectedParentId: pending.expectedParentId || "",
+            expectedNotebookId: pending.expectedNotebookId || "",
+            expectedDepth: pending.expectedDepth,
+            expectedSortOrder: pending.expectedSortOrder,
+            targetKind: pending.targetKind || "",
+            targetPageId: pending.targetPageId || "",
+            targetNotebookId: pending.targetNotebookId || "",
+            targetTitle: pending.targetTitle || "",
+            dbFound: !!dbPage.pageId,
+            dbParentId: dbPage.parentId || "",
+            dbNotebookId: dbPage.notebookId || "",
+            dbDepth: dbPage.depth === undefined ? -1 : dbPage.depth,
+            dbSortOrder: dbPage.sortOrder === undefined ? -1 : dbPage.sortOrder,
+            dbUpdatedAt: dbPage.updatedAt || "",
+            modelIndex: modelIndex,
+            modelParentId: modelRow ? (modelRow.parentId || "") : "",
+            modelNotebookId: modelRow ? (modelRow.notebookId || "") : "",
+            modelDepth: modelRow && modelRow.depth !== undefined ? modelRow.depth : -1,
+            modelSortOrder: modelRow && modelRow.sortOrder !== undefined ? modelRow.sortOrder : -1,
+            modelVisible: modelIndex >= 0 ? root.rowVisible(modelIndex) : false,
+            parentIndex: parentIndex,
+            parentExpanded: parentRow ? !!parentRow.expanded : false,
+            nearbyRows: nearbyRowSummary(modelIndex)
+        })
+    }
+
+    function dragPlaceholderGapAtIndex(rowIndex) {
+        if (!root._dragActive) return 0
+        if (root._dragPlaceholderIndex !== rowIndex) return 0
+        if (rowIndex < 0 || rowIndex >= pageModel.count) return 0
+        const row = pageModel.get(rowIndex)
+        if (!row || (row.pageId || "") === root._draggedPageId) return 0
+        const rowItem = pageList && pageList.itemAtIndex ? listItemAtRow(rowIndex) : null
+        if (rowItem && rowItem.dragPlaceholderGap !== undefined) return rowItem.dragPlaceholderGap
+        const baseHeight = root._isMobile ? root.actionButtonSize : ThemeManager.treeRowHeight
+        return Math.max(18, Math.min(baseHeight, root._inlineRowHeight))
+    }
+
+    function pointInsideDragPlaceholderGap(rowIndex, localY, contentY) {
+        const gapHeight = root.dragPlaceholderGapAtIndex(rowIndex)
+        if (gapHeight <= 0) return false
+        if (!pageList || !pageList.itemAtIndex) return false
+
+        const rowItem = listItemAtRow(rowIndex)
+        if (!rowItem) return false
+
+        const viewportTop = rowItem.mapToItem(pageList, 0, 0).y
+        const rowLocalY = rowItem.mapFromItem(pageList, 0, localY).y
+        const inRowLocalGap = rowLocalY >= 0 && rowLocalY < gapHeight
+        const inViewportGap = localY >= viewportTop && localY < viewportTop + gapHeight
+        const inContentGap = contentY >= rowItem.y && contentY < rowItem.y + gapHeight
+        return inRowLocalGap || inViewportGap || inContentGap
+    }
+
+    function gapDropTargetForRow(row, fallbackIndex) {
+        // Workspace file, trash and shared-section rows are not page containers.
+        if (!row || isWorkspaceFileKind(row.kind) || isSharedSectionKind(row.kind) || row.isIncomingSharedPage) {
+            return {
+                valid: false,
+                index: fallbackIndex,
+                kind: "root",
+                pageId: "",
+                notebookId: "",
+                title: "",
+                gapDrop: true,
+                gapDropParentId: ""
+            }
+        }
+
+        if (row.parentId && row.parentId !== "") {
+            return {
+                valid: true,
+                index: fallbackIndex,
+                kind: "page",
+                pageId: row.parentId || "",
+                notebookId: row.notebookId || "",
+                title: "",
+                gapDrop: true,
+                gapDropParentId: row.parentId || ""
+            }
+        }
+
+        return {
+            valid: true,
+            index: fallbackIndex,
+            kind: row.notebookId && row.notebookId !== "" ? "notebook" : "root",
+            pageId: "",
+            notebookId: row.notebookId || "",
+            title: "",
+            gapDrop: true,
+            gapDropParentId: ""
+        }
+    }
+
+    function pageListDropTargetAtScene(sceneX, sceneY) {
+        if (!pageList) {
+            return { valid: false, index: -1, kind: "root", pageId: "", notebookId: "", title: "", localX: -1, localY: -1, contentIndex: -1, viewportIndex: -1 }
+        }
+
+        const local = pageList.mapFromItem(null, sceneX, sceneY)
+        const contentY = local.y + pageList.contentY - minPageListContentY()
+        const contentIndex = listRowAt(local.x, contentY)
+        const viewportIndex = listRowAt(local.x, local.y)
+        let idx = contentIndex
+        if (idx < 0) idx = viewportIndex
+        const insideGap = root.pointInsideDragPlaceholderGap(root._dragPlaceholderIndex, local.y, contentY)
+        if (insideGap) {
+            const gapTarget = root.gapDropTargetForRow(pageModel.get(root._dragPlaceholderIndex), root._dragPlaceholderIndex)
+            gapTarget.localX = Math.round(local.x)
+            gapTarget.localY = Math.round(local.y)
+            gapTarget.contentY = Math.round(contentY)
+            gapTarget.contentIndex = contentIndex
+            gapTarget.viewportIndex = viewportIndex
+            return gapTarget
+        }
+        const gapIndex = insideGap ? root._dragPlaceholderIndex : idx
+
+        if (gapIndex < 0 || gapIndex >= pageModel.count) {
+            return {
+                valid: false,
+                index: -1,
+                kind: "root",
+                pageId: "",
+                notebookId: "",
+                title: "",
+                gapDrop: insideGap,
+                localX: Math.round(local.x),
+                localY: Math.round(local.y),
+                contentY: Math.round(contentY),
+                contentIndex: contentIndex,
+                viewportIndex: viewportIndex
+            }
+        }
+
+        const row = pageModel.get(gapIndex)
+        return {
+            valid: !!row && !isWorkspaceFileKind(row.kind) && !isSharedSectionKind(row.kind) && !row.isIncomingSharedPage,
+            index: gapIndex,
+            kind: insideGap ? "root" : (row ? (row.kind || "page") : "root"),
+            pageId: insideGap ? "" : (row ? (row.pageId || "") : ""),
+            notebookId: insideGap ? "" : (row ? (row.notebookId || "") : ""),
+            title: insideGap ? "" : (row ? (row.title || "") : ""),
+            gapDrop: insideGap,
+            gapDropParentId: "",
+            localX: Math.round(local.x),
+            localY: Math.round(local.y),
+            contentY: Math.round(contentY),
+            contentIndex: contentIndex,
+            viewportIndex: viewportIndex
+        }
+    }
+
+    // The lifted chip is drawn by a root-level overlay positioned from the scene pointer. A chip inside
+    // the row drifts away from the cursor as the source row collapses, placeholders open above it, or
+    // the list scrolls underneath it.
+    function beginPageDrag(source, pageId, chip, sceneX, sceneY, hotSpotX, hotSpotY) {
+        root._dragActive = true
+        root._draggedPageId = pageId
+        root._dragSource = source
+        root._dragChip = chip
+        root._dragHotSpotX = hotSpotX
+        root._dragHotSpotY = hotSpotY
+        root._dragKeepRowsAlive = false
+        root._autoScrollVelocity = 0
+        root._dragStartContentY = pageList ? pageList.contentY : 0
+        root._dragLastPlaceholderUpdateAtMs = Date.now()
+        root.beginDragProfile(source, pageId)
+        root.updateDragPointerAtScene(sceneX, sceneY)
+        root.updateDragPlaceholderAtScene(sceneX, sceneY)
+    }
+
+    function updateDragPointerAtScene(sceneX, sceneY) {
+        root._dragSceneX = sceneX
+        root._dragSceneY = sceneY
+        const local = root.mapFromItem(null, sceneX, sceneY)
+        root._dragPointerX = local.x
+        root._dragPointerY = local.y
+    }
+
+    function resetPageDragState() {
+        root._dragActive = false
+        root._dragY = 0
+        root._dragHotSpotX = 0
+        root._dragHotSpotY = 0
+        root._draggedPageId = ""
+        root._dragSource = ""
+        root._dragPlaceholderIndex = -1
+        root._dragLastPlaceholderUpdateAtMs = 0
+        root._dragKeepRowsAlive = false
+        root._autoScrollVelocity = 0
+    }
+
+    function endPageDrag(source, sceneX, sceneY) {
+        const draggedPageId = root._draggedPageId
+        const finishes = draggedPageId !== "" && root._dragSource === source
+        // Keep the placeholder active until release hit testing can resolve gap drops.
+        if (finishes) root.finishPageDragFromScene(draggedPageId, sceneX, sceneY, source + "Release")
+        root.finishDragProfile(source, finishes ? "release" : "cancel")
+        root.resetPageDragState()
+    }
+
+    // Signed scroll speed (px/s) for a drag pointer at localY in a list of viewHeight: zero outside the
+    // edge bands, then a quadratic ramp so the first few pixels of a band nudge gently and the edge itself
+    // (or anywhere past it) runs at full speed.
+    function autoScrollTargetVelocity(localY, viewHeight) {
+        const zone = root._autoScrollZone
+        if (zone <= 0 || viewHeight <= 0) return 0
+        const intoTop = (zone - localY) / zone
+        const intoBottom = (localY - (viewHeight - zone)) / zone
+        const depth = Math.max(intoTop, intoBottom)
+        if (depth <= 0) return 0
+        const t = Math.min(1, depth)
+        const speed = root._autoScrollMaxSpeed * t * t
+        return intoTop >= intoBottom ? -speed : speed
+    }
+
+    function stepDragAutoScroll(frameSeconds) {
+        if (!root._dragActive || !pageList) return
+        const dt = Math.min(0.05, Math.max(0, frameSeconds))
+        const local = pageList.mapFromItem(null, root._dragSceneX, root._dragSceneY)
+        const overList = local.x >= 0 && local.x < pageList.width
+        const target = overList ? root.autoScrollTargetVelocity(local.y, pageList.height) : 0
+        // Ease toward the target so scrolling glides in and out instead of lurching.
+        let velocity = root._autoScrollVelocity + (target - root._autoScrollVelocity) * Math.min(1, dt * 14)
+        if (target === 0 && Math.abs(velocity) < 4) velocity = 0
+        const nextY = root.clampPageListContentY(pageList.contentY + velocity * dt)
+        // Settle at the ends of the list so the edge glow fades instead of pushing against the bound.
+        if (velocity !== 0 && Math.abs(nextY - pageList.contentY) < 0.01) velocity = 0
+        root._autoScrollVelocity = velocity
+        if (nextY !== pageList.contentY) pageList["contentY"] = nextY
+    }
+
+    // Re-resolve the drop target under a stationary pointer after the list scrolls beneath it.
+    function refreshDragAfterScroll() {
+        if (!root._dragActive) return
+        // Small shifts come from rows collapsing or placeholders opening; only real scrolling risks recycling.
+        // Trip well inside the one-screen cacheBuffer so the dragged row is still alive when it does.
+        if (!root._dragKeepRowsAlive && Math.abs(pageList.contentY - root._dragStartContentY) > pageList.height / 2) {
+            root._dragKeepRowsAlive = true
+        }
+        root.updateDragPlaceholderAtScene(root._dragSceneX, root._dragSceneY)
+    }
+
+    function updateDragPlaceholderAtScene(sceneX, sceneY) {
+        if (!root._dragActive || !root._draggedPageId) {
+            if (root._dragPlaceholderIndex !== -1) root._dragPlaceholderIndex = -1
+            return
+        }
+
+        const t0 = root.debugUi ? Date.now() : 0
+        const target = pageListDropTargetAtScene(sceneX, sceneY)
+        const targetLookupMs = root.debugUi ? Date.now() - t0 : 0
+        const nextIndex = target.valid && target.pageId !== root._draggedPageId ? target.index : -1
+        const changed = root._dragPlaceholderIndex !== nextIndex
+        if (changed) root._dragPlaceholderIndex = nextIndex
+        root.recordDragProfileMove(root._dragSource, targetLookupMs, changed, nextIndex)
+    }
+
+    function finishPageDragFromScene(draggedPageId, sceneX, sceneY, source) {
+        if (!draggedPageId || draggedPageId === "") return
+
+        const local = pageList ? pageList.mapFromItem(null, sceneX, sceneY) : null
+        if (!local || local.x < 0 || local.y < 0 || local.x >= pageList.width || local.y >= pageList.height) {
+            // Released outside the tree: leave the page where it was.
+            root.uiDebugPageTree("drag:releaseOutsideList", {
+                source: source || "",
+                draggedId: draggedPageId,
+                sceneX: Math.round(sceneX),
+                sceneY: Math.round(sceneY)
+            })
+            return
+        }
+
+        const target = pageListDropTargetAtScene(sceneX, sceneY)
+        root.uiDebugPageTree("drag:releaseResolved", {
+            source: source || "",
+            draggedId: draggedPageId,
+            sceneX: Math.round(sceneX),
+            sceneY: Math.round(sceneY),
+            localX: target.localX,
+            localY: target.localY,
+            contentY: target.contentY,
+            targetIndex: target.index,
+            contentIndex: target.contentIndex,
+            viewportIndex: target.viewportIndex,
+            targetKind: target.kind,
+            targetPageId: target.pageId,
+            targetNotebookId: target.notebookId,
+            targetTitle: target.title,
+            targetGapDrop: target.gapDrop,
+            targetGapDropParentId: target.gapDropParentId
+        })
+
+        if (target.valid) {
+            root.movePageTo(target.kind, target.pageId, target.notebookId, draggedPageId)
+            return
+        }
+        // A row that cannot hold pages (files, shared section) cancels; only empty space below the rows means root.
+        if (target.index >= 0 || target.gapDrop) return
+
+        root.movePageTo("root", "", "", draggedPageId)
     }
 
     function importDroppedFiles(fileUrls, targetKind, targetPageId, targetNotebookId) {
@@ -494,10 +1255,10 @@ Item {
             const importedIndex = indexOfPageId(firstImported)
             if (importedIndex >= 0) {
                 setSingleSelectionAtIndex(importedIndex)
-                pageList.currentIndex = importedIndex
+                setCurrentListRow(importedIndex)
             }
             const row = DataStore.getPage(firstImported)
-            const title = row && row.title ? row.title : "Untitled"
+            const title = row && row.title ? row.title : Placeholders.untitledPage
             root.pageSelected(firstImported, title)
         }
     }
@@ -530,8 +1291,8 @@ Item {
 
     function nodeKeyForParts(kind, pageId, notebookId) {
         const rowKind = (kind || "page") + ""
-        if (rowKind === "notebook") return "notebook:" + (notebookId || "")
-        return "page:" + (pageId || "")
+        if (rowKind === "page") return "page:" + (pageId || "")
+        return rowKind + ":" + (notebookId || "")
     }
 
     function nodeKeyForRow(row) {
@@ -542,6 +1303,14 @@ Item {
     function nodeKeyForIndex(rowIndex) {
         if (rowIndex < 0 || rowIndex >= pageModel.count) return ""
         return nodeKeyForRow(pageModel.get(rowIndex))
+    }
+
+    function indexOfNodeKey(nodeKey) {
+        if (!nodeKey) return -1
+        for (let i = 0; i < pageModel.count; i++) {
+            if (nodeKeyForRow(pageModel.get(i)) === nodeKey) return i
+        }
+        return -1
     }
 
     function selectedNodeCount() {
@@ -667,7 +1436,7 @@ Item {
         const selectedPages = {}
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i] || {}
-            if (row.kind !== "page" || !row.pageId) continue
+            if (row.kind !== "page" || !row.pageId || isFilePageId(row.pageId)) continue
             if (row.notebookId && selectedNotebooks[row.notebookId]) continue
             selectedPages[row.pageId] = row
         }
@@ -750,8 +1519,32 @@ Item {
         return -1
     }
 
+    // pageList shows visibleRows, so its indices count visible rows only; the rest of the tree
+    // works in pageModel rows. These helpers convert at the ListView boundary.
+    function currentListRow() {
+        return pageList ? visibleRows.mapToSourceRow(pageList.currentIndex) : -1
+    }
+
+    function setCurrentListRow(rowIndex) {
+        pageList.currentIndex = visibleRows.mapFromSourceRow(rowIndex)
+    }
+
+    function listItemAtRow(rowIndex) {
+        const viewIndex = visibleRows.mapFromSourceRow(rowIndex)
+        return viewIndex >= 0 ? pageList.itemAtIndex(viewIndex) : null
+    }
+
+    function positionListAtRow(rowIndex, mode) {
+        const viewIndex = visibleRows.mapFromSourceRow(rowIndex)
+        if (viewIndex >= 0) pageList.positionViewAtIndex(viewIndex, mode)
+    }
+
+    function listRowAt(x, y) {
+        return visibleRows.mapToSourceRow(pageList.indexAt(x, y))
+    }
+
     function currentKeyboardIndex() {
-        if (pageList.currentIndex >= 0) return pageList.currentIndex
+        if (currentListRow() >= 0) return currentListRow()
         return indexOfPageId(root.selectedPageId)
     }
 
@@ -762,7 +1555,7 @@ Item {
 
     function rowMatchesPrefix(rowIndex, query) {
         if (rowIndex < 0 || rowIndex >= pageModel.count) return false
-        if (!rowVisible(rowIndex)) return false
+        if (!root.typeaheadSearchCollapsed && !rowVisible(rowIndex)) return false
         const row = pageModel.get(rowIndex)
         if (!row || row.kind !== "page") return false
         const title = normalizeTypeaheadText(row.title || "")
@@ -780,15 +1573,198 @@ Item {
         return -1
     }
 
+    function findTypeaheadMatchInDirection(query, startExclusiveIndex, direction) {
+        if (!query || query === "" || pageModel.count <= 0) return -1
+        if (direction >= 0) return findTypeaheadMatch(query, startExclusiveIndex)
+        const total = pageModel.count
+        const start = (startExclusiveIndex >= 0 && startExclusiveIndex < total) ? startExclusiveIndex : 0
+        for (let offset = 1; offset <= total; offset++) {
+            const idx = (start - offset + total) % total
+            if (rowMatchesPrefix(idx, query)) return idx
+        }
+        return -1
+    }
+
+    function showTypeaheadPopup() {
+        if (!typeaheadPopup.opened) typeaheadPopup.open()
+        const pos = root.typeaheadPopupPosition()
+        typeaheadPopup.x = pos.x
+        typeaheadPopup.y = pos.y
+        root.debugTypeahead("showPopup", { popupX: typeaheadPopup.x, popupY: typeaheadPopup.y })
+        root.scheduleLater(() => typeaheadSearchField.forceActiveFocus())
+    }
+
+    function typeaheadPopupPosition() {
+        const overlay = typeaheadPopup.parent
+        const overlayWidth = overlay ? overlay.width : root.width
+        const overlayHeight = overlay ? overlay.height : root.height
+        const margin = ThemeManager.spacingSmall
+        const treeTopLeft = root.mapToItem(overlay, 0, 0)
+        const treeRight = treeTopLeft.x + root.width
+        const popupWidth = typeaheadPopup && typeaheadPopup.width > 0
+            ? typeaheadPopup.width
+            : Math.min(360, Math.max(240, root.width - 48))
+        const popupHeight = typeaheadPopup && typeaheadPopup.height > 0 ? typeaheadPopup.height : 96
+        let x = treeRight + margin
+        if (x + popupWidth > overlayWidth - margin) {
+            x = treeTopLeft.x - popupWidth - margin
+        }
+        if (x < margin) {
+            x = Math.max(margin, overlayWidth - popupWidth - margin)
+        }
+
+        let y = treeTopLeft.y + Math.min(root.height * 0.25, 120)
+        const idx = currentKeyboardIndex()
+        if (idx >= 0 && pageList && pageList.itemAtIndex) {
+            const item = listItemAtRow(idx)
+            if (item) {
+                const itemTopLeft = item.mapToItem(overlay, 0, 0)
+                y = itemTopLeft.y + Math.max(0, (item.height - popupHeight) / 2)
+            }
+        }
+        y = Math.max(margin, Math.min(y, overlayHeight - popupHeight - margin))
+        return { x: Math.round(x), y: Math.round(y) }
+    }
+
+    function clearTypeaheadSearch(refocusTree) {
+        root.debugTypeahead("clear:before", { refocusTree: refocusTree })
+        root._typeaheadBuffer = ""
+        root._typeaheadPinnedByArrow = false
+        typeaheadTimer.stop()
+        if (typeaheadPopup.opened) typeaheadPopup.close()
+        if (refocusTree) root.focusTree()
+        root.debugTypeahead("clear:after", { refocusTree: refocusTree })
+    }
+
+    function trimTypeaheadQuery() {
+        root.debugTypeahead("trim:before")
+        if (root._typeaheadBuffer.length <= 1) {
+            root.clearTypeaheadSearch(true)
+            return true
+        }
+        root._typeaheadBuffer = root._typeaheadBuffer.slice(0, root._typeaheadBuffer.length - 1)
+        root.selectTypeaheadMatch(1)
+        typeaheadTimer.restart()
+        root.showTypeaheadPopup()
+        root.debugTypeahead("trim:after")
+        return true
+    }
+
+    function handleTypeaheadPopupKey(event) {
+        root.debugTypeahead("popupKey", { key: event.key, text: event.text || "", modifiers: event.modifiers })
+        if (event.key === Qt.Key_Escape) {
+            event.accepted = true
+            root.clearTypeaheadSearch(true)
+            return
+        }
+        if (event.key === Qt.Key_Up) {
+            event.accepted = true
+            root.selectTypeaheadMatch(-1)
+            return
+        }
+        if (event.key === Qt.Key_Down) {
+            event.accepted = true
+            root.selectTypeaheadMatch(1)
+            return
+        }
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            event.accepted = true
+            root.activateCurrentKeyboardRowFromTypeahead()
+            return
+        }
+        if (event.key === Qt.Key_Backspace) {
+            event.accepted = true
+            root.trimTypeaheadQuery()
+            return
+        }
+        if (root.handleTypeahead(event)) {
+            event.accepted = true
+        }
+    }
+
+    function selectTypeaheadMatch(direction) {
+        const query = root._typeaheadBuffer
+        if (!query || query === "") {
+            root.debugTypeahead("selectMatch:emptyQuery", { direction: direction })
+            return false
+        }
+        const current = currentKeyboardIndex()
+        const start = current >= 0 ? current : (direction >= 0 ? -1 : pageModel.count)
+        const matchIndex = findTypeaheadMatchInDirection(query, start, direction)
+        root.debugTypeahead("selectMatch:lookup", {
+            query: query,
+            direction: direction,
+            startIndex: start,
+            matchIndex: matchIndex,
+            matchRow: debugRowSummary(matchIndex)
+        })
+        if (matchIndex >= 0) {
+            revealTypeaheadMatch(matchIndex)
+            root._typeaheadPinnedByArrow = true
+            root.showTypeaheadPopup()
+            typeaheadTimer.stop()
+            root.debugTypeahead("selectMatch:focused", {
+                direction: direction,
+                matchIndex: matchIndex,
+                matchRow: debugRowSummary(matchIndex)
+            })
+            return true
+        }
+        root.debugTypeahead("selectMatch:noMatch", { query: query, direction: direction, startIndex: start })
+        return false
+    }
+
+    function activateCurrentKeyboardRowFromTypeahead() {
+        const idx = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
+        root.debugTypeahead("activate:beforeClear", { activateIndex: idx, activateRow: debugRowSummary(idx) })
+        root.clearTypeaheadSearch(false)
+        if (idx < 0 || idx >= pageModel.count) {
+            root.debugTypeahead("activate:invalidIndex", { activateIndex: idx })
+            return false
+        }
+        if (!rowVisible(idx)) {
+            root.debugTypeahead("activate:hiddenRow", { activateIndex: idx, activateRow: debugRowSummary(idx) })
+            return false
+        }
+        const page = pageModel.get(idx)
+        if (!page) {
+            root.debugTypeahead("activate:missingRow", { activateIndex: idx })
+            return false
+        }
+        root.activateRow(page.kind || "page", page.pageId || "", page.notebookId || "", page.title || "")
+        if (page.kind === "page") {
+            root.pageActivatedByKeyboard(page.pageId, page.title)
+        }
+        root.debugTypeahead("activate:after", { activateIndex: idx, activateRow: debugRowSummary(idx) })
+        return true
+    }
+
     function handleTypeahead(event) {
-        if (root._inlineMode !== "") return false
+        if (root._inlineMode !== "") {
+            root.debugTypeahead("keyIgnored:inlineMode", { key: event.key, text: event.text || "", inlineMode: root._inlineMode })
+            return false
+        }
         const mod = event.modifiers
-        if (mod & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
+        if (mod & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) {
+            root.debugTypeahead("keyIgnored:modifier", { key: event.key, text: event.text || "", modifiers: mod })
+            return false
+        }
         const text = (event.text || "")
-        if (text.length !== 1 || text.trim() === "") return false
+        if (text.length !== 1) {
+            root.debugTypeahead("keyIgnored:textLength", { key: event.key, text: text, textLength: text.length })
+            return false
+        }
+        if (text === " " && root._typeaheadBuffer === "") {
+            root.debugTypeahead("keyIgnored:leadingSpace", { key: event.key, text: text })
+            return false
+        }
+        if (text !== " " && text.trim() === "") {
+            root.debugTypeahead("keyIgnored:blank", { key: event.key, text: text })
+            return false
+        }
 
         const normalizedChar = normalizeTypeaheadText(text)
-        const hasActiveSequence = typeaheadTimer.running && root._typeaheadBuffer !== ""
+        const hasActiveSequence = root._typeaheadBuffer !== "" && (typeaheadTimer.running || typeaheadPopup.opened)
         const query = hasActiveSequence ? (root._typeaheadBuffer + normalizedChar) : normalizedChar
         const cycleSingleChar = !hasActiveSequence
             && root._typeaheadLastSingleChar !== ""
@@ -796,23 +1772,99 @@ Item {
         const current = currentKeyboardIndex()
         const start = cycleSingleChar ? current : (current - 1)
         const matchIndex = findTypeaheadMatch(query, start)
+        root.debugTypeahead("keyLookup", {
+            key: event.key,
+            text: text,
+            normalizedChar: normalizedChar,
+            query: query,
+            hasActiveSequence: hasActiveSequence,
+            cycleSingleChar: cycleSingleChar,
+            startIndex: start,
+            matchIndex: matchIndex,
+            matchRow: debugRowSummary(matchIndex)
+        })
 
         if (matchIndex >= 0) {
-            selectIndex(matchIndex)
+            revealTypeaheadMatch(matchIndex)
+            root.debugTypeahead("keyFocused", { query: query, matchIndex: matchIndex, matchRow: debugRowSummary(matchIndex) })
+        } else {
+            root.debugTypeahead("keyNoMatch", { query: query, startIndex: start })
         }
 
         root._typeaheadBuffer = query
         if (!hasActiveSequence && query.length === 1) {
             root._typeaheadLastSingleChar = query
         }
-        typeaheadTimer.restart()
+        if (root._typeaheadPinnedByArrow) {
+            typeaheadTimer.stop()
+        } else {
+            typeaheadTimer.restart()
+        }
+        root.showTypeaheadPopup()
+        root.debugTypeahead("keyAccepted", { query: query, matchIndex: matchIndex })
         return true
+    }
+
+    function revealTypeaheadMatch(rowIndex) {
+        expandAncestorsOfRow(rowIndex)
+        highlightIndex(rowIndex)
+        jumpToRow(rowIndex)
+    }
+
+    function expandAncestorsOfRow(rowIndex) {
+        let ancestor = parentIndexForRow(rowIndex)
+        while (ancestor >= 0) {
+            setExpandedAtIndex(ancestor, true)
+            ancestor = parentIndexForRow(ancestor)
+        }
+    }
+
+    // Expands collapsed ancestors, selects the page and centers it in the list.
+    function revealPage(pageId) {
+        const rowIndex = indexOfPageId(pageId || "")
+        if (rowIndex < 0) return false
+        expandAncestorsOfRow(rowIndex)
+        if (!highlightIndex(rowIndex)) return false
+        root.selectedPageId = pageId
+        pageList.forceLayout()
+        pageList.cancelFlick()
+        positionListAtRow(rowIndex, ListView.Center)
+        pageList["contentY"] = clampPageListContentY(pageList.contentY)
+        return true
+    }
+
+    function jumpToRow(rowIndex) {
+        if (rowIndex < 0 || rowIndex >= pageModel.count) {
+            root.debugTypeahead("jump:invalidIndex", { rowIndex: rowIndex })
+            return
+        }
+        if (!pageList || pageList.count <= 0) {
+            root.debugTypeahead("jump:noList", { rowIndex: rowIndex })
+            return
+        }
+        pageList.cancelFlick()
+        positionListAtRow(rowIndex, ListView.Contain)
+        setTypeaheadViewportY(pageList.contentY, "contain")
+        root.debugTypeahead("jump:contain", { rowIndex: rowIndex })
+    }
+
+    function setTypeaheadViewportY(y, label) {
+        if (!pageList) return
+        const targetY = clampPageListContentY(y)
+        if (Math.abs(targetY - pageList.contentY) > 0.5) {
+            pageList["contentY"] = targetY
+        }
+        root.debugTypeahead("jump:boundedViewport", {
+            label: label,
+            requestedY: y,
+            targetY: targetY
+        })
     }
 
     function estimatedVisibleRowStepCount() {
         const rowHeight = collapsed
             ? 32
-            : (root._isMobile ? Math.max(44, root.actionButtonSize) : 28)
+            : (root._isMobile ? root.actionButtonSize : ThemeManager.treeRowHeight)
         const approxGap = 2
         const perRow = Math.max(1, rowHeight + approxGap)
         const viewHeight = Math.max(1, pageList.height)
@@ -833,17 +1885,24 @@ Item {
     function navigatePageByScreen(direction) {
         const from = currentKeyboardIndex()
         if (from < 0) {
-            return selectIndex(direction >= 0 ? nextVisiblePageIndex(-1) : previousVisiblePageIndex(pageModel.count))
+            const target = direction >= 0 ? nextVisiblePageIndex(-1) : previousVisiblePageIndex(pageModel.count)
+            const selected = selectIndex(target)
+            if (selected) jumpToRow(target)
+            return selected
         }
         const target = pageStepIndex(from, direction)
         if (target < 0 || target === from) return false
-        return selectIndex(target)
+        const selected = selectIndex(target)
+        if (selected) jumpToRow(target)
+        return selected
     }
 
     function navigateToBoundary(direction) {
         const target = direction < 0 ? nextVisiblePageIndex(-1) : previousVisiblePageIndex(pageModel.count)
         if (target < 0) return false
-        return selectIndex(target)
+        const selected = selectIndex(target)
+        if (selected) jumpToRow(target)
+        return selected
     }
 
     function focusTree() {
@@ -852,44 +1911,44 @@ Item {
         pageList.forceActiveFocus()
     }
 
+    function applyLeftClickFocusBehavior(kind) {
+        if (root.leftClickFocusBehavior === "tree") {
+            pageList.focus = true
+            pageList.forceActiveFocus()
+            return
+        }
+        if ((kind || "page") === "page") {
+            root.editorFocusRequested()
+        }
+    }
+
     function syncCurrentIndexToSelection() {
         const idx = indexOfPageId(root.selectedPageId)
         if (idx >= 0) {
-            pageList.currentIndex = idx
-            if (selectedNodeCount() <= 0) setSingleSelectionAtIndex(idx)
+            setCurrentListRow(idx)
+            setSingleSelectionAtIndex(idx)
             return
         }
         const first = nextVisibleIndex(-1)
         if (first >= 0) {
-            pageList.currentIndex = first
-            if (selectedNodeCount() <= 0) setSingleSelectionAtIndex(first)
+            setCurrentListRow(first)
+            setSingleSelectionAtIndex(first)
         }
     }
 
-    function selectIndex(idx) {
+    function highlightIndex(idx) {
         if (idx < 0 || idx >= pageModel.count) return false
         if (!rowVisible(idx)) return false
-        pageList.currentIndex = idx
+        setCurrentListRow(idx)
         setSingleSelectionAtIndex(idx)
-        const row = pageModel.get(idx)
-        if (!row) return false
-        if (row.kind === "notebook") return true
-        root.handleRowTap(row.kind || "page", row.pageId || "", row.notebookId || "", row.title || "")
         return true
     }
 
-    function firstChildIndex(parentIndex) {
-        if (parentIndex < 0 || parentIndex >= pageModel.count) return -1
-        const parent = pageModel.get(parentIndex)
-        if (!parent) return -1
-        const wantDepth = parent.depth + 1
-        for (let i = parentIndex + 1; i < pageModel.count; i++) {
-            const row = pageModel.get(i)
-            if (!row) continue
-            if (row.depth <= parent.depth) break
-            if (row.depth === wantDepth) return i
-        }
-        return -1
+    function selectIndex(idx) {
+        if (!highlightIndex(idx)) return false
+        const row = pageModel.get(idx)
+        if (row.kind === "page") root.selectedPageId = row.pageId
+        return true
     }
 
     function parentIndex(childIndex) {
@@ -907,6 +1966,10 @@ Item {
         if (row.kind === "page") {
             if (row.parentId && row.parentId !== "") return indexOfPageId(row.parentId)
             if (row.depth === 1 && row.notebookId && row.notebookId !== "") return indexOfNotebookId(row.notebookId)
+        }
+        for (let i = childIndex - 1; i >= 0; i--) {
+            const candidate = pageModel.get(i)
+            if (candidate && candidate.depth === row.depth - 1) return i
         }
         return -1
     }
@@ -927,11 +1990,44 @@ Item {
         root._componentReady = true
     }
 
+    function sharedUserProfileForNode(nodeId) {
+        void root._sharedUserProfileRevision
+        return DataStore.sharedUserProfile((nodeId || "").replace(/^shared-user(-out)?:/, ""))
+    }
+
     Connections {
         target: DataStore
 
+        function onSharedUsersChanged() {
+            root._sharedUserProfileRevision++
+        }
+
+        function onDatabasePathChanged() {
+            if (!root._componentReady) return
+            loadPagesDebounceTimer.stop()
+            viewportRestoreTimer.stop()
+            viewportGuardTimer.stop()
+            cancelInlineEdit()
+            root.selectedPageId = ""
+            setSelectionKeys([])
+            root._selectionAnchorIndex = -1
+            root._suppressNextStoragePageReloads = 0
+            root._storageReloadDeferred = false
+            root._lastTreeSnapshotKey = ""
+            root._pendingViewportContentY = -1
+            root._lastStableContentY = 0
+            root._viewportGuardActive = false
+            clearPendingViewportRestore()
+            pageModel.clear()
+            setCurrentListRow(-1)
+            root._persistedExpandedStateByNodeKey = loadPersistedExpandedState()
+            loadPagesFromStorage()
+            emitPagesChangedSafe()
+        }
+
         function onPagesChanged() {
             uiDebugPageTree("DataStore.onPagesChanged")
+            root.verifyPendingDragMove("pagesChanged")
             if (root._suppressNextStoragePageReloads > 0) {
                 root._suppressNextStoragePageReloads--
                 refreshTreeDerivedState()
@@ -945,6 +2041,9 @@ Item {
             }
             requestStorageReload("pagesChanged")
         }
+
+        function onWorkspaceDocumentsChanged() { requestStorageReload("workspaceDocumentsChanged") }
+        function onLocalLinksChanged() { requestStorageReload("localLinksChanged") }
 
         function onNotebooksChanged() {
             uiDebugPageTree("DataStore.onNotebooksChanged")
@@ -1013,6 +2112,8 @@ Item {
             resolvedOptions.initialTitle = templatePage.title
         }
         resolvedOptions.templatePageId = templatePageId
+        // Instantiating a template fills in its %macros; copying one verbatim opts out.
+        resolvedOptions.expandTemplateMacros = !("expandTemplateMacros" in baseOptions) || !!baseOptions.expandTemplateMacros
         return createPageWithNotebook(parentId, notebookId, resolvedOptions)
     }
 
@@ -1021,7 +2122,8 @@ Item {
         const templateNotebookId = ensureNotebookNamed(root.templatesNotebookName)
         if (!templateNotebookId || templateNotebookId === "") return ""
         return createPageFromTemplate("", templateNotebookId, pageId, {
-            selectAfterCreate: false
+            selectAfterCreate: false,
+            expandTemplateMacros: false
         })
     }
 
@@ -1036,7 +2138,7 @@ Item {
         if (!root.databaseActive) return ""
         const requestedTitle = options && ("initialTitle" in options) && (options.initialTitle || "").trim() !== ""
             ? options.initialTitle
-            : "Untitled"
+            : Placeholders.untitledPage
         let id = ""
         let depth = 0
         let insertIndex = pageModel.count
@@ -1056,9 +2158,7 @@ Item {
         }
 
         function compareAlpha(a, b) {
-            const aTitle = ((a.title || "") + "").toLowerCase()
-            const bTitle = ((b.title || "") + "").toLowerCase()
-            const byTitle = aTitle.localeCompare(bTitle)
+            const byTitle = pageModel.compareTitles((a.title || "") + "", (b.title || "") + "")
             if (byTitle !== 0) return byTitle
             const aId = (a.pageId || "") + ""
             const bId = (b.pageId || "") + ""
@@ -1152,7 +2252,8 @@ Item {
                     parentId || "",
                     resolvedNotebookId,
                     depth,
-                    insertIndex
+                    insertIndex,
+                    !!options.expandTemplateMacros
                 )
             } else {
                 id = DataStore.createPage(requestedTitle, parentId || "", resolvedNotebookId, depth, insertIndex)
@@ -1169,11 +2270,13 @@ Item {
         }
 
         const actualTitle = persisted && persisted.title ? persisted.title : requestedTitle
+        const actualIcon = persisted && persisted.icon ? persisted.icon : "📄"
 
         const newPage = {
             pageId: id,
             notebookId: resolvedNotebookId,
             title: actualTitle,
+            icon: actualIcon,
             parentId: parentId || "",
             depth: depth,
             sortOrder: insertIndex,
@@ -1189,6 +2292,7 @@ Item {
                 pageId: id,
                 notebookId: resolvedNotebookId,
                 title: actualTitle,
+                icon: actualIcon,
                 parentId: parentId || "",
                 expanded: true,
                 depth: depth,
@@ -1201,6 +2305,7 @@ Item {
         } else {
             insertIndex = existingIndex
             pageModel.setProperty(existingIndex, "title", actualTitle)
+            pageModel.setProperty(existingIndex, "icon", actualIcon)
         }
         refreshTreeDerivedState()
 
@@ -1215,9 +2320,10 @@ Item {
             const createdIndex = indexOfPageId(id)
             if (createdIndex >= 0) {
                 setSingleSelectionAtIndex(createdIndex)
-                pageList.currentIndex = createdIndex
+                setCurrentListRow(createdIndex)
             }
             pageSelected(id, actualTitle)
+            createdPageSelected(id)
         }
         return id
     }
@@ -1230,14 +2336,32 @@ Item {
             if (!p || p.kind !== "page") continue
             pages.push({
                 pageId: p.pageId,
-                notebookId: p.notebookId || "",
+                notebookId: p.isIncomingSharedPage ? (p.storageNotebookId || "") : (p.notebookId || ""),
                 title: p.title,
-                depth: p.depth,
-                parentId: p.parentId,
+                icon: p.icon || "📄",
+                depth: p.isIncomingSharedPage ? (p.storageDepth || 0) : p.depth,
+                parentId: p.isIncomingSharedPage ? (p.storageParentId || "") : p.parentId,
                 sortOrder: p.sortOrder || 0
             })
         }
-        return pages
+        return pages.concat(storagePagesHiddenBySharedOnly())
+    }
+
+    // Shared-only mode drops local pages from the model, but storage writes (saveAllPages deletes
+    // any page it is not given) and tree moves still need them, so read them back from storage.
+    function storagePagesHiddenBySharedOnly() {
+        if (!pageModel.sharedOnly || !DataStore || DataStore.schemaVersion < 0) return []
+        return DataStore.getAllPages().concat(DataStore.filePages())
+            .filter(p => !p.isIncomingSharedPage)
+            .map(p => ({
+                pageId: p.pageId,
+                notebookId: p.notebookId || "",
+                title: p.title,
+                icon: p.icon || "📄",
+                depth: p.depth || 0,
+                parentId: p.parentId || "",
+                sortOrder: p.sortOrder || 0
+            }))
     }
     
     // Update page title
@@ -1254,19 +2378,21 @@ Item {
         for (let i = 0; i < pageModel.count; i++) {
             const row = pageModel.get(i)
             if (row && row.kind === "page" && row.pageId === pageId) {
-                pageModel.setProperty(i, "title", newTitle)
                 if (DataStore && DataStore.renamePage) {
-                    DataStore.renamePage(pageId, newTitle)
+                    if (!DataStore.renamePage(pageId, newTitle)) return false
+                    pageModel.setProperty(i, "title", newTitle)
                 } else {
+                    pageModel.setProperty(i, "title", newTitle)
                     savePagesToStorage({
                         preserveViewport: true,
                         viewportSnapshot: viewportSnapshot
                     })
                 }
                 emitPagesChangedSafe()
-                break
+                return true
             }
         }
+        return false
     }
 
     // Update only the visible tree row title without persisting or re-sorting.
@@ -1275,6 +2401,16 @@ Item {
             const row = pageModel.get(i)
             if (row && row.kind === "page" && row.pageId === pageId) {
                 pageModel.setProperty(i, "title", newTitle)
+                break
+            }
+        }
+    }
+
+    function updatePageIconPreview(pageId, icon) {
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row && row.kind === "page" && row.pageId === pageId) {
+                pageModel.setProperty(i, "icon", icon && icon !== "" ? icon : "📄")
                 break
             }
         }
@@ -1297,8 +2433,10 @@ Item {
         }
 
         if (matches.length === 0) return ""
-        if (matches.length > 1) return " (" + matches.length + " cursors)"
-        return " (cursor)"
+        //: Suffix after a page title when other users' cursors are on the page
+        if (matches.length > 1) return qsTr(" (%Ln cursors)", "", matches.length)
+        //: Suffix after a page title when another user's cursor is on the page
+        return qsTr(" (cursor)")
     }
 
     function remoteTitlePreviewForPage(pageId) {
@@ -1319,6 +2457,13 @@ Item {
             }
         }
         return ""
+    }
+
+    // Pages and notebooks may hold a stored placeholder; section rows are labelled by the model.
+    function rowDisplayTitle(kind, title) {
+        if (kind === "page") return Placeholders.pageTitle(title)
+        if (kind === "notebook") return Placeholders.notebookName(title)
+        return title
     }
 
     function titleWithCursorSuffix(pageId, title) {
@@ -1423,7 +2568,17 @@ Item {
                 p.notebookId || "",
                 p.parentId || "",
                 p.title || "",
-                String(p.sortOrder || 0)
+                p.icon || "",
+                String(p.sortOrder || 0),
+                p.isShared ? "shared" : "local",
+                p.isIncomingSharedPage ? "incoming" : "workspace",
+                p.shareState || "",
+                p.shareOwnerContactId || "",
+                p.shareOwnerName || "",
+                p.sourcePageId || "",
+                p.shareSourceNotebookId || "",
+                p.shareSourceNotebookName || "",
+                p.shareSourceParentPageId || ""
             ]
             if (includeSortTimestamps) {
                 parts.push(p.updatedAt || "")
@@ -1517,14 +2672,26 @@ Item {
 
     function maxPageListContentY() {
         if (!pageList) return 0
-        return Math.max(0, pageList.contentHeight - pageList.height)
+        return minPageListContentY() + Math.max(0, pageList.contentHeight - pageList.height)
+    }
+
+    function minPageListContentY() {
+        if (!pageList) return 0
+        return pageList.originY !== undefined ? pageList.originY : 0
+    }
+
+    function clampPageListContentY(y) {
+        const minY = minPageListContentY()
+        const maxY = maxPageListContentY()
+        return Math.max(minY, Math.min(y, maxY))
     }
 
     function rememberStableViewportMetrics() {
         if (!pageList) return
+        const minY = minPageListContentY()
         const maxY = maxPageListContentY()
         if (pageList.contentHeight < pageList.height) return
-        if (pageList.contentY < -0.5) return
+        if (pageList.contentY < minY - 0.5) return
         if (pageList.contentY > maxY + 0.5) return
         if (root._lastStableContentHeight > 0
                 && pageList.contentHeight < root._lastStableContentHeight * 0.5) return
@@ -1559,7 +2726,7 @@ Item {
             Math.round(pageList ? pageList.contentHeight : -1),
             Math.round(pageList ? pageList.height : -1),
             Math.round(maxPageListContentY()),
-            pageList ? pageList.currentIndex : -1,
+            pageList ? currentListRow() : -1,
             root._pendingViewportContentY,
             root._viewportGuardActive,
             extraText
@@ -1578,7 +2745,7 @@ Item {
                     "maxY=", maxPageListContentY(),
                     "pending=", root._pendingViewportContentY,
                     "guard=", root._viewportGuardActive,
-                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "currentIndex=", pageList ? currentListRow() : -1,
                     "pageCount=", pageModel ? pageModel.count : -1,
                     extraText)
     }
@@ -1647,7 +2814,7 @@ Item {
                     "visible=", root.visible,
                     "sortMode=", root.sortMode,
                     "selectedPageId=", root.selectedPageId || "",
-                    "currentIndex=", pageList ? pageList.currentIndex : -1,
+                    "currentIndex=", pageList ? currentListRow() : -1,
                     "pageCount=", pageModel ? pageModel.count : -1,
                     extraText)
     }
@@ -1702,7 +2869,7 @@ Item {
             childrenRectHeight: pageList.contentItem ? pageList.contentItem.childrenRect.height : -1,
             count: pageList.count !== undefined ? pageList.count : -1,
             selectedRow: debugRowSummaryByPageId(root.selectedPageId || ""),
-            currentRow: debugRowSummaryByIndex(pageList.currentIndex),
+            currentRow: debugRowSummaryByIndex(currentListRow()),
             realized: collapsedHeavily ? debugRealizedDelegateSample(8) : ""
         })
     }
@@ -1718,7 +2885,7 @@ Item {
                 childrenRectHeight: pageList.contentItem ? pageList.contentItem.childrenRect.height : -1,
                 contentY: pageList.contentY,
                 selectedRow: debugRowSummaryByPageId(root.selectedPageId || ""),
-                currentRow: debugRowSummaryByIndex(pageList.currentIndex),
+                currentRow: debugRowSummaryByIndex(currentListRow()),
                 realized: debugRealizedDelegateSample(8)
             })
         }
@@ -1756,14 +2923,14 @@ Item {
             root.selectedPageId = ""
             setSelectionKeys([])
             root._selectionAnchorIndex = -1
-            if (pageList) pageList.currentIndex = -1
+            if (pageList) setCurrentListRow(-1)
             return
         }
         const row = pageModel.get(idx)
         if (!row || row.kind !== "page") return
         root.selectedPageId = row.pageId || ""
         setSingleSelectionAtIndex(idx)
-        if (pageList) pageList.currentIndex = idx
+        if (pageList) setCurrentListRow(idx)
         pageSelected(row.pageId || "", row.title || "")
     }
 
@@ -1780,7 +2947,7 @@ Item {
             })
             return
         }
-        if (root._viewportGuardActive && pageList.contentY < -0.5) {
+        if (root._viewportGuardActive && pageList.contentY < minPageListContentY() - 0.5) {
             debugLogPageTreeViewport("clamp:skipGuardedNegativeY", {
                 stableContentY: root._lastStableContentY
             })
@@ -1789,7 +2956,7 @@ Item {
         const maxY = maxPageListContentY()
         const hoverOverscroll = pageList.contentY - maxY
         if (!pageList.activeFocus
-                && pageList.currentIndex < 0
+                && currentListRow() < 0
                 && pageTreeHoverHandler.hovered
                 && hoverOverscroll > 0.5
                 && hoverOverscroll <= 64) {
@@ -1799,7 +2966,7 @@ Item {
             })
             return
         }
-        const targetY = Math.max(0, Math.min(pageList.contentY, maxY))
+        const targetY = clampPageListContentY(pageList.contentY)
         if (Math.abs(targetY - pageList.contentY) <= 0.5) return
         debugLogPageTreeViewport("clamp", { targetY: targetY })
         pageList["contentY"] = targetY
@@ -1818,8 +2985,7 @@ Item {
 
     function snapshotPageListViewport() {
         if (!pageList) return { valid: false }
-        const maxY = maxPageListContentY()
-        const y = Math.max(0, Math.min(pageList.contentY, maxY))
+        const y = clampPageListContentY(pageList.contentY)
         debugLogPageTreeViewport("snapshot", { snapshotY: y })
         return { valid: true, contentY: y }
     }
@@ -1862,7 +3028,7 @@ Item {
             return
         }
 
-        const targetY = Math.max(0, Math.min(desiredY, maxY))
+        const targetY = clampPageListContentY(desiredY)
         if (Math.abs(targetY - pageList.contentY) > 0.5) {
             debugLogPageTreeViewport("restore:apply", {
                 snapshotY: desiredY,
@@ -1916,17 +3082,23 @@ Item {
             const t0 = profile ? Date.now() : 0
             debugLogPageTreeViewport("load:start")
             const selectedPageId = root.selectedPageId || ""
-            const preserveKeyboardCurrent = pageList && pageList.activeFocus
+            // Typeahead moves focus into its popup; the keyboard row must still survive a reload.
+            const preserveKeyboardCurrent = pageList && (pageList.activeFocus || typeaheadPopup.opened)
+            const keyboardCurrentKey = preserveKeyboardCurrent ? nodeKeyForIndex(currentListRow()) : ""
             let selectedIndex = -1
             let t1 = 0
             if (profile) t1 = Date.now()
-            let pages = DataStore ? DataStore.getAllPages() : []
+            let pages = DataStore ? DataStore.getAllPages().concat(DataStore.filePages()) : []
             let notebooks = (DataStore && DataStore.getAllNotebooks) ? DataStore.getAllNotebooks() : []
             if (profile) {
                 console.log("SYNC_PROFILE: PageTree loadPagesFromStorage getAllPages+getAllNotebooks_ms=", Date.now() - t1)
             }
             const includeSortTimestamps = preserveKeyboardCurrent && (root.sortMode === "updatedAt" || root.sortMode === "createdAt")
+            const workspaceRows = root.workspaceTreeRows()
+            const outgoingShares = (DataStore && DataStore.getOutgoingShareGrants) ? DataStore.getOutgoingShareGrants() : []
             const snapshotKey = root.treeSnapshotKey(pages || [], notebooks || [], includeSortTimestamps)
+                + "|" + JSON.stringify(workspaceRows.map(row => [row.notebookId, row.title, row.depth]))
+                + "|" + JSON.stringify(outgoingShares.map(g => [g.kind, g.id, g.contactId, g.displayName]))
             if (snapshotKey !== root._lastTreeSnapshotKey) {
                 const expandedState = snapshotExpandedState()
                 const mergedExpandedState = {}
@@ -1946,7 +3118,7 @@ Item {
                 // Rebuild is not atomic from ListView's perspective: during rename/delete churn
                 // the view can briefly report only the first few realized rows. Keep the saved
                 // viewport authoritative until contentHeight stabilizes again.
-                rebuildModel(pages || [], notebooks || [], mergedExpandedState)
+                rebuildModel(pages || [], notebooks || [], mergedExpandedState, workspaceRows, outgoingShares)
                 restoreExpandedState(mergedExpandedState)
                 persistExpandedState(snapshotExpandedState())
                 restorePageListViewport(viewportSnapshot)
@@ -1963,12 +3135,15 @@ Item {
                 debugLogPageTreeViewport("load:refreshOnly")
             }
 
-            if (selectedPageId !== "") {
+            const keyboardIndex = indexOfNodeKey(keyboardCurrentKey)
+            if (keyboardIndex >= 0 && rowVisible(keyboardIndex)) {
+                if (currentListRow() !== keyboardIndex) setCurrentListRow(keyboardIndex)
+            } else if (selectedPageId !== "") {
                 selectedIndex = indexOfPageId(selectedPageId)
-                if (selectedIndex >= 0 && pageList && pageList.currentIndex !== selectedIndex) {
+                if (selectedIndex >= 0 && pageList && currentListRow() !== selectedIndex) {
                     // Do not clear currentIndex during reload; restoring it to the selected page
                     // is part of getting ListView back to a stable geometry after rebuild.
-                    pageList.currentIndex = selectedIndex
+                    setCurrentListRow(selectedIndex)
                 }
             } else if (preserveKeyboardCurrent) {
                 syncCurrentIndexToSelection()
@@ -1996,6 +3171,7 @@ Item {
                 hasAny: hasAny,
                 selectedIndex: selectedIndex
             })
+            root.verifyPendingDragMove("afterReload")
             return hasAny
         } catch (e) {
             console.log("Error loading pages:", e)
@@ -2011,12 +3187,13 @@ Item {
         return false
     }
 
-    function rebuildModel(pages, notebooks, expandedStateByNodeKey) {
+    function rebuildModel(pages, notebooks, expandedStateByNodeKey, workspaceRows, outgoingShares) {
         debugLogPageTreeStructure("rebuild:start", {
             pages: pages ? pages.length : 0,
             notebooks: notebooks ? notebooks.length : 0
         })
-        pageModel.rebuild(pages || [], notebooks || [], expandedStateByNodeKey || {}, root.sortMode || "alphabetical")
+        pageModel.rebuild(pages || [], notebooks || [], expandedStateByNodeKey || {}, root.sortMode || "alphabetical",
+                          workspaceRows || [], outgoingShares || [])
         debugLogPageTreeStructure("rebuild:done", {
             modelCount: pageModel.count
         })
@@ -2082,12 +3259,47 @@ Item {
         const expandedNow = !!row.expanded
         const next = !!nextExpanded
         if (expandedNow === next) return
+        const viewport = snapshotExpansionViewport(rowIndex)
+        const currentIndex = currentListRow()
+        pageList.highlightFollowsCurrentItem = false
         pageModel.setProperty(rowIndex, "expanded", next)
         refreshTreeDerivedState()
+        settleExpansionViewport(viewport, currentIndex)
         persistExpandedState(snapshotExpandedState())
     }
 
+    function snapshotExpansionViewport(rowIndex) {
+        const viewport = snapshotPageListViewport()
+        const item = listItemAtRow(rowIndex)
+        if (item) {
+            const screenY = item.mapToItem(pageList, 0, 0).y
+            if (screenY >= 0 && screenY < pageList.height) {
+                viewport.rowIndex = rowIndex
+                viewport.screenY = screenY
+            }
+        }
+        return viewport
+    }
+
+    function settleExpansionViewport(viewport, currentIndex) {
+        pageList.forceLayout()
+        setCurrentListRow(currentIndex)
+        let targetY = clampPageListContentY(viewport.contentY)
+        if (viewport.rowIndex !== undefined) {
+            positionListAtRow(viewport.rowIndex, ListView.Contain)
+            pageList.forceLayout()
+            const item = listItemAtRow(viewport.rowIndex)
+            if (item) targetY = pageList.contentY + item.mapToItem(pageList, 0, 0).y - viewport.screenY
+        }
+        pageList.highlightFollowsCurrentItem = true
+        pageList.cancelFlick()
+        pageList["contentY"] = targetY
+    }
+
     function setExpandedForAllRows(nextExpanded) {
+        const viewport = snapshotPageListViewport()
+        const currentIndex = currentListRow()
+        pageList.highlightFollowsCurrentItem = false
         let changed = false
         for (let i = 0; i < pageModel.count; i++) {
             if (!hasChildrenAtIndex(i)) continue
@@ -2098,7 +3310,10 @@ Item {
         }
         if (changed) {
             refreshTreeDerivedState()
+            settleExpansionViewport(viewport, currentIndex)
             persistExpandedState(snapshotExpandedState())
+        } else {
+            pageList.highlightFollowsCurrentItem = true
         }
     }
 
@@ -2126,9 +3341,29 @@ Item {
         setExpandedForAllRows(true)
     }
 
+    // "Shared by me" rows stand in for local pages and notebooks: open the page or reveal the notebook.
+    function activateOutgoingShareRow(kind, pageId, notebookId, title) {
+        if (kind === "shared-out-page") {
+            root.selectedPageId = pageId
+            root.pageSelected(pageId, title)
+            return true
+        }
+        if (kind !== "shared-out-notebook") return false
+        const idx = pageModel.count > 0 ? indexOfNodeKey(nodeKeyForParts(kind, "", notebookId)) : -1
+        const entry = idx >= 0 ? (pageModel.get(idx).entry || {}) : {}
+        const notebookIndex = indexOfNotebookId(entry.notebookId || "")
+        if (notebookIndex >= 0) {
+            setCurrentListRow(notebookIndex)
+            positionListAtRow(notebookIndex, ListView.Contain)
+        }
+        return true
+    }
+
     function handleRowTap(kind, pageId, notebookId, title) {
-        if (kind === "notebook") {
-            handleNotebookTap(notebookId)
+        if (activateWorkspaceRow(kind, notebookId)) return
+        if (activateOutgoingShareRow(kind, pageId, notebookId, title)) return
+        if (kind !== "page") {
+            handleGroupTap(kind, notebookId)
             return
         }
 
@@ -2146,17 +3381,103 @@ Item {
         toggleExpandedAtIndex(idx)
     }
 
+    function handleGroupTap(kind, nodeId) {
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row && row.kind === kind && row.notebookId === nodeId) {
+                toggleExpandedAtIndex(i)
+                return
+            }
+        }
+    }
+
     function activateRow(kind, pageId, notebookId, title) {
-        if (kind === "notebook") {
-            handleNotebookTap(notebookId)
+        if (activateWorkspaceRow(kind, notebookId)) return
+        if (activateOutgoingShareRow(kind, pageId, notebookId, title)) return
+        if (kind !== "page") {
+            handleGroupTap(kind, notebookId)
             return
         }
         root.selectedPageId = pageId
         root.pageSelected(pageId, title)
     }
 
+    function canTransferTreeNode(kind, id) {
+        if (!root.databaseActive || !id) return false
+        // Linked and folder-contained Markdown keep their place under Files.
+        if (kind === "page" && isFilePageId(id)) return id.indexOf("doc:") === 0 && id.indexOf("/") < 0
+        const node = kind === "page" ? DataStore.getPage(id)
+                   : kind === "notebook" ? DataStore.getNotebook(id) : null
+        return !!node && Object.keys(node).length > 0 && !node.isIncomingSharedPage
+    }
+
+    function copyTreeNode(kind, id) {
+        if (!canTransferTreeNode(kind, id) || isFilePageId(id)) return false
+        root._copiedTreeNode = { kind: kind, id: id }
+        return true
+    }
+
+    function pasteTreeNode(kind, id) {
+        const source = root._copiedTreeNode
+        if (!source || !canTransferTreeNode(kind, id) || isFilePageId(id)) return false
+        const copiedId = DataStore.transferTreeNode(source.kind, source.id, kind, id, true)
+        if (!copiedId) return false
+        root.loadPagesFromStorage()
+        root.revealTypeaheadMatch(root.indexOfPageId(copiedId))
+        root.selectPage(copiedId)
+        return true
+    }
+
+    function moveDestinations(kind, id) {
+        const excluded = {}
+        const pages = DataStore.getAllPages()
+        if (kind === "page") excluded[id] = true
+        else pages.forEach(p => { if (p.notebookId === id) excluded[p.pageId] = true })
+        // Include descendants even when their rows are collapsed.
+        let changed = true
+        while (changed) {
+            changed = false
+            pages.forEach(p => {
+                if (excluded[p.parentId] && !excluded[p.pageId]) {
+                    excluded[p.pageId] = true
+                    changed = true
+                }
+            })
+        }
+        const destinations = []
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row.isIncomingSharedPage) continue
+            if (row.kind === "notebook" && !(kind === "notebook" && row.notebookId === id)) {
+                destinations.push({ pageId: "notebook:" + row.notebookId,
+                                    title: row.title, icon: "📁", depth: 0 })
+            } else if (row.kind === "page" && !excluded[row.pageId] && !isFilePageId(row.pageId)) {
+                destinations.push({ pageId: "page:" + row.pageId,
+                                    title: row.title, icon: row.icon, depth: row.depth })
+            }
+        }
+        return destinations
+    }
+
+    function beginMoveTreeNode(kind, id) {
+        if (!canTransferTreeNode(kind, id)) return false
+        root._movingTreeNode = { kind: kind, id: id }
+        moveTreePicker.dialogTitle = kind === "notebook" ? qsTr("Move notebook to…") : qsTr("Move page to…")
+        moveTreePicker.pages = moveDestinations(kind, id)
+        moveTreePicker.open()
+        return true
+    }
+
     function openContextMenu(kind, pageId, notebookId, title) {
         if (!root.enableContextMenu) return
+        if (kind === "file" || kind === "file-folder" || kind === "trash-item") {
+            if (!root.filesController) return
+            fileContextMenu.targetKind = kind
+            fileContextMenu.targetEntry = workspaceRowEntry(kind, notebookId)
+            fileContextMenu.popup()
+            return
+        }
+        if (kind !== "page" && kind !== "notebook") return
         const menu = pageContextMenuLoader.item
         if (!menu) return
         menu.targetKind = kind
@@ -2164,6 +3485,22 @@ Item {
         menu.targetNotebookId = notebookId
         menu.targetTitle = title
         menu.popup()
+    }
+
+    function openContextMenuForCurrentRow() {
+        if (!root.enableContextMenu) return false
+        const idx = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
+        if (idx < 0 || idx >= pageModel.count || !rowVisible(idx)) return false
+        const row = pageModel.get(idx)
+        if (!row) return false
+        root.ensureContextTargetSelected(
+            row.kind || "page",
+            row.pageId || "",
+            row.notebookId || "",
+            idx
+        )
+        root.openContextMenu(row.kind || "page", row.pageId || "", row.notebookId || "", row.title || "")
+        return true
     }
 
     function requestDeleteNotebook(notebookId, title) {
@@ -2211,16 +3548,44 @@ Item {
             return
         }
         pageModel.clear()
-        pageModel.append({ kind: "page", pageId: "default-getting-started", notebookId: "", title: "Getting Started", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "default-projects", notebookId: "", title: "Projects", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "default-work-project", notebookId: "", title: "Work Project", parentId: "default-projects", expanded: true, depth: 1, hasChildren: false, rowVisible: true })
-        pageModel.append({ kind: "page", pageId: "default-personal", notebookId: "", title: "Personal", parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-getting-started", notebookId: "", title: qsTranslate("zinc::ui::DataStore", "Getting Started"), parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-projects", notebookId: "", title: qsTranslate("zinc::ui::DataStore", "Projects"), parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-work-project", notebookId: "", title: qsTranslate("zinc::ui::DataStore", "Work Project"), parentId: "default-projects", expanded: true, depth: 1, hasChildren: false, rowVisible: true })
+        pageModel.append({ kind: "page", pageId: "default-personal", notebookId: "", title: qsTranslate("zinc::ui::DataStore", "Personal"), parentId: "", expanded: true, depth: 0, hasChildren: false, rowVisible: true })
         refreshTreeDerivedState()
         savePagesToStorage()
     }
     
+    // Rows under collapsed parents get no delegate at all.
+    VisibleRowsProxyModel {
+        id: visibleRows
+        sourceModel: pageModel
+    }
+
     PageTreeModel {
         id: pageModel
+        numericTitleSort: root.numericTitleSort
+        sharedOnly: root.sharedOnly
+        sharedPagesFirst: root.sharedPagesFirst
+        onSharedPagesFirstChanged: {
+            if (!root._componentReady) return
+            root._lastTreeSnapshotKey = ""
+            root.loadPagesFromStorage()
+            root.pagesChanged()
+        }
+        onSharedOnlyChanged: {
+            if (!root._componentReady) return
+            root._lastTreeSnapshotKey = ""
+            root.loadPagesFromStorage()
+            root.pagesChanged()
+        }
+        // Re-sort only after the model itself has the new comparison mode.
+        onNumericTitleSortChanged: {
+            if (!root._componentReady) return
+            root._lastTreeSnapshotKey = ""
+            root.loadPagesFromStorage()
+            root.pagesChanged()
+        }
     }
 
     ColumnLayout {
@@ -2248,16 +3613,14 @@ Item {
                     anchors.margins: ThemeManager.spacingSmall
                     spacing: ThemeManager.spacingSmall
 
-                    Text {
-                        text: "🗎"
+                    DocumentIcon {
                         color: ThemeManager.accent
-                        font.pixelSize: ThemeManager.fontSizeLarge
-                        font.bold: true
+                        pixelSize: ThemeManager.fontSizeLarge
                     }
 
                     Text {
                         Layout.fillWidth: true
-                        text: "New Page"
+                        text: qsTr("New Page")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                     }
@@ -2294,7 +3657,7 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "New Notebook"
+                        text: qsTr("New Notebook")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         elide: Text.ElideRight
@@ -2341,7 +3704,7 @@ Item {
                     Text {
                         id: sortText
                         Layout.fillWidth: true
-                        text: "Sort"
+                        text: qsTr("Sort")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         elide: Text.ElideRight
@@ -2361,19 +3724,19 @@ Item {
                     modal: true
 
                     MenuItem {
-                        text: "Alphabetical"
+                        text: qsTr("Alphabetical")
                         checkable: true
                         checked: root.sortMode === "alphabetical"
                         onTriggered: root.sortMode = "alphabetical"
                     }
                     MenuItem {
-                        text: "Updated at"
+                        text: qsTr("Updated at")
                         checkable: true
                         checked: root.sortMode === "updatedAt"
                         onTriggered: root.sortMode = "updatedAt"
                     }
                     MenuItem {
-                        text: "Created at"
+                        text: qsTr("Created at")
                         checkable: true
                         checked: root.sortMode === "createdAt"
                         onTriggered: root.sortMode = "createdAt"
@@ -2413,7 +3776,7 @@ Item {
                         objectName: root.objectName + "_newNotebookField"
                         Layout.fillWidth: true
                         height: root._inlineRowHeight - ThemeManager.spacingSmall * 2
-                        placeholderText: "Notebook name"
+                        placeholderText: qsTr("Notebook name")
                         color: ThemeManager.text
                         placeholderTextColor: ThemeManager.textMuted
                         selectionColor: ThemeManager.accent
@@ -2434,7 +3797,7 @@ Item {
 
                     ToolButton {
                         visible: !root._isMobile
-                        text: "Create"
+                        text: qsTr("Create")
                         contentItem: Text {
                             text: parent.text
                             color: ThemeManager.text
@@ -2447,7 +3810,7 @@ Item {
 
                     ToolButton {
                         visible: !root._isMobile
-                        text: "Cancel"
+                        text: qsTr("Cancel")
                         contentItem: Text {
                             text: parent.text
                             color: ThemeManager.text
@@ -2467,22 +3830,26 @@ Item {
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            model: pageModel
+            model: visibleRows
             clip: true
             pixelAligned: true
+            highlightMoveDuration: 0
+            highlightResizeDuration: 0
             spacing: 0
             displayMarginBeginning: 400
             displayMarginEnd: 800
-            cacheBuffer: Math.max(height * 4, 2400)
+            cacheBuffer: root._dragKeepRowsAlive ? 1000000 : height
             boundsBehavior: Flickable.StopAtBounds
-            onContentYChanged: root.rememberStableViewportMetrics()
+            onContentYChanged: {
+                root.rememberStableViewportMetrics()
+                root.refreshDragAfterScroll()
+            }
             onVisibleChanged: root.uiDebugPageTree("pageList.visibleChanged")
             onCountChanged: root.uiDebugPageTree("pageList.countChanged")
             onContentHeightChanged: {
                 root.logSignificantContentHeightChange()
                 root.handleSuspectContentHeightCollapse()
                 root.schedulePageListViewportClamp()
-                root.uiDebugPageTree("pageList.contentHeightChanged")
             }
             onHeightChanged: {
                 root.schedulePageListViewportClamp()
@@ -2514,83 +3881,123 @@ Item {
                 onWheel: function(wheel) {
                     const dy = wheelPixels(wheel)
                     if (dy === 0) return
-                    const maxY = root.maxPageListContentY()
-                    pageList["contentY"] = Math.max(0, Math.min(pageList.contentY - dy, maxY))
+                    pageList["contentY"] = root.clampPageListContentY(pageList.contentY - dy)
                     wheel.accepted = true
                 }
             }
 
             DropArea {
                 anchors.fill: parent
+                onEntered: function(drag) {
+                    root.uiDebugPageTree("drag:rootDropEntered", {
+                        dragHasUrls: drag && drag.hasUrls,
+                        dropX: drag ? Math.round(drag.x) : -1,
+                        dropY: drag ? Math.round(drag.y) : -1,
+                        indexAtDrop: drag ? listRowAt(drag.x, drag.y) : -1,
+                        dragActive: root._dragActive,
+                        dragY: Math.round(root._dragY),
+                        hotSpotX: Math.round(root._dragHotSpotX),
+                        hotSpotY: Math.round(root._dragHotSpotY)
+                    })
+                }
                 onDropped: function(drop) {
                     if (!drop) return
                     if (drop.hasUrls && drop.urls && drop.urls.length > 0) {
+                        root.uiDebugPageTree("drag:rootDropFiles", {
+                            urlCount: drop.urls.length,
+                            dropX: Math.round(drop.x),
+                            dropY: Math.round(drop.y),
+                            indexAtDrop: listRowAt(drop.x, drop.y),
+                            dragActive: root._dragActive
+                        })
                         root.importDroppedFiles(drop.urls, "root", "", "")
                         drop.accepted = true
                         return
                     }
-                    if (!drop.mimeData) return
-                    const idx = pageList.indexAt(drop.x, drop.y)
+                    if (!drop.mimeData) {
+                        root.uiDebugPageTree("drag:rootDropMissingMime", {
+                            dropX: Math.round(drop.x),
+                            dropY: Math.round(drop.y),
+                            indexAtDrop: listRowAt(drop.x, drop.y),
+                            dragActive: root._dragActive
+                        })
+                        return
+                    }
+                    const idx = listRowAt(drop.x, drop.y)
                     if (idx >= 0) return
                     const draggedId = drop.mimeData.getDataAsString("application/x-zinc-page")
-                    if (!draggedId || draggedId === "") return
+                    if (!draggedId || draggedId === "") {
+                        root.uiDebugPageTree("drag:rootDropMissingPageMime", {
+                            dropX: Math.round(drop.x),
+                            dropY: Math.round(drop.y),
+                            indexAtDrop: idx,
+                            dragActive: root._dragActive
+                        })
+                        return
+                    }
+                    root.uiDebugPageTree("drag:rootDropPage", {
+                        draggedId: draggedId,
+                        dropX: Math.round(drop.x),
+                        dropY: Math.round(drop.y),
+                        indexAtDrop: idx,
+                        dragActive: root._dragActive
+                    })
                     root.movePageTo("root", "", "", draggedId)
                 }
             }
 
             Keys.onPressed: function(event) {
+                if (event.matches(StandardKey.Copy) || event.matches(StandardKey.Paste)) {
+                    const row = pageModel.get(root.currentKeyboardIndex())
+                    if (row && (row.kind === "page" || row.kind === "notebook")) {
+                        const id = row.kind === "page" ? row.pageId : row.notebookId
+                        if (event.matches(StandardKey.Copy)) root.copyTreeNode(row.kind, id)
+                        else root.pasteTreeNode(row.kind, id)
+                    }
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_Menu ||
+                    (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                    event.accepted = root.openContextMenuForCurrentRow()
+                    return
+                }
                 if (event.key === Qt.Key_Down) {
                     event.accepted = true
-                    const from = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+                    const from = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
                     if (from < 0) {
-                        selectIndex(nextVisibleIndex(-1))
+                        highlightIndex(nextVisibleIndex(-1))
                         return
                     }
-                    selectIndex(nextVisibleIndex(from))
+                    highlightIndex(nextVisibleIndex(from))
                     return
                 }
                 if (event.key === Qt.Key_Up) {
                     event.accepted = true
-                    const from = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+                    const from = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
                     if (from < 0) {
-                        selectIndex(previousVisibleIndex(pageModel.count))
+                        highlightIndex(previousVisibleIndex(pageModel.count))
                         return
                     }
-                    selectIndex(previousVisibleIndex(from))
+                    highlightIndex(previousVisibleIndex(from))
                     return
                 }
-                if (event.key === Qt.Key_Right) {
+                if (event.key === Qt.Key_Right || event.key === Qt.Key_Left) {
                     event.accepted = true
-                    const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
-                    if (idx < 0) return
-                    const row = pageModel.get(idx)
-                    if (!row) return
-                    const hasKids = root.hasChildrenAtIndex(idx)
-                    if (!hasKids) return
-                    if (!row.expanded) {
-                        root.setExpandedAtIndex(idx, true)
-                        return
+                    const idx = currentKeyboardIndex()
+                    if (root.expandedAtIndex(idx) !== (event.key === Qt.Key_Right)) {
+                        root.toggleExpandedAtIndex(idx)
                     }
-                    selectIndex(firstChildIndex(idx))
                     return
                 }
-                if (event.key === Qt.Key_Left) {
+                if (event.key === Qt.Key_Tab && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
                     event.accepted = true
-                    const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
-                    if (idx < 0) return
-                    const row = pageModel.get(idx)
-                    if (!row) return
-                    const hasKids = root.hasChildrenAtIndex(idx)
-                    if (hasKids && row.expanded) {
-                        root.setExpandedAtIndex(idx, false)
-                        return
-                    }
-                    selectIndex(parentIndexForRow(idx))
+                    root.editorFocusRequested()
                     return
                 }
                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                     event.accepted = true
-                    const idx = pageList.currentIndex >= 0 ? pageList.currentIndex : indexOfPageId(root.selectedPageId)
+                    const idx = currentListRow() >= 0 ? currentListRow() : indexOfPageId(root.selectedPageId)
                     if (idx < 0 || idx >= pageModel.count) return
                     if (!rowVisible(idx)) return
                     const page = pageModel.get(idx)
@@ -2629,7 +4036,9 @@ Item {
 
             delegate: Item {
                 id: delegateItem
-                objectName: "pageTreeRow_" + index
+                // index counts visible rows; sourceRow is this row's index in pageModel.
+                readonly property int sourceRow: model.sourceRow
+                objectName: "pageTreeRow_" + sourceRow
                 width: pageList.width
 
                 HoverHandler {
@@ -2637,8 +4046,8 @@ Item {
                     acceptedDevices: PointerDevice.Mouse
                 }
 
-                readonly property bool rowIsVisible: model.rowVisible === undefined ? root.rowVisible(index) : !!model.rowVisible
-                readonly property bool rowHasKids: model.hasChildren === undefined ? root.hasChildrenAtIndex(index) : !!model.hasChildren
+                readonly property bool rowIsVisible: !!model.rowVisible
+                readonly property bool rowHasKids: !!model.hasChildren
                 readonly property bool rowIsCollapsedFolder: rowHasKids && !model.expanded
                 readonly property point pointerInRow: delegateItem.mapFromItem(
                     null,
@@ -2657,74 +4066,244 @@ Item {
                     || arrowMouse.containsMouse
                     || addChildMouse.containsMouse
                     || menuMouse.containsMouse
+                property bool rowPressHeld: false
                 readonly property int baseRowHeight: collapsed
                     ? 32
-                    : (root._isMobile ? Math.max(44, root.actionButtonSize) : 28)
+                    : (root._isMobile ? root.actionButtonSize : ThemeManager.treeRowHeight)
                 readonly property int rowHeight: Math.max(baseRowHeight,
                                                          (!collapsed && titleText && titleText.visible)
                                                             ? Math.ceil(titleText.paintedHeight) + 8
                                                             : baseRowHeight)
-                readonly property bool hasNextVisible: rowIsVisible && root.nextVisibleIndex(index) !== -1
+                readonly property bool hasNextVisible: rowIsVisible && index + 1 < pageList.count
                 readonly property int rowGap: hasNextVisible ? 2 : 0
+                readonly property bool showsDragPlaceholder: root._dragActive
+                    && root._dragPlaceholderIndex === sourceRow
+                    && (model.pageId || "") !== root._draggedPageId
+                readonly property int dragPlaceholderGap: showsDragPlaceholder ? Math.max(18, Math.min(rowHeight, root._inlineRowHeight)) : 0
+                readonly property bool rowIsDraggedSource: root._dragActive && (model.pageId || "") === root._draggedPageId
 
-                height: rowIsVisible ? (rowHeight + rowGap) : 0
+                function dragDebugPayload(source, extra) {
+                    const payload = {
+                        source: source,
+                        rowIndex: delegateItem.sourceRow,
+                        rowKind: model.kind || "page",
+                        pageId: model.pageId || "",
+                        notebookId: model.notebookId || "",
+                        title: model.title || "",
+                        rowVisible: delegateItem.rowIsVisible,
+                        rowHovered: delegateItem.rowHovered,
+                        mouseContains: delegateMouseArea.containsMouse,
+                        desktopEnabled: desktopDragHandler.enabled,
+                        desktopActive: desktopDragHandler.active,
+                        mobileEnabled: mobileDragHandler.enabled,
+                        mobileActive: mobileDragHandler.active,
+                        dragActive: root._dragActive,
+                        draggedPageId: root._draggedPageId,
+                        dragSource: root._dragSource,
+                        dragY: Math.round(root._dragY),
+                        hotSpotX: Math.round(root._dragHotSpotX),
+                        hotSpotY: Math.round(root._dragHotSpotY)
+                    }
+                    const details = extra || {}
+                    for (const key in details) {
+                        payload[key] = details[key]
+                    }
+                    return payload
+                }
+
+                height: rowIsVisible ? (rowIsDraggedSource ? 0 : (rowHeight + rowGap + dragPlaceholderGap)) : 0
                 visible: rowIsVisible
+                Component.onDestruction: {
+                    // The delegate owns the drag grab; losing it mid-drag must not leave a stale drag behind.
+                    if (root._dragActive && rowBackground.pageId !== "" && rowBackground.pageId === root._draggedPageId) {
+                        root.finishDragProfile(root._dragSource, "delegateDestroyed")
+                        root.resetPageDragState()
+                    }
+                }
+                Behavior on height {
+                    enabled: root._dragActive
+                    NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+                }
 
                 Rectangle {
                     id: rowBackground
+                    objectName: "pageTree_rowBackground"
                     width: parent.width
                     height: delegateItem.rowHeight
+                    y: delegateItem.dragPlaceholderGap
                     visible: delegateItem.visible
+                    // Hidden via opacity: an invisible item would drop the active drag grab.
+                    opacity: delegateItem.rowIsDraggedSource ? 0 : 1
                     radius: ThemeManager.radiusSmall
-                    readonly property bool selected: root.isRowSelectedAtIndex(index)
+                    readonly property bool selected: root.isRowSelectedAtIndex(delegateItem.sourceRow)
                     readonly property bool keyboardCurrent: pageList.activeFocus && pageList.currentIndex === index
+                    border.width: keyboardCurrent ? 2 : 0
+                    border.color: ThemeManager.accent
                     readonly property string pageId: model.pageId || ""
+                    readonly property bool draggingThisRow: root._isMobile ? mobileDragHandler.active : desktopDragHandler.active
+                    readonly property bool rowLifted: draggingThisRow || delegateItem.rowPressHeld
+                    Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
                     color: selected
                         ? ThemeManager.surfaceActive
                         : (keyboardCurrent
                             ? ThemeManager.surfaceHover
                             : (delegateItem.rowHovered || delegateMouseArea.pressed ? ThemeManager.surfaceHover : "transparent"))
 
-                    Drag.active: root._isMobile ? mobileDragHandler.active : desktopDragHandler.active
-                    Drag.supportedActions: Qt.MoveAction
-                    Drag.hotSpot.x: width / 2
-                    Drag.hotSpot.y: height / 2
-                    Drag.mimeData: (model.kind === "page" && model.pageId)
-                        ? ({ "application/x-zinc-page": model.pageId })
-                        : ({})
-
                     DragHandler {
                         id: desktopDragHandler
-                        enabled: !root._isMobile && model.kind === "page"
+                        enabled: !root._isMobile && model.kind === "page" && !model.isIncomingSharedPage
                         target: null
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
 
                         onActiveChanged: {
-                            root._dragActive = desktopDragHandler.active
-                            if (!desktopDragHandler.active) {
-                                root._dragY = 0
+                            const sceneX = desktopDragHandler.centroid.scenePosition.x
+                            const sceneY = desktopDragHandler.centroid.scenePosition.y
+                            if (desktopDragHandler.active) {
+                                delegateItem.rowPressHeld = false
+                                // Grab the chip where the row was pressed so it stays under the cursor.
+                                const hotSpot = dragChip.mapFromItem(rowBackground,
+                                                                     desktopDragHandler.centroid.pressPosition.x,
+                                                                     desktopDragHandler.centroid.pressPosition.y)
+                                root.beginPageDrag("desktop", model.pageId || "", dragChip.snapshot(),
+                                                   sceneX, sceneY, hotSpot.x, hotSpot.y)
+                            } else {
+                                root.endPageDrag("desktop", sceneX, sceneY)
                             }
+                            root.uiDebugPageTree("drag:desktopActiveChanged",
+                                                 delegateItem.dragDebugPayload("desktopActiveChanged"))
                         }
 
                         onCentroidChanged: {
                             if (!desktopDragHandler.active) return
-                            root._dragY = delegateItem.y + desktopDragHandler.centroid.position.y
+                            root.updateDragPointerAtScene(desktopDragHandler.centroid.scenePosition.x,
+                                                          desktopDragHandler.centroid.scenePosition.y)
+                            const now = Date.now()
+                            if (now - root._dragLastPlaceholderUpdateAtMs < root._desktopDragPlaceholderIntervalMs) {
+                                root.recordDragProfileSkippedMove("desktop")
+                                return
+                            }
+                            root._dragLastPlaceholderUpdateAtMs = now
+                            root.updateDragPlaceholderAtScene(desktopDragHandler.centroid.scenePosition.x,
+                                                              desktopDragHandler.centroid.scenePosition.y)
                         }
                     }
 
                     DropArea {
                         anchors.fill: parent
+                        onEntered: function(drag) {
+                            root.uiDebugPageTree("drag:rowDropEntered",
+                                                 delegateItem.dragDebugPayload("rowDropEntered", {
+                                                     dragHasUrls: drag && drag.hasUrls,
+                                                     dropX: drag ? Math.round(drag.x) : -1,
+                                                     dropY: drag ? Math.round(drag.y) : -1
+                                                 }))
+                        }
                         onDropped: function(drop) {
                             if (!drop) return
                             if (drop.hasUrls && drop.urls && drop.urls.length > 0) {
+                                root.uiDebugPageTree("drag:rowDropFiles",
+                                                     delegateItem.dragDebugPayload("rowDropFiles", {
+                                                         urlCount: drop.urls.length,
+                                                         dropX: Math.round(drop.x),
+                                                         dropY: Math.round(drop.y)
+                                                     }))
                                 root.importDroppedFiles(drop.urls, model.kind || "page", model.pageId || "", model.notebookId || "")
                                 drop.accepted = true
                                 return
                             }
-                            if (!drop.mimeData) return
+                            if (!drop.mimeData) {
+                                root.uiDebugPageTree("drag:rowDropMissingMime",
+                                                     delegateItem.dragDebugPayload("rowDropMissingMime", {
+                                                         dropX: Math.round(drop.x),
+                                                         dropY: Math.round(drop.y)
+                                                     }))
+                                return
+                            }
                             const draggedId = drop.mimeData.getDataAsString("application/x-zinc-page")
-                            if (!draggedId || draggedId === "") return
+                            if (!draggedId || draggedId === "") {
+                                root.uiDebugPageTree("drag:rowDropMissingPageMime",
+                                                     delegateItem.dragDebugPayload("rowDropMissingPageMime", {
+                                                         dropX: Math.round(drop.x),
+                                                         dropY: Math.round(drop.y)
+                                                     }))
+                                return
+                            }
+                            root.uiDebugPageTree("drag:rowDropPage",
+                                                 delegateItem.dragDebugPayload("rowDropPage", {
+                                                     draggedId: draggedId,
+                                                     dropX: Math.round(drop.x),
+                                                     dropY: Math.round(drop.y)
+                                                 }))
                             root.movePageTo(model.kind || "page", model.pageId || "", model.notebookId || "", draggedId)
                             drop.accepted = true
+                        }
+                    }
+
+                    Rectangle {
+                        id: dragChip
+                        readonly property real chipPaddingX: ThemeManager.spacingSmall
+                        readonly property real chipX: collapsed
+                            ? ThemeManager.spacingSmall
+                            : ThemeManager.spacingSmall + model.depth * root._treeIndentWidth
+                        readonly property real maxTitleWidth: Math.max(0,
+                            rowBackground.width - chipX - treeRowIcon.implicitWidth - chipPaddingX * 4)
+                        readonly property real chipTitleWidth: collapsed
+                            ? 0
+                            : Math.min(titleText.paintedWidth, maxTitleWidth)
+                        readonly property real chipWidth: Math.ceil(chipPaddingX * 2
+                            + treeRowIcon.implicitWidth
+                            + (collapsed ? 0 : ThemeManager.spacingSmall + chipTitleWidth))
+                        readonly property real chipHeight: Math.ceil(Math.max(
+                            treeRowIcon.implicitHeight,
+                            collapsed ? 0 : titleText.paintedHeight) + 8)
+
+                        // Shown in place for a press-and-hold; once dragging, the root overlay chip takes over.
+                        x: chipX
+                        y: Math.max(0, (rowBackground.height - height) / 2)
+                        width: chipWidth
+                        height: Math.min(rowBackground.height, chipHeight)
+                        visible: rowBackground.rowLifted && !rowBackground.draggingThisRow
+                        z: 20
+                        radius: ThemeManager.radiusSmall
+                        color: ThemeManager.surfaceActive
+                        border.width: 1
+                        border.color: ThemeManager.accent
+
+                        function snapshot() {
+                            return {
+                                icon: treeRowIcon.text,
+                                title: collapsed ? "" : titleText.text,
+                                titleWidth: chipTitleWidth,
+                                width: width,
+                                height: height,
+                                iconPixelSize: treeRowIcon.font.pixelSize,
+                                titlePixelSize: titleText.font.pixelSize
+                            }
+                        }
+
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: dragChip.chipPaddingX
+                            anchors.rightMargin: dragChip.chipPaddingX
+                            spacing: ThemeManager.spacingSmall
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: treeRowIcon.text
+                                font.pixelSize: treeRowIcon.font.pixelSize
+                                color: ThemeManager.text
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: dragChip.chipTitleWidth
+                                visible: !collapsed
+                                text: titleText.text
+                                color: ThemeManager.text
+                                font.pixelSize: titleText.font.pixelSize
+                                elide: Text.ElideRight
+                                wrapMode: Text.NoWrap
+                            }
                         }
                     }
                     
@@ -2740,33 +4319,58 @@ Item {
                                     (root._inlineKind === "notebook" && (model.notebookId || "") === root._inlineNotebookId)))
                         
                         onPressed: function(mouse) {
+                            delegateItem.rowPressHeld = false
+                            root.uiDebugPageTree("drag:rowMousePressed",
+                                                 delegateItem.dragDebugPayload("rowMousePressed", {
+                                                     button: mouse.button,
+                                                     buttons: mouse.buttons,
+                                                     mouseX: Math.round(mouse.x),
+                                                     mouseY: Math.round(mouse.y)
+                                                 }))
                             if (mouse.button === Qt.RightButton) {
                                 root.ensureContextTargetSelected(
                                     model.kind || "page",
                                     model.pageId || "",
                                     model.notebookId || "",
-                                    index
+                                    delegateItem.sourceRow
                                 )
                                 root.openContextMenu(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
                                 mouse.accepted = true
                             }
                         }
 
+                        onPressAndHold: function(mouse) {
+                            if (mouse.button === Qt.LeftButton && model.kind === "page") {
+                                delegateItem.rowPressHeld = true
+                            }
+                            root.uiDebugPageTree("drag:rowMousePressAndHold",
+                                                 delegateItem.dragDebugPayload("rowMousePressAndHold", {
+                                                     button: mouse.button,
+                                                     buttons: mouse.buttons,
+                                                     mouseX: Math.round(mouse.x),
+                                                     mouseY: Math.round(mouse.y)
+                                                 }))
+                        }
+
+                        onReleased: delegateItem.rowPressHeld = false
+                        onCanceled: delegateItem.rowPressHeld = false
+
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.LeftButton) {
                                 pageList.currentIndex = index
                                 if (mouse.modifiers & Qt.ShiftModifier) {
-                                    root.selectRangeToIndex(index)
+                                    root.selectRangeToIndex(delegateItem.sourceRow)
                                     mouse.accepted = true
                                     return
                                 }
                                 if (mouse.modifiers & Qt.ControlModifier) {
-                                    root.toggleSelectionAtIndex(index)
+                                    root.toggleSelectionAtIndex(delegateItem.sourceRow)
                                     mouse.accepted = true
                                     return
                                 }
-                                root.setSingleSelectionAtIndex(index)
+                                root.setSingleSelectionAtIndex(delegateItem.sourceRow)
                                 root.handleRowTap(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
+                                root.applyLeftClickFocusBehavior(model.kind || "page")
                                 mouse.accepted = true
                             }
                         }
@@ -2774,28 +4378,49 @@ Item {
                     
 		            RowLayout {
 		                anchors.fill: parent
-		                anchors.leftMargin: collapsed ? ThemeManager.spacingSmall : (ThemeManager.spacingSmall + model.depth * 20)
+		                anchors.leftMargin: collapsed ? ThemeManager.spacingSmall : (ThemeManager.spacingSmall + model.depth * root._treeIndentWidth)
 		                anchors.rightMargin: ThemeManager.spacingSmall
 		                spacing: ThemeManager.spacingSmall
 		                z: 1
+                        opacity: rowBackground.rowLifted ? 0 : 1
 	                
-	                // Left affordance: dedicated expand/collapse glyph plus notebook/page icon.
-	                RowLayout {
-	                    Layout.fillHeight: true
-	                    Layout.alignment: Qt.AlignVCenter
-	                    Layout.preferredWidth: 26
-	                    spacing: 2
+                    // Left affordance: the node icon doubles as the expand/collapse control.
+                    // The icon is shown by default; hovering a row with children swaps in the glyph.
+                    Item {
+                        id: treeRowIconSlot
+                        readonly property bool showExpandGlyph: delegateItem.rowHasKids && delegateItem.rowHovered
+                        Layout.fillHeight: true
+                        Layout.alignment: Qt.AlignVCenter
+                        Layout.preferredWidth: root._treeIconSlotWidth
+                        Layout.minimumWidth: root._treeIconSlotWidth
 
-	                    Item {
-	                        Layout.fillHeight: true
-	                        Layout.alignment: Qt.AlignVCenter
-	                        Layout.preferredWidth: 10
-	                        Layout.minimumWidth: 10
+                        Text {
+                            id: treeRowIcon
+                            objectName: "pageTreeNodeIcon_" + delegateItem.sourceRow
+                            anchors.centerIn: parent
+                            visible: !treeRowIconSlot.showExpandGlyph && model.kind !== "shared-user"
+                            text: model.kind === "notebook" ? "📁" : (model.icon || "📄")
+                            color: ThemeManager.text
+                            font.pixelSize: collapsed ? 14 : 12
+                        }
+
+                        UserAvatar {
+                            readonly property var profile: model.kind === "shared-user"
+                                ? root.sharedUserProfileForNode(model.notebookId) : null
+                            objectName: "pageTreeUserAvatar_" + delegateItem.sourceRow
+                            anchors.centerIn: parent
+                            visible: !!profile && !treeRowIconSlot.showExpandGlyph
+                            size: collapsed ? 18 : 16
+                            name: model.title || ""
+                            avatar: profile ? profile.avatar : ""
+                            userColor: profile ? profile.color : ThemeManager.accent
+                        }
 
                         Text {
                             id: expandGlyph
-                            objectName: "pageTreeExpandGlyph_" + index
+                            objectName: "pageTreeExpandGlyph_" + delegateItem.sourceRow
                             anchors.centerIn: parent
+                            visible: treeRowIconSlot.showExpandGlyph
                             text: delegateItem.rowHasKids ? (model.expanded ? "﹀" : "〉") : ""
                             color: ThemeManager.textMuted
                             font.pixelSize: collapsed ? 11 : 10
@@ -2803,26 +4428,17 @@ Item {
 
                         MouseArea {
                             id: arrowMouse
-                            objectName: "pageTreeExpandButton_" + index
+                            objectName: "pageTreeExpandButton_" + delegateItem.sourceRow
                             anchors.fill: parent
                             enabled: delegateItem.rowHasKids
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: function(mouse) {
-                                root.toggleExpandedAtIndex(index)
+                                root.toggleExpandedAtIndex(delegateItem.sourceRow)
                                 mouse.accepted = true
                             }
                         }
                     }
 
-                    Text {
-                        id: treeRowIcon
-                        objectName: "pageTreeNodeIcon_" + index
-                        Layout.alignment: Qt.AlignVCenter
-                        text: model.kind === "notebook" ? "📁" : "📄"
-                        font.pixelSize: collapsed ? 14 : 12
-                    }
-                }
-                
 	                // Page title
 	                Item {
 	                    Layout.fillWidth: true
@@ -2836,6 +4452,7 @@ Item {
 
                     Text {
                         id: titleText
+                        objectName: "pageTreeTitleText_" + delegateItem.sourceRow
                         anchors.fill: parent
                         text: {
                             // Depend only on _cursorPageSetRevision (changes when cursors move
@@ -2844,14 +4461,15 @@ Item {
                             // down to O(cursor-page-switches).
                             const _rev = root._cursorPageSetRevision
                             const pid = model.pageId || ""
-                            if (!root._cursorPageSet[pid]) return model.title || ""
-                            return root.titleWithCursorSuffix(pid, model.title || "")
+                            const title = root.rowDisplayTitle(model.kind || "", model.title || "")
+                            if (!root._cursorPageSet[pid]) return title
+                            return root.titleWithCursorSuffix(pid, title)
                         }
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeSmall
                         elide: root.titleDisplayMode === "truncate" ? Text.ElideRight : Text.ElideNone
                         wrapMode: root.titleDisplayMode === "truncate" ? Text.NoWrap : Text.Wrap
-                        verticalAlignment: lineCount > 1 ? Text.AlignTop : Text.AlignVCenter
+                        verticalAlignment: Text.AlignVCenter
                         visible: !parent.editingThisRow
                     }
 
@@ -2889,11 +4507,13 @@ Item {
 
 	                // Mobile drag handle (prevents interfering with scroll flick).
 	                Item {
+                        id: mobileDragHandle
 	                    Layout.fillHeight: true
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.preferredWidth: 18
 	                    width: 18
-	                    visible: root._isMobile && (model.kind === "page") && !collapsed
+                    visible: root._isMobile && (model.kind === "page") && !model.isIncomingSharedPage && !collapsed &&
+                             (rowBackground.selected || mobileDragHandler.active)
 
                     Text {
                         anchors.centerIn: parent
@@ -2904,45 +4524,67 @@ Item {
 
                     DragHandler {
                         id: mobileDragHandler
-                        enabled: root._isMobile && model.kind === "page"
+                        enabled: root._isMobile && model.kind === "page" && !model.isIncomingSharedPage
                         target: null
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
 
                         onActiveChanged: {
-                            root._dragActive = mobileDragHandler.active
-                            if (!mobileDragHandler.active) {
-                                root._dragY = 0
+                            const sceneX = mobileDragHandler.centroid.scenePosition.x
+                            const sceneY = mobileDragHandler.centroid.scenePosition.y
+                            if (mobileDragHandler.active) {
+                                delegateItem.rowPressHeld = false
+                                const hotSpot = dragChip.mapFromItem(mobileDragHandle,
+                                    mobileDragHandler.centroid.pressPosition.x,
+                                    mobileDragHandler.centroid.pressPosition.y
+                                )
+                                root.beginPageDrag("mobile", model.pageId || "", dragChip.snapshot(),
+                                                   sceneX, sceneY, hotSpot.x, hotSpot.y)
+                            } else {
+                                root.endPageDrag("mobile", sceneX, sceneY)
                             }
+                            root.uiDebugPageTree("drag:mobileActiveChanged",
+                                                 delegateItem.dragDebugPayload("mobileActiveChanged"))
                         }
 
                         onCentroidChanged: {
                             if (!mobileDragHandler.active) return
-                            root._dragY = delegateItem.y + mobileDragHandler.centroid.position.y
+                            root.updateDragPointerAtScene(mobileDragHandler.centroid.scenePosition.x,
+                                                          mobileDragHandler.centroid.scenePosition.y)
+                            root.updateDragPlaceholderAtScene(mobileDragHandler.centroid.scenePosition.x,
+                                                              mobileDragHandler.centroid.scenePosition.y)
                         }
                     }
                 }
                 
 	                // Only reserve width while actions are visible so titles can use full row width otherwise.
-	                RowLayout {
-	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed
-	                    readonly property int visibleActionCount: delegateItem.rowIsCollapsedFolder ? 1 : 2
-	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root.actionButtonSize + Math.max(0, visibleActionCount - 1) * 2)
-	                    readonly property bool reserveActionsWidth: root.titleDisplayMode !== "truncate" || actionsShown
+		                RowLayout {
+                        objectName: "pageTreeActionButtons_" + delegateItem.sourceRow
+	                    readonly property bool actionsShown: (root.actionsAlwaysVisible || delegateItem.rowHovered) && !collapsed && !rowBackground.rowLifted
+	                    readonly property bool addChildShown: root._showAddChildButton && !delegateItem.rowIsCollapsedFolder && !root.workspaceRowHasMenu(model.kind, model.entry)
+	                    readonly property int visibleActionCount: addChildShown ? 2 : 1
+	                    readonly property int actionsWidth: Math.max(0, visibleActionCount * root._actionButtonWidth + Math.max(0, visibleActionCount - 1) * root._actionButtonSpacing)
+	                    readonly property bool reserveActionsWidth: actionsShown
 	                    Layout.alignment: Qt.AlignVCenter
 	                    Layout.fillHeight: true
 	                    Layout.minimumWidth: 0
 	                    Layout.preferredWidth: reserveActionsWidth ? actionsWidth : 0
 	                    Layout.maximumWidth: reserveActionsWidth ? actionsWidth : 0
-	                    spacing: 2
-	                    visible: !collapsed && reserveActionsWidth
+	                    spacing: root._actionButtonSpacing
+		                    visible: !collapsed && reserveActionsWidth &&
+                                     (model.kind === "page" || model.kind === "notebook" || root.workspaceRowHasMenu(model.kind, model.entry)) &&
+                                     !model.isIncomingSharedPage
 	                    opacity: actionsShown ? 1 : 0
 	                    
 	                    Rectangle {
 	                        id: addChildButton
-	                        objectName: "pageTreeAddChildButton_" + index
+	                        objectName: "pageTreeAddChildButton_" + delegateItem.sourceRow
 	                        Layout.alignment: Qt.AlignVCenter
-                            visible: !delegateItem.rowIsCollapsedFolder
-	                        width: root.actionButtonSize
-	                        height: root.actionButtonSize
+                            visible: parent.addChildShown
+	                        width: root._actionButtonWidth
+	                        // Fill the row instead of a fixed height: a button taller than the row
+	                        // overflows the layout and pushes the title below the highlight's center.
+	                        Layout.fillHeight: true
+	                        Layout.maximumHeight: root.actionButtonSize
 	                        radius: ThemeManager.radiusSmall
 	                        color: addChildMouse.containsMouse || addChildMouse.pressed ? ThemeManager.surfaceActive : "transparent"
                         
@@ -2975,10 +4617,11 @@ Item {
                     
 	                    Rectangle {
 	                        id: menuButton
-	                        objectName: "pageTreeMenuButton_" + index
+	                        objectName: "pageTreeMenuButton_" + delegateItem.sourceRow
 	                        Layout.alignment: Qt.AlignVCenter
-	                        width: root.actionButtonSize
-	                        height: root.actionButtonSize
+	                        width: root._actionButtonWidth
+	                        Layout.fillHeight: true
+	                        Layout.maximumHeight: root.actionButtonSize
 	                        radius: ThemeManager.radiusSmall
 	                        color: menuMouse.containsMouse || menuMouse.pressed ? ThemeManager.surfaceActive : "transparent"
                         
@@ -3003,7 +4646,7 @@ Item {
                                     model.kind || "page",
                                     model.pageId || "",
                                     model.notebookId || "",
-                                    index
+                                    delegateItem.sourceRow
                                 )
                                 root.openContextMenu(model.kind || "page", model.pageId || "", model.notebookId || "", model.title || "")
                                 mouse.accepted = true
@@ -3016,6 +4659,72 @@ Item {
 	    }
         }
 	    
+	    // Context menu for workspace file, link and trash rows
+	    Menu {
+	        id: fileContextMenu
+	        objectName: "pageTreeFileContextMenu"
+	        property string targetKind: ""
+	        property var targetEntry: ({})
+	        readonly property bool busy: !!root.filesController && root.filesController.filesBusy
+	        palette.window: ThemeManager.surface
+	        palette.base: ThemeManager.surface
+	        palette.windowText: ThemeManager.text
+	        palette.text: ThemeManager.text
+	        palette.buttonText: ThemeManager.text
+	        palette.highlight: ThemeManager.surfaceHover
+	        palette.highlightedText: ThemeManager.text
+
+	        MenuItem {
+	            objectName: "pageTreeFileOpenMenuItem"
+	            text: qsTr("Open")
+	            visible: fileContextMenu.targetKind === "file"
+	            height: visible ? implicitHeight : 0
+	            enabled: !!fileContextMenu.targetEntry.available
+	            onTriggered: root.activateWorkspaceRow("file", fileContextMenu.targetKind === "file"
+	                ? (fileContextMenu.targetEntry.linkId ? "link:" + fileContextMenu.targetEntry.linkId
+	                                                       : "file:" + fileContextMenu.targetEntry.relativePath) : "")
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileOpenExternallyMenuItem"
+	            text: qsTr("Open in default app")
+	            visible: fileContextMenu.targetKind === "file" && root.filePageIdForEntry(fileContextMenu.targetEntry) !== ""
+	            height: visible ? implicitHeight : 0
+	            onTriggered: root.filesController.openEntry(fileContextMenu.targetEntry)
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileMoveMenuItem"
+	            text: qsTr("Move to…")
+	            readonly property string filePageId: fileContextMenu.targetKind === "file"
+	                ? root.filePageIdForEntry(fileContextMenu.targetEntry) : ""
+	            visible: filePageId !== "" && root.canTransferTreeNode("page", filePageId)
+	            height: visible ? implicitHeight : 0
+	            onTriggered: root.beginMoveTreeNode("page", filePageId)
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileRemoveLinkMenuItem"
+	            text: qsTr("Remove link")
+	            visible: !!fileContextMenu.targetEntry.linkId
+	            height: visible ? implicitHeight : 0
+	            onTriggered: root.filesController.removeLink(fileContextMenu.targetEntry.linkId)
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileDeleteMenuItem"
+	            text: qsTr("Move to Trash…")
+	            visible: fileContextMenu.targetKind !== "trash-item" && !!fileContextMenu.targetEntry.documentId
+	            height: visible ? implicitHeight : 0
+	            enabled: !fileContextMenu.busy
+	            onTriggered: root.filesController.requestDelete(fileContextMenu.targetEntry)
+	        }
+	        MenuItem {
+	            objectName: "pageTreeFileRestoreMenuItem"
+	            text: qsTr("Restore")
+	            visible: fileContextMenu.targetKind === "trash-item"
+	            height: visible ? implicitHeight : 0
+	            enabled: !fileContextMenu.busy
+	            onTriggered: root.filesController.restoreDocument(fileContextMenu.targetEntry.documentId)
+	        }
+	    }
+
 	    // Context menu for page actions
 	    Loader {
 	        id: pageContextMenuLoader
@@ -3023,12 +4732,22 @@ Item {
 
         sourceComponent: Menu {
             id: pageContextMenu
+            objectName: "pageTreeContextMenu"
+            palette.window: ThemeManager.surface
+            palette.base: ThemeManager.surface
+            palette.windowText: ThemeManager.text
+            palette.text: ThemeManager.text
+            palette.buttonText: ThemeManager.text
+            palette.highlight: ThemeManager.surfaceHover
+            palette.highlightedText: ThemeManager.text
             property string targetKind: "page"
             property string targetPageId: ""
             property string targetNotebookId: ""
             property string targetTitle: ""
             property bool canCollapseAll: false
             property bool canExpandAll: false
+            // Markdown files placed in the tree: no note-only actions (rename, delete, share, templates, children).
+            readonly property bool targetIsFile: targetKind === "page" && root.isFilePageId(targetPageId)
 
             function refreshExpansionActions() {
                 canCollapseAll = root.hasAnyExpandableRowsWithState(true)
@@ -3038,20 +4757,20 @@ Item {
             onAboutToShow: refreshExpansionActions()
 
             MenuItem {
-                text: "New notebook"
+                text: qsTr("New notebook")
                 onTriggered: root.beginNewNotebook()
             }
 
             MenuSeparator {}
 
             MenuItem {
-                text: "Collapse all"
+                text: qsTr("Collapse all")
                 enabled: pageContextMenu.canCollapseAll
                 onTriggered: root.collapseAll()
             }
 
             MenuItem {
-                text: "Expand all"
+                text: qsTr("Expand all")
                 enabled: pageContextMenu.canExpandAll
                 onTriggered: root.expandAll()
             }
@@ -3059,7 +4778,113 @@ Item {
             MenuSeparator {}
 
             MenuItem {
-                text: pageContextMenu.targetKind === "notebook" ? "New page in notebook" : "Add sub-page"
+                objectName: "pageTreeCopyMenuItem"
+                palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+                palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+                text: qsTr("Copy")
+                visible: !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
+                enabled: root.canTransferTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+                onTriggered: root.copyTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+            }
+
+            MenuItem {
+                objectName: "pageTreePasteMenuItem"
+                palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+                palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+                text: qsTr("Paste")
+                visible: !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
+                enabled: !!root._copiedTreeNode && root.canTransferTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+                onTriggered: root.pasteTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+            }
+
+            MenuItem {
+                objectName: "pageTreeMoveMenuItem"
+                palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+                palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+                text: pageContextMenu.targetKind === "notebook" ? qsTr("Move notebook to…") : qsTr("Move page to…")
+                enabled: root.canTransferTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+                onTriggered: root.beginMoveTreeNode(pageContextMenu.targetKind,
+                    pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                objectName: "pageTreeReturnToFilesMenuItem"
+                text: qsTr("Return to Files")
+                visible: pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
+                onTriggered: DataStore.setFilePagePlacement(pageContextMenu.targetPageId, "", "", 0)
+            }
+
+            MenuItem {
+                objectName: "pageTreeOpenExternallyMenuItem"
+                text: qsTr("Open in default app")
+                visible: pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
+                onTriggered: DataStore.openFilePageExternally(pageContextMenu.targetPageId)
+            }
+
+            MenuItem {
+                objectName: "pageTreeOpenInNewTabMenuItem"
+                text: qsTr("Open in new tab")
+                visible: pageContextMenu.targetKind === "page"
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetPageId !== ""
+                onTriggered: root.openPageInNewTabRequested(pageContextMenu.targetPageId)
+            }
+
+            MenuItem {
+                objectName: "pageTreeSharePageMenuItem"
+                text: qsTr("Share Page")
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetPageId !== ""
+                onTriggered: root.sharePageRequested(pageContextMenu.targetPageId, pageContextMenu.targetTitle)
+            }
+
+            MenuItem {
+                objectName: "pageTreeShareNotebookMenuItem"
+                text: qsTr("Share Notebook")
+                visible: pageContextMenu.targetKind === "notebook"
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetNotebookId !== ""
+                onTriggered: root.shareNotebookRequested(pageContextMenu.targetNotebookId, pageContextMenu.targetTitle)
+            }
+
+            MenuItem {
+                objectName: "pageTreeSharedWithPageMenuItem"
+                text: qsTr("Shared With…")
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetPageId !== ""
+                onTriggered: root.sharedWithPageRequested(
+                                 pageContextMenu.targetPageId,
+                                 pageContextMenu.targetTitle)
+            }
+
+            MenuItem {
+                objectName: "pageTreeSharedWithNotebookMenuItem"
+                text: qsTr("Shared With…")
+                visible: pageContextMenu.targetKind === "notebook"
+                height: visible ? implicitHeight : 0
+                enabled: pageContextMenu.targetNotebookId !== ""
+                onTriggered: root.sharedWithNotebookRequested(
+                                 pageContextMenu.targetNotebookId,
+                                 pageContextMenu.targetTitle)
+            }
+
+            MenuItem {
+                text: pageContextMenu.targetKind === "notebook" ? qsTr("New page in notebook") : qsTr("Add sub-page")
+                visible: !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
                 onTriggered: {
                     if (pageContextMenu.targetKind === "notebook") {
                         root.createPageWithNotebook("", pageContextMenu.targetNotebookId)
@@ -3070,16 +4895,16 @@ Item {
             }
 
             MenuItem {
-                text: "Create Template from Page"
-                visible: pageContextMenu.targetKind === "page"
+                text: qsTr("Create Template from Page")
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.createTemplateFromPage(pageContextMenu.targetPageId)
             }
 
             MenuItem {
-                text: "Create a Subpage from Template"
-                visible: pageContextMenu.targetKind === "page"
+                text: qsTr("Create a Subpage from Template")
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.beginCreateSubpageFromTemplate(pageContextMenu.targetPageId)
@@ -3091,7 +4916,9 @@ Item {
             }
 
             MenuItem {
-                text: "Rename"
+                text: qsTr("Rename")
+                visible: !pageContextMenu.targetIsFile
+                height: visible ? implicitHeight : 0
                 onTriggered: {
                     if (pageContextMenu.targetKind === "notebook") {
                         root.beginRenameNotebook(pageContextMenu.targetNotebookId, pageContextMenu.targetTitle)
@@ -3104,9 +4931,11 @@ Item {
             MenuSeparator {}
 
             MenuItem {
+                visible: !pageContextMenu.targetIsFile || (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
+                height: visible ? implicitHeight : 0
                 text: (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
-                    ? "Delete selected items"
-                    : (pageContextMenu.targetKind === "notebook" ? "Delete notebook" : "Delete")
+                    ? qsTr("Delete selected items")
+                    : (pageContextMenu.targetKind === "notebook" ? qsTr("Delete notebook") : qsTr("Delete"))
                 onTriggered: {
                     if (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems()) {
                         root.deleteSelectedItems()
@@ -3126,14 +4955,41 @@ Item {
     }
 
     PagePickerDialog {
+        id: moveTreePicker
+        objectName: "pageTreeMoveDialog"
+        parent: Overlay.overlay
+        dialogIcon: "📁"
+        searchPlaceholderText: qsTr("Search destinations...")
+        emptyText: qsTr("No available destinations")
+        palette.windowText: ThemeManager.text
+        palette.buttonText: ThemeManager.text
+        palette.button: ThemeManager.surface
+        palette.highlight: ThemeManager.accent
+
+        onPageSelected: function(destinationId, title) {
+            const source = root._movingTreeNode
+            if (!source) return
+            const separator = destinationId.indexOf(":")
+            const kind = destinationId.slice(0, separator)
+            const id = destinationId.slice(separator + 1)
+            const movedId = DataStore.transferTreeNode(source.kind, source.id, kind, id, false)
+            if (movedId) {
+                root.loadPagesFromStorage()
+                root.revealTypeaheadMatch(root.indexOfPageId(movedId))
+                root.selectPage(movedId)
+            }
+        }
+        onClosed: root._movingTreeNode = null
+    }
+
+    PagePickerDialog {
         id: templatePagePicker
         parent: Overlay.overlay
         visible: false
-        dialogTitle: "Create a Subpage from Template"
+        dialogTitle: qsTr("Create a Subpage from Template")
         dialogIcon: "📄"
-        searchPlaceholderText: "Search templates..."
-        emptyText: "No templates found"
-
+        searchPlaceholderText: qsTr("Search templates...")
+        emptyText: qsTr("No templates found")
         onPageSelected: function(pageId, pageTitle) {
             if (!root._pendingTemplateParentPageId || root._pendingTemplateParentPageId === "") {
                 return
@@ -3152,7 +5008,7 @@ Item {
     Dialog {
         id: deleteNotebookDialog
         objectName: "deleteNotebookDialog"
-        title: "Delete notebook?"
+        title: qsTr("Delete notebook?")
         anchors.centerIn: parent
         modal: true
         width: Math.min(360, root.width - 40)
@@ -3170,8 +5026,8 @@ Item {
             Text {
                 Layout.fillWidth: true
                 text: root._pendingDeleteNotebookTitle && root._pendingDeleteNotebookTitle !== ""
-                    ? ("Delete \"" + root._pendingDeleteNotebookTitle + "\"?")
-                    : "Delete this notebook?"
+                    ? qsTr("Delete \"%1\"?").arg(root._pendingDeleteNotebookTitle)
+                    : qsTr("Delete this notebook?")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -3180,7 +5036,7 @@ Item {
             CheckBox {
                 id: deleteNotebookDeletePages
                 objectName: "deleteNotebookDeletePages"
-                text: "Also delete pages in this notebook"
+                text: qsTr("Also delete pages in this notebook")
             }
 
             RowLayout {
@@ -3190,14 +5046,14 @@ Item {
                 Button {
                     objectName: "deleteNotebookCancelButton"
                     Layout.fillWidth: true
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: deleteNotebookDialog.close()
                 }
 
                 Button {
                     objectName: "deleteNotebookConfirmButton"
                     Layout.fillWidth: true
-                    text: "Delete"
+                    text: qsTr("Delete")
 
                     background: Rectangle {
                         implicitHeight: 40
@@ -3231,6 +5087,97 @@ Item {
         createDefaultPages()
         if (pageModel.count > 0) {
             ensureInitialPage("")
+        }
+    }
+
+    FrameAnimation {
+        running: root._dragActive
+        onTriggered: root.stepDragAutoScroll(frameTime)
+    }
+
+    // Accent glow on the edge the list is auto-scrolling toward, brightening with speed. It follows the
+    // already-eased velocity, so it fades in and out with the scroll itself.
+    Item {
+        id: autoScrollGlow
+        readonly property real strength: Math.min(1, Math.abs(root._autoScrollVelocity) / root._autoScrollMaxSpeed)
+        // Sibling of the page tree's layout, laid over the list.
+        x: pageList.parent.x + pageList.x
+        y: pageList.parent.y + pageList.y
+        width: pageList.width
+        height: pageList.height
+        z: 50
+        visible: root._autoScrollVelocity !== 0
+
+        Rectangle {
+            objectName: root.objectName + "_autoScrollGlowTop"
+            width: parent.width
+            height: root._autoScrollZone * 0.9
+            opacity: root._autoScrollVelocity < 0 ? Math.sqrt(autoScrollGlow.strength) : 0
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.alpha(ThemeManager.accent, 0.28) }
+                GradientStop { position: 1; color: Qt.alpha(ThemeManager.accent, 0) }
+            }
+        }
+
+        Rectangle {
+            objectName: root.objectName + "_autoScrollGlowBottom"
+            y: parent.height - height
+            width: parent.width
+            height: root._autoScrollZone * 0.9
+            opacity: root._autoScrollVelocity > 0 ? Math.sqrt(autoScrollGlow.strength) : 0
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.alpha(ThemeManager.accent, 0) }
+                GradientStop { position: 1; color: Qt.alpha(ThemeManager.accent, 0.28) }
+            }
+        }
+    }
+
+    // Lifted page chip that follows the pointer during a page drag (see beginPageDrag).
+    Rectangle {
+        id: dragOverlayChip
+        objectName: root.objectName + "_dragOverlayChip"
+        visible: root._dragActive
+        x: root._dragPointerX - root._dragHotSpotX
+        y: root._dragPointerY - root._dragHotSpotY
+        z: 1000
+        width: root._dragChip.width || 0
+        height: root._dragChip.height || 0
+        radius: ThemeManager.radiusSmall
+        color: ThemeManager.surfaceActive
+        border.width: 1
+        border.color: ThemeManager.accent
+
+        Drag.active: root._dragActive
+        Drag.supportedActions: Qt.MoveAction
+        Drag.hotSpot.x: root._dragHotSpotX
+        Drag.hotSpot.y: root._dragHotSpotY
+        Drag.mimeData: root._draggedPageId !== ""
+            ? ({ "application/x-zinc-page": root._draggedPageId })
+            : ({})
+
+        Row {
+            anchors.fill: parent
+            anchors.leftMargin: ThemeManager.spacingSmall
+            anchors.rightMargin: ThemeManager.spacingSmall
+            spacing: ThemeManager.spacingSmall
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root._dragChip.icon || ""
+                font.pixelSize: root._dragChip.iconPixelSize || ThemeManager.fontSizeNormal
+                color: ThemeManager.text
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: root._dragChip.titleWidth || 0
+                visible: (root._dragChip.title || "") !== ""
+                text: root._dragChip.title || ""
+                color: ThemeManager.text
+                font.pixelSize: root._dragChip.titlePixelSize || ThemeManager.fontSizeNormal
+                elide: Text.ElideRight
+                wrapMode: Text.NoWrap
+            }
         }
     }
 }

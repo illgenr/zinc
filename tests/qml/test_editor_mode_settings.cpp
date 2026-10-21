@@ -31,4 +31,3 @@ TEST_CASE("Editor mode setting: persists and normalizes", "[qml][settings]") {
     store.setEditorMode(999);
     REQUIRE(store.editorMode() == 0);
 }
-

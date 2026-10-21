@@ -47,9 +47,11 @@ public:
     QStringList calls;
     QVariantList applied_pages;
     int page_apply_calls = 0;
+    std::function<void()> after_attachments;
 
     Q_INVOKABLE void applyAttachmentUpdates(const QVariantList& attachments) {
         record(QStringLiteral("attachments"), attachments);
+        if (after_attachments) after_attachments();
     }
 
     Q_INVOKABLE void applyPageUpdates(const QVariantList& pages) {
@@ -122,8 +124,10 @@ TEST_CASE("SyncController: inbound batches coalesce into one apply cycle", "[qml
 
     REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot1));
     REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot2));
+    REQUIRE(controller.applyingIncomingSnapshots());
 
     REQUIRE(spinUntil([&appliedSpy]() { return appliedSpy.count() == 1; }, 1000));
+    REQUIRE_FALSE(controller.applyingIncomingSnapshots());
     REQUIRE(appliedSpy.count() == 1);
     REQUIRE(store.calls == QStringList{
         QStringLiteral("attachments:attachment-1"),
@@ -132,6 +136,21 @@ TEST_CASE("SyncController: inbound batches coalesce into one apply cycle", "[qml
         QStringLiteral("pages:page-2"),
     });
     REQUIRE(store.page_apply_calls == 1);
+}
+
+TEST_CASE("SyncController: pending inbound state clears when the store is detached", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    RecordingApplyStore store;
+    controller.setDataStore(&store);
+
+    const auto snapshot = makeSnapshot(
+        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("page-1")}}});
+    REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot));
+    REQUIRE(controller.applyingIncomingSnapshots());
+
+    controller.setDataStore(nullptr);
+    REQUIRE(spinUntil([&controller]() { return !controller.applyingIncomingSnapshots(); }, 1000));
+    REQUIRE(store.calls.isEmpty());
 }
 
 TEST_CASE("SyncController: inbound page updates keep only latest pending update per page", "[qml][sync]") {
@@ -263,6 +282,79 @@ TEST_CASE("SyncController: manifest-only payload does not queue apply", "[qml][s
     REQUIRE(manifestSpy.count() == 1);
     REQUIRE(appliedSpy.count() == 0);
     REQUIRE(store.calls.isEmpty());
+}
+
+TEST_CASE("SyncController: manifest-only payload is parsed off-thread", "[qml][sync]") {
+    zinc::ui::SyncController controller;
+    RecordingApplyStore store;
+    controller.setDataStore(&store);
+
+    QSignalSpy appliedSpy(&controller, &zinc::ui::SyncController::incomingSnapshotsApplied);
+    QSignalSpy manifestSpy(&controller, &zinc::ui::SyncController::peerManifestReceived);
+
+    const auto manifest = QJsonObject{
+        {QStringLiteral("manifestOnly"), true},
+        {QStringLiteral("pageManifest"), QJsonArray{QJsonObject{{QStringLiteral("pageId"), QStringLiteral("page-1")}}}},
+        {QStringLiteral("attachmentManifest"), QJsonArray{QJsonObject{{QStringLiteral("attachmentId"), QStringLiteral("attachment-1")}}}},
+        {QStringLiteral("pages"), QJsonArray{}},
+    };
+    const auto payload = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
+
+    REQUIRE(invokeIncomingSnapshot(controller, payload, QJsonObject{}));
+    REQUIRE(manifestSpy.count() == 0);
+    REQUIRE(spinUntil([&manifestSpy]() { return manifestSpy.count() == 1; }, 1000));
+    REQUIRE(appliedSpy.count() == 0);
+    REQUIRE(store.calls.isEmpty());
+}
+
+
+TEST_CASE("SyncController: workspace session changes discard queued and worker snapshots", "[workspace][qml][sync][session-reset]") {
+    for (const auto action : {"reset", "stop", "store"}) {
+        INFO(action);
+        zinc::ui::SyncController controller;
+        RecordingApplyStore original, replacement;
+        controller.setDataStore(&original);
+        const auto old = makeSnapshot(QJsonArray{QJsonObject{{"id", "old-page"}}});
+        const auto current = makeSnapshot(QJsonArray{QJsonObject{{"id", "current-page"}}});
+        REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), old));
+        REQUIRE(invokeIncomingSnapshot(controller, QJsonDocument(old).toJson(QJsonDocument::Compact), {}));
+        if (QString(action) == "reset") controller.resetSyncSessionState();
+        else if (QString(action) == "stop") controller.stopSync();
+        else controller.setDataStore(&replacement);
+        REQUIRE_FALSE(controller.syncActivity());
+        QSignalSpy received(&controller, &zinc::ui::SyncController::pageSnapshotReceived);
+        // Both raw parses share a FIFO worker; seeing this one proves the old completion ran.
+        REQUIRE(invokeIncomingSnapshot(controller, QJsonDocument(current).toJson(QJsonDocument::Compact), {}));
+        REQUIRE(spinUntil([&]() { return original.page_apply_calls + replacement.page_apply_calls > 0; }, 1000));
+        REQUIRE(received.count() == 1);
+        const auto& active = QString(action) == "store" ? replacement : original;
+        REQUIRE(active.applied_pages.size() == 1);
+        REQUIRE(active.applied_pages.at(0).toMap().value("id").toString() == "current-page");
+        if (QString(action) == "store") REQUIRE(original.calls.isEmpty());
+    }
+}
+
+
+TEST_CASE("SyncController: changing workspace during apply cancels the remaining batch", "[workspace][qml][sync][apply-session]") {
+    zinc::ui::SyncController controller;
+    RecordingApplyStore original, replacement;
+    controller.setDataStore(&original);
+    original.after_attachments = [&] { controller.setDataStore(&replacement); };
+    QSignalSpy applied(&controller, &zinc::ui::SyncController::incomingSnapshotsApplied);
+    const auto snapshot = makeSnapshot(
+        QJsonArray{QJsonObject{{"id", "old-page"}}},
+        QJsonArray{QJsonObject{{"attachmentId", "old-attachment"}}});
+    REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), snapshot));
+    controller.flushPendingIncomingSnapshots();
+    REQUIRE(original.calls == QStringList{"attachments:old-attachment"});
+    REQUIRE(replacement.calls.isEmpty());
+    REQUIRE(applied.isEmpty());
+    REQUIRE_FALSE(controller.syncActivity());
+    const auto current = makeSnapshot(QJsonArray{QJsonObject{{"id", "new-page"}}});
+    REQUIRE(invokeIncomingSnapshot(controller, QByteArrayLiteral("{}"), current));
+    controller.flushPendingIncomingSnapshots();
+    REQUIRE(replacement.calls == QStringList{"pages:new-page"});
+    REQUIRE(applied.count() == 1);
 }
 
 #include "test_sync_inbound_coordinator.moc"

@@ -21,7 +21,7 @@ TEST_CASE("QML: Devices settings connect action reports reachability", "[qml][se
     REQUIRE(settingsDialogQml.contains(QStringLiteral("id: connectResultDialog")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function startConnectProbe(")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function resolveConnectProbe(")));
-    REQUIRE(settingsDialogQml.contains(QStringLiteral("connectResultDialog.title = \"Checking Device\"")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("connectResultDialog.title = qsTr(\"Checking Device\")")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("connectToPeer: function(deviceId, deviceName, host, port)")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("syncController: root.syncController")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPeerDisconnected(deviceId)")));
@@ -32,8 +32,8 @@ TEST_CASE("QML: Devices settings connect action reports reachability", "[qml][se
     REQUIRE(settingsDialogQml.contains(QStringLiteral("root.syncController.connectToPeer(deviceId, host, port)")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("connectProbePending.mode !== \"pair\"")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairingResponseReceived(deviceId, accepted, reason, workspaceId)")));
-    REQUIRE(settingsDialogQml.contains(QStringLiteral("root.manualDeviceAddRequested(host, port, deviceId, deviceName)")));
-    REQUIRE(settingsDialogQml.contains(QStringLiteral("pending.mode === \"pair\" ? \"Pairing In Progress\" : \"Device Reachable\"")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("root.syncController.requestDevicePairing(deviceId, host, port)")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("pending.mode === \"pair\" ? qsTr(\"Device Paired\") : qsTr(\"Device Reachable\")")));
 }
 
 TEST_CASE("QML: Available devices prefer paired device names", "[qml][settings][devices]") {
@@ -44,5 +44,18 @@ TEST_CASE("QML: Available devices prefer paired device names", "[qml][settings][
     REQUIRE(settingsDialogQml.contains(QStringLiteral("pairedDeviceName: pairedNames[d.deviceId] ? pairedNames[d.deviceId] : \"\"")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairedDevicesChanged()")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("refreshAvailableDevices()")));
-    REQUIRE(devicesPageQml.contains(QStringLiteral("if (pairedName && pairedName !== \"\") return pairedName")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("if (pairedName && pairedName !== \"\") return Placeholders.deviceName(pairedName)")));
+}
+
+TEST_CASE("QML: Devices settings identifies shared user devices", "[qml][settings][devices][share]") {
+    const auto devicesPageQml =
+        readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
+    REQUIRE(!devicesPageQml.isEmpty());
+    REQUIRE(devicesPageQml.contains(QStringLiteral("property var sharedUserDevices: []")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("DataStore.getSharedUsers()")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("title: qsTr(\"Shared User Devices\")")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("objectName: \"sharedUserDeviceIcon\"")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("glyph: \"\\u2194\"")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("glyphItem.color: ThemeManager.accent")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("DataStore.removeSharedContact(modelData.contactId)")));
 }

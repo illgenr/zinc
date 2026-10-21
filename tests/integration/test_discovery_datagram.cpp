@@ -12,6 +12,7 @@ TEST_CASE("UDP discovery datagram: encodes/decodes service info", "[integration]
     info.device_id = Uuid::generate();
     info.workspace_name = QStringLiteral("Shared Notes");
     info.device_name = QStringLiteral("My Device");
+    info.user_name = QStringLiteral("Raleigh");
     info.port = 47888;
     info.public_key_fingerprint = {0x01, 0x02, 0x03, 0x04};
     info.protocol_version = 1;
@@ -26,6 +27,7 @@ TEST_CASE("UDP discovery datagram: encodes/decodes service info", "[integration]
     REQUIRE(peer.device_id == info.device_id);
     REQUIRE(peer.workspace_name == info.workspace_name);
     REQUIRE(peer.device_name == info.device_name);
+    REQUIRE(peer.user_name == info.user_name);
     REQUIRE(peer.host == sender);
     REQUIRE(peer.port == info.port);
     REQUIRE(peer.public_key_fingerprint == info.public_key_fingerprint);

@@ -9,6 +9,11 @@ script:
   - strip --strip-unneeded "$TARGET_APPDIR/usr/bin/zinc"
   - mkdir -p "$TARGET_APPDIR/usr/lib" "$TARGET_APPDIR/usr/plugins" "$TARGET_APPDIR/usr/qml"
   - cp -a "{{QT_ROOT}}"/lib/*.so* "$TARGET_APPDIR/usr/lib/"
+  - >-
+    ldd "$TARGET_APPDIR/usr/bin/zinc" | awk '/libicu.*=>/ {print $3}' |
+    while read -r lib; do
+    [ -e "$TARGET_APPDIR/usr/lib/$(basename "$lib")" ] || cp -L "$lib" "$TARGET_APPDIR/usr/lib/";
+    done
   - cp -a "{{QT_ROOT}}/plugins/platforms" "$TARGET_APPDIR/usr/plugins/"
   - cp -a "{{QT_ROOT}}/plugins/platforminputcontexts" "$TARGET_APPDIR/usr/plugins/"
   - cp -a "{{QT_ROOT}}/plugins/imageformats" "$TARGET_APPDIR/usr/plugins/"
@@ -139,14 +144,11 @@ AppDir:
       - usr/qml/Qt/test
       - usr/qml/QtQuick/Controls/FluentWinUI3
       - usr/qml/QtQuick/Controls/Imagine
-      - usr/qml/QtQuick/Controls/Material
       - usr/qml/QtQuick/Controls/Universal
       - usr/qml/QtQuick/Controls/designer
       - usr/lib/libQt6QuickControls2FluentWinUI3StyleImpl.so*
       - usr/lib/libQt6QuickControls2Imagine.so*
       - usr/lib/libQt6QuickControls2ImagineStyleImpl.so*
-      - usr/lib/libQt6QuickControls2Material.so*
-      - usr/lib/libQt6QuickControls2MaterialStyleImpl.so*
       - usr/lib/libQt6QuickControls2Universal.so*
       - usr/lib/libQt6QuickControls2UniversalStyleImpl.so*
 

@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -10,6 +11,9 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QDateTime>
+#include <QCryptographicHash>
+#include <QSet>
+#include <algorithm>
 
 #include "ui/DataStore.hpp"
 #include "ui/MarkdownBlocks.hpp"
@@ -72,6 +76,20 @@ QString updatedAtForPage(zinc::ui::DataStore& store, const QString& pageId) {
     return {};
 }
 
+// Mirrors the wire spec: content-only MD5 hex used by patch base validation.
+QString contentMarkdownHash(const QString& content) {
+    return QString::fromLatin1(
+        QCryptographicHash::hash(content.toUtf8(), QCryptographicHash::Md5).toHex());
+}
+
+// The unpaired blocklist intentionally survives resetDatabase, so tests must
+// clear it explicitly to stay order/run independent.
+void clearUnpairedDevices(zinc::ui::DataStore& store) {
+    for (const auto& entry : store.getUnpairedDevices()) {
+        store.removeUnpairedDevice(entry.toMap().value(QStringLiteral("deviceId")).toString());
+    }
+}
+
 QVariantMap pairedDeviceById(const QVariantList& devices, const QString& deviceId) {
     for (const auto& entry : devices) {
         const auto device = entry.toMap();
@@ -81,6 +99,31 @@ QVariantMap pairedDeviceById(const QVariantList& devices, const QString& deviceI
     }
     return {};
 }
+
+class SettingsKeyGuard {
+public:
+    explicit SettingsKeyGuard(const QString& key)
+        : key_(key)
+    {
+        QSettings settings;
+        hadOriginal_ = settings.contains(key_);
+        originalValue_ = settings.value(key_);
+    }
+
+    ~SettingsKeyGuard() {
+        QSettings settings;
+        if (hadOriginal_) {
+            settings.setValue(key_, originalValue_);
+        } else {
+            settings.remove(key_);
+        }
+    }
+
+private:
+    QString key_;
+    bool hadOriginal_ = false;
+    QVariant originalValue_;
+};
 
 bool deletedPagePresent(zinc::ui::DataStore& store, const QString& pageId) {
     const auto deleted = store.getDeletedPagesForSync();
@@ -323,6 +366,64 @@ TEST_CASE("DataStore: resetDatabase preserves paired device metadata", "[qml][da
     REQUIRE(device.value(QStringLiteral("port")).toInt() == 47888);
 }
 
+TEST_CASE("DataStore: unpaired device blocklist persists and is cleared by re-pairing", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    clearUnpairedDevices(store);
+
+    QSignalSpy unpairedSpy(&store, &zinc::ui::DataStore::unpairedDevicesChanged);
+    REQUIRE(unpairedSpy.isValid());
+
+    REQUIRE_FALSE(store.isDeviceUnpaired(QStringLiteral("device-x")));
+
+    store.addUnpairedDevice(QStringLiteral("device-x"),
+                            QStringLiteral("Old Tablet"),
+                            QStringLiteral("192.168.1.20"));
+    REQUIRE(store.isDeviceUnpaired(QStringLiteral("device-x")));
+    REQUIRE(unpairedSpy.count() == 1);
+
+    const auto unpaired = store.getUnpairedDevices();
+    REQUIRE(unpaired.size() == 1);
+    const auto entry = unpaired.constFirst().toMap();
+    REQUIRE(entry.value(QStringLiteral("deviceId")).toString() == QStringLiteral("device-x"));
+    REQUIRE(entry.value(QStringLiteral("deviceName")).toString() == QStringLiteral("Old Tablet"));
+    REQUIRE(entry.value(QStringLiteral("lastHost")).toString() == QStringLiteral("192.168.1.20"));
+
+    // Explicit re-pairing clears the block so devices can be paired again on purpose.
+    store.savePairedDevice(QStringLiteral("device-x"),
+                           QStringLiteral("Old Tablet"),
+                           QStringLiteral("Workspace1"));
+    REQUIRE_FALSE(store.isDeviceUnpaired(QStringLiteral("device-x")));
+    REQUIRE(unpairedSpy.count() == 2);
+}
+
+TEST_CASE("DataStore: removeUnpairedDevice unblocks a device", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    clearUnpairedDevices(store);
+
+    store.addUnpairedDevice(QStringLiteral("device-y"), QStringLiteral("Phone"), QString());
+    REQUIRE(store.isDeviceUnpaired(QStringLiteral("device-y")));
+
+    store.removeUnpairedDevice(QStringLiteral("device-y"));
+    REQUIRE_FALSE(store.isDeviceUnpaired(QStringLiteral("device-y")));
+    REQUIRE(store.getUnpairedDevices().isEmpty());
+}
+
+TEST_CASE("DataStore: resetDatabase preserves unpaired device blocklist", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.addUnpairedDevice(QStringLiteral("device-z"), QStringLiteral("Laptop"), QStringLiteral("10.0.0.5"));
+    REQUIRE(store.resetDatabase());
+
+    REQUIRE(store.isDeviceUnpaired(QStringLiteral("device-z")));
+    clearUnpairedDevices(store);
+}
+
 TEST_CASE("DataStore: applyPageUpdates allows equal updatedAt to overwrite contentMarkdown", "[qml][datastore]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
@@ -339,6 +440,78 @@ TEST_CASE("DataStore: applyPageUpdates allows equal updatedAt to overwrite conte
     pages2.append(makePage("p5", QStringLiteral("Page"), timestamp, QStringLiteral("World")));
     store.applyPageUpdates(pages2);
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p5")) == QStringLiteral("World"));
+}
+
+namespace {
+
+QVariantMap makePageWithExplicitContent(const QString& pageId, const QString& updatedAt, const QString& content) {
+    QVariantMap page = makePage(pageId, QStringLiteral("Page"), updatedAt);
+    page.insert("contentMarkdown", content);
+    return page;
+}
+
+// Content left in a store that holds `local` and then receives `remote` under the same timestamp.
+QString equalTimestampOutcome(const QString& local, const QString& remote) {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto ts = QStringLiteral("2026-10-17 11:35:39.938");
+    const auto pageId = QStringLiteral("p_tie");
+    store.applyPageUpdates({makePageWithExplicitContent(pageId, ts, local)});
+    REQUIRE(store.getPageContentMarkdown(pageId) == local);
+    store.applyPageUpdates({makePageWithExplicitContent(pageId, ts, remote)});
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    return store.getPageContentMarkdown(pageId);
+}
+
+} // namespace
+
+TEST_CASE("DataStore: equal updatedAt never replaces content with an empty body", "[qml][datastore][sync]") {
+    REQUIRE(equalTimestampOutcome(QStringLiteral("# Daily\n\nNotes"), QString()) == QStringLiteral("# Daily\n\nNotes"));
+}
+
+TEST_CASE("DataStore: equal updatedAt fills an empty body from the remote", "[qml][datastore][sync]") {
+    REQUIRE(equalTimestampOutcome(QString(), QStringLiteral("# Daily\n\nNotes")) == QStringLiteral("# Daily\n\nNotes"));
+}
+
+TEST_CASE("DataStore: equal updatedAt divergence converges to the same body on both peers", "[qml][datastore][sync]") {
+    const auto a = QStringLiteral("Alpha edit");
+    const auto b = QStringLiteral("Beta edit");
+    // Each peer receives the other's version; both must keep the same one instead of swapping.
+    REQUIRE(equalTimestampOutcome(a, b) == equalTimestampOutcome(b, a));
+}
+
+TEST_CASE("DataStore: equal updatedAt divergence resolves by tie-break without conflict", "[qml][datastore]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto baseTs = QStringLiteral("2026-01-11 00:00:00.000");
+    const auto sharedTs = QStringLiteral("2026-01-11 00:00:01.000");
+
+    QVariantList base;
+    base.append(makePage(QStringLiteral("p_equal_conflict"),
+                         QStringLiteral("Page"),
+                         baseTs,
+                         QStringLiteral("Base")));
+    store.applyPageUpdates(base);
+
+    QVariantList local;
+    local.append(makePage(QStringLiteral("p_equal_conflict"),
+                          QStringLiteral("Page"),
+                          sharedTs,
+                          QStringLiteral("Local edit")));
+    store.applyPageUpdates(local);
+
+    QVariantList remote;
+    remote.append(makePage(QStringLiteral("p_equal_conflict"),
+                           QStringLiteral("Page"),
+                           sharedTs,
+                           QStringLiteral("Remote edit")));
+    store.applyPageUpdates(remote);
+
+    REQUIRE_FALSE(store.hasPageConflict(QStringLiteral("p_equal_conflict")));
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_equal_conflict")) == QStringLiteral("Remote edit"));
 }
 
 TEST_CASE("DataStore: applyPageUpdates applies sequential content patches in one batch", "[qml][datastore]") {
@@ -379,6 +552,153 @@ TEST_CASE("DataStore: applyPageUpdates applies sequential content patches in one
 
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_batch")) == QStringLiteral("A\nB\nC\n"));
     REQUIRE(spy.count() == 1);
+}
+
+TEST_CASE("DataStore: applyPageUpdates does not duplicate content when the same patch arrives twice", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_patch_dup"),
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\n"))});
+
+    zinc::ui::TextDiff diff;
+    const auto patch = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(patch.isEmpty());
+
+    QVariantMap update = makePage(QStringLiteral("p_patch_dup"),
+                                  QStringLiteral("Page"),
+                                  QStringLiteral("2026-01-11 00:00:01.000"));
+    update.insert(QStringLiteral("contentPatch"), patch);
+    update.insert(QStringLiteral("baseHash"), contentMarkdownHash(QStringLiteral("A\n")));
+    update.insert(QStringLiteral("resultHash"), contentMarkdownHash(QStringLiteral("A\nB\n")));
+
+    store.applyPageUpdates({update});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_dup")) == QStringLiteral("A\nB\n"));
+
+    // Duplicate delivery of the same patch (resend, full+stale-patch race, etc.)
+    // must not re-insert the same lines.
+    store.applyPageUpdates({update});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_dup")) == QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(store.hasPageConflict(QStringLiteral("p_patch_dup")));
+}
+
+TEST_CASE("DataStore: applyPageUpdates does not duplicate a legacy patch with only a base timestamp", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto baseTimestamp = QStringLiteral("2026-01-11 00:00:00.000");
+    store.applyPageUpdates({makePage(QStringLiteral("p_legacy_patch_dup"),
+                                     QStringLiteral("Page"),
+                                     baseTimestamp,
+                                     QStringLiteral("A\n"))});
+
+    zinc::ui::TextDiff diff;
+    const auto patch = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(patch.isEmpty());
+
+    QVariantMap update = makePage(QStringLiteral("p_legacy_patch_dup"),
+                                  QStringLiteral("Page"),
+                                  QStringLiteral("2026-01-11 00:00:01.000"));
+    update.insert(QStringLiteral("contentPatch"), patch);
+    update.insert(QStringLiteral("baseUpdatedAt"), baseTimestamp);
+
+    store.applyPageUpdates({update});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_legacy_patch_dup")) == QStringLiteral("A\nB\n"));
+
+    store.applyPageUpdates({update});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_legacy_patch_dup")) == QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(store.hasPageConflict(QStringLiteral("p_legacy_patch_dup")));
+}
+
+TEST_CASE("DataStore: applyPageUpdates does not duplicate content for full update followed by stale patch in one batch", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_full_stale"),
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\n"))});
+
+    zinc::ui::TextDiff diff;
+    const auto stalePatch = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(stalePatch.isEmpty());
+
+    QVariantMap fullUpdate = makePage(QStringLiteral("p_full_stale"),
+                                      QStringLiteral("Page"),
+                                      QStringLiteral("2026-01-11 00:00:01.000"),
+                                      QStringLiteral("A\nB\n"));
+
+    QVariantMap patchUpdate = makePage(QStringLiteral("p_full_stale"),
+                                       QStringLiteral("Page"),
+                                       QStringLiteral("2026-01-11 00:00:02.000"));
+    patchUpdate.insert(QStringLiteral("contentPatch"), stalePatch);
+    patchUpdate.insert(QStringLiteral("baseHash"), contentMarkdownHash(QStringLiteral("A\n")));
+    patchUpdate.insert(QStringLiteral("resultHash"), contentMarkdownHash(QStringLiteral("A\nB\n")));
+
+    store.applyPageUpdates({fullUpdate, patchUpdate});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_full_stale")) == QStringLiteral("A\nB\n"));
+}
+
+TEST_CASE("DataStore: applyPageUpdates rejects a content patch whose base diverged", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage(QStringLiteral("p_patch_diverged"),
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("X\n"))});
+
+    zinc::ui::TextDiff diff;
+    const auto patch = diff.computeContentPatch(QStringLiteral("A\n"), QStringLiteral("A\nB\n"));
+    REQUIRE_FALSE(patch.isEmpty());
+
+    QVariantMap update = makePage(QStringLiteral("p_patch_diverged"),
+                                  QStringLiteral("Page"),
+                                  QStringLiteral("2026-01-11 00:00:01.000"));
+    update.insert(QStringLiteral("contentPatch"), patch);
+    update.insert(QStringLiteral("baseHash"), contentMarkdownHash(QStringLiteral("A\n")));
+    update.insert(QStringLiteral("resultHash"), contentMarkdownHash(QStringLiteral("A\nB\n")));
+
+    QSignalSpy rejectedSpy(&store, &zinc::ui::DataStore::pageContentPatchRejected);
+    REQUIRE(rejectedSpy.isValid());
+
+    store.applyPageUpdates({update});
+
+    // Local content must remain untouched; the patch was built against a different base.
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_patch_diverged")) == QStringLiteral("X\n"));
+    REQUIRE(rejectedSpy.count() == 1);
+    const auto rejectedIds = rejectedSpy.takeFirst().at(0).toStringList();
+    REQUIRE(rejectedIds == QStringList{QStringLiteral("p_patch_diverged")});
+}
+
+TEST_CASE("DataStore: getPendingPagesForSync includes base and result hashes for patch rows", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const QString baseMarkdown =
+        QStringLiteral("line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10");
+    store.applyPageUpdates({makePage(QStringLiteral("p_pending_hash"),
+                                     QStringLiteral("Pending"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"),
+                                     baseMarkdown)});
+
+    const QString latest =
+        QStringLiteral("line1\nline2\nline3\nline4\nline5 changed\nline6\nline7\nline8\nline9\nline10");
+    store.savePageContentMarkdown(QStringLiteral("p_pending_hash"), latest);
+
+    const auto pending = store.getPendingPagesForSync();
+    REQUIRE(pending.size() == 1);
+    const auto page = pending.constFirst().toMap();
+    REQUIRE(page.contains(QStringLiteral("contentPatch")));
+    REQUIRE(page.value(QStringLiteral("baseHash")).toString() == contentMarkdownHash(baseMarkdown));
+    REQUIRE(page.value(QStringLiteral("resultHash")).toString() == contentMarkdownHash(latest));
 }
 
 TEST_CASE("DataStore: savePageContentMarkdown is a no-op when content unchanged", "[qml][datastore]") {
@@ -541,6 +861,189 @@ TEST_CASE("DataStore: applyPageUpdates records a conflict when both sides change
     REQUIRE(store.getPageContentMarkdown(QStringLiteral("p_conflict")) == QStringLiteral("Remote edit"));
 }
 
+TEST_CASE("DataStore: a patch built on the current local content is not a conflict", "[qml][datastore][sync]") {
+    // Live co-editing: our edits went out but the sync base only advances on receive, so the
+    // peer's next patch (built on top of our edits) looks like "both changed since base".
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_patch_on_local");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\nB\n"))});
+
+    const auto localMd = QStringLiteral("A local\nB\n");
+    store.savePageContentMarkdown(pageId, localMd);
+    const auto localTime = QDateTime::fromString(updatedAtForPage(store, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    REQUIRE(localTime.isValid());
+
+    // Same line the local edit touched, so a three-way merge against the stale base would conflict.
+    const auto remoteMd = QStringLiteral("A local!\nB remote\n");
+    zinc::ui::TextDiff diff;
+    const auto patch = diff.computeContentPatch(localMd, remoteMd);
+    REQUIRE_FALSE(patch.isEmpty());
+
+    QVariantMap update = makePage(pageId,
+                                  QStringLiteral("Page"),
+                                  localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"));
+    update.insert(QStringLiteral("contentPatch"), patch);
+    update.insert(QStringLiteral("baseHash"), contentMarkdownHash(localMd));
+    update.insert(QStringLiteral("resultHash"), contentMarkdownHash(remoteMd));
+
+    QSignalSpy conflictSpy(&store, &zinc::ui::DataStore::pageConflictDetected);
+    REQUIRE(conflictSpy.isValid());
+
+    store.applyPageUpdates({update});
+
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    REQUIRE(conflictSpy.count() == 0);
+    REQUIRE(store.getPageContentMarkdown(pageId) == remoteMd);
+}
+
+TEST_CASE("DataStore: a full update that already contains local edits is not a conflict", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_full_contains_local");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\nB\nC\n"))});
+
+    store.savePageContentMarkdown(pageId, QStringLiteral("A local\nB\nC\n"));
+    const auto localTime = QDateTime::fromString(updatedAtForPage(store, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    REQUIRE(localTime.isValid());
+
+    const auto remoteMd = QStringLiteral("A local\nB\nC remote\n");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"),
+                                     remoteMd)});
+
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    REQUIRE(store.getPageContentMarkdown(pageId) == remoteMd);
+}
+
+namespace {
+
+// Pages long enough that a one-line edit is sent as a patch rather than full content.
+QString linesDoc(const QString& first, const QString& last) {
+    QStringList lines{first};
+    for (int i = 0; i < 20; ++i) lines.append(QStringLiteral("Unchanged paragraph line %1").arg(i));
+    lines.append(last);
+    return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
+}
+
+} // namespace
+
+TEST_CASE("DataStore: concurrent edits on different lines merge without a conflict", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_auto_merge");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     linesDoc(QStringLiteral("A"), QStringLiteral("C")))});
+
+    store.savePageContentMarkdown(pageId, linesDoc(QStringLiteral("A local"), QStringLiteral("C")));
+    const auto localTime = QDateTime::fromString(updatedAtForPage(store, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    REQUIRE(localTime.isValid());
+
+    const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
+    const auto remoteMd = linesDoc(QStringLiteral("A"), QStringLiteral("C remote"));
+    const auto mergedMd = linesDoc(QStringLiteral("A local"), QStringLiteral("C remote"));
+
+    QSignalSpy conflictSpy(&store, &zinc::ui::DataStore::pageConflictDetected);
+    QSignalSpy mergedSpy(&store, &zinc::ui::DataStore::pagesAutoMerged);
+    REQUIRE(conflictSpy.isValid());
+    REQUIRE(mergedSpy.isValid());
+
+    store.applyPageUpdates({makePage(pageId, QStringLiteral("Page"), remoteUpdated, remoteMd)});
+
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    REQUIRE(conflictSpy.count() == 0);
+    REQUIRE(store.getPageContentMarkdown(pageId) == mergedMd);
+    // Newer than both sides so peers adopt the merge instead of skipping it as stale.
+    REQUIRE(updatedAtForPage(store, pageId) > remoteUpdated);
+    REQUIRE(mergedSpy.count() == 1);
+    REQUIRE(mergedSpy.takeFirst().at(0).toStringList() == QStringList{pageId});
+
+    // The merge goes out as a patch on top of the remote version the peer holds.
+    QVariantMap pending;
+    for (const auto& entry : store.getPendingPagesForSync()) {
+        if (entry.toMap().value(QStringLiteral("pageId")).toString() == pageId) pending = entry.toMap();
+    }
+    REQUIRE_FALSE(pending.isEmpty());
+    REQUIRE(pending.value(QStringLiteral("baseHash")).toString() == contentMarkdownHash(remoteMd));
+    REQUIRE(pending.value(QStringLiteral("resultHash")).toString() == contentMarkdownHash(mergedMd));
+}
+
+TEST_CASE("DataStore: an auto-merged update applies on the peer without a conflict", "[qml][datastore][sync]") {
+    zinc::ui::DataStore local;
+    REQUIRE(local.initialize());
+    REQUIRE(local.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_auto_merge_echo");
+    const auto baseMd = linesDoc(QStringLiteral("A"), QStringLiteral("C"));
+    local.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     baseMd)});
+    local.savePageContentMarkdown(pageId, linesDoc(QStringLiteral("A local"), QStringLiteral("C")));
+    const auto localTime = QDateTime::fromString(updatedAtForPage(local, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    const auto remoteMd = linesDoc(QStringLiteral("A"), QStringLiteral("C remote"));
+    local.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"),
+                                     remoteMd)});
+
+    QVariantMap pending;
+    for (const auto& entry : local.getPendingPagesForSync()) {
+        if (entry.toMap().value(QStringLiteral("pageId")).toString() == pageId) pending = entry.toMap();
+    }
+    REQUIRE(pending.contains(QStringLiteral("contentPatch")));
+
+    // Peer view: it holds remoteMd from its own edit and has never synced our local edit.
+    local.resetDatabase();
+    local.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     baseMd)});
+    local.savePageContentMarkdown(pageId, remoteMd);
+    local.applyPageUpdates({pending});
+
+    REQUIRE_FALSE(local.hasPageConflict(pageId));
+    REQUIRE(local.getPageContentMarkdown(pageId) == linesDoc(QStringLiteral("A local"), QStringLiteral("C remote")));
+}
+
+TEST_CASE("DataStore: auto-merge keeps a one-sided title change", "[qml][datastore][sync][title]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_auto_merge_title");
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("A\nB\nC\n"))});
+    store.savePageContentMarkdown(pageId, QStringLiteral("A local\nB\nC\n"));
+    const auto localTime = QDateTime::fromString(updatedAtForPage(store, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+
+    store.applyPageUpdates({makePage(pageId,
+                                     QStringLiteral("Renamed"),
+                                     localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz"),
+                                     QStringLiteral("A\nB\nC remote\n"))});
+
+    REQUIRE_FALSE(store.hasPageConflict(pageId));
+    REQUIRE(titleForPage(store, pageId) == QStringLiteral("Renamed"));
+    REQUIRE(store.getPageContentMarkdown(pageId) == QStringLiteral("A local\nB\nC remote\n"));
+}
+
 TEST_CASE("DataStore: conflict payload includes local and remote device names", "[qml][datastore]") {
     QSettings settings;
     const auto key = QStringLiteral("sync/device_name");
@@ -646,6 +1149,8 @@ TEST_CASE("DataStore: resolvePageConflict merge applies merged markdown", "[qml]
     base.append(makePage("p_merge", QStringLiteral("Page"), baseTs, QStringLiteral("a\nb\nc")));
     store.applyPageUpdates(base);
 
+    // Both sides renamed the page, so the clean content merge still needs the dialog.
+    store.saveAllPages({makePage("p_merge", QStringLiteral("Local title"))});
     store.savePageContentMarkdown(QStringLiteral("p_merge"), QStringLiteral("a\nb\nc\nours"));
     const auto localUpdated = updatedAtForPage(store, QStringLiteral("p_merge"));
     auto localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss.zzz");
@@ -656,7 +1161,7 @@ TEST_CASE("DataStore: resolvePageConflict merge applies merged markdown", "[qml]
     const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
 
     QVariantList incoming;
-    incoming.append(makePage("p_merge", QStringLiteral("Page"), remoteUpdated, QStringLiteral("theirs\na\nb\nc")));
+    incoming.append(makePage("p_merge", QStringLiteral("Remote title"), remoteUpdated, QStringLiteral("theirs\na\nb\nc")));
     store.applyPageUpdates(incoming);
     REQUIRE(store.hasPageConflict(QStringLiteral("p_merge")));
 
@@ -666,6 +1171,47 @@ TEST_CASE("DataStore: resolvePageConflict merge applies merged markdown", "[qml]
     REQUIRE(merged.contains(QStringLiteral("theirs")));
     REQUIRE(merged.contains(QStringLiteral("ours")));
     REQUIRE_FALSE(merged.contains(QStringLiteral("<<<<<<<")));
+}
+
+TEST_CASE("DataStore: resolvePageConflict merge refuses marker-producing conflicts", "[qml][datastore]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto baseTs = QStringLiteral("2026-01-11 00:00:00.000");
+    QVariantList base;
+    base.append(makePage(QStringLiteral("p_marker_conflict"),
+                         QStringLiteral("Page"),
+                         baseTs,
+                         QStringLiteral("same")));
+    store.applyPageUpdates(base);
+
+    store.savePageContentMarkdown(QStringLiteral("p_marker_conflict"), QStringLiteral("ours"));
+    const auto localUpdated = updatedAtForPage(store, QStringLiteral("p_marker_conflict"));
+    auto localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss.zzz");
+    if (!localTime.isValid()) {
+        localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss");
+    }
+    REQUIRE(localTime.isValid());
+    const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
+
+    QVariantList incoming;
+    incoming.append(makePage(QStringLiteral("p_marker_conflict"),
+                             QStringLiteral("Page"),
+                             remoteUpdated,
+                             QStringLiteral("theirs")));
+    store.applyPageUpdates(incoming);
+    REQUIRE(store.hasPageConflict(QStringLiteral("p_marker_conflict")));
+
+    const auto preview = store.previewMergeForPageConflict(QStringLiteral("p_marker_conflict"));
+    REQUIRE(preview.value(QStringLiteral("kind")).toString() == QStringLiteral("conflict"));
+
+    store.resolvePageConflict(QStringLiteral("p_marker_conflict"), QStringLiteral("merge"));
+    REQUIRE(store.hasPageConflict(QStringLiteral("p_marker_conflict")));
+    const auto content = store.getPageContentMarkdown(QStringLiteral("p_marker_conflict"));
+    REQUIRE(content == QStringLiteral("ours"));
+    REQUIRE_FALSE(content.contains(QStringLiteral("<<<<<<<")));
+    REQUIRE_FALSE(content.contains(QStringLiteral(">>>>>>>")));
 }
 
 TEST_CASE("DataStore: title-only divergence creates conflict and merge combines titles", "[qml][datastore][title]") {
@@ -1120,27 +1666,507 @@ TEST_CASE("DataStore: paired device name can be updated", "[qml][datastore]") {
     REQUIRE(device.value("deviceName").toString() == QStringLiteral("Travel Phone"));
 }
 
-TEST_CASE("DataStore: page authorship tracks the local device name", "[qml][datastore]") {
+TEST_CASE("DataStore: page authorship tracks the displayed username", "[qml][datastore]") {
+    SettingsKeyGuard userNameGuard(QStringLiteral("user/display_name"));
+    SettingsKeyGuard aliasesGuard(QStringLiteral("user/display_name_aliases"));
+    SettingsKeyGuard deviceNameGuard(QStringLiteral("sync/device_name"));
     QSettings settings;
+    settings.remove(QStringLiteral("user/display_name"));
+    settings.remove(QStringLiteral("user/display_name_aliases"));
     settings.setValue(QStringLiteral("sync/device_name"), QStringLiteral("Desk Mac"));
 
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
     REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Raleigh"));
 
     const auto pageId = store.createPage(QStringLiteral("Daily"), QString(), QString(), 0, 0);
     REQUIRE_FALSE(pageId.isEmpty());
 
     auto page = store.getPage(pageId);
-    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Desk Mac"));
-    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Desk Mac"));
+    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Raleigh"));
+    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Raleigh"));
 
-    settings.setValue(QStringLiteral("sync/device_name"), QStringLiteral("Travel Phone"));
+    store.setCurrentUserName(QStringLiteral("Alex"));
     store.renamePage(pageId, QStringLiteral("Daily Notes"));
 
     page = store.getPage(pageId);
-    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Desk Mac"));
-    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Travel Phone"));
+    REQUIRE(page.value("createdBy").toString() == QStringLiteral("Raleigh"));
+    REQUIRE(page.value("lastUpdatedBy").toString() == QStringLiteral("Alex"));
+}
+
+TEST_CASE("DataStore: page list marks remote-authored pages as shared", "[qml][datastore]") {
+    SettingsKeyGuard userNameGuard(QStringLiteral("user/display_name"));
+    SettingsKeyGuard aliasesGuard(QStringLiteral("user/display_name_aliases"));
+    QSettings settings;
+    settings.remove(QStringLiteral("user/display_name"));
+    settings.remove(QStringLiteral("user/display_name_aliases"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Alice"));
+
+    const auto localPageId = store.createPage(QStringLiteral("Local"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(localPageId.isEmpty());
+
+    QVariantList incoming;
+    incoming.append(makePage(QStringLiteral("remote-page"),
+                             QStringLiteral("Remote"),
+                             QStringLiteral("2026-01-12 00:00:00.000"),
+                             QStringLiteral("Body"),
+                             QStringLiteral("Bob"),
+                             QStringLiteral("Bob")));
+    store.applyPageUpdates(incoming);
+
+    store.setCurrentUserName(QStringLiteral("Alicia"));
+
+    const auto pages = store.getAllPages();
+    bool sawLocal = false;
+    bool sawRemote = false;
+    for (const auto& entry : pages) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("pageId")).toString() == localPageId) {
+            sawLocal = true;
+            REQUIRE_FALSE(page.value(QStringLiteral("isShared")).toBool());
+        }
+        if (page.value(QStringLiteral("pageId")).toString() == QStringLiteral("remote-page")) {
+            sawRemote = true;
+            REQUIRE(page.value(QStringLiteral("isShared")).toBool());
+        }
+    }
+    REQUIRE(sawLocal);
+    REQUIRE(sawRemote);
+}
+
+TEST_CASE("DataStore: shared users are stored for share pairing", "[qml][datastore][share]") {
+    EnvVarGuard pathGuard("ZINC_DB_PATH");
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    qputenv("ZINC_DB_PATH", dir.filePath(QStringLiteral("shared-users.db")).toUtf8());
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    REQUIRE(store.getSharedUsers().isEmpty());
+
+    store.saveSharedUser(QStringLiteral("Alice"), QStringLiteral("Alice's Laptop"));
+    store.saveSharedUser(QStringLiteral("Bob"), QStringLiteral("Bob's Phone"));
+    store.saveSharedUser(QStringLiteral("Alice"), QStringLiteral("Alice's Tablet"));
+
+    const auto users = store.getSharedUsers();
+    REQUIRE(users.size() == 2);
+
+    bool sawAlice = false;
+    bool sawBob = false;
+    for (const auto& entry : users) {
+        const auto user = entry.toMap();
+        if (user.value(QStringLiteral("displayName")).toString() == QStringLiteral("Alice")) {
+            sawAlice = true;
+            REQUIRE(user.value(QStringLiteral("deviceName")).toString() == QStringLiteral("Alice's Tablet"));
+            REQUIRE_FALSE(user.value(QStringLiteral("pairedAt")).toString().isEmpty());
+            REQUIRE_FALSE(user.value(QStringLiteral("updatedAt")).toString().isEmpty());
+        }
+        if (user.value(QStringLiteral("displayName")).toString() == QStringLiteral("Bob")) {
+            sawBob = true;
+        }
+    }
+    REQUIRE(sawAlice);
+    REQUIRE(sawBob);
+}
+
+TEST_CASE("DataStore: removing a shared contact revokes its shares", "[qml][datastore][share]") {
+    EnvVarGuard pathGuard("ZINC_DB_PATH");
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    qputenv("ZINC_DB_PATH", dir.filePath(QStringLiteral("remove-shared-contact.db")).toUtf8());
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    const auto pageId = store.createPage(QStringLiteral("Private after block"), {}, {}, 0, 0);
+    const auto notebookId = store.createNotebook(QStringLiteral("Shared notebook"));
+    const auto notebookPage =
+        store.createPage(QStringLiteral("Notebook page"), {}, notebookId, 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    REQUIRE_FALSE(notebookPage.isEmpty());
+
+    store.saveSharedContact(
+        QStringLiteral("blocked-contact"), QStringLiteral("Blocked User"),
+        QStringLiteral("Blocked Device"), QStringLiteral("share-channel"),
+        QStringLiteral("127.0.0.1"), 47888);
+    store.setPageShareAccess(pageId, QStringLiteral("blocked-contact"), QStringLiteral("view"));
+    store.setNotebookShareAccess(
+        notebookId, QStringLiteral("blocked-contact"), QStringLiteral("view"));
+    REQUIRE(store.getSharedUsers().size() == 1);
+    REQUIRE(store.getSharePagesForContact(QStringLiteral("blocked-contact")).size() == 2);
+
+    const auto incomingPayload =
+        store.getSharePagesForContact(QStringLiteral("blocked-contact")).first().toMap();
+    store.applyIncomingSharedPages(
+        QStringLiteral("blocked-contact"), QVariantList{incomingPayload});
+    QString incomingMirrorId;
+    for (const auto& entry : store.getAllPages()) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("sourcePageId")).toString()
+            == incomingPayload.value(QStringLiteral("sourcePageId")).toString()) {
+            incomingMirrorId = page.value(QStringLiteral("pageId")).toString();
+        }
+    }
+    REQUIRE_FALSE(incomingMirrorId.isEmpty());
+
+    QSignalSpy removalReadySpy(
+        &store, &zinc::ui::DataStore::sharedContactRevocationReady);
+    QSignalSpy revokedSpy(
+        &store, &zinc::ui::DataStore::incomingSharedPageRevoked);
+    store.removeSharedContact(QStringLiteral("blocked-contact"));
+
+    REQUIRE(store.getSharedUsers().isEmpty());
+    REQUIRE(store.getSharePagesForContact(QStringLiteral("blocked-contact")).isEmpty());
+    REQUIRE(store.getPendingShareRevocations(QStringLiteral("blocked-contact")).size() == 2);
+    REQUIRE(store.pageShareState(incomingMirrorId)
+                .value(QStringLiteral("shareState")).toString()
+            == QStringLiteral("revoked"));
+    REQUIRE(removalReadySpy.count() == 1);
+    REQUIRE(revokedSpy.count() == 1);
+}
+
+TEST_CASE("DataStore: incoming shared pages can be frozen and duplicated", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = store.createPage(QStringLiteral("Design notes"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    store.savePageContentMarkdown(pageId, QStringLiteral("Shared content"));
+    store.setIncomingPageShare(pageId, QStringLiteral("origin-page-42"),
+                               QStringLiteral("Alice"), QStringLiteral("view"));
+
+    auto state = store.pageShareState(pageId);
+    REQUIRE(state.value(QStringLiteral("isIncomingSharedPage")).toBool());
+    REQUIRE(state.value(QStringLiteral("isReadOnly")).toBool());
+    REQUIRE(state.value(QStringLiteral("shareState")).toString() == QStringLiteral("active"));
+    REQUIRE(state.value(QStringLiteral("sourcePageId")).toString() == QStringLiteral("origin-page-42"));
+
+    store.savePageContentMarkdown(pageId, QStringLiteral("Attempted overwrite"));
+    REQUIRE(store.getPageContentMarkdown(pageId) == QStringLiteral("Shared content"));
+
+    const auto copyId = store.duplicateIncomingSharedPage(pageId);
+    REQUIRE_FALSE(copyId.isEmpty());
+    REQUIRE(store.pageShareState(copyId).value(QStringLiteral("isIncomingSharedPage")).toBool() == false);
+    REQUIRE(store.getPageContentMarkdown(copyId) == QStringLiteral("Shared content"));
+
+    store.freezeIncomingPageShare(pageId);
+    state = store.pageShareState(pageId);
+    REQUIRE(state.value(QStringLiteral("shareState")).toString() == QStringLiteral("frozen"));
+    REQUIRE_FALSE(state.value(QStringLiteral("isReadOnly")).toBool());
+}
+
+TEST_CASE("DataStore: page share ACL sends only granted pages and imports a mirror", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Alice"));
+
+    const auto pageId = store.createPage(QStringLiteral("Private plan"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    store.savePageContentMarkdown(pageId, QStringLiteral("Owner content"));
+    store.setPageShareAccess(pageId, QStringLiteral("contact-alice"), QStringLiteral("view"));
+
+    const auto outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    REQUIRE(outgoing.size() == 1);
+    const auto shared = outgoing.first().toMap();
+    REQUIRE(shared.value(QStringLiteral("sourcePageId")).toString() == pageId);
+    REQUIRE(shared.value(QStringLiteral("shareAccessMode")).toString() == QStringLiteral("view"));
+    REQUIRE(shared.value(QStringLiteral("shareOwnerName")).toString() == QStringLiteral("Alice"));
+
+    store.applyIncomingSharedPages(QStringLiteral("contact-bob"), outgoing);
+    bool foundMirror = false;
+    for (const auto& entry : store.getAllPages()) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("sourcePageId")).toString() != pageId) continue;
+        foundMirror = true;
+        REQUIRE(page.value(QStringLiteral("isIncomingSharedPage")).toBool());
+        REQUIRE(page.value(QStringLiteral("isReadOnly")).toBool());
+        REQUIRE(page.value(QStringLiteral("shareOwnerContactId")).toString() == QStringLiteral("contact-bob"));
+        REQUIRE(page.value(QStringLiteral("shareOwnerName")).toString() == QStringLiteral("Alice"));
+        REQUIRE(store.getPageContentMarkdown(page.value(QStringLiteral("pageId")).toString())
+                == QStringLiteral("Owner content"));
+    }
+    REQUIRE(foundMirror);
+
+    store.freezeIncomingSharedPages(QStringLiteral("contact-bob"),
+                                    QVariantList{pageId});
+    bool sawFrozenMirror = false;
+    for (const auto& entry : store.getAllPages()) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("sourcePageId")).toString() != pageId) continue;
+        sawFrozenMirror = true;
+        REQUIRE(page.value(QStringLiteral("shareState")).toString() == QStringLiteral("frozen"));
+    }
+    REQUIRE(sawFrozenMirror);
+
+    store.revokePageShareAccess(pageId, QStringLiteral("contact-alice"));
+    REQUIRE(store.getPendingShareRevocations(QStringLiteral("contact-alice"))
+            == QVariantList{pageId});
+}
+
+TEST_CASE("DataStore: incoming ACL revocation hides a mirror and permits an explicit reshare",
+          "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    REQUIRE(store.schemaVersion() == zinc::ui::DataStore::kCurrentSchemaVersion);
+    store.setCurrentUserName(QStringLiteral("Alice"));
+
+    const auto pageId =
+        store.createPage(QStringLiteral("Temporary access"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    store.setPageShareAccess(pageId, QStringLiteral("contact-alice"), QStringLiteral("view"));
+    const auto outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    REQUIRE(outgoing.size() == 1);
+
+    store.applyIncomingSharedPages(QStringLiteral("contact-bob"), outgoing);
+    QString mirrorPageId;
+    for (const auto& entry : store.getAllPages()) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("sourcePageId")).toString() == pageId) {
+            mirrorPageId = page.value(QStringLiteral("pageId")).toString();
+            break;
+        }
+    }
+    REQUIRE_FALSE(mirrorPageId.isEmpty());
+    const auto activeState = store.pageShareState(mirrorPageId);
+    REQUIRE(activeState.value(QStringLiteral("shareState")).toString()
+            == QStringLiteral("active"));
+    REQUIRE(activeState.value(QStringLiteral("shareOwnerContactId")).toString()
+            == QStringLiteral("contact-bob"));
+
+    QSignalSpy revokedSpy(&store, &zinc::ui::DataStore::incomingSharedPageRevoked);
+    store.revokeIncomingSharedPages(
+        QStringLiteral("contact-bob"), QVariantList{pageId});
+
+    REQUIRE(revokedSpy.count() == 1);
+    REQUIRE(revokedSpy.first().first().toString() == mirrorPageId);
+    const auto revokedState = store.pageShareState(mirrorPageId);
+    REQUIRE(revokedState.value(QStringLiteral("shareState")).toString()
+            == QStringLiteral("revoked"));
+    REQUIRE(revokedState.value(QStringLiteral("isReadOnly")).toBool());
+
+    store.applyIncomingSharedPages(QStringLiteral("contact-bob"), outgoing);
+    REQUIRE(store.pageShareState(mirrorPageId).value(QStringLiteral("shareState")).toString()
+            == QStringLiteral("active"));
+}
+
+TEST_CASE("DataStore: collaborator edits update only an actively granted owner page",
+          "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto ownerPageId =
+        store.createPage(QStringLiteral("Editable page"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(ownerPageId.isEmpty());
+    store.savePageContentMarkdown(ownerPageId, QStringLiteral("Owner content"));
+    store.setPageShareAccess(
+        ownerPageId, QStringLiteral("mobile-contact"), QStringLiteral("edit"));
+
+    const auto ownerPayload =
+        store.getSharePagesForContact(QStringLiteral("mobile-contact"));
+    REQUIRE(ownerPayload.size() == 1);
+    REQUIRE(ownerPayload.first().toMap()
+                .value(QStringLiteral("sharePayloadKind")).toString()
+            == QStringLiteral("ownerShare"));
+
+    store.applyIncomingSharedPages(QStringLiteral("desktop-contact"), ownerPayload);
+    QString mirrorPageId;
+    for (const auto& entry : store.getAllPages()) {
+        const auto page = entry.toMap();
+        if (page.value(QStringLiteral("sourcePageId")).toString() == ownerPageId) {
+            mirrorPageId = page.value(QStringLiteral("pageId")).toString();
+        }
+    }
+    REQUIRE_FALSE(mirrorPageId.isEmpty());
+    store.savePageContentMarkdown(mirrorPageId, QStringLiteral("Mobile edit"));
+
+    const auto collaboratorPayload =
+        store.getSharePagesForContact(QStringLiteral("desktop-contact"));
+    REQUIRE(collaboratorPayload.size() == 1);
+    REQUIRE(collaboratorPayload.first().toMap()
+                .value(QStringLiteral("sharePayloadKind")).toString()
+            == QStringLiteral("collaboratorEdit"));
+
+    store.applyIncomingSharedPages(
+        QStringLiteral("mobile-contact"), collaboratorPayload);
+    REQUIRE(store.getPageContentMarkdown(ownerPageId) == QStringLiteral("Mobile edit"));
+
+    store.revokePageShareAccess(ownerPageId, QStringLiteral("mobile-contact"));
+    auto lateEdit = collaboratorPayload.first().toMap();
+    lateEdit[QStringLiteral("contentMarkdown")] = QStringLiteral("Late mobile edit");
+    const auto pageCountBeforeLateEdit = store.getAllPages().size();
+    store.applyIncomingSharedPages(
+        QStringLiteral("mobile-contact"), QVariantList{lateEdit});
+
+    REQUIRE(store.getPageContentMarkdown(ownerPageId) == QStringLiteral("Mobile edit"));
+    REQUIRE(store.getAllPages().size() == pageCountBeforeLateEdit);
+}
+
+TEST_CASE("DataStore: share ACL grants can be listed and revoked by item", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.saveSharedContact(
+        QStringLiteral("contact-alice"), QStringLiteral("Alice"),
+        QStringLiteral("Alice Phone"), QStringLiteral("channel-alice"),
+        QStringLiteral("192.168.1.20"), 47888);
+    const auto notebookId = store.createNotebook(QStringLiteral("Team notes"));
+    const auto notebookPage =
+        store.createPage(QStringLiteral("Notebook page"), QString(), notebookId, 0, 0);
+    const auto directPage =
+        store.createPage(QStringLiteral("Direct page"), QString(), QString(), 0, 0);
+
+    store.setNotebookShareAccess(
+        notebookId, QStringLiteral("contact-alice"), QStringLiteral("edit"));
+    store.setPageShareAccess(
+        notebookPage, QStringLiteral("contact-alice"), QStringLiteral("view"));
+    store.setPageShareAccess(
+        directPage, QStringLiteral("contact-alice"), QStringLiteral("view"));
+
+    const auto notebookGrants = store.getNotebookShareGrants(notebookId);
+    REQUIRE(notebookGrants.size() == 1);
+    REQUIRE(notebookGrants.first().toMap().value(QStringLiteral("displayName")).toString()
+            == QStringLiteral("Alice"));
+    REQUIRE(notebookGrants.first().toMap().value(QStringLiteral("accessMode")).toString()
+            == QStringLiteral("edit"));
+
+    const auto pageGrants = store.getPageShareGrants(directPage);
+    REQUIRE(pageGrants.size() == 1);
+    REQUIRE(pageGrants.first().toMap().value(QStringLiteral("contactId")).toString()
+            == QStringLiteral("contact-alice"));
+    REQUIRE(pageGrants.first().toMap().value(QStringLiteral("accessMode")).toString()
+            == QStringLiteral("view"));
+
+    store.revokePageShareAccess(notebookPage, QStringLiteral("contact-alice"));
+    REQUIRE_FALSE(store.getPendingShareRevocations(QStringLiteral("contact-alice"))
+                  .contains(notebookPage));
+
+    store.revokeNotebookShareAccess(notebookId, QStringLiteral("contact-alice"));
+    REQUIRE(store.getNotebookShareGrants(notebookId).isEmpty());
+    REQUIRE(store.getPendingShareRevocations(QStringLiteral("contact-alice"))
+            .contains(notebookPage));
+
+    store.revokePageShareAccess(directPage, QStringLiteral("contact-alice"));
+    REQUIRE(store.getPageShareGrants(directPage).isEmpty());
+    REQUIRE(store.getPendingShareRevocations(QStringLiteral("contact-alice"))
+            .contains(directPage));
+}
+
+TEST_CASE("DataStore: outgoing share grants are listed for the page tree", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    // Leave no grants behind for later tests that share this database.
+    const auto cleanup = qScopeGuard([&] { store.resetDatabase(); });
+
+    store.saveSharedContact(
+        QStringLiteral("contact-alice"), QStringLiteral("Alice"),
+        QStringLiteral("Alice Phone"), QStringLiteral("channel-alice"),
+        QStringLiteral("192.168.1.20"), 47888);
+    const auto notebookId = store.createNotebook(QStringLiteral("Team notes"));
+    const auto parentPage =
+        store.createPage(QStringLiteral("Shared Lists"), QString(), QString(), 0, 0);
+    const auto childPage = store.createPage(
+        QStringLiteral("Grocery List"), parentPage,
+        store.getPage(parentPage).value(QStringLiteral("notebookId")).toString(), 1, 0);
+
+    REQUIRE(store.getOutgoingShareGrants().isEmpty());
+
+    store.setPageShareAccess(
+        parentPage, QStringLiteral("contact-alice"), QStringLiteral("edit"), true);
+    store.setNotebookShareAccess(
+        notebookId, QStringLiteral("contact-alice"), QStringLiteral("view"));
+    // Grants for contacts that are no longer paired still list, named by their id.
+    store.setPageShareAccess(
+        childPage, QStringLiteral("contact-gone"), QStringLiteral("view"));
+
+    QStringList rows;
+    for (const auto& value : store.getOutgoingShareGrants()) {
+        const auto grant = value.toMap();
+        rows.append(grant.value(QStringLiteral("kind")).toString() + QLatin1Char(' ')
+                    + grant.value(QStringLiteral("id")).toString() + QLatin1Char(' ')
+                    + grant.value(QStringLiteral("contactId")).toString() + QLatin1Char(' ')
+                    + grant.value(QStringLiteral("displayName")).toString() + QLatin1Char(' ')
+                    + grant.value(QStringLiteral("accessMode")).toString());
+    }
+    rows.sort();
+    QStringList expected{
+        QStringLiteral("notebook ") + notebookId + QStringLiteral(" contact-alice Alice view"),
+        QStringLiteral("page ") + parentPage + QStringLiteral(" contact-alice Alice edit"),
+        QStringLiteral("page ") + childPage + QStringLiteral(" contact-alice Alice edit"),
+        QStringLiteral("page ") + childPage + QStringLiteral(" contact-gone contact-gone view"),
+    };
+    expected.sort();
+    REQUIRE(rows == expected);
+}
+
+TEST_CASE("DataStore: individual page shares do not disclose notebook metadata", "[qml][datastore][share][privacy]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto notebookId = store.createNotebook(QStringLiteral("Secret notebook"));
+    const auto pageId =
+        store.createPage(QStringLiteral("Shared page"), QString(), notebookId, 0, 0);
+    store.setPageShareAccess(
+        pageId, QStringLiteral("contact-alice"), QStringLiteral("view"));
+
+    auto outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    REQUIRE(outgoing.size() == 1);
+    auto payload = outgoing.first().toMap();
+    REQUIRE(payload.value(QStringLiteral("shareSourceNotebookId")).toString().isEmpty());
+    REQUIRE(payload.value(QStringLiteral("shareSourceNotebookName")).toString().isEmpty());
+    REQUIRE(payload.value(QStringLiteral("notebookId")).toString().isEmpty());
+
+    store.setNotebookShareAccess(
+        notebookId, QStringLiteral("contact-alice"), QStringLiteral("view"));
+    outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    REQUIRE(outgoing.size() == 1);
+    payload = outgoing.first().toMap();
+    REQUIRE(payload.value(QStringLiteral("shareSourceNotebookId")).toString() == notebookId);
+    REQUIRE(payload.value(QStringLiteral("shareSourceNotebookName")).toString()
+            == QStringLiteral("Secret notebook"));
+}
+
+TEST_CASE("DataStore: notebook share ACL includes pages added later", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto notebookId = store.createNotebook(QStringLiteral("Team notes"));
+    const auto firstPage = store.createPage(QStringLiteral("First"), QString(), notebookId, 0, 0);
+    REQUIRE_FALSE(firstPage.isEmpty());
+    const auto childPage = store.createPage(QStringLiteral("Child"), firstPage, notebookId, 1, 1);
+    REQUIRE_FALSE(childPage.isEmpty());
+    store.setNotebookShareAccess(notebookId, QStringLiteral("contact-alice"), QStringLiteral("edit"));
+
+    const auto laterPage = store.createPage(QStringLiteral("Later"), QString(), notebookId, 0, 1);
+    REQUIRE_FALSE(laterPage.isEmpty());
+
+    const auto outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    QSet<QString> sourceIds;
+    QVariantMap childPayload;
+    for (const auto& entry : outgoing) {
+        const auto payload = entry.toMap();
+        sourceIds.insert(payload.value(QStringLiteral("sourcePageId")).toString());
+        if (payload.value(QStringLiteral("sourcePageId")).toString() == childPage) childPayload = payload;
+    }
+    REQUIRE(sourceIds.contains(firstPage));
+    REQUIRE(sourceIds.contains(childPage));
+    REQUIRE(sourceIds.contains(laterPage));
+    REQUIRE(childPayload.value(QStringLiteral("shareSourceNotebookId")).toString() == notebookId);
+    REQUIRE(childPayload.value(QStringLiteral("shareSourceNotebookName")).toString() == QStringLiteral("Team notes"));
+    REQUIRE(childPayload.value(QStringLiteral("shareSourceParentPageId")).toString() == firstPage);
 }
 
 TEST_CASE("DataStore: page sync preserves remote authorship", "[qml][datastore]") {
@@ -1172,4 +2198,370 @@ TEST_CASE("DataStore: page sync preserves remote authorship", "[qml][datastore]"
         break;
     }
     REQUIRE(found);
+}
+
+TEST_CASE("DataStore: page full width persists per page and syncs", "[qml][datastore][sync][full-width]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_wide");
+    store.applyPageUpdates({makePage(pageId, QStringLiteral("Wide"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"), QStringLiteral("Body"))});
+    store.applyPageUpdates({makePage(QStringLiteral("p_narrow"), QStringLiteral("Narrow"),
+                                     QStringLiteral("2026-01-01 00:00:01.000"), QStringLiteral("Body"))});
+    REQUIRE_FALSE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+    REQUIRE(store.fullWidthPageIds().isEmpty());
+
+    const auto manifestHash = [&](const QString& id) {
+        for (const auto& entry : store.getPageManifest()) {
+            const auto row = entry.toMap();
+            if (row.value(QStringLiteral("pageId")).toString() == id) return row.value(QStringLiteral("contentHash")).toString();
+        }
+        return QString();
+    };
+    // Narrow pages keep the legacy manifest hash so older peers do not resend every page.
+    const auto legacyHash = QString::fromLatin1(QCryptographicHash::hash(
+        QStringLiteral("Wide\n📄\nBody").toUtf8(), QCryptographicHash::Md5).toHex());
+    REQUIRE(manifestHash(pageId) == legacyHash);
+
+    // Setting the same value is a no-op.
+    store.setPageFullWidth(pageId, false);
+    REQUIRE(store.getPendingPagesForSync().isEmpty());
+
+    const auto before = updatedAtForPage(store, pageId);
+    store.setPageFullWidth(pageId, true);
+    REQUIRE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+    REQUIRE(store.fullWidthPageIds() == QStringList{pageId});
+    REQUIRE(updatedAtForPage(store, pageId) > before);
+    REQUIRE(manifestHash(pageId) != legacyHash);
+
+    const auto pending = store.getPendingPagesForSync();
+    REQUIRE(pending.size() == 1);
+    REQUIRE(pending.constFirst().toMap().value(QStringLiteral("fullWidth")).toBool());
+    bool sentInFullSync = false;
+    for (const auto& entry : store.getPagesForSyncFiltered({})) {
+        const auto row = entry.toMap();
+        if (row.value(QStringLiteral("pageId")).toString() == pageId) sentInFullSync = row.value(QStringLiteral("fullWidth")).toBool();
+    }
+    REQUIRE(sentInFullSync);
+    store.markPagesAsSynced({pageId});
+
+    // A remote device turning it off applies even though title and content are unchanged.
+    auto remoteNarrow = makePage(pageId, QStringLiteral("Wide"), QStringLiteral("2027-01-01 00:00:01.000"), QStringLiteral("Body"));
+    remoteNarrow.insert(QStringLiteral("fullWidth"), false);
+    store.applyPageUpdates({remoteNarrow});
+    REQUIRE_FALSE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+
+    auto remoteWide = makePage(pageId, QStringLiteral("Wide"), QStringLiteral("2027-01-01 00:00:02.000"), QStringLiteral("Body"));
+    remoteWide.insert(QStringLiteral("fullWidth"), true);
+    store.applyPageUpdates({remoteWide});
+    REQUIRE(store.fullWidthPageIds() == QStringList{pageId});
+
+    // Peers that predate the field omit it; that must not reset the page.
+    store.applyPageUpdates({makePage(pageId, QStringLiteral("Wide"),
+                                     QStringLiteral("2027-01-01 00:00:03.000"), QStringLiteral("Edited"))});
+    REQUIRE(store.getPageContentMarkdown(pageId) == QStringLiteral("Edited"));
+    REQUIRE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+
+    // Saving the page from the editor without the field keeps it too.
+    auto saved = store.getPage(pageId);
+    saved.remove(QStringLiteral("fullWidth"));
+    saved.insert(QStringLiteral("contentMarkdown"), QStringLiteral("Saved"));
+    store.savePage(saved);
+    REQUIRE(store.getPage(pageId).value(QStringLiteral("fullWidth")).toBool());
+}
+
+TEST_CASE("DataStore: re-applying the same deleted pages is a no-op", "[qml][datastore][perf]") {
+    QSettings settings;
+    settings.remove(QStringLiteral("sync/deleted_pages_retention"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantList pages;
+    pages.append(makePage("redel_a", QStringLiteral("A"), QStringLiteral("2026-01-11 00:00:00.000")));
+    store.applyPageUpdates(pages);
+
+    QVariantList deletedPages;
+    for (const auto& id : {QStringLiteral("redel_a"), QStringLiteral("redel_missing")}) {
+        QVariantMap deleted;
+        deleted.insert(QStringLiteral("pageId"), id);
+        deleted.insert(QStringLiteral("deletedAt"), QStringLiteral("2026-01-11 00:00:20.000"));
+        deletedPages.append(deleted);
+    }
+
+    QSignalSpy firstSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyDeletedPageUpdates(deletedPages);
+    REQUIRE(firstSpy.count() == 1);
+    REQUIRE(titleForPage(store, "redel_a").isEmpty());
+    REQUIRE(deletedPagePresent(store, "redel_a"));
+    REQUIRE(deletedPagePresent(store, "redel_missing"));
+
+    QSignalSpy repeatSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyDeletedPageUpdates(deletedPages);
+    REQUIRE(repeatSpy.count() == 0);
+}
+
+TEST_CASE("DataStore: deletion records for pages that never existed do not emit pagesChanged", "[qml][datastore][perf]") {
+    QSettings settings;
+    settings.remove(QStringLiteral("sync/deleted_pages_retention"));
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QVariantList deletedPages;
+    QVariantMap deleted;
+    deleted.insert(QStringLiteral("pageId"), QStringLiteral("never_here"));
+    deleted.insert(QStringLiteral("deletedAt"), QStringLiteral("2026-01-11 00:00:20.000"));
+    deletedPages.append(deleted);
+
+    QSignalSpy spy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyDeletedPageUpdates(deletedPages);
+    REQUIRE(spy.count() == 0);
+    // The record is still kept so the deletion keeps propagating and blocks resurrection.
+    REQUIRE(deletedPagePresent(store, "never_here"));
+}
+
+TEST_CASE("DataStore: incoming content-only edits do not emit pagesChanged", "[qml][datastore][perf]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    QSignalSpy newPageSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({makePage("typing", QStringLiteral("Typing"),
+                                     QStringLiteral("2026-01-11 00:00:00.000"),
+                                     QStringLiteral("a"))});
+    REQUIRE(newPageSpy.count() == 1);
+
+    QSignalSpy pagesSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    QSignalSpy contentSpy(&store, &zinc::ui::DataStore::pageContentChanged);
+    store.applyPageUpdates({makePage("typing", QStringLiteral("Typing"),
+                                     QStringLiteral("2026-01-11 00:00:01.000"),
+                                     QStringLiteral("ab"))});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("typing")) == QStringLiteral("ab"));
+    REQUIRE(contentSpy.count() == 1);
+    REQUIRE(pagesSpy.count() == 0);
+
+    QSignalSpy renameSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({makePage("typing", QStringLiteral("Renamed"),
+                                     QStringLiteral("2026-01-11 00:00:02.000"),
+                                     QStringLiteral("ab"))});
+    REQUIRE(renameSpy.count() == 1);
+
+    auto moved = makePage("typing", QStringLiteral("Renamed"),
+                          QStringLiteral("2026-01-11 00:00:03.000"),
+                          QStringLiteral("ab"));
+    moved.insert("sortOrder", 5);
+    QSignalSpy moveSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({moved});
+    REQUIRE(moveSpy.count() == 1);
+}
+
+TEST_CASE("DataStore: incoming move or reorder with unchanged content is applied", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    store.applyPageUpdates({makePage("parent", QStringLiteral("Parent"),
+                                     QStringLiteral("2026-01-12 00:00:00.000"),
+                                     QStringLiteral("p"))});
+    store.applyPageUpdates({makePage("child", QStringLiteral("Child"),
+                                     QStringLiteral("2026-01-12 00:00:00.000"),
+                                     QStringLiteral("c"))});
+
+    auto reordered = makePage("child", QStringLiteral("Child"),
+                              QStringLiteral("2026-01-12 00:00:01.000"),
+                              QStringLiteral("c"));
+    reordered.insert("sortOrder", 3);
+    QSignalSpy reorderSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({reordered});
+    REQUIRE(store.getPage(QStringLiteral("child")).value("sortOrder").toInt() == 3);
+    REQUIRE(reorderSpy.count() == 1);
+
+    auto moved = reordered;
+    moved.insert("updatedAt", QStringLiteral("2026-01-12 00:00:02.000"));
+    moved.insert("parentId", QStringLiteral("parent"));
+    moved.insert("depth", 1);
+    QSignalSpy moveSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({moved});
+    const auto child = store.getPage(QStringLiteral("child"));
+    REQUIRE(child.value("parentId").toString() == QStringLiteral("parent"));
+    REQUIRE(child.value("depth").toInt() == 1);
+    REQUIRE(moveSpy.count() == 1);
+
+    // Re-delivering the same update stays a no-op.
+    QSignalSpy repeatSpy(&store, &zinc::ui::DataStore::pagesChanged);
+    store.applyPageUpdates({moved});
+    REQUIRE(repeatSpy.count() == 0);
+}
+
+namespace {
+
+// Page left in a store that holds `local` and then receives `remote` under the same timestamp.
+QVariantMap equalTimestampPageOutcome(QVariantMap local, QVariantMap remote) {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto ts = QStringLiteral("2026-10-17 11:35:39.938");
+    local.insert("updatedAt", ts);
+    remote.insert("updatedAt", ts);
+    store.applyPageUpdates({local});
+    store.applyPageUpdates({remote});
+    REQUIRE_FALSE(store.hasPageConflict(local.value("pageId").toString()));
+    return store.getPage(local.value("pageId").toString());
+}
+
+} // namespace
+
+TEST_CASE("DataStore: equal updatedAt metadata divergence converges on both peers", "[qml][datastore][sync]") {
+    const auto body = QStringLiteral("Same body");
+
+    const auto titleA = makePage("p_meta", QStringLiteral("Alpha"), QString(), body);
+    const auto titleB = makePage("p_meta", QStringLiteral("Beta"), QString(), body);
+    REQUIRE(equalTimestampPageOutcome(titleA, titleB).value("title")
+            == equalTimestampPageOutcome(titleB, titleA).value("title"));
+
+    auto movedA = makePage("p_meta", QStringLiteral("Page"), QString(), body);
+    auto movedB = movedA;
+    movedA.insert("sortOrder", 1);
+    movedB.insert("sortOrder", 2);
+    REQUIRE(equalTimestampPageOutcome(movedA, movedB).value("sortOrder")
+            == equalTimestampPageOutcome(movedB, movedA).value("sortOrder"));
+}
+
+namespace {
+
+QStringList g_capturedLogLines;
+
+void captureLogLine(QtMsgType, const QMessageLogContext&, const QString& message) {
+    g_capturedLogLines.append(message);
+}
+
+} // namespace
+
+TEST_CASE("DataStore: routine sync reads do not log without sync debugging", "[qml][datastore][sync][perf]") {
+    REQUIRE_FALSE(qEnvironmentVariableIsSet("ZINC_DEBUG_SYNC"));
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.applyPageUpdates({makePage("p_log", QStringLiteral("Page"),
+                                     QStringLiteral("2026-01-12 00:00:00.000"),
+                                     QStringLiteral("Body"))});
+
+    g_capturedLogLines.clear();
+    const auto previous = qInstallMessageHandler(captureLogLine);
+    store.getPendingPagesForSync();
+    const auto manifest = store.getPageManifest();
+    store.getPagesForSyncFiltered(manifest);
+    store.getAttachmentsForSyncFiltered({});
+    qInstallMessageHandler(previous);
+
+    INFO(g_capturedLogLines.join(QLatin1Char('\n')).toStdString());
+    REQUIRE(g_capturedLogLines.isEmpty());
+}
+
+TEST_CASE("DataStore: page share includes child pages only when requested", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Alice"));
+
+    const auto parentId = store.createPage(QStringLiteral("Parent"), QString(), QString(), 0, 0);
+    const auto childId = store.createPage(QStringLiteral("Child"), parentId, QString(), 1, 0);
+    const auto grandchildId = store.createPage(QStringLiteral("Grandchild"), childId, QString(), 2, 0);
+    const auto otherId = store.createPage(QStringLiteral("Other"), QString(), QString(), 0, 1);
+    REQUIRE_FALSE(grandchildId.isEmpty());
+    REQUIRE_FALSE(otherId.isEmpty());
+
+    const auto sharedSourceIds = [&store](const QString& contactId) {
+        QSet<QString> ids;
+        for (const auto& entry : store.getSharePagesForContact(contactId)) {
+            ids.insert(entry.toMap().value(QStringLiteral("sourcePageId")).toString());
+        }
+        return ids;
+    };
+
+    store.setPageShareAccess(parentId, QStringLiteral("only-parent"), QStringLiteral("view"));
+    REQUIRE(sharedSourceIds(QStringLiteral("only-parent")) == QSet<QString>{parentId});
+
+    store.setPageShareAccess(parentId, QStringLiteral("with-children"), QStringLiteral("edit"), true);
+    REQUIRE(sharedSourceIds(QStringLiteral("with-children"))
+            == QSet<QString>{parentId, childId, grandchildId});
+    for (const auto& entry : store.getSharePagesForContact(QStringLiteral("with-children"))) {
+        REQUIRE(entry.toMap().value(QStringLiteral("shareAccessMode")).toString() == QStringLiteral("edit"));
+    }
+}
+
+TEST_CASE("DataStore: incoming shared child pages nest under their shared parent", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    store.setCurrentUserName(QStringLiteral("Alice"));
+
+    const auto parentId = store.createPage(QStringLiteral("Parent"), QString(), QString(), 0, 0);
+    const auto childId = store.createPage(QStringLiteral("Child"), parentId, QString(), 1, 0);
+    store.setPageShareAccess(parentId, QStringLiteral("contact-alice"), QStringLiteral("view"), true);
+    auto outgoing = store.getSharePagesForContact(QStringLiteral("contact-alice"));
+    REQUIRE(outgoing.size() == 2);
+    // Deliver the child first; the receiver must still nest it under the parent mirror.
+    std::sort(outgoing.begin(), outgoing.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap().value(QStringLiteral("depth")).toInt() > b.toMap().value(QStringLiteral("depth")).toInt();
+    });
+
+    store.applyIncomingSharedPages(QStringLiteral("contact-bob"), outgoing);
+    // Owner and receiver share one store here, so find mirrors by their source id.
+    const auto mirrorOf = [&store](const QString& sourceId) {
+        for (const auto& entry : store.getAllPages()) {
+            const auto page = entry.toMap();
+            if (page.value(QStringLiteral("isIncomingSharedPage")).toBool() &&
+                page.value(QStringLiteral("sourcePageId")).toString() == sourceId) {
+                return page.value(QStringLiteral("pageId")).toString();
+            }
+        }
+        return QString();
+    };
+    const auto parentMirrorId = mirrorOf(parentId);
+    const auto childMirrorId = mirrorOf(childId);
+    REQUIRE_FALSE(parentMirrorId.isEmpty());
+    REQUIRE_FALSE(childMirrorId.isEmpty());
+    REQUIRE(store.getPage(childMirrorId).value(QStringLiteral("parentId")).toString() == parentMirrorId);
+}
+
+TEST_CASE("DataStore: resolvePageLink reports local, shared, revoked and unshared targets", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto localId = store.createPage(QStringLiteral("Local"), QString(), QString(), 0, 0);
+    auto resolved = store.resolvePageLink(localId);
+    REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("ok"));
+    REQUIRE(resolved.value(QStringLiteral("pageId")).toString() == localId);
+
+    resolved = store.resolvePageLink(QStringLiteral("11111111-2222-3333-4444-555555555555"));
+    REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("notShared"));
+    REQUIRE(resolved.value(QStringLiteral("pageId")).toString().isEmpty());
+
+    const auto sourceId = QStringLiteral("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    store.applyIncomingSharedPages(QStringLiteral("contact-bob"),
+                                   QVariantList{QVariantMap{
+                                       {QStringLiteral("sourcePageId"), sourceId},
+                                       {QStringLiteral("sharePayloadKind"), QStringLiteral("ownerShare")},
+                                       {QStringLiteral("title"), QStringLiteral("Shared")},
+                                       {QStringLiteral("shareAccessMode"), QStringLiteral("view")},
+                                       {QStringLiteral("shareOwnerName"), QStringLiteral("Bob")},
+                                       {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01T00:00:00.000Z")},
+                                   }});
+    resolved = store.resolvePageLink(sourceId);
+    REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("ok"));
+    const auto mirrorId = resolved.value(QStringLiteral("pageId")).toString();
+    REQUIRE_FALSE(mirrorId.isEmpty());
+    REQUIRE(mirrorId != sourceId);
+
+    store.revokeIncomingSharedPages(QStringLiteral("contact-bob"), QVariantList{sourceId});
+    resolved = store.resolvePageLink(sourceId);
+    REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("revoked"));
+    REQUIRE(store.resolvePageLink(mirrorId).value(QStringLiteral("status")).toString() == QStringLiteral("revoked"));
 }

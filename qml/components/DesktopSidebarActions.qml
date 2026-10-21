@@ -13,6 +13,7 @@ Item {
 
     signal newPageRequested()
     signal findRequested()
+    signal graphRequested()
     signal newNotebookRequested()
     signal sortModeRequested(string mode)
 
@@ -27,6 +28,19 @@ Item {
             + labelWidth
     }
 
+    readonly property int _iconOnlyMinButtonWidth: 24
+
+    function _iconOnlyButtonWidth(iconWidth) {
+        return Math.max(root._iconOnlyMinButtonWidth, root._buttonHorizontalPadding * 2 + iconWidth)
+    }
+
+    // A primary button takes half its row, or more when its label needs it and the other
+    // buttons still fit as icons; an even split alone hides long (e.g. Japanese) labels.
+    function _primaryButtonWidth(labelMinWidth, rowWidth, othersIconOnlyWidth) {
+        const half = (rowWidth - ThemeManager.spacingSmall) / 2
+        return Math.ceil(Math.max(half, Math.min(labelMinWidth, rowWidth - othersIconOnlyWidth)))
+    }
+
     FontMetrics {
         id: normalLabelMetrics
         font.pixelSize: ThemeManager.fontSizeNormal
@@ -39,16 +53,27 @@ Item {
 
     readonly property real _newPageMinButtonWidth: root._labelMinButtonWidth(
         newPageIcon.implicitWidth,
-        Math.ceil(normalLabelMetrics.advanceWidth("New Page")))
+        Math.ceil(normalLabelMetrics.advanceWidth(qsTr("New Page"))))
     readonly property real _findMinButtonWidth: root._labelMinButtonWidth(
         findIcon.implicitWidth,
-        Math.ceil(smallLabelMetrics.advanceWidth("Find")))
+        Math.ceil(smallLabelMetrics.advanceWidth(qsTr("Find"))))
+    readonly property real _graphMinButtonWidth: root._labelMinButtonWidth(
+        graphIcon.implicitWidth,
+        Math.ceil(smallLabelMetrics.advanceWidth(qsTr("Graph"))))
     readonly property real _newNotebookMinButtonWidth: root._labelMinButtonWidth(
         newNotebookIcon.implicitWidth,
-        Math.ceil(normalLabelMetrics.advanceWidth("New Notebook")))
+        Math.ceil(normalLabelMetrics.advanceWidth(qsTr("New Notebook"))))
     readonly property real _sortMinButtonWidth: root._labelMinButtonWidth(
         sortIcon.implicitWidth,
-        Math.ceil(normalLabelMetrics.advanceWidth("Sort")))
+        Math.ceil(normalLabelMetrics.advanceWidth(qsTr("Sort"))))
+    readonly property real _findIconOnlyWidth: root._iconOnlyButtonWidth(findIcon.implicitWidth)
+    // Graph and Sort share their half evenly, so they share one minimum.
+    readonly property real _graphSortIconOnlyWidth: Math.max(
+        root._iconOnlyButtonWidth(graphIcon.implicitWidth),
+        root._iconOnlyButtonWidth(sortIcon.implicitWidth))
+    readonly property real _topRowOthersIconOnlyWidth: ThemeManager.spacingSmall + root._findIconOnlyWidth
+    readonly property real _bottomRowOthersIconOnlyWidth: ThemeManager.spacingSmall * 2
+        + root._graphSortIconOnlyWidth * 2
     property double _lastResizeLogMs: 0
 
     function _debugLogResizeState(source) {
@@ -61,6 +86,7 @@ Item {
                     "dtMs=" + deltaMs,
                     "newPage=", Math.round(newPageButton.width), "/", Math.round(root._newPageMinButtonWidth), "visible=", newPageLabel.visible,
                     "find=", Math.round(findButton.width), "/", Math.round(root._findMinButtonWidth), "visible=", findLabel.visible,
+                    "graph=", Math.round(graphButton.width), "/", Math.round(root._graphMinButtonWidth), "visible=", graphLabel.visible,
                     "newNotebook=", Math.round(newNotebookButton.width), "/", Math.round(root._newNotebookMinButtonWidth), "visible=", newNotebookLabel.visible,
                     "sort=", Math.round(sortButton.width), "/", Math.round(root._sortMinButtonWidth), "visible=", sortLabel.visible)
     }
@@ -89,7 +115,8 @@ Item {
                 id: newPageButton
                 objectName: "desktopNewPageButton"
                 onWidthChanged: root._debugLogResizeState("newPageWidthChanged")
-                Layout.fillWidth: true
+                Layout.preferredWidth: root._primaryButtonWidth(
+                    root._newPageMinButtonWidth, root.width, root._topRowOthersIconOnlyWidth)
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
                 color: newPageMouse.containsMouse || newPageMouse.pressed ? ThemeManager.surfaceHover : ThemeManager.surface
@@ -101,16 +128,15 @@ Item {
                     anchors.centerIn: parent
                     spacing: ThemeManager.spacingSmall
 
-                    Text {
+                    DocumentIcon {
                         id: newPageIcon
-                        text: "🗎"
                         color: ThemeManager.text
-                        font.pixelSize: ThemeManager.fontSizeNormal
+                        pixelSize: ThemeManager.fontSizeNormal
                     }
 
                     Text {
                         id: newPageLabel
-                        text: "New Page"
+                        text: qsTr("New Page")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         visible: newPageButton.width >= root._newPageMinButtonWidth
@@ -119,9 +145,9 @@ Item {
                 }
 
                 ToolTip.visible: newPageMouse.containsMouse
-                ToolTip.text: "New page (Ctrl+N)"
+                ToolTip.text: qsTr("New page (%1)").arg("Ctrl+N") // i18n-ignore: shortcut
 
-                Accessible.name: "New Page"
+                Accessible.name: qsTr("New Page")
 
                 MouseArea {
                     id: newPageMouse
@@ -138,6 +164,7 @@ Item {
                 objectName: "desktopFindButton"
                 onWidthChanged: root._debugLogResizeState("findWidthChanged")
                 Layout.fillWidth: true
+                Layout.minimumWidth: root._findIconOnlyWidth
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
                 color: findMouse.containsMouse || findMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
@@ -154,7 +181,7 @@ Item {
 
                     Text {
                         id: findLabel
-                        text: "Find"
+                        text: qsTr("Find")
                         color: ThemeManager.textMuted
                         font.pixelSize: ThemeManager.fontSizeSmall
                         visible: findButton.width >= root._findMinButtonWidth
@@ -163,9 +190,9 @@ Item {
                 }
 
                 ToolTip.visible: findMouse.containsMouse
-                ToolTip.text: "Find (Ctrl+F)"
+                ToolTip.text: qsTr("Find (%1)").arg("Ctrl+F") // i18n-ignore: shortcut
 
-                Accessible.name: "Find"
+                Accessible.name: qsTr("Find")
 
                 MouseArea {
                     id: findMouse
@@ -188,7 +215,8 @@ Item {
                 id: newNotebookButton
                 objectName: "desktopNewNotebookButton"
                 onWidthChanged: root._debugLogResizeState("newNotebookWidthChanged")
-                Layout.fillWidth: true
+                Layout.preferredWidth: root._primaryButtonWidth(
+                    root._newNotebookMinButtonWidth, root.width, root._bottomRowOthersIconOnlyWidth)
                 Layout.preferredHeight: root._buttonHeight
                 radius: ThemeManager.radiusMedium
                 color: newNotebookMouse.containsMouse || newNotebookMouse.pressed ? ThemeManager.surfaceHover : ThemeManager.surface
@@ -209,7 +237,7 @@ Item {
 
                     Text {
                         id: newNotebookLabel
-                        text: "New Notebook"
+                        text: qsTr("New Notebook")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         visible: newNotebookButton.width >= root._newNotebookMinButtonWidth
@@ -218,9 +246,9 @@ Item {
                 }
 
                 ToolTip.visible: newNotebookMouse.containsMouse
-                ToolTip.text: "New notebook"
+                ToolTip.text: qsTr("New notebook")
 
-                Accessible.name: "New Notebook"
+                Accessible.name: qsTr("New Notebook")
 
                 MouseArea {
                     id: newNotebookMouse
@@ -235,6 +263,7 @@ Item {
             Item {
                 objectName: "desktopSortCollapseGroup"
                 Layout.fillWidth: true
+                Layout.minimumWidth: root._bottomRowOthersIconOnlyWidth - ThemeManager.spacingSmall
                 Layout.preferredHeight: root._buttonHeight
 
                 RowLayout {
@@ -242,10 +271,56 @@ Item {
                     spacing: ThemeManager.spacingSmall
 
                     Rectangle {
+                        id: graphButton
+                        objectName: "desktopGraphButton"
+                        onWidthChanged: root._debugLogResizeState("graphWidthChanged")
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: root._graphSortIconOnlyWidth
+                        Layout.preferredHeight: root._buttonHeight
+                        radius: ThemeManager.radiusMedium
+                        color: graphMouse.containsMouse || graphMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
+
+                        RowLayout {
+                            anchors.centerIn: parent
+                            spacing: ThemeManager.spacingSmall
+
+                            Text {
+                                id: graphIcon
+                                text: "⌁"
+                                color: ThemeManager.text
+                                font.pixelSize: ThemeManager.fontSizeNormal
+                            }
+
+                            Text {
+                                id: graphLabel
+                                text: qsTr("Graph")
+                                color: ThemeManager.textMuted
+                                font.pixelSize: ThemeManager.fontSizeSmall
+                                visible: graphButton.width >= root._graphMinButtonWidth
+                                onVisibleChanged: root._debugLogResizeState("graphLabelVisibleChanged")
+                            }
+                        }
+
+                        ToolTip.visible: graphMouse.containsMouse
+                        ToolTip.text: qsTr("Page graph")
+
+                        Accessible.name: qsTr("Page Graph")
+
+                        MouseArea {
+                            id: graphMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.graphRequested()
+                        }
+                    }
+
+                    Rectangle {
                         id: sortButton
                         objectName: "desktopSortButton"
                         onWidthChanged: root._debugLogResizeState("sortWidthChanged")
                         Layout.fillWidth: true
+                        Layout.minimumWidth: root._graphSortIconOnlyWidth
                         Layout.preferredHeight: root._buttonHeight
                         radius: ThemeManager.radiusMedium
                         color: sortMouse.containsMouse || sortMouse.pressed ? ThemeManager.surfaceHover : ThemeManager.surface
@@ -265,7 +340,7 @@ Item {
 
                             Text {
                                 id: sortLabel
-                                text: "Sort"
+                                text: qsTr("Sort")
                                 color: ThemeManager.text
                                 font.pixelSize: ThemeManager.fontSizeNormal
                                 visible: sortButton.width >= root._sortMinButtonWidth
@@ -273,7 +348,7 @@ Item {
                             }
                         }
 
-                        Accessible.name: "Sort"
+                        Accessible.name: qsTr("Sort")
 
                         MouseArea {
                             id: sortMouse
@@ -288,19 +363,19 @@ Item {
                             modal: true
 
                             MenuItem {
-                                text: "Alphabetical"
+                                text: qsTr("Alphabetical")
                                 checkable: true
                                 checked: root.sortMode === "alphabetical"
                                 onTriggered: root.sortModeRequested("alphabetical")
                             }
                             MenuItem {
-                                text: "Updated at"
+                                text: qsTr("Updated at")
                                 checkable: true
                                 checked: root.sortMode === "updatedAt"
                                 onTriggered: root.sortModeRequested("updatedAt")
                             }
                             MenuItem {
-                                text: "Created at"
+                                text: qsTr("Created at")
                                 checkable: true
                                 checked: root.sortMode === "createdAt"
                                 onTriggered: root.sortModeRequested("createdAt")

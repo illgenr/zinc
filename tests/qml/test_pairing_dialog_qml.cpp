@@ -4,10 +4,14 @@
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QFile>
+#include <QJSValue>
 #include <QStringList>
 #include <QUrl>
 
+#include "ui/DataStore.hpp"
 #include "ui/qml_types.hpp"
+
+#include <memory>
 
 namespace {
 
@@ -66,48 +70,75 @@ TEST_CASE("QML: PairingDialog loads", "[qml]") {
     // Component load is enough to catch QML compile errors.
 }
 
-TEST_CASE("QML: PairingDialog exposes add via hostname option", "[qml]") {
+TEST_CASE("QML: PairingDialog pairs from available devices", "[qml]") {
     const auto contents = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/PairingDialog.qml"));
     REQUIRE(!contents.isEmpty());
-    REQUIRE(contents.contains(QStringLiteral("Add via Hostname (Tailscale)")));
-    REQUIRE_FALSE(contents.contains(QStringLiteral("Show QR Code")));
-    REQUIRE_FALSE(contents.contains(QStringLiteral("Scan QR Code")));
-    REQUIRE(contents.contains(QStringLiteral("Use Passphrase")));
-    REQUIRE(contents.contains(QStringLiteral("Show Pairing Code")));
-    REQUIRE(contents.contains(QStringLiteral("Enter Pairing Code")));
-    REQUIRE(contents.contains(QStringLiteral("text: \"Pair\"")));
-    REQUIRE_FALSE(contents.contains(QStringLiteral("Workspace name (optional)")));
-    REQUIRE_FALSE(contents.contains(QStringLiteral("Choose Workspace")));
-    REQUIRE(contents.contains(QStringLiteral("configureTransient(")));
-    REQUIRE(contents.contains(QStringLiteral("saveIdentity(")));
-    REQUIRE(contents.contains(QStringLiteral("function logPairing(")));
-    REQUIRE(contents.contains(QStringLiteral("function maybeConnectPairingPeer(")));
-    REQUIRE(contents.contains(QStringLiteral("signal pairingSucceededApplied(string workspaceName, string peerHost, int peerPort, string peerDeviceName)")));
-    REQUIRE(contents.contains(QStringLiteral("Use This Device's Workspace")));
-    REQUIRE(contents.contains(QStringLiteral("Use Peer's Workspace")));
-    REQUIRE(contents.contains(QStringLiteral("Make the same choice on both devices.")));
-    REQUIRE(contents.contains(QStringLiteral("width: root.isMobile ? parent.width : Math.min(parent.width, 260)")));
-    REQUIRE(contents.contains(QStringLiteral("implicitHeight: workspaceChoiceContent.implicitHeight + ThemeManager.spacingMedium * 2")));
-    REQUIRE(contents.contains(QStringLiteral("Waiting for peer discovery...")));
-    REQUIRE(contents.contains(QStringLiteral("Connected. Syncing workspace proposals...")));
-    REQUIRE(contents.contains(QStringLiteral("sendPairingStateSnapshot()")));
-    REQUIRE(contents.contains(QStringLiteral("scheduleOutgoingSnapshot:suppressedPairingBootstrap")));
-    REQUIRE(contents.contains(QStringLiteral("statusOverride = \"Sharing workspace choice...\"")));
-    REQUIRE(contents.contains(QStringLiteral("deviceName = previousDeviceName !== \"\" ? previousDeviceName : \"Zinc Device\"")));
-    REQUIRE(contents.contains(QStringLiteral("root.pairingSucceededApplied(finalWorkspaceName, lastPairingPeerHost, lastPairingPeerPort, peerDeviceName)")));
-    REQUIRE(contents.contains(QStringLiteral("This device (")));
-    REQUIRE(contents.contains(QStringLiteral(") workspace: ")));
-    REQUIRE_FALSE(contents.contains(QStringLiteral("This device: ")));
-    REQUIRE(contents.contains(QStringLiteral("workspaceDecisionLocked")));
-    REQUIRE(contents.contains(QStringLiteral("pairingSyncController.peerCount <= 0 &&\n            !workspaceDecisionLocked")));
-    REQUIRE(contents.contains(QStringLiteral("peerWorkspaceProposalName")));
-    REQUIRE(contents.contains(QStringLiteral("peerApprovalAutoApproved")));
-    REQUIRE(contents.contains(QStringLiteral("readonly property SyncController pairingSyncController: internalSyncController")));
-    REQUIRE(contents.contains(QStringLiteral("readonly property SyncController liveSyncController: externalSyncController ? externalSyncController : internalSyncController")));
-    REQUIRE(contents.contains(QStringLiteral("configureTransientEphemeral")));
-    REQUIRE(contents.contains(QStringLiteral("if (liveSyncController && liveSyncController.syncing)")));
-    REQUIRE(contents.contains(QStringLiteral("dialogClosed:startLiveSyncAfterPairing")));
-    REQUIRE_FALSE(contents.contains(QStringLiteral("Waiting for the other device to choose a workspace.")));
-    REQUIRE_FALSE(contents.contains(QStringLiteral("readonly property SyncController activeSyncController: externalSyncController ? externalSyncController : internalSyncController")));
-    REQUIRE(contents.contains(QStringLiteral("PAIRUI:")));
+    REQUIRE(contents.contains(QStringLiteral("syncController.discoveredPeers")));
+    REQUIRE(contents.contains(QStringLiteral("requestDevicePairing(")));
+    REQUIRE(contents.contains(QStringLiteral("text: qsTr(\"Pair\")")));
+    REQUIRE(contents.contains(QStringLiteral("userName")));
+    REQUIRE(contents.contains(QStringLiteral("deviceName")));
+    REQUIRE_FALSE(contents.contains(QStringLiteral("Pairing Code")));
+    REQUIRE_FALSE(contents.contains(QStringLiteral("Passphrase")));
+    REQUIRE_FALSE(contents.contains(QStringLiteral("passphrase")));
+
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(main.contains(QStringLiteral("id: incomingHostnamePairDialog")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Accept\")")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Don't Accept\")")));
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Block Device\")")));
+
+    const auto devicesPage =
+        readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
+    REQUIRE(devicesPage.contains(QStringLiteral("text: qsTr(\"Pair from Available Devices\")")));
+}
+
+TEST_CASE("QML: PairingDialog lists blocked devices so they can be paired again", "[qml][sync][unpair]") {
+    registerTypesOnce();
+    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    REQUIRE(store != nullptr);
+    REQUIRE(store->initialize());
+    REQUIRE(store->resetDatabase());
+    const auto blockedId = QStringLiteral("5b1f6a2e-0000-4000-8000-0000000000b1");
+    store->addUnpairedDevice(blockedId, QStringLiteral("Laptop"), QStringLiteral("192.168.1.15"));
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        import Zinc 1.0
+        ApplicationWindow {
+            width: 800; height: 600; visible: false
+            QtObject {
+                id: fakeSync
+                property var discoveredPeers: [
+                    { deviceId: "5b1f6a2e-0000-4000-8000-0000000000b1", deviceName: "Laptop",
+                      userName: "Raleigh", host: "192.168.1.15", port: 47888 }
+                ]
+                signal pairingResponseReceived(string deviceId, bool accepted, string reason, string workspaceId)
+                signal blockedByPeer(string deviceId, string deviceName)
+                signal error(string message)
+            }
+            PairingDialog { objectName: "pairingDialog"; externalSyncController: fakeSync }
+        }
+    )QML", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PairingDialogBlockedHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* dialog = root->findChild<QObject*>(QStringLiteral("pairingDialog"));
+    REQUIRE(dialog);
+    REQUIRE(QMetaObject::invokeMethod(dialog, "refreshDevices"));
+    auto* devices = dialog->findChild<QObject*>(QStringLiteral("pairingDevices"));
+    REQUIRE(devices);
+    REQUIRE(devices->property("count").toInt() == 1);
+    QJSValue entry;
+    REQUIRE(QMetaObject::invokeMethod(devices, "get", Q_RETURN_ARG(QJSValue, entry), Q_ARG(int, 0)));
+    CHECK(entry.property(QStringLiteral("deviceId")).toString() == blockedId);
+    CHECK(entry.property(QStringLiteral("blocked")).toBool());
+
+    store->removeUnpairedDevice(blockedId);
 }

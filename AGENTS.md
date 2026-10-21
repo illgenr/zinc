@@ -5,6 +5,9 @@ This repository uses CMake + Ninja for native builds and CMake (Android toolchai
 ## Prerequisites
 
 ### Common
+- Nuspell 5.1.6 and the English (US) dictionary are vendored; no system Nuspell executable is required. Dictionary resources are embedded in the app.
+- Desktop builds require ICU 60+ development libraries (`libicu-dev` on Debian; `brew install icu4c` on macOS; an ICU build matching the Qt compiler/architecture on Windows). Set `ICU_ROOT` when CMake cannot find it, e.g. `-DICU_ROOT=/path/to/icu`. Mobile builds do not require ICU for spellcheck.
+- Desktop distribution packages must include the ICU runtime libraries used by the build. Linux AppImage deployment tools collect these linked dependencies; Windows portable/installer packages need the corresponding ICU DLLs copied beside `zinc.exe`, and macOS bundles need ICU libraries deployed with their install names updated.
 - CMake
 - Ninja
 - Qt 6.10.1 installed under `~/Qt/6.10.1/`
@@ -18,6 +21,7 @@ This repository uses CMake + Ninja for native builds and CMake (Android toolchai
 - `adb` on PATH (usually via Android SDK platform-tools)
 - Qt Android kit installed at: `~/Qt/6.10.1/android_arm64_v8a`
 - Qt host tools installed at: `~/Qt/6.10.1/gcc_64`
+- Android OpenSSL 3 libraries installed under `~/Android/Sdk/android_openssl/ssl_3/<ABI>/` for HTTPS support (`libcrypto_3.so`, `libssl_3.so`)
 
 ## Repository Layout Conventions
 
@@ -51,6 +55,54 @@ The default `./build/build-debug/` configure uses `-DZINC_BUILD_TESTS=OFF`, so t
 cmake -S . -B ./build-tests -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=~/Qt/6.10.1/gcc_64/lib/cmake -DZINC_BUILD_TESTS=ON
 ninja -C ./build-tests zinc_qml_tests
 ctest --test-dir ./build-tests -R zinc_qml_tests --output-on-failure
+```
+
+## Translations
+
+UI strings use Qt Linguist (`qsTr()` in QML, `tr()` in C++). Source files live in `i18n/zinc_<lang>.ts`; `i18n/zinc_en.ts` holds English plural forms only. The `.qm` files are built automatically and embedded under `:/i18n` (in `zinc_ui`, so the app and the tests share them). The language setting is stored in `QSettings` key `General/uiLanguage` (`system` or a code) and applied by `src/ui/LocaleManager.cpp`. Plan and status: `docs/localization-spec.md`.
+
+Refresh the `.ts` files after adding or changing strings (any configured build dir works):
+```bash
+ninja -C ./build/build-debug update_translations
+```
+
+Check that the `.ts` files are up to date (ctest `zinc_i18n_ts_fresh`; runs lupdate on temporary copies, never edits `i18n/`):
+```bash
+ctest --test-dir ./build-tests -R zinc_i18n_ts_fresh --output-on-failure
+```
+
+Pseudo-locale for finding untranslated strings and truncated layouts (development only; adds "Pseudo (en-XA)" to the Language setting; needs `perl`):
+```bash
+cmake -S . -B ./build/build-pseudo -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=~/Qt/6.10.1/gcc_64/lib/cmake -DZINC_BUILD_TESTS=OFF -DZINC_PSEUDO_LOCALE=ON
+ninja -C ./build/build-pseudo
+```
+
+Qt's own `qtbase`/`qtdeclarative` translations for each language are embedded under `:/i18n/qt` at build time, so packages need no Qt `translations/` folder.
+
+Build the `.qm` files only:
+```bash
+ninja -C ./build/build-debug release_translations
+```
+
+Untranslated-string lint (needs `bash` and `perl`; registered as ctest `zinc_i18n_lint`, with `zinc_i18n_lint_selftest` for the script itself):
+```bash
+scripts/check_untranslated_qml.sh            # fails if any QML file has more or fewer bare literals than scripts/i18n_untranslated_baseline.txt allows
+scripts/check_untranslated_qml.sh --report   # list every finding as path:line: "literal"
+scripts/check_untranslated_qml.sh --update-baseline   # after wrapping strings; commit the shrunken baseline
+```
+Mark a deliberate literal (product name, test-only text) with `// i18n-ignore` on its line.
+
+C++ lint for user-facing messages in `src/ui` and `src/network` (ctest `zinc_i18n_cpp_lint`, with `zinc_i18n_cpp_lint_selftest`; no baseline, any finding fails):
+```bash
+scripts/check_untranslated_cpp.sh            # fails on a sentence-like literal outside tr()
+scripts/check_untranslated_cpp.sh --report   # list every finding as path:line: "literal"
+```
+Stored data, protocol text and file names stay English: mark them `// i18n-ignore: <reason>`.
+
+To add a language: add its code to `I18N_TRANSLATED_LANGUAGES` in `CMakeLists.txt`, run `update_translations`, translate the new `.ts`, and add its native name in `LocaleManager.cpp` (`nativeLanguageName`). Then add the platform metadata: `Comment[<lang>]`/`GenericName[<lang>]` in `install/linux/zinc.desktop.in` and `xml:lang` entries in `install/linux/zinc.metainfo.xml.in`, the code in `android/res/xml/locales_config.xml`, and `install/apple/<lang>.lproj/InfoPlist.strings`. Optional: default pages in `src/assets/default_pages/<lang>/My_Notebook/` with the English file names (list them in `ZINC_DEFAULT_PAGE_FILES`). Checks (any host):
+```bash
+ninja -C ./build/build-debug zinc_android_locales_check zinc_apple_localizations_check
+cmake --build ./build/build-release --target zinc_linux_metadata_check
 ```
 
 ## Linux AppImage
@@ -105,6 +157,12 @@ ninja -C ./build/build-debug
 Run
 .\build\build-debug\bin\zinc.exe
 
+
+Memory cap for test runs:
+
+- Run test binaries and `ctest` through `scripts/run_capped.sh`, which kills the run (exit 137) if it goes over `ZINC_MEM_MAX` (default `4G`) instead of letting a leak push the machine into swap. On Linux it uses a systemd user scope (cgroup `MemoryMax`, swap disabled) that covers child processes; elsewhere it falls back to `ulimit -v`.
+  - `QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ./build-tests/zinc_qml_tests -# "[#test_page_tree_model]"`
+  - `QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ctest --test-dir ./build-tests -R zinc_qml_tests --output-on-failure`
 
 Headless / CI note:
 
@@ -174,6 +232,13 @@ If Qt host tools aren’t found, confirm:
 -DQT_HOST_PATH=/home/raleigh/Qt/6.10.1/gcc_64
 
 If Android NDK mismatch errors appear, verify the toolchain file path and NDK version.
+
+If HTTPS requests fail on device with TLS initialization errors, verify Android OpenSSL is present at:
+
+```bash
+ls ~/Android/Sdk/android_openssl/ssl_3/arm64-v8a/libcrypto_3.so \
+   ~/Android/Sdk/android_openssl/ssl_3/arm64-v8a/libssl_3.so
+```
 
 Android Launcher Icon Assets
 
@@ -258,6 +323,8 @@ Build
 ninja -C ./build/build-debug
 ```
 
+Note: Homebrew's `icu4c` is keg-only. CMake auto-detects it via `brew --prefix icu4c`; otherwise pass `-DICU_ROOT=$(brew --prefix icu4c)`. If an existing build dir already cached the macOS SDK's ICU headers (`ICU_INCLUDE_DIR` under `MacOSX.sdk`), delete the `ICU_*` cache entries or the build dir and re-configure.
+
 ## iOS (Device)
 
 Configure
@@ -296,15 +363,50 @@ Notes
 
 ## Packaging
 
+### Linux
+Appimage instruction
+
 ### Windows
 
-The build-release/bin directory can be zipped and deployed as a portable program.
+The build-release/bin directory can be zipped and deployed as a portable program. Qt's Japanese (and other UI language) translations are embedded in `zinc.exe`, so no `translations/` folder from `windeployqt` is required.
 
 The Windows installer uses the QT Installer Framework
 cd .\install\wininstaller
 robocopy ..\..\build\build-release\bin .\packages\Zinc\data /MIR
 Copy-Item ..\..\LICENSES\GPL-3.0.txt .\packages\Zinc\meta\GPL-3.0.txt -Force
 C:\Qt\Tools\QtInstallerFramework\4.10\bin\binarycreator.exe --offline-only -c .\config\config.xml -t C:\Qt\Tools\QtInstallerFramework\4.10\bin\installerbase.exe -p .\packages .\ZincInstaller.exe
+
+### MacOS
+`scripts/build_macos_release.sh` does a fresh release build in `./build/build-macos-release/`, runs `macdeployqt`, signs every binary with the hardened runtime, and writes the app to `./build/macos/zinc.app`. Signing needs a `Developer ID Application` certificate in the keychain (`security find-identity -v -p codesigning`).
+
+```bash
+export ZINC_MACOS_CODESIGN_IDENTITY="Developer ID Application: <Name> (<TEAMID>)"
+export ZINC_MACOS_NOTARIZE=ON              # notarize and staple the app (needed for distribution)
+export ZINC_MACOS_NOTARY_PROFILE=<profile> # or ZINC_MACOS_NOTARY_APPLE_ID / _TEAM_ID / _PASSWORD
+export ZINC_MACOS_DMG=ON                   # also build, sign, notarize and staple ./build/macos/Zinc-<version>.dmg
+bash scripts/build_macos_release.sh
+```
+
+- Create a notary profile once with `xcrun notarytool store-credentials <profile> --apple-id <email> --team-id <TEAMID>` (needs an app-specific password).
+- Other overrides: `QT_ROOT`, `MACDEPLOYQT`, `ZINC_MACOS_BUILD_DIR`, `ZINC_MACOS_OUTPUT_DIR`, `ZINC_MACOS_DMG_PATH`, `ZINC_MACOS_DMG_VOLUME_NAME`.
+- Notarization failures save Apple's log to `./build/macos/zinc-notarization-log.json` (app) or `zinc-dmg-notarization-log.json` (DMG). An HTTP 403 "required agreement is missing or has expired" means the updated agreement must be accepted at developer.apple.com/account.
+- The version comes from `project(zinc VERSION ...)` in `CMakeLists.txt`; change it on every platform with `scripts/update_version.sh X.Y.Z`.
+- Check the script wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`
+
+### Android
+    Create an aab bundle for release
+
+cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" -DCMAKE_FIND_ROOT_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" -DQT_HOST_PATH=/home/raleigh/Qt/6.10.1/gcc_64 -DANDROID_SDK_ROOT=/home/raleigh/Android/Sdk -DANDROID_NDK=/home/raleigh/Android/Sdk/ndk/28.2.13676358 -DQT_ANDROID_ABIS="arm64-v8a"  -DCMAKE_TOOLCHAIN_FILE=/home/raleigh/Android/Sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24  .. && cmake --build . --target aab --parallel
+
+cp ./android-build/build/outputs/bundle/release/android-build-release.aab \ 
+     ./android-build/build/outputs/bundle/release/android-build-release-signed.aab 
+
+jarsigner \                                    
+    -keystore ~/.android/upload.keystore \
+    -sigalg SHA256withRSA \
+    -digestalg SHA-256 \
+    ./android-build/build/outputs/bundle/release/android-build-release-signed.aab \
+    upload
 
 # Agent Expectations
 

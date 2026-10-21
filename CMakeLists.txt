@@ -9,7 +9,7 @@ if(APPLE AND ZINC_IOS_SIMULATOR)
     endif()
 endif()
 
-project(zinc VERSION 1.0.0 LANGUAGES C CXX)
+project(zinc VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,9 +22,12 @@ option(ZINC_USE_SQLCIPHER "Use SQLCipher for database encryption" OFF)
 option(ZINC_USE_SYSTEM_SODIUM "Use system libsodium" OFF)
 
 # Find Qt packages
-find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg Test)
+find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg Test LinguistTools)
 
-qt_standard_project_setup(REQUIRES 6.8)
+qt_standard_project_setup(REQUIRES 6.8
+    I18N_SOURCE_LANGUAGE en
+    I18N_TRANSLATED_LANGUAGES ja
+)
 
 # Remove -fno-limit-debug-info flag for Android builds (not supported by Android NDK Clang)
 # This flag is added by Qt but causes issues with Android NDK's Clang compiler
@@ -238,12 +241,29 @@ target_link_libraries(zinc_network PUBLIC
     Qt6::Network
 )
 
+target_compile_definitions(zinc_network PRIVATE
+    ZINC_APP_VERSION="${PROJECT_VERSION}"
+    ZINC_DB_SCHEMA_VERSION=16
+)
+
 # UI library (Qt/QML bridge)
 add_library(zinc_ui STATIC
     src/ui/qml_types.hpp
     src/ui/qml_types.cpp
     src/ui/logging.hpp
     src/ui/logging.cpp
+    src/ui/LocaleManager.hpp
+    src/ui/LocaleManager.cpp
+    src/ui/TextCollation.hpp
+    src/ui/TextCollation.cpp
+    src/ui/LocaleFormat.hpp
+    src/ui/LocaleFormat.cpp
+    src/ui/TextAnalysis.hpp
+    src/ui/TextAnalysis.cpp
+    src/ui/AutoUpdater.hpp
+    src/ui/AutoUpdater.cpp
+    src/ui/process_signals.hpp
+    src/ui/process_signals.cpp
     src/ui/cli/list_tree.hpp
     src/ui/cli/list_tree.cpp
     src/ui/cli/note.hpp
@@ -258,8 +278,12 @@ add_library(zinc_ui STATIC
     src/ui/AttachmentAsyncImageProvider.cpp
     src/ui/Cmark.hpp
     src/ui/Cmark.cpp
+    src/ui/WorkspaceDirectory.cpp
+    src/ui/WorkspaceDirectory.hpp
     src/ui/DataStore.hpp
     src/ui/DataStore.cpp
+    src/ui/DataStoreHistory.cpp
+    src/ui/DataStoreDocuments.cpp
     src/ui/SnapshotBuilder.hpp
     src/ui/SnapshotBuilder.cpp
     src/ui/MarkdownBlocks.hpp
@@ -268,14 +292,24 @@ add_library(zinc_ui STATIC
     src/ui/InlineFormatting.cpp
     src/ui/InlineRichText.hpp
     src/ui/InlineRichText.cpp
+    src/ui/SpellingUnderline.hpp
+    src/ui/SpellingUnderline.cpp
+    src/ui/SpellChecker.hpp
+    src/ui/SpellChecker.cpp
     src/ui/InlineRichTextHighlighter.hpp
     src/ui/InlineRichTextHighlighter.cpp
     src/ui/models/BlockModel.hpp
     src/ui/models/BlockModel.cpp
     src/ui/models/PageTreeModel.hpp
     src/ui/models/PageTreeModel.cpp
+    src/ui/models/VisibleRowsProxyModel.hpp
+    src/ui/models/VisibleRowsProxyModel.cpp
     src/ui/models/SearchResultModel.hpp
     src/ui/models/SearchResultModel.cpp
+    src/ui/graph/PageGraph.hpp
+    src/ui/graph/PageGraph.cpp
+    src/ui/graph/PageGraphController.hpp
+    src/ui/graph/PageGraphController.cpp
     src/ui/controllers/EditorController.hpp
     src/ui/controllers/EditorController.cpp
     src/ui/controllers/SyncController.hpp
@@ -284,6 +318,10 @@ add_library(zinc_ui STATIC
     src/ui/controllers/SyncInboundCoordinator.cpp
     src/ui/controllers/SyncOutboundCoordinator.hpp
     src/ui/controllers/SyncOutboundCoordinator.cpp
+    src/ui/controllers/DeveloperConsoleController.hpp
+    src/ui/controllers/DeveloperConsoleController.cpp
+    src/ui/controllers/LlmController.hpp
+    src/ui/controllers/LlmController.cpp
     src/ui/controllers/PairingController.hpp
     src/ui/controllers/PairingController.cpp
     src/platform/android/android_utils.hpp
@@ -295,6 +333,11 @@ set(ZINC_DEFAULT_PAGE_FILES
     src/assets/default_pages/My_Notebook/Projects.md
     src/assets/default_pages/My_Notebook/Work_Project.md
     src/assets/default_pages/My_Notebook/Personal.md
+    # One folder per language with the same file names (L5.1).
+    src/assets/default_pages/ja/My_Notebook/Getting_Started.md
+    src/assets/default_pages/ja/My_Notebook/Projects.md
+    src/assets/default_pages/ja/My_Notebook/Work_Project.md
+    src/assets/default_pages/ja/My_Notebook/Personal.md
 )
 
 qt_add_resources(zinc_ui zinc_default_pages
@@ -304,16 +347,48 @@ qt_add_resources(zinc_ui zinc_default_pages
         ${ZINC_DEFAULT_PAGE_FILES}
 )
 
-# CommonMark renderer (vendored cmark)
+qt_add_resources(zinc_ui zinc_licenses
+    PREFIX "/zinc/licenses"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}"
+    FILES license.txt LICENSES/GPL-3.0.txt
+)
+
+# Desktop spelling uses bundled Nuspell and the platform ICU libraries.
+if(NOT ANDROID AND NOT IOS)
+    add_subdirectory(third_party/nuspell)
+    target_link_libraries(zinc_ui PRIVATE zinc_nuspell)
+    target_compile_definitions(zinc_ui PRIVATE ZINC_DESKTOP_SPELLCHECK)
+endif()
+qt_add_resources(zinc_ui zinc_dictionaries
+    PREFIX "/zinc/dictionaries"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/dictionaries"
+    FILES src/assets/dictionaries/en_US.aff src/assets/dictionaries/en_US.dic
+          src/assets/dictionaries/README_en_US.txt src/assets/dictionaries/license.txt
+)
+
+# GitHub Flavored Markdown renderer (vendored cmark-gfm)
 set(CMARK_LIB_FUZZER OFF CACHE BOOL "" FORCE)
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(CMARK_TESTS OFF CACHE BOOL "" FORCE)
+set(CMARK_SHARED OFF CACHE BOOL "" FORCE)
+set(CMARK_STATIC ON CACHE BOOL "" FORCE)
+set(_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM ${CMAKE_POLICY_VERSION_MINIMUM})
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 set(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE ${CMAKE_MACOSX_BUNDLE})
 set(CMAKE_MACOSX_BUNDLE OFF)
-add_subdirectory(third_party/cmark EXCLUDE_FROM_ALL)
+add_subdirectory(third_party/cmark-gfm EXCLUDE_FROM_ALL)
 set(CMAKE_MACOSX_BUNDLE ${_ZINC_SAVED_CMAKE_MACOSX_BUNDLE})
 unset(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE)
-target_link_libraries(zinc_ui PRIVATE cmark)
+set(CMAKE_POLICY_VERSION_MINIMUM ${_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM})
+unset(_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM)
+target_include_directories(zinc_ui PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmark-gfm/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmark-gfm/extensions
+    ${CMAKE_CURRENT_BINARY_DIR}/third_party/cmark-gfm/src
+)
+target_link_libraries(zinc_ui PRIVATE
+    libcmark-gfm-extensions_static
+    libcmark-gfm_static
+)
 
 target_include_directories(zinc_ui PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -327,7 +402,12 @@ target_link_libraries(zinc_ui PUBLIC
     zinc_core
     zinc_storage
     zinc_network
+    Qt6::Network
     Qt6::Quick
+)
+
+target_compile_definitions(zinc_ui PRIVATE
+    ZINC_APP_VERSION="${PROJECT_VERSION}"
 )
 
 target_sources(zinc_ui PRIVATE
@@ -336,6 +416,10 @@ target_sources(zinc_ui PRIVATE
     src/ui/PageSyncDelta.cpp
     src/ui/TextDiff.hpp
     src/ui/TextDiff.cpp
+    src/ui/TemplateMacros.hpp
+    src/ui/TemplateMacros.cpp
+    src/ui/UserProfile.hpp
+    src/ui/UserProfile.cpp
 )
 
 
@@ -345,7 +429,10 @@ qt_add_executable(appzinc
 )
 
 set_property(TARGET appzinc PROPERTY QT_ENABLE_QML_DEBUG FALSE)
-target_compile_definitions(appzinc PRIVATE $<$<CONFIG:Debug>:QT_QML_DEBUG>)
+target_compile_definitions(appzinc PRIVATE
+    ZINC_APP_VERSION="${PROJECT_VERSION}"
+    $<$<CONFIG:Debug>:QT_QML_DEBUG>
+)
 
 if(WIN32)
     set(ZINC_WINDOWS_ICON_PNG "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/icon.png")
@@ -376,52 +463,100 @@ endif()
 
 set(ZINC_QML_FILES
     qml/Main.qml
+    qml/WorkspacePreview.qml
     qml/sync/SyncPreferences.qml
     qml/sync/SnapshotBuilder.js
+    qml/sync/ConflictQueue.js
+    qml/sync/PairingLogic.js
+    qml/sync/ShareContactSync.qml
     qml/editor/EditorPreferences.qml
+    qml/llm/LlmPreferences.qml
     qml/preferences/GeneralPreferences.qml
     qml/preferences/ShortcutPreferences.qml
+    qml/components/SpellCheckHighlighter.qml
+    qml/components/SpellCheckMenu.qml
     qml/components/MarkdownEditor.qml
     qml/components/BlockEditor.qml
+    qml/components/TableDesignatorsMenu.qml
+    qml/components/DocumentIcon.qml
+    qml/components/ChevronIcon.qml
+    qml/components/UserAvatar.qml
+    qml/components/LazyPopup.qml
+    qml/components/PageHistoryView.qml
+    qml/components/PageHistoryRetention.qml
+    qml/components/PageHistoryMenu.qml
+    qml/components/ScrollableTabStrip.qml
+    qml/components/EditorTabCache.qml
+    qml/components/PageLoadingIndicator.qml
+    qml/components/BreadcrumbTrail.qml
     qml/components/InlineFormatBar.qml
     qml/components/InlinePagePickerPopup.qml
+    qml/components/MouseHistoryButtons.qml
     qml/components/BlockEditorEnterLogic.js
-    qml/components/CursorMotionIndicatorLogic.js
     qml/components/ScrollMath.js
+    qml/components/PagePaths.js
+    qml/components/Placeholders.js
+    qml/components/PageIconCatalog.js
 	    qml/components/Block.qml
 	    qml/components/SyncButtons.qml
+	    qml/components/DeveloperConsolePane.qml
 	    qml/components/DesktopSidebarActions.qml
 	    qml/components/MobileSidebarActions.qml
-		    qml/components/blocks/ParagraphBlock.qml
+	    qml/components/blocks/ParagraphBlock.qml
+	    qml/components/blocks/BlockRenderStyle.js
+	    qml/components/blocks/LinkInteraction.js
+	    qml/components/blocks/ImeGuard.js
+	    qml/components/blocks/InputTriggers.js
+	    qml/components/TextPosition.js
+	    qml/components/blocks/LinkHoverToolTip.qml
 	    qml/components/blocks/HeadingBlock.qml
 	    qml/components/blocks/TodoBlock.qml
 	    qml/components/blocks/ImageBlock.qml
 	    qml/components/blocks/ColumnsBlock.qml
+	    qml/components/blocks/TableFormula.js
+	    qml/components/blocks/TableBlock.qml
 	    qml/components/blocks/KanbanBlock.qml
+	    qml/components/blocks/RecurringList.js
+	    qml/components/blocks/RecurringListBlock.qml
+	    qml/components/blocks/ChatBlock.qml
 	    qml/components/blocks/CodeBlock.qml
 	    qml/components/blocks/QuoteBlock.qml
 	    qml/components/blocks/DividerBlock.qml
 	    qml/components/blocks/ToggleBlock.qml
 	    qml/components/SlashMenu.qml
 	    qml/components/DatePickerPopup.qml
+	    qml/components/PageIconSelectorPopup.qml
+	    qml/components/PageGraphView.qml
 	    qml/components/PageTree.qml
+    qml/components/WorkspaceFilesPane.qml
 	    qml/components/SearchDialog.qml
     qml/dialogs/PairingDialog.qml
+    qml/dialogs/PeerRequestDialog.qml
+    qml/dialogs/SharedUserPairingDialog.qml
     qml/dialogs/SettingsDialog.qml
+    qml/dialogs/SettingsGeometry.js
     qml/dialogs/settings/SettingsPage.qml
     qml/dialogs/settings/SettingsSection.qml
     qml/dialogs/settings/SettingsRow.qml
     qml/dialogs/settings/SettingsButton.qml
+    qml/dialogs/settings/DeviceActionButton.qml
+    qml/dialogs/settings/DeviceCard.qml
+    qml/dialogs/settings/DeviceEmptyState.qml
     qml/dialogs/settings/SettingsComboBox.qml
     qml/dialogs/settings/SettingsSwitch.qml
     qml/dialogs/settings/GeneralSettingsPage.qml
+    qml/dialogs/settings/PageTreeSettingsPage.qml
+    qml/dialogs/settings/UserSettingsPage.qml
     qml/dialogs/settings/EditorSettingsPage.qml
     qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml
+    qml/dialogs/settings/LlmSettingsPage.qml
     qml/dialogs/settings/SyncSettingsPage.qml
     qml/dialogs/settings/DevicesSettingsPage.qml
     qml/dialogs/settings/DataSettingsPage.qml
+    qml/dialogs/settings/DeveloperSettingsPage.qml
     qml/dialogs/settings/AboutSettingsPage.qml
     qml/dialogs/PagePickerDialog.qml
+    qml/dialogs/AboutDialog.qml
     qml/dialogs/ShortcutsDialog.qml
     qml/dialogs/SyncConflictDialog.qml
     qml/theme/Theme.qml
@@ -432,6 +567,7 @@ set(ZINC_QML_FILES
 set_source_files_properties(qml/theme/ThemeManager.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/sync/SyncPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/editor/EditorPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/llm/LlmPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/preferences/GeneralPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/preferences/ShortcutPreferences.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
@@ -444,10 +580,83 @@ qt_add_qml_module(appzinc
     RESOURCES
         src/assets/icon.png
         src/assets/icon.svg
+        src/assets/document.svg
+        src/assets/chevron-up.svg
     SOURCES
         src/ui/qml_types.hpp
         src/ui/qml_types.cpp
 )
+
+# Translations: lupdate scans the app's QML and the C++ in zinc_ui and zinc_network (sync errors);
+# the .qm files are embedded in zinc_ui under :/i18n so the app and the test runner share them.
+# Refresh i18n/*.ts with `update_translations`; `release_translations` builds the .qm files.
+qt_add_translations(
+    TARGETS zinc_ui
+    SOURCE_TARGETS appzinc zinc_ui zinc_network
+    TS_FILE_DIR i18n
+    TS_FILE_BASE zinc
+    RESOURCE_PREFIX /i18n
+    LUPDATE_OPTIONS -no-obsolete -locations none
+)
+
+# L6.1: an accented, ~30% longer pseudo-locale (en_XA) for finding untranslated strings and
+# truncated layouts. Development only: it shows up in the Language combo when embedded.
+option(ZINC_PSEUDO_LOCALE "Embed the en_XA pseudo-locale (development builds only)" OFF)
+if(ZINC_PSEUDO_LOCALE)
+    find_program(ZINC_PERL_EXECUTABLE perl REQUIRED)
+    set(ZINC_PSEUDO_DIR "${CMAKE_CURRENT_BINARY_DIR}/i18n_pseudo")
+    set(ZINC_PSEUDO_QM "${ZINC_PSEUDO_DIR}/zinc_en_XA.qm")
+    list(GET QT_I18N_TRANSLATED_LANGUAGES 0 _zinc_pseudo_source_lang)
+    add_custom_command(
+        OUTPUT "${ZINC_PSEUDO_QM}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${ZINC_PSEUDO_DIR}"
+        COMMAND "${ZINC_PERL_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pseudo_translate.pl"
+            --sources "${CMAKE_CURRENT_SOURCE_DIR}/i18n/zinc_${_zinc_pseudo_source_lang}.ts"
+            --plurals "${CMAKE_CURRENT_SOURCE_DIR}/i18n/zinc_en.ts"
+            --language en_XA
+            --output "${ZINC_PSEUDO_DIR}/zinc_en_XA.ts"
+        COMMAND $<TARGET_FILE:Qt6::lrelease> -silent "${ZINC_PSEUDO_DIR}/zinc_en_XA.ts" -qm "${ZINC_PSEUDO_QM}"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pseudo_translate.pl"
+            "${CMAKE_CURRENT_SOURCE_DIR}/i18n/zinc_${_zinc_pseudo_source_lang}.ts"
+            "${CMAKE_CURRENT_SOURCE_DIR}/i18n/zinc_en.ts"
+        COMMENT "Generating the en_XA pseudo-locale"
+        VERBATIM
+    )
+    qt_add_resources(zinc_ui zinc_pseudo_locale
+        PREFIX "/i18n"
+        BASE "${ZINC_PSEUDO_DIR}"
+        FILES "${ZINC_PSEUDO_QM}"
+    )
+endif()
+
+# Qt's own catalogs (standard buttons, Qt Quick dialogs) are embedded beside the app's, so
+# no platform package needs a Qt translations folder (L5.3, L5.5). LocaleManager loads them
+# from :/i18n/qt and falls back to QLibraryInfo::TranslationsPath.
+set(ZINC_QT_TRANSLATIONS_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_TRANSLATIONS}")
+file(GLOB _zinc_qt_qm_files "${ZINC_QT_TRANSLATIONS_DIR}/qtbase_*.qm")
+if(QT_HOST_PATH AND NOT _zinc_qt_qm_files)
+    # Android and iOS kits may ship without translations; the host kit's are the same files.
+    set(ZINC_QT_TRANSLATIONS_DIR "${QT_HOST_PATH}/translations")
+endif()
+set(ZINC_QT_TRANSLATION_FILES)
+foreach(_zinc_lang IN LISTS QT_I18N_TRANSLATED_LANGUAGES)
+    foreach(_zinc_catalog IN ITEMS qtbase qtdeclarative)
+        set(_zinc_qm "${ZINC_QT_TRANSLATIONS_DIR}/${_zinc_catalog}_${_zinc_lang}.qm")
+        if(EXISTS "${_zinc_qm}")
+            list(APPEND ZINC_QT_TRANSLATION_FILES "${_zinc_qm}")
+        else()
+            message(WARNING "Qt translation not found, standard Qt texts stay English: ${_zinc_qm}")
+        endif()
+    endforeach()
+endforeach()
+if(ZINC_QT_TRANSLATION_FILES)
+    qt_add_resources(zinc_ui zinc_qt_translations
+        PREFIX "/i18n/qt"
+        BASE "${ZINC_QT_TRANSLATIONS_DIR}"
+        FILES ${ZINC_QT_TRANSLATION_FILES}
+    )
+endif()
 
 set_target_properties(appzinc PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
@@ -465,6 +674,28 @@ endif()
 
 if(ANDROID)
     set_property(TARGET appzinc PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android")
+    set(ZINC_ANDROID_ABI "${CMAKE_ANDROID_ARCH_ABI}")
+    if(NOT ZINC_ANDROID_ABI)
+        set(ZINC_ANDROID_ABI "${ANDROID_ABI}")
+    endif()
+    set(ZINC_ANDROID_OPENSSL_ROOT
+        "$ENV{ANDROID_SDK_ROOT}/android_openssl/ssl_3"
+        CACHE PATH "Android OpenSSL root containing ABI subdirectories with libcrypto_3.so and libssl_3.so")
+    if(NOT EXISTS "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libcrypto_3.so")
+        set(ZINC_ANDROID_OPENSSL_ROOT
+            "/home/raleigh/Android/Sdk/android_openssl/ssl_3"
+            CACHE PATH "Android OpenSSL root containing ABI subdirectories with libcrypto_3.so and libssl_3.so" FORCE)
+    endif()
+    if(EXISTS "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libcrypto_3.so"
+            AND EXISTS "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libssl_3.so")
+        set_property(TARGET appzinc APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+            "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libcrypto_3.so"
+            "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}/libssl_3.so")
+    else()
+        message(WARNING
+            "Android OpenSSL libraries were not found under "
+            "${ZINC_ANDROID_OPENSSL_ROOT}/${ZINC_ANDROID_ABI}; HTTPS requests may fail on device.")
+    endif()
 endif()
 
 if(IOS)
@@ -499,6 +730,34 @@ if(IOS)
         XCODE_ATTRIBUTE_INFOPLIST_KEY_UILaunchStoryboardName LaunchScreen
     )
 endif()
+
+if(APPLE)
+    # One <lang>.lproj per UI language, so iOS and macOS list the app's languages in per-app
+    # language settings; Resources/ is the bundle root on iOS (L5.4).
+    set(ZINC_APPLE_LANGUAGES ${QT_I18N_SOURCE_LANGUAGE} ${QT_I18N_TRANSLATED_LANGUAGES})
+    foreach(_zinc_lang IN LISTS ZINC_APPLE_LANGUAGES)
+        set(_zinc_strings "${CMAKE_CURRENT_SOURCE_DIR}/install/apple/${_zinc_lang}.lproj/InfoPlist.strings")
+        target_sources(appzinc PRIVATE "${_zinc_strings}")
+        set_source_files_properties("${_zinc_strings}"
+            PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/${_zinc_lang}.lproj")
+    endforeach()
+    add_custom_command(TARGET appzinc POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            "-DZINC_INFO_PLIST=$<TARGET_BUNDLE_CONTENT_DIR:appzinc>/Info.plist"
+            "-DZINC_LANGUAGES=${ZINC_APPLE_LANGUAGES}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/set_bundle_localizations.cmake"
+        COMMENT "Writing CFBundleLocalizations"
+        VERBATIM
+    )
+endif()
+
+add_custom_target(zinc_apple_localizations_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+        "-DZINC_LANGUAGES=${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}"
+        -P ${CMAKE_SOURCE_DIR}/cmake/check_apple_localizations.cmake
+    COMMENT "Checking iOS/macOS bundle localizations"
+    VERBATIM
+)
 
   if(IOS AND ZINC_IOS_SIMULATOR)
       qt_import_plugins(appzinc
@@ -584,6 +843,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
         add_custom_target(zinc_linux_metadata_check
             COMMAND "${DESKTOP_FILE_VALIDATE_EXECUTABLE}" "${ZINC_LINUX_DESKTOP_FILE}"
             COMMAND "${APPSTREAMCLI_EXECUTABLE}" validate --no-net "${ZINC_LINUX_METAINFO_FILE}"
+            COMMAND ${CMAKE_COMMAND}
+                "-DZINC_DESKTOP_FILE=${ZINC_LINUX_DESKTOP_FILE}"
+                "-DZINC_METAINFO_FILE=${ZINC_LINUX_METAINFO_FILE}"
+                "-DZINC_LANGUAGES=${QT_I18N_TRANSLATED_LANGUAGES}"
+                -P "${CMAKE_SOURCE_DIR}/cmake/check_linux_metadata_i18n.cmake"
             DEPENDS appzinc
             COMMENT "Validating Linux desktop metadata"
             VERBATIM
@@ -597,6 +861,14 @@ add_custom_target(zinc_android_icon_check
     VERBATIM
 )
 
+add_custom_target(zinc_android_locales_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+        "-DZINC_LANGUAGES=${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}"
+        -P ${CMAKE_SOURCE_DIR}/cmake/check_android_locales.cmake
+    COMMENT "Checking Android per-app languages"
+    VERBATIM
+)
+
 add_custom_target(zinc_ios_launchscreen_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_ios_launchscreen.cmake
     COMMENT "Checking iOS launch screen icon wiring"
@@ -606,6 +878,12 @@ add_custom_target(zinc_ios_launchscreen_check
 add_custom_target(zinc_windows_icon_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_windows_icon.cmake
     COMMENT "Checking Windows executable icon wiring"
+    VERBATIM
+)
+
+add_custom_target(zinc_macos_codesign_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_macos_codesign.cmake
+    COMMENT "Checking macOS release signing wiring"
     VERBATIM
 )
 
@@ -757,7 +1035,11 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_cli_note.cpp
 			        tests/qml/test_cli_mutations.cpp
 			        tests/qml/test_datastore_sync.cpp
+                    tests/qml/test_datastore_workspace.cpp
+                    tests/qml/test_attachment_workspace.cpp
+                    tests/qml/test_workspace_directory.cpp
                     tests/qml/test_datastore_lifetime.cpp
+                    tests/qml/test_page_history.cpp
 			        tests/qml/test_datastore_notebooks.cpp
 			        tests/qml/test_datastore_default_pages_content.cpp
 			        tests/qml/test_datastore_export.cpp
@@ -766,37 +1048,59 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_export_folder_settings.cpp
                     tests/qml/test_settings_dialog_path_pickings_qml.cpp
                     tests/qml/test_settings_dialog_endpoint_edit_qml.cpp
+                    tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_settings_dialog_device_name_qml.cpp
+                    tests/qml/test_user_settings_qml.cpp
+                    tests/qml/test_share_menus_qml.cpp
                     tests/qml/test_devices_settings_connect_feedback_qml.cpp
+                    tests/qml/test_devices_settings_layout_qml.cpp
 			        tests/qml/test_attachments_disk_storage.cpp
 			        tests/qml/test_block_editor_cursor_visibility_qml.cpp
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp
 			        tests/qml/test_block_editor_enter_logic_qml.cpp
+                    tests/qml/test_sync_conflict_queue_qml.cpp
+                    tests/qml/test_pairing_logic_qml.cpp
+                    tests/qml/test_peer_request_dialog_qml.cpp
+                    tests/qml/test_text_position_qml.cpp
                     tests/qml/test_block_editor_slash_commands_qml.cpp
                     tests/qml/test_block_editor_backspace_delete_empty_block_qml.cpp
                     tests/qml/test_block_editor_home_end_shortcuts_qml.cpp
+                    tests/qml/test_block_editor_todo_checkbox_keyboard_qml.cpp
+                    tests/qml/test_block_editor_ime_composition_qml.cpp
                     tests/qml/test_block_editor_mobile_margin_dismiss_qml.cpp
                     tests/qml/test_block_editor_multi_block_context_menu_qml.cpp
+                    tests/qml/test_block_editor_load_trace_qml.cpp
+                    tests/qml/test_block_editor_sync_loading_qml.cpp
 			        tests/qml/test_paragraph_block_destroy_qml.cpp
 			        tests/qml/test_block_model.cpp
 		        tests/qml/test_block_model_undo.cpp
                     tests/qml/test_page_tree_model.cpp
+                    tests/qml/test_visible_rows_proxy_model.cpp
+                    tests/qml/test_block_lazy_controls_qml.cpp
+                    tests/qml/test_template_macros.cpp
+                    tests/qml/test_page_graph.cpp
 			        tests/qml/test_markdown_blocks.cpp
                     tests/qml/test_snapshot_builder.cpp
 			        tests/qml/test_inline_formatting.cpp
 			        tests/qml/test_inline_rich_text.cpp
+                tests/qml/test_spellcheck.cpp
+                tests/qml/test_lazy_popup_qml.cpp
 			        tests/qml/test_inline_highlighter_binding_loop.cpp
 				        tests/qml/test_cmark.cpp
 				        tests/qml/test_inline_format_bar_qml.cpp
-		        tests/qml/test_cursor_motion_indicator_logic_qml.cpp
+                tests/qml/test_page_icon_catalog_qml.cpp
                 tests/qml/test_multi_remote_cursor_qml.cpp
                 tests/qml/test_page_tree_remote_cursor_qml.cpp
 		        tests/qml/test_sync_controller_settings.cpp
                 tests/qml/test_sync_inbound_coordinator.cpp
                 tests/qml/test_sync_outbound_coordinator.cpp
                 tests/qml/test_loopback_sync_transport.cpp
+                tests/qml/test_discovery_lifecycle.cpp
                 tests/qml/test_sync_settings_page_qml.cpp
                 tests/qml/test_sync_incoming_approval.cpp
+                tests/qml/test_sync_unpair.cpp
+                tests/qml/test_llm_controller.cpp
+                tests/qml/test_llm_settings_qml.cpp
 		        tests/qml/test_sync_buttons_qml.cpp
                 tests/qml/test_main_sync_relay_qml.cpp
                 tests/qml/test_main_reconnect_qml.cpp
@@ -806,6 +1110,8 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_startup_page_settings.cpp
 		        tests/qml/test_startup_cursor_settings.cpp
 		        tests/qml/test_editor_mode_settings.cpp
+		        tests/qml/test_editor_full_width_qml.cpp
+		        tests/qml/test_editor_tabs_qml.cpp
 		        tests/qml/test_keyboard_shortcuts_settings_qml.cpp
 		        tests/qml/test_formatting_shortcuts_qml.cpp
 		        tests/qml/test_pairing_dialog_qml.cpp
@@ -813,12 +1119,20 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_search_dialog_qml.cpp
 		        tests/qml/test_markdown_editor_qml.cpp
 		        tests/qml/test_code_block_qml.cpp
+                    tests/qml/test_columns_block_qml.cpp
+                    tests/qml/test_table_block_qml.cpp
                     tests/qml/test_kanban_block_qml.cpp
+                    tests/qml/test_recurring_list_block_qml.cpp
 		        tests/qml/test_slash_menu_qml.cpp
 				        tests/qml/test_image_block_interactions.cpp
 				        tests/qml/test_page_tree_keyboard_shortcut_qml.cpp
 	                    tests/qml/test_page_tree_collapse_spacing_qml.cpp
                         tests/qml/test_page_tree_expansion_state_persistence_qml.cpp
+                        tests/qml/test_page_tree_shared_only_qml.cpp
+                        tests/qml/test_page_tree_drag_qml.cpp
+                        tests/qml/test_layout_padding_qml.cpp
+                        tests/qml/test_user_profile.cpp
+                        tests/qml/test_clipboard_image_urls.cpp
                         tests/qml/test_page_tree_hover_stability_qml.cpp
                         tests/qml/test_page_tree_sync_scroll_stability_qml.cpp
                         tests/qml/test_page_tree_remote_cursor_scroll_stability_qml.cpp
@@ -826,6 +1140,7 @@ if(ZINC_BUILD_TESTS)
 				        tests/qml/test_sidebar_toggle_button_qml.cpp
 				        tests/qml/test_desktop_sidebar_actions_qml.cpp
 				        tests/qml/test_mobile_sidebar_actions_qml.cpp
+                    tests/qml/test_mobile_navigation_controls_qml.cpp
 	                    tests/qml/test_editor_gutter_settings_qml.cpp
                     tests/qml/test_window_position_settings_qml.cpp
                     tests/qml/test_logging_settings.cpp
@@ -833,7 +1148,18 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_external_link_tooltip_qml.cpp
                     tests/qml/test_slash_menu_page_command_qml.cpp
                     tests/qml/test_task_marker_rendering_qml.cpp
+                    tests/qml/test_block_render_style_qml.cpp
                     tests/qml/test_database_close_clears_ui_qml.cpp
+                    tests/qml/test_process_signals.cpp
+                    tests/qml/test_auto_updater.cpp
+                    tests/qml/test_developer_console_controller.cpp
+                    tests/qml/test_locale_manager.cpp
+                    tests/qml/test_text_collation.cpp
+                    tests/qml/test_locale_format.cpp
+                    tests/qml/test_text_analysis.cpp
+                    tests/qml/test_input_triggers_qml.cpp
+                    tests/qml/test_font_fallback.cpp
+                    tests/qml/test_menu_theme_qml.cpp
 				    )
 
     qt_add_qml_module(zinc_qml_tests
@@ -842,6 +1168,9 @@ if(ZINC_BUILD_TESTS)
         OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests_qml
         QML_FILES
             ${ZINC_QML_FILES}
+        RESOURCES
+            src/assets/document.svg
+            src/assets/chevron-up.svg
     )
 
     target_link_libraries(zinc_qml_tests PRIVATE
@@ -866,6 +1195,40 @@ if(ZINC_BUILD_TESTS)
         COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests.db $<TARGET_FILE:zinc_qml_tests>
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
+    find_program(ZINC_BASH_EXECUTABLE bash)
+    find_program(ZINC_PERL_EXECUTABLE perl)
+    if(ZINC_BASH_EXECUTABLE AND ZINC_PERL_EXECUTABLE)
+        add_test(NAME zinc_i18n_lint
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_untranslated_qml.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        add_test(NAME zinc_i18n_cpp_lint
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_untranslated_cpp.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        add_test(NAME zinc_i18n_lint_selftest
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_check_untranslated_qml.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        add_test(NAME zinc_i18n_cpp_lint_selftest
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_check_untranslated_cpp.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        add_test(NAME zinc_i18n_pseudo_selftest
+            COMMAND ${CMAKE_COMMAND} -E env LRELEASE=$<TARGET_FILE:Qt6::lrelease>
+                ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_pseudo_translate.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        # L6.3: lupdate on copies of i18n/*.ts must not change them.
+        add_test(NAME zinc_i18n_ts_fresh
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_translations_fresh.sh
+                --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                --lupdate $<TARGET_FILE:Qt6::lupdate>
+                --lconvert $<TARGET_FILE:Qt6::lconvert>
+                --generator ${Qt6LinguistTools_DIR}/GenerateLUpdateProject.cmake
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+    endif()
     add_test(NAME zinc_sync_scenario_realtime_two_client_typing
         COMMAND $<TARGET_FILE:zinc_sync_scenario_runner>
             --scenario ${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/realtime_two_client_typing.json

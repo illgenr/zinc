@@ -365,6 +365,14 @@ void BlockModel::setProperty(int index, const QString& property, const QVariant&
     setData(createIndex(index, 0), value, role);
 }
 
+void BlockModel::setPropertyWithoutUndo(int index, const QString& property, const QVariant& value) {
+    if (index < 0 || index >= count()) return;
+    const int role = roleForPropertyName(property);
+    if (role < 0) return;
+    ScopedUndoSuppression guard(*this);
+    setData(createIndex(index, 0), value, role);
+}
+
 void BlockModel::insert(int index, const QVariantMap& block) {
     if (index < 0) index = 0;
     if (index > count()) index = count();

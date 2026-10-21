@@ -16,6 +16,7 @@ namespace zinc::network {
 struct PeerInfo {
     Uuid device_id;
     QString device_name;
+    QString user_name;
     QHostAddress host;
     uint16_t port;
     std::vector<uint8_t> public_key_fingerprint;
@@ -34,6 +35,7 @@ struct PeerInfo {
 struct ServiceInfo {
     Uuid device_id;
     QString device_name;
+    QString user_name;
     uint16_t port;
     std::vector<uint8_t> public_key_fingerprint;
     QString workspace_name;
@@ -86,6 +88,7 @@ public:
     static constexpr int PROTOCOL_VERSION = 1;
     
     explicit DiscoveryService(QObject* parent = nullptr);
+    DiscoveryService(std::unique_ptr<DiscoveryBackend> backend, QObject* parent);
     ~DiscoveryService() override;
     
     /**
@@ -136,6 +139,7 @@ private:
     std::vector<PeerInfo> peers_;
     bool advertising_ = false;
     bool browsing_ = false;
+    quint64 browsing_generation_ = 0;
     
     void handlePeerDiscovered(PeerInfo peer);
     void handlePeerLost(Uuid device_id);

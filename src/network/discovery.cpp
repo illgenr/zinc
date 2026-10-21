@@ -2,25 +2,18 @@
 #include "network/udp_discovery_backend.hpp"
 #include <QDebug>
 #include <QProcessEnvironment>
+#include <QPointer>
 
 namespace zinc::network {
 
 DiscoveryService::DiscoveryService(QObject* parent)
+    : DiscoveryService(createDiscoveryBackend(), parent)
+{}
+
+DiscoveryService::DiscoveryService(std::unique_ptr<DiscoveryBackend> backend, QObject* parent)
     : QObject(parent)
-    , backend_(createDiscoveryBackend())
-{
-    if (backend_) {
-        backend_->on_peer_discovered = [this](PeerInfo peer) {
-            handlePeerDiscovered(std::move(peer));
-        };
-        backend_->on_peer_lost = [this](Uuid device_id) {
-            handlePeerLost(device_id);
-        };
-        backend_->on_peer_updated = [this](PeerInfo peer) {
-            handlePeerUpdated(std::move(peer));
-        };
-    }
-}
+    , backend_(std::move(backend))
+{}
 
 DiscoveryService::~DiscoveryService() {
     stopAdvertising();
@@ -29,7 +22,7 @@ DiscoveryService::~DiscoveryService() {
 
 bool DiscoveryService::startAdvertising(const ServiceInfo& info) {
     if (!backend_) {
-        emit error("Discovery backend not available");
+        emit error(tr("Discovery backend not available"));
         return false;
     }
     
@@ -53,27 +46,47 @@ void DiscoveryService::stopAdvertising() {
 }
 
 bool DiscoveryService::startBrowsing() {
+    if (browsing_) return true;
     if (!backend_) {
-        emit error("Discovery backend not available");
+        emit error(tr("Discovery backend not available"));
         return false;
     }
     
+    // Backends can retain callbacks queued before browsing stops or restarts.
+    const auto generation = ++browsing_generation_;
+    const QPointer<DiscoveryService> service(this);
+    backend_->on_peer_discovered = [service, generation](PeerInfo peer) {
+        if (!service || !service->browsing_ || service->browsing_generation_ != generation) return;
+        service->handlePeerDiscovered(std::move(peer));
+    };
+    backend_->on_peer_lost = [service, generation](Uuid device_id) {
+        if (!service || !service->browsing_ || service->browsing_generation_ != generation) return;
+        service->handlePeerLost(device_id);
+    };
+    backend_->on_peer_updated = [service, generation](PeerInfo peer) {
+        if (!service || !service->browsing_ || service->browsing_generation_ != generation) return;
+        service->handlePeerUpdated(std::move(peer));
+    };
+    browsing_ = true;
     auto result = backend_->start_browsing();
+    if (!service || browsing_generation_ != generation) return service && service->browsing_;
     if (result.is_err()) {
+        stopBrowsing();
+        if (!service) return false;
         emit error(QString::fromStdString(result.unwrap_err().message));
         return false;
     }
     
-    browsing_ = true;
     emit browsingChanged();
     return true;
 }
 
 void DiscoveryService::stopBrowsing() {
     if (backend_ && browsing_) {
-        backend_->stop_browsing();
+        ++browsing_generation_;
         browsing_ = false;
         peers_.clear();
+        backend_->stop_browsing();
         emit browsingChanged();
         emit peersChanged();
     }
@@ -100,7 +113,10 @@ void DiscoveryService::handlePeerDiscovered(PeerInfo peer) {
     
     if (it == peers_.end()) {
         peers_.push_back(peer);
+        const auto generation = browsing_generation_;
+        const QPointer<DiscoveryService> service(this);
         emit peerDiscovered(peer);
+        if (!service || browsing_generation_ != generation) return;
         emit peersChanged();
     }
 }
@@ -111,7 +127,10 @@ void DiscoveryService::handlePeerLost(Uuid device_id) {
     
     if (it != peers_.end()) {
         peers_.erase(it);
+        const auto generation = browsing_generation_;
+        const QPointer<DiscoveryService> service(this);
         emit peerLost(device_id);
+        if (!service || browsing_generation_ != generation) return;
         emit peersChanged();
     }
 }

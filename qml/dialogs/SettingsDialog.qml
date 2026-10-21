@@ -5,6 +5,9 @@ import QtQuick.Layouts
 import QtQuick.Window
 import "settings" as SettingsPages
 import zinc
+import "../components/Placeholders.js" as Placeholders
+import "../sync/PairingLogic.js" as PairingLogic
+import "SettingsGeometry.js" as SettingsGeometry
 
 Dialog {
     id: root
@@ -15,11 +18,16 @@ Dialog {
         Qt.callLater(callback)
     }
     signal pairDeviceRequested()
-    signal manualDeviceAddRequested(string host, int port, string deviceId, string deviceName)
+    signal pairUserRequested()
+    property var changeDatabase: null
+    property var resetData: null
     property var syncController: null
+    property bool developerConsoleEnabled: false
     property bool focusDebugLogging: true
     property bool connectProbeDebugLogging: true
     property var connectProbePending: null
+
+    signal developerConsoleToggleRequested(bool enabled)
 
     function logConnectProbe(eventName, details) {
         if (!connectProbeDebugLogging) return
@@ -39,15 +47,16 @@ Dialog {
         const label = (pending.deviceName && pending.deviceName !== "") ? pending.deviceName : pending.deviceId
         connectResultDialog.standardButtons = Dialog.Ok
         connectResultDialog.title = reachable
-                ? (pending.mode === "pair" ? "Pairing In Progress" : "Device Reachable")
-                : (pending.mode === "pair" ? "Pairing Failed" : "Device Unreachable")
+                ? (pending.mode === "pair" ? qsTr("Device Paired") : qsTr("Device Reachable"))
+                : (pending.mode === "pair" ? qsTr("Pairing Failed") : qsTr("Device Unreachable"))
         connectResultDialog.resultText = reachable
                 ? (pending.mode === "pair"
-                    ? (label + " is pairing at " + pending.host + ":" + pending.port + ".")
-                    : (label + " responded at " + pending.host + ":" + pending.port + "."))
+                    //: %1 is a device name, %2:%3 its host and port
+                    ? qsTr("%1 was paired at %2:%3.").arg(label).arg(pending.host).arg(pending.port)
+                    : qsTr("%1 responded at %2:%3.").arg(label).arg(pending.host).arg(pending.port))
                 : (pending.mode === "pair"
-                    ? ("Could not pair with " + label + " at " + pending.host + ":" + pending.port + ".")
-                    : (label + " did not respond at " + pending.host + ":" + pending.port + "."))
+                    ? qsTr("Could not pair with %1 at %2:%3.").arg(label).arg(pending.host).arg(pending.port)
+                    : qsTr("%1 did not respond at %2:%3.").arg(label).arg(pending.host).arg(pending.port))
         connectResultDialog.detailText = detail ? detail : ""
         connectResultDialog.open()
     }
@@ -62,7 +71,7 @@ Dialog {
                 port: port,
                 mode: connectMode
             }
-            resolveConnectProbe(true, "Peer is already connected.")
+            resolveConnectProbe(true, qsTr("Peer is already connected."))
             return
         }
         connectProbePending = {
@@ -74,13 +83,14 @@ Dialog {
         }
         logConnectProbe("start", connectProbePending)
         const label = (deviceName && deviceName !== "") ? deviceName : deviceId
-        connectResultDialog.title = "Checking Device"
+        connectResultDialog.title = qsTr("Checking Device")
         connectResultDialog.resultText = connectMode === "pair"
-                ? ("Trying to pair with " + label + " at " + host + ":" + port + "…")
-                : ("Trying " + label + " at " + host + ":" + port + "…")
+                ? qsTr("Trying to pair with %1 at %2:%3…").arg(label).arg(host).arg(port)
+                : qsTr("Trying %1 at %2:%3…").arg(label).arg(host).arg(port)
         connectResultDialog.detailText = ""
         connectResultDialog.standardButtons = Dialog.NoButton
         connectResultDialog.open()
+        connectProbeTimer.interval = PairingLogic.probeTimeoutMs(connectMode)
         connectProbeTimer.restart()
     }
 
@@ -168,11 +178,6 @@ Dialog {
         return isDescendantOf(focusItem, desktopTabList) || hasActiveFocusWithin(desktopTabList)
     }
 
-    function activeFocusInSettingsContent() {
-        const focusItem = currentWindowFocusItem()
-        return isDescendantOf(focusItem, settingsTabs) || hasActiveFocusWithin(settingsTabs)
-    }
-
     function focusFirstSettingControl() {
         const page = settingsPageAt(settingsTabs.currentIndex)
         if (!page) {
@@ -241,23 +246,9 @@ Dialog {
     }
 
     Shortcut {
-        sequence: "Backtab"
-        context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
-        onActivated: {
-            if (!root.activeFocusInSettingsContent()) return
-            if (root.focusDebugLogging) {
-                console.log("SettingsDialog keys: reverse transfer requested key=", Qt.Key_Backtab,
-                            "activeFocusItem=", root.currentWindowFocusItem())
-            }
-            desktopTabList.forceActiveFocus()
-        }
-    }
-
-    Shortcut {
         sequence: "Tab"
         context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
+        enabled: !isMobile && root.visible && desktopTabList.activeFocus
         onActivated: {
             if (!root.activeFocusInDesktopTabList()) return
             if (root.focusDebugLogging) {
@@ -271,7 +262,7 @@ Dialog {
     Shortcut {
         sequence: "Return"
         context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
+        enabled: !isMobile && root.visible && desktopTabList.activeFocus
         onActivated: {
             if (!root.activeFocusInDesktopTabList()) return
             if (root.focusDebugLogging) {
@@ -285,7 +276,7 @@ Dialog {
     Shortcut {
         sequence: "Enter"
         context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
+        enabled: !isMobile && root.visible && desktopTabList.activeFocus
         onActivated: {
             if (!root.activeFocusInDesktopTabList()) return
             if (root.focusDebugLogging) {
@@ -296,31 +287,16 @@ Dialog {
         }
     }
 
-    Shortcut {
-        sequence: "Shift+Tab"
-        context: Qt.WindowShortcut
-        enabled: !isMobile && root.visible
-        onActivated: {
-            if (!root.activeFocusInSettingsContent()) return
-            if (root.focusDebugLogging) {
-                console.log("SettingsDialog shortcut: Shift+Tab -> sidebar",
-                            "activeFocusItem=", root.currentWindowFocusItem())
-            }
-            desktopTabList.forceActiveFocus()
-        }
-    }
-
     function openDevicesTab() {
-        // Devices tab index matches tabModel ordering.
-        settingsTabs.currentIndex = 4
-    }
-    function openManualAddDialog() {
-        manualAddDialog.hostText = ""
-        manualAddDialog.portText = ""
-        manualAddDialog.statusText = ""
-        manualAddDialog.open()
+        settingsTabs.currentIndex = tabIndexByKey("devices")
     }
 
+    function tabIndexByKey(key) {
+        for (let i = 0; i < tabModel.length; i++) {
+            if (tabModel[i].key === key) return i
+        }
+        return 0
+    }
     ListModel {
         id: pairedDevicesModel
     }
@@ -381,7 +357,7 @@ Dialog {
         onTriggered: {
             if (!connectProbePending) return
             logConnectProbe("timeout", connectProbePending)
-            resolveConnectProbe(false, "No response was received before timeout.")
+            resolveConnectProbe(false, qsTr("No response was received before timeout."))
         }
     }
 
@@ -409,16 +385,15 @@ Dialog {
         function onError(message) {
             console.log("SettingsDialog: sync error:", message)
             logConnectProbe("signal-error", message)
-            if (manualAddDialog.visible) manualAddDialog.statusText = message
             if (endpointEditDialog.visible) endpointEditDialog.statusText = message
-            if (connectProbePending) {
+            if (PairingLogic.errorConcernsProbe(message, connectProbePending)) {
                 resolveConnectProbe(false, message)
             }
+        }
 
-            if (manualAddDialog.visible && manualAddDialog.pending && message && message.indexOf("closed the connection") >= 0) {
-                manualAddDialog.statusText =
-                    message + "\n\nTip: manual connections require both devices to already be in the same workspace (paired)."
-            }
+        // Warnings never resolve a probe: sync carries on, and Main shows them in its own dialog.
+        function onWarning(message) {
+            console.log("SettingsDialog: sync warning:", message)
         }
 
         function onPeerApprovalRequired(deviceId, deviceName, host, port) {
@@ -426,11 +401,8 @@ Dialog {
             logConnectProbe("signal-peerApprovalRequired", {
                                 deviceId: deviceId, deviceName: deviceName, host: host, port: port
                             })
-            if (manualAddDialog.visible && manualAddDialog.pending) {
-                manualAddDialog.statusText = "Awaiting confirmation on the other device…"
-            }
             if (isCurrentConnectProbe(deviceId, host, port)) {
-                resolveConnectProbe(true, "The device responded and requires approval on the remote side.")
+                resolveConnectProbe(true, qsTr("The device responded and requires approval on the remote side."))
             }
         }
 
@@ -444,13 +416,8 @@ Dialog {
             }
             if (isCurrentConnectProbe(deviceId, host, port) &&
                     (!connectProbePending || connectProbePending.mode !== "pair")) {
-                resolveConnectProbe(true, "Handshake succeeded.")
+                resolveConnectProbe(true, qsTr("Handshake succeeded."))
             }
-            if (!manualAddDialog.visible) return
-            if (!manualAddDialog.pending) return
-            manualAddDialog.statusText = "Device responded. Check the other device for confirmation."
-            manualAddDialog.pending = null
-            manualAddDialog.close()
         }
 
         function onPeerIdentityMismatch(expectedDeviceId, actualDeviceId, deviceName, host, port) {
@@ -463,14 +430,11 @@ Dialog {
                                 host: host,
                                 port: port
                             })
-            if (manualAddDialog.visible && manualAddDialog.pending) {
-                manualAddDialog.statusText = "Device was reset/reinstalled. Re-pair is required."
-            }
             if (endpointEditDialog.visible) {
-                endpointEditDialog.statusText = "Device was reset/reinstalled. Re-pair is required."
+                endpointEditDialog.statusText = qsTr("Device was reset/reinstalled. Re-pair is required.")
             }
             if (isCurrentConnectProbe(expectedDeviceId, host, port)) {
-                resolveConnectProbe(true, "Device responded, but identity mismatch means re-pairing is required.")
+                resolveConnectProbe(true, qsTr("Device responded, but identity mismatch means re-pairing is required."))
             }
         }
 
@@ -484,14 +448,11 @@ Dialog {
                                 host: host,
                                 port: port
                             })
-            if (manualAddDialog.visible && manualAddDialog.pending) {
-                manualAddDialog.statusText = "Device is not in this workspace. Re-pair is required."
-            }
             if (endpointEditDialog.visible) {
-                endpointEditDialog.statusText = "Device is not in this workspace. Re-pair is required."
+                endpointEditDialog.statusText = qsTr("Device is not in this workspace. Re-pair is required.")
             }
             if (isCurrentConnectProbe(deviceId, host, port)) {
-                resolveConnectProbe(true, "Device responded, but it belongs to a different workspace.")
+                resolveConnectProbe(true, qsTr("Device responded, but it belongs to a different workspace."))
             }
         }
 
@@ -500,9 +461,19 @@ Dialog {
             if (isCurrentConnectProbe(deviceId, "", 0)) {
                 resolveConnectProbe(true,
                                     connectProbePending && connectProbePending.mode === "pair"
-                                        ? "Pairing accepted and connection established."
-                                        : "Connection established.")
+                                        ? qsTr("Pairing accepted and connection established.")
+                                        : qsTr("Connection established."))
             }
+        }
+
+        function onBlockedByPeer(deviceId, deviceName) {
+            logConnectProbe("signal-blockedByPeer", { deviceId: deviceId })
+            if (!isCurrentConnectProbe(deviceId, "", 0)) return
+            const label = deviceName && deviceName !== "" ? deviceName
+                        : (connectProbePending.deviceName !== "" ? connectProbePending.deviceName : deviceId)
+            //: %1 is the other device's name
+            resolveConnectProbe(false, qsTr("%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.")
+                                .arg(label))
         }
 
         function onPeerDisconnected(deviceId) {
@@ -511,7 +482,7 @@ Dialog {
                 if (connectProbePending && connectProbePending.mode === "pair") {
                     return
                 }
-                resolveConnectProbe(false, "Connection failed or was closed before handshake completed.")
+                resolveConnectProbe(false, qsTr("Connection failed or was closed before handshake completed."))
             }
         }
 
@@ -520,7 +491,7 @@ Dialog {
             logConnectProbe("signal-pageSnapshotReceived", {
                                 bytes: jsonPayload ? jsonPayload.length : 0
                             })
-            resolveConnectProbe(true, "Sync traffic received from a connected peer.")
+            resolveConnectProbe(true, qsTr("Sync traffic received from a connected peer."))
         }
 
         function onPageSnapshotReceivedPages(pages) {
@@ -528,7 +499,7 @@ Dialog {
             logConnectProbe("signal-pageSnapshotReceivedPages", {
                                 count: pages ? pages.length : 0
                             })
-            resolveConnectProbe(true, "Sync data was received from a connected peer.")
+            resolveConnectProbe(true, qsTr("Sync data was received from a connected peer."))
         }
 
         function onPairingResponseReceived(deviceId, accepted, reason, workspaceId) {
@@ -541,7 +512,17 @@ Dialog {
                             })
             if (!isCurrentConnectProbe(deviceId, "", 0)) return
             if (accepted) {
-                resolveConnectProbe(true, "Pairing accepted.")
+                const pending = connectProbePending
+                if (DataStore && pending && syncController) {
+                    DataStore.savePairedDevice(
+                        deviceId,
+                        pending.deviceName && pending.deviceName !== ""
+                            ? pending.deviceName : "Paired device", // stored device name; not translated
+                        syncController.workspaceId)
+                    DataStore.updatePairedDeviceEndpoint(
+                        deviceId, pending.host, pending.port)
+                }
+                resolveConnectProbe(true, qsTr("Pairing accepted."))
                 return
             }
             resolveConnectProbe(false, reason && reason !== "" ? reason : "Pairing was rejected.")
@@ -549,15 +530,122 @@ Dialog {
     }
 
     
-    title: "Settings"
-    anchors.centerIn: parent
+    title: qsTr("Settings")
     modal: true
     standardButtons: Dialog.Close
     
     // Responsive sizing
     property bool isMobile: Qt.platform.os === "android" || parent.width < 600
-    width: isMobile ? parent.width * 0.95 : Math.min(550, parent.width * 0.9)
-    height: isMobile ? parent.height * 0.9 : Math.min(500, parent.height * 0.85)
+    readonly property real parentWidth: parent ? parent.width : 0
+    readonly property real parentHeight: parent ? parent.height : 0
+
+    // Desktop geometry chosen by moving/resizing; null keeps the centered default.
+    readonly property real minimumDesktopWidth: 420
+    readonly property real minimumDesktopHeight: 320
+    property var desktopRect: null
+    readonly property var effectiveDesktopRect: SettingsGeometry.fitRect(
+        desktopRect || SettingsGeometry.centeredRect(
+            Math.min(550, parentWidth * 0.9), Math.min(500, parentHeight * 0.85),
+            parentWidth, parentHeight),
+        minimumDesktopWidth, minimumDesktopHeight, parentWidth, parentHeight)
+
+    readonly property real minimumSidebarWidth: 90
+    property real sidebarWidth: 130
+
+    width: isMobile ? parentWidth * 0.95 : effectiveDesktopRect.width
+    height: isMobile ? parentHeight * 0.9 : effectiveDesktopRect.height
+    x: isMobile ? (parentWidth - width) / 2 : effectiveDesktopRect.x
+    y: isMobile ? (parentHeight - height) / 2 : effectiveDesktopRect.y
+
+    function currentDesktopRect() {
+        return { x: x, y: y, width: width, height: height }
+    }
+
+    function clampedSidebarWidth(value) {
+        return SettingsGeometry.clamp(value, minimumSidebarWidth, Math.max(minimumSidebarWidth, width * 0.5))
+    }
+
+    // Pointer drag in parent coordinates: start(), then update() with the pointer delta.
+    component DesktopDragArea: MouseArea {
+        id: dragArea
+        property var edges: null  // null moves; otherwise { left, right, top, bottom }
+        property var startRect: null
+        property point startPoint
+
+        enabled: !root.isMobile
+        hoverEnabled: edges !== null
+        preventStealing: true
+        cursorShape: SettingsGeometry.cursorForEdges(edges)
+
+        onPressed: function(mouse) {
+            startRect = root.currentDesktopRect()
+            startPoint = mapToItem(root.parent, mouse.x, mouse.y)
+        }
+        onPositionChanged: function(mouse) {
+            if (!pressed || !startRect) return
+            const p = mapToItem(root.parent, mouse.x, mouse.y)
+            const dx = p.x - startPoint.x
+            const dy = p.y - startPoint.y
+            root.desktopRect = edges
+                ? SettingsGeometry.resizedRect(startRect, edges, dx, dy,
+                                               root.minimumDesktopWidth, root.minimumDesktopHeight)
+                : SettingsGeometry.movedRect(startRect, dx, dy)
+        }
+        onReleased: startRect = null
+        onCanceled: startRect = null
+    }
+
+    // Resize grips along the dialog's edges, above the header and content.
+    Item {
+        parent: root.contentItem ? root.contentItem.parent : null
+        anchors.fill: parent
+        z: 100
+        visible: !root.isMobile
+
+        readonly property int grip: 6
+
+        DesktopDragArea {
+            objectName: "settingsResizeLeft"
+            edges: ({ left: true })
+            x: 0; y: parent.grip; width: parent.grip; height: parent.height - parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeRight"
+            edges: ({ right: true })
+            x: parent.width - parent.grip; y: parent.grip; width: parent.grip; height: parent.height - parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeTop"
+            edges: ({ top: true })
+            x: parent.grip; y: 0; width: parent.width - parent.grip * 2; height: parent.grip
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeBottom"
+            edges: ({ bottom: true })
+            x: parent.grip; y: parent.height - parent.grip; width: parent.width - parent.grip * 2; height: parent.grip
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeTopLeft"
+            edges: ({ left: true, top: true })
+            x: 0; y: 0; width: parent.grip * 2; height: parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeTopRight"
+            edges: ({ right: true, top: true })
+            x: parent.width - parent.grip * 2; y: 0; width: parent.grip * 2; height: parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeBottomLeft"
+            edges: ({ left: true, bottom: true })
+            x: 0; y: parent.height - parent.grip * 2; width: parent.grip * 2; height: parent.grip * 2
+        }
+        DesktopDragArea {
+            objectName: "settingsResizeBottomRight"
+            edges: ({ right: true, bottom: true })
+            x: parent.width - parent.grip * 3; y: parent.height - parent.grip * 3
+            width: parent.grip * 3; height: parent.grip * 3
+        }
+    }
     
     background: Rectangle {
         color: ThemeManager.surface
@@ -570,6 +658,13 @@ Dialog {
         height: 52
         color: "transparent"
         
+        // Desktop: drag the title bar to move the dialog.
+        DesktopDragArea {
+            objectName: "settingsTitleDragArea"
+            anchors.fill: parent
+            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.ArrowCursor
+        }
+
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: ThemeManager.spacingMedium
@@ -621,14 +716,18 @@ Dialog {
     
     // Tab model
     property var tabModel: [
-        { label: "General", icon: "⚙️" },
-        { label: "Editor", icon: "✍️" },
-        { label: "Shortcuts", icon: "⌨️" },
-        { label: "Sync", icon: "🔄" },
-        { label: "Devices", icon: "📱" },
-        //{ label: "Security", icon: "🔒" },
-        { label: "Data", icon: "💾" },
-        { label: "About", icon: "ℹ️" }
+        { key: "general", label: qsTr("General"), icon: "⚙️" },
+        { key: "pageTree", label: qsTr("Page Tree"), icon: "🌲" },
+        { key: "user", label: qsTr("User"), icon: "👤" },
+        { key: "editor", label: qsTr("Editor"), icon: "✍️" },
+        { key: "shortcuts", label: qsTr("Shortcuts"), icon: "⌨️" },
+        { key: "llm", label: qsTr("LLM"), icon: "AI" },
+        { key: "sync", label: qsTr("Sync"), icon: "🔄" },
+        { key: "devices", label: qsTr("Devices"), icon: "📱" },
+        //{ key: "security", label: qsTr("Security"), icon: "🔒" },
+        { key: "data", label: qsTr("Data"), icon: "💾" },
+        { key: "developer", label: qsTr("Developer"), icon: "🛠️" },
+        { key: "about", label: qsTr("About"), icon: "ℹ️" }
     ]
     
     contentItem: Item {
@@ -640,7 +739,7 @@ Dialog {
             
             // Sidebar
             Rectangle {
-                Layout.preferredWidth: 130
+                Layout.preferredWidth: root.clampedSidebarWidth(root.sidebarWidth)
                 Layout.fillHeight: true
                 color: ThemeManager.background
                 
@@ -683,12 +782,15 @@ Dialog {
                         
                         delegate: Rectangle {
                             Layout.fillWidth: true
-                            height: 32
+                            Layout.preferredHeight: Math.max(32, tabRow.implicitHeight + ThemeManager.spacingSmall * 2)
                             radius: ThemeManager.radiusSmall
                             color: settingsTabs.currentIndex === index ? ThemeManager.surfaceHover : (tabMouse.containsMouse ? ThemeManager.surfaceHover : "transparent")
                             
                             RowLayout {
-                                anchors.fill: parent
+                                id: tabRow
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
                                 anchors.margins: ThemeManager.spacingSmall
                                 spacing: ThemeManager.spacingSmall
                                 
@@ -698,10 +800,12 @@ Dialog {
                                 }
                                 
                                 Text {
+                                    objectName: "settingsTabLabel"
                                     Layout.fillWidth: true
                                     text: modelData.label
                                     color: ThemeManager.text
                                     font.pixelSize: ThemeManager.fontSizeSmall
+                                    wrapMode: Text.Wrap
                                 }
                             }
                             
@@ -722,10 +826,36 @@ Dialog {
                 }
             }
             
+            // Sidebar divider; drag to resize the tab list.
             Rectangle {
-                width: 1
+                Layout.preferredWidth: 1
                 Layout.fillHeight: true
-                color: ThemeManager.border
+                color: sidebarSplitter.containsMouse || sidebarSplitter.pressed
+                       ? ThemeManager.accent : ThemeManager.border
+                z: 1
+
+                MouseArea {
+                    id: sidebarSplitter
+                    objectName: "settingsSidebarSplitter"
+                    property real startWidth: 0
+                    property real startX: 0
+
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 9
+                    height: parent.height
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.SplitHCursor
+                    onPressed: function(mouse) {
+                        startWidth = root.clampedSidebarWidth(root.sidebarWidth)
+                        startX = mapToItem(root.parent, mouse.x, mouse.y).x
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (!pressed) return
+                        root.sidebarWidth = root.clampedSidebarWidth(
+                            startWidth + mapToItem(root.parent, mouse.x, mouse.y).x - startX)
+                    }
+                }
             }
             
             // Content area
@@ -736,8 +866,16 @@ Dialog {
                 currentIndex: 0
 
                 SettingsPages.GeneralSettingsPage {}
+                SettingsPages.PageTreeSettingsPage {}
+                SettingsPages.UserSettingsPage {
+                    onPairUser: {
+                        root.pairUserRequested()
+                        root.close()
+                    }
+                }
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
+                SettingsPages.LlmSettingsPage {}
                 SettingsPages.SyncSettingsPage { syncController: root.syncController }
                 SettingsPages.DevicesSettingsPage {
                     pairedDevicesModel: pairedDevicesModel
@@ -759,7 +897,7 @@ Dialog {
                             root.syncController.connectToPeer(deviceId, host, port)
                             return
                         }
-                        root.manualDeviceAddRequested(host, port, deviceId, deviceName)
+                        root.syncController.requestDevicePairing(deviceId, host, port)
                     }
                     openEndpointEditor: function(deviceId, deviceName, host, portText) {
                         endpointEditDialog.deviceId = deviceId
@@ -778,8 +916,15 @@ Dialog {
                     onPairDevice: { root.pairDeviceRequested(); root.close() }
                 }
                 SettingsPages.DataSettingsPage {
+                    changeDatabase: root.changeDatabase
                     isMobile: root.isMobile
                     onResetAllDataRequested: resetConfirmDialog.open()
+                }
+                SettingsPages.DeveloperSettingsPage {
+                    developerConsoleEnabled: root.developerConsoleEnabled
+                    onDeveloperConsoleToggleRequested: function(enabled) {
+                        root.developerConsoleToggleRequested(enabled)
+                    }
                 }
                 SettingsPages.AboutSettingsPage {}
             }
@@ -853,8 +998,16 @@ Dialog {
                 currentIndex: Math.max(0, settingsTabs.currentIndex)
 
                 SettingsPages.GeneralSettingsPage {}
+                SettingsPages.PageTreeSettingsPage {}
+                SettingsPages.UserSettingsPage {
+                    onPairUser: {
+                        root.pairUserRequested()
+                        root.close()
+                    }
+                }
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
+                SettingsPages.LlmSettingsPage {}
                 SettingsPages.SyncSettingsPage { syncController: root.syncController }
                 SettingsPages.DevicesSettingsPage {
                     pairedDevicesModel: pairedDevicesModel
@@ -876,7 +1029,7 @@ Dialog {
                             root.syncController.connectToPeer(deviceId, host, port)
                             return
                         }
-                        root.manualDeviceAddRequested(host, port, deviceId, deviceName)
+                        root.syncController.requestDevicePairing(deviceId, host, port)
                     }
                     openEndpointEditor: function(deviceId, deviceName, host, portText) {
                         endpointEditDialog.deviceId = deviceId
@@ -895,8 +1048,15 @@ Dialog {
                     onPairDevice: { root.pairDeviceRequested(); root.close() }
                 }
                 SettingsPages.DataSettingsPage {
+                    changeDatabase: root.changeDatabase
                     isMobile: root.isMobile
                     onResetAllDataRequested: resetConfirmDialog.open()
+                }
+                SettingsPages.DeveloperSettingsPage {
+                    developerConsoleEnabled: root.developerConsoleEnabled
+                    onDeveloperConsoleToggleRequested: function(enabled) {
+                        root.developerConsoleToggleRequested(enabled)
+                    }
                 }
                 SettingsPages.AboutSettingsPage {}
             }
@@ -918,7 +1078,10 @@ Dialog {
     // Confirmation dialog for reset
     Dialog {
         id: resetConfirmDialog
-        title: "Reset Database?"
+        property string workspaceSessionId: ""
+        onAboutToShow: workspaceSessionId = DataStore.attachmentSessionId
+        onClosed: workspaceSessionId = ""
+        title: qsTr("Reset Database?")
         anchors.centerIn: parent
         modal: true
         width: Math.min(300, root.width - 40)
@@ -935,7 +1098,7 @@ Dialog {
             
             Text {
                 Layout.fillWidth: true
-                text: "Are you sure you want to reset?\n\nThis will delete all your notes."
+                text: qsTr("Are you sure you want to reset?\n\nThis will delete all your notes.")
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 wrapMode: Text.Wrap
@@ -947,8 +1110,7 @@ Dialog {
                 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Cancel"
-                    
+                    text: qsTr("Cancel")
                     background: Rectangle {
                         implicitHeight: 40
                         radius: ThemeManager.radiusSmall
@@ -970,7 +1132,8 @@ Dialog {
                 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Reset"
+                    text: qsTr("Reset")
+                    enabled: DataStore && DataStore.schemaVersion >= 0
                     
                     background: Rectangle {
                         implicitHeight: 40
@@ -987,7 +1150,11 @@ Dialog {
                     }
                     
                     onClicked: {
-                        DataStore.resetDatabase()
+                        if (resetConfirmDialog.workspaceSessionId !== DataStore.attachmentSessionId) {
+                            resetConfirmDialog.close()
+                            return
+                        }
+                        if (!root.resetData || !root.resetData()) return
                         resetConfirmDialog.close()
                         root.close()
                     }
@@ -1038,7 +1205,7 @@ Dialog {
     Dialog {
         id: deviceNameEditDialog
         objectName: "deviceNameEditDialog"
-        title: "Rename Device"
+        title: qsTr("Rename Device")
         modal: true
         anchors.centerIn: parent
         width: Math.min(420, root.width - 40)
@@ -1073,7 +1240,7 @@ Dialog {
 
             TextField {
                 Layout.fillWidth: true
-                placeholderText: "Device name"
+                placeholderText: qsTr("Device name")
                 text: deviceNameEditDialog.nameText
                 onTextChanged: deviceNameEditDialog.nameText = text
             }
@@ -1092,20 +1259,20 @@ Dialog {
                 spacing: ThemeManager.spacingSmall
 
                 SettingsPages.SettingsButton {
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     width: Math.max(120, (deviceNameEditDialog.width - ThemeManager.spacingMedium * 3) / 2)
                     onClicked: deviceNameEditDialog.close()
                 }
 
                 SettingsPages.SettingsButton {
-                    text: "Save"
+                    text: qsTr("Save")
                     objectName: "deviceNameEditSaveButton"
                     width: Math.max(120, (deviceNameEditDialog.width - ThemeManager.spacingMedium * 3) / 2)
-                    enabled: DataStore && deviceNameEditDialog.trimmed(deviceNameEditDialog.nameText).length > 0
+                    enabled: DataStore && DataStore.schemaVersion >= 0 && deviceNameEditDialog.trimmed(deviceNameEditDialog.nameText).length > 0
                     onClicked: {
                         const name = deviceNameEditDialog.trimmed(deviceNameEditDialog.nameText)
                         if (name === "") {
-                            deviceNameEditDialog.statusText = "Device name is required"
+                            deviceNameEditDialog.statusText = qsTr("Device name is required")
                             return
                         }
                         DataStore.setPairedDeviceName(deviceNameEditDialog.deviceId, name)
@@ -1119,7 +1286,7 @@ Dialog {
     Dialog {
         id: endpointEditDialog
         objectName: "endpointEditDialog"
-        title: "Set Manual Endpoint"
+        title: qsTr("Set Manual Endpoint")
         modal: true
         anchors.centerIn: parent
         width: Math.min(420, root.width - 40)
@@ -1153,7 +1320,7 @@ Dialog {
 
             Text {
                 Layout.fillWidth: true
-                text: endpointEditDialog.deviceName
+                text: Placeholders.deviceName(endpointEditDialog.deviceName)
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
                 font.weight: Font.Medium
@@ -1162,14 +1329,14 @@ Dialog {
 
             TextField {
                 Layout.fillWidth: true
-                placeholderText: "Host (MagicDNS or Tailscale IP)"
+                placeholderText: qsTr("Host (MagicDNS or Tailscale IP)")
                 text: endpointEditDialog.hostText
                 onTextChanged: endpointEditDialog.hostText = text
             }
 
             TextField {
                 Layout.fillWidth: true
-                placeholderText: "Port (optional)"
+                placeholderText: qsTr("Port (optional)")
                 inputMethodHints: Qt.ImhDigitsOnly
                 text: endpointEditDialog.portText
                 onTextChanged: endpointEditDialog.portText = text
@@ -1190,20 +1357,20 @@ Dialog {
 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     onClicked: endpointEditDialog.close()
                 }
 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Save"
+                    text: qsTr("Save")
                     objectName: "endpointEditSaveButton"
-                    enabled: DataStore && endpointEditDialog.trimmed(endpointEditDialog.hostText).length > 0
+                    enabled: DataStore && DataStore.schemaVersion >= 0 && endpointEditDialog.trimmed(endpointEditDialog.hostText).length > 0
                     onClicked: {
                         const host = endpointEditDialog.trimmed(endpointEditDialog.hostText)
                         const port = endpointEditDialog.parsedPortOrDefault()
                         if (port <= 0 || port > 65535) {
-                            endpointEditDialog.statusText = "Invalid port"
+                            endpointEditDialog.statusText = qsTr("Invalid port")
                             return
                         }
                         // Only meaningful for previously paired devices.
@@ -1215,7 +1382,7 @@ Dialog {
                             return false
                         })()
                         if (!paired) {
-                            endpointEditDialog.statusText = "Device is not paired yet. Pair first, then set a manual endpoint."
+                            endpointEditDialog.statusText = qsTr("Device is not paired yet. Pair first, then set a manual endpoint.")
                             return
                         }
                         if (DataStore.setPairedDevicePreferredEndpoint) {
@@ -1229,14 +1396,14 @@ Dialog {
 
                 SettingsPages.SettingsButton {
                     Layout.fillWidth: true
-                    text: "Save & Connect"
-                    enabled: DataStore && syncController && syncController.syncing &&
+                    text: qsTr("Save & Connect")
+                    enabled: DataStore && DataStore.schemaVersion >= 0 && syncController && syncController.syncing &&
                              endpointEditDialog.trimmed(endpointEditDialog.hostText).length > 0
                     onClicked: {
                         const host = endpointEditDialog.trimmed(endpointEditDialog.hostText)
                         const port = endpointEditDialog.parsedPortOrDefault()
                         if (port <= 0 || port > 65535) {
-                            endpointEditDialog.statusText = "Invalid port"
+                            endpointEditDialog.statusText = qsTr("Invalid port")
                             return
                         }
                         const paired = (function() {
@@ -1247,7 +1414,7 @@ Dialog {
                             return false
                         })()
                         if (!paired) {
-                            endpointEditDialog.statusText = "Device is not paired yet. Pair first, then connect."
+                            endpointEditDialog.statusText = qsTr("Device is not paired yet. Pair first, then connect.")
                             return
                         }
                         if (DataStore.setPairedDevicePreferredEndpoint) {
@@ -1263,113 +1430,4 @@ Dialog {
         }
     }
 
-    Dialog {
-        id: manualAddDialog
-        title: "Add via Hostname"
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(420, root.width - 40)
-        standardButtons: Dialog.NoButton
-
-        property string hostText: ""
-        property string portText: ""
-        property string statusText: ""
-        property var pending: null
-
-        function trimmed(text) { return text ? text.trim() : "" }
-        function parsedPortOrDefault() {
-            const t = trimmed(portText)
-            if (t === "") return 47888
-            const n = parseInt(t, 10)
-            if (isNaN(n)) return -1
-            return n
-        }
-
-        background: Rectangle {
-            color: ThemeManager.surface
-            border.width: 1
-            border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
-            radius: ThemeManager.radiusMedium
-        }
-
-        contentItem: Item {
-            implicitWidth: 420
-            implicitHeight: manualAddContentLayout.implicitHeight + ThemeManager.spacingMedium * 2
-
-            ColumnLayout {
-                id: manualAddContentLayout
-                anchors.fill: parent
-                anchors.margins: ThemeManager.spacingMedium
-                spacing: ThemeManager.spacingMedium
-
-                Text {
-                    Layout.fillWidth: true
-                    text: "Enter a DNS name resolvable on this device (e.g. MagicDNS). If port is empty, 47888 is used."
-                    color: ThemeManager.textSecondary
-                    font.pixelSize: ThemeManager.fontSizeSmall
-                    wrapMode: Text.Wrap
-                }
-
-                TextField {
-                    Layout.fillWidth: true
-                    placeholderText: "devicename or devicename.tailnet.ts.net"
-                    text: manualAddDialog.hostText
-                    onTextChanged: manualAddDialog.hostText = text
-                }
-
-                TextField {
-                    Layout.fillWidth: true
-                    placeholderText: "Port (optional)"
-                    inputMethodHints: Qt.ImhDigitsOnly
-                    text: manualAddDialog.portText
-                    onTextChanged: manualAddDialog.portText = text
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: manualAddDialog.statusText
-                    visible: manualAddDialog.statusText !== ""
-                    color: ThemeManager.textMuted
-                    font.pixelSize: ThemeManager.fontSizeSmall
-                    wrapMode: Text.Wrap
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: ThemeManager.spacingSmall
-
-                    SettingsPages.SettingsButton {
-                        Layout.fillWidth: true
-                        text: "Cancel"
-                        onClicked: {
-                            manualAddDialog.pending = null
-                            manualAddDialog.close()
-                        }
-                    }
-
-                    SettingsPages.SettingsButton {
-                        Layout.fillWidth: true
-                        text: "Add Device"
-                        enabled: manualAddDialog.trimmed(manualAddDialog.hostText).length > 0
-                        onClicked: {
-                            if (!syncController || !syncController.syncing) {
-                                manualAddDialog.statusText = "Sync is not running. Pair devices first, then try again."
-                                return
-                            }
-                            const host = manualAddDialog.trimmed(manualAddDialog.hostText)
-                            const port = manualAddDialog.parsedPortOrDefault()
-                            if (port <= 0 || port > 65535) {
-                                manualAddDialog.statusText = "Invalid port"
-                                return
-                            }
-                            console.log("SettingsDialog: manualDeviceAddRequested host=", host, "port=", port)
-                            manualAddDialog.pending = { host: host, port: port, startedAt: Date.now() }
-                            manualAddDialog.statusText = "Connecting…"
-                            root.manualDeviceAddRequested(host, port, "", "")
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

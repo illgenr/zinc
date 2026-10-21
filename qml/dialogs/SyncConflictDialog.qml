@@ -2,16 +2,24 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "../components/Placeholders.js" as Placeholders
 
 Dialog {
     id: root
 
     property var conflict: ({})
     readonly property string pageId: (conflict && conflict.pageId) ? conflict.pageId : ""
-    readonly property string localTitle: (conflict && conflict.localTitle) ? conflict.localTitle : "This device"
-    readonly property string remoteTitle: (conflict && conflict.remoteTitle) ? conflict.remoteTitle : "Other device"
-    readonly property string localDeviceName: (conflict && conflict.localDeviceName) ? conflict.localDeviceName : "This device"
-    readonly property string remoteDeviceName: (conflict && conflict.remoteDeviceName) ? conflict.remoteDeviceName : "Other device"
+    readonly property string localTitle: (conflict && conflict.localTitle) ? Placeholders.pageTitle(conflict.localTitle) : ""
+    readonly property string remoteTitle: (conflict && conflict.remoteTitle) ? Placeholders.pageTitle(conflict.remoteTitle) : ""
+    readonly property string pageName: {
+        if (localTitle !== "" && remoteTitle !== "" && localTitle !== remoteTitle) return qsTr("%1 / %2").arg(localTitle).arg(remoteTitle)
+        if (localTitle !== "") return localTitle
+        if (remoteTitle !== "") return remoteTitle
+        return Placeholders.pageTitle("")
+    }
+    readonly property string conflictMessage: qsTr("This note (%1) was edited on both devices since the last sync. The other device is %2. Choose which version to keep, or try an automatic merge.").arg(pageName).arg(remoteDeviceName)
+    readonly property string localDeviceName: (conflict && conflict.localDeviceName) ? conflict.localDeviceName : qsTr("This device")
+    readonly property string remoteDeviceName: Placeholders.deviceName((conflict && conflict.remoteDeviceName) ? conflict.remoteDeviceName : "Other device")
 
     property var mergePreview: ({})
 
@@ -110,7 +118,7 @@ Dialog {
             "</pre>"
     }
 
-    title: "Sync conflict"
+    title: qsTr("Sync conflict")
     anchors.centerIn: parent
     modal: true
     standardButtons: Dialog.NoButton
@@ -184,7 +192,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: ThemeManager.textSecondary
-            text: "This note was edited on both devices since the last sync. The other device is " + remoteDeviceName + ". Choose which version to keep, or try an automatic merge."
+            text: root.conflictMessage
         }
 
         TabBar {
@@ -193,7 +201,10 @@ Dialog {
 
             TabButton { text: localDeviceName }
             TabButton { text: remoteDeviceName }
-            TabButton { text: "Merge" }
+            TabButton {
+                //: Tab showing the merged version of a conflicted note
+                text: qsTr("Merge")
+            }
         }
 
         StackLayout {
@@ -253,10 +264,10 @@ Dialog {
                     Layout.fillWidth: true
                     color: ThemeManager.textSecondary
                     text: {
-                        if (!mergePreview || mergePreview.kind === undefined) return "Merge preview unavailable."
-                        if (mergePreview.kind === "clean") return "Diff between local and remote changes. Automatic merge looks clean."
-                        if (mergePreview.kind === "conflict") return "Diff between local and remote changes. Automatic merge has conflicts."
-                        return "Diff between local and remote changes. Automatic merge used fallback mode."
+                        if (!mergePreview || mergePreview.kind === undefined) return qsTr("Merge preview unavailable.")
+                        if (mergePreview.kind === "clean") return qsTr("Diff between local and remote changes. Automatic merge looks clean.")
+                        if (mergePreview.kind === "conflict") return qsTr("Diff between local and remote changes. Automatic merge has conflicts.")
+                        return qsTr("Diff between local and remote changes. Automatic merge used fallback mode.")
                     }
                 }
 
@@ -300,7 +311,7 @@ Dialog {
             Button {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                text: "Keep " + localDeviceName
+                text: qsTr("Keep %1").arg(localDeviceName)
                 background: Rectangle {
                     radius: ThemeManager.radiusSmall
                     color: parent.pressed ? ThemeManager.surfaceActive
@@ -326,7 +337,7 @@ Dialog {
             Button {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                text: "Keep " + remoteDeviceName
+                text: qsTr("Keep %1").arg(remoteDeviceName)
                 background: Rectangle {
                     radius: ThemeManager.radiusSmall
                     color: parent.pressed ? ThemeManager.surfaceActive
@@ -352,7 +363,8 @@ Dialog {
             Button {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                text: "Try merge"
+                text: qsTr("Try merge")
+                visible: mergePreview && mergePreview.kind === "clean"
                 background: Rectangle {
                     radius: ThemeManager.radiusSmall
                     color: parent.pressed ? ThemeManager.surfaceActive

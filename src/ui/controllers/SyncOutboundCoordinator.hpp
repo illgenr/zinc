@@ -43,6 +43,7 @@ public:
     Q_INVOKABLE void requestManualSync();
     Q_INVOKABLE void handlePeerConnected(const QString& deviceId);
     Q_INVOKABLE void handlePeerManifestReceived(const QVariantMap& manifest);
+    Q_INVOKABLE void handleContentPatchRejected();
     Q_INVOKABLE void noteIncomingSnapshotsApplied(const QString& reason = QStringLiteral("incoming-batch"));
     Q_INVOKABLE void flushPendingSend();
     Q_INVOKABLE void resetSessionState();
@@ -62,6 +63,10 @@ private:
     };
 
     [[nodiscard]] bool shouldScheduleLiveSnapshot() const;
+    // Re-arms a live send blocked only by an incoming apply or the echo window; returns
+    // false when the block is something else (pairing) and the send should stay dropped.
+    bool deferForEchoWindow();
+    void deferUntilEchoWindowEnds();
     [[nodiscard]] bool canAttemptSend() const;
     [[nodiscard]] int debounceIntervalMs() const;
     [[nodiscard]] int minIntervalMs() const;
@@ -69,8 +74,7 @@ private:
     void scheduleSend(bool full, const QString& reason);
     void sendLocalSnapshotCoalesced(bool full, const QString& reason);
     void sendManifest();
-    void sendLocalSnapshotFiltered(const QVariantList& peerPageManifest,
-                                   const QVariantList& peerAttachmentManifest);
+    void sendLocalSnapshotFiltered(const QVariantMap& peerManifest);
     void sendLocalSnapshot(bool full);
     void drainPendingSend();
     void stopTimers();
@@ -98,6 +102,7 @@ protected:
     bool pairing_flow_active_ = false;
     bool applying_incoming_snapshots_ = false;
     bool resend_after_pairing_ = false;
+    bool echo_deferred_send_ = false;
 
     CursorState pages_cursor_;
     CursorState deleted_pages_cursor_;
@@ -107,9 +112,9 @@ protected:
 
     int max_snapshot_payload_bytes_ = 512 * 1024;
     int realtime_snapshot_debounce_ms_ = 1;
-    int fallback_snapshot_debounce_ms_ = 200;
+    int fallback_snapshot_debounce_ms_ = 100;
     int realtime_snapshot_min_interval_ms_ = 5;
-    int fallback_snapshot_min_interval_ms_ = 400;
+    int fallback_snapshot_min_interval_ms_ = 250;
     int full_snapshot_reconnect_interval_ms_ = 15000;
     int remote_echo_suppress_ms_ = 900;
     qint64 remote_echo_suppress_until_ms_ = 0;

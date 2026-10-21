@@ -2,15 +2,17 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "../components/PagePaths.js" as PagePaths
+import "../components/Placeholders.js" as Placeholders
 
 Dialog {
     id: root
     
-    property var pages: []  // Array of {pageId, title, depth}
-    property string dialogTitle: "Link to Page"
+    property var pages: []  // Array of {pageId, title, depth, icon}
+    property string dialogTitle: qsTr("Link to Page")
     property string dialogIcon: "🔗"
-    property string searchPlaceholderText: "Search pages..."
-    property string emptyText: "No pages found"
+    property string searchPlaceholderText: qsTr("Search pages...")
+    property string emptyText: qsTr("No pages found")
     
     signal pageSelected(string pageId, string pageTitle)
     
@@ -103,14 +105,21 @@ Dialog {
     }
     
     property var filteredPages: pages
+    property var duplicatePaths: ({})
     
     function filterPages() {
+        duplicatePaths = PagePaths.duplicatePaths(pages, DataStore.getAllNotebooks())
         let filter = searchInput.text.toLowerCase()
         if (filter.length === 0) {
             filteredPages = pages
         } else {
             filteredPages = pages.filter(p => p.title.toLowerCase().includes(filter))
         }
+    }
+
+    function pageIcon(page) {
+        const icon = page && page.icon ? (page.icon + "").trim() : ""
+        return icon.length > 0 ? icon : (page && page.depth > 0 ? "📑" : "📄")
     }
     
     contentItem: ListView {
@@ -120,7 +129,7 @@ Dialog {
         
         delegate: Rectangle {
             width: pagesList.width
-            height: 48
+            height: Math.max(48, labels.implicitHeight + ThemeManager.spacingSmall * 2)
             color: pageMouse.containsMouse ? ThemeManager.surfaceHover : "transparent"
             
             RowLayout {
@@ -130,16 +139,30 @@ Dialog {
                 spacing: ThemeManager.spacingSmall
                 
                 Text {
-                    text: modelData.depth > 0 ? "📑" : "📄"
+                    text: root.pageIcon(modelData)
                     font.pixelSize: 16
                 }
                 
-                Text {
+                Column {
+                    id: labels
                     Layout.fillWidth: true
-                    text: modelData.title
-                    color: ThemeManager.text
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                    elide: Text.ElideRight
+                    spacing: ThemeManager.spacingTiny
+                    Text {
+                        width: parent.width
+                        text: Placeholders.pageTitle(modelData.title)
+                        color: ThemeManager.text
+                        font.pixelSize: ThemeManager.fontSizeNormal
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        objectName: "pagePath_" + modelData.pageId
+                        width: parent.width
+                        text: root.duplicatePaths[modelData.pageId] || ""
+                        visible: text.length > 0
+                        color: ThemeManager.textSecondary
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                        wrapMode: Text.Wrap
+                    }
                 }
             }
             

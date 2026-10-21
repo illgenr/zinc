@@ -3,6 +3,10 @@
 #include <QColor>
 #include <QRegularExpression>
 #include <QStringBuilder>
+#include <QTextDocumentFragment>
+#include <cmark-gfm.h>
+
+#include <cstdlib>
 
 #include <cmath>
 #include <algorithm>
@@ -318,6 +322,50 @@ QString html_escape_attr(const QString& value) {
     return out;
 }
 
+QString decodeHtmlEntities(const QString& value) {
+    static const QRegularExpression entity(QStringLiteral("&(?:#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);"));
+    QString out;
+    qsizetype offset = 0;
+    auto matches = entity.globalMatch(value);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        out += value.mid(offset, match.capturedStart() - offset);
+        out += QTextDocumentFragment::fromHtml(match.captured()).toPlainText();
+        offset = match.capturedEnd();
+    }
+    return out + value.mid(offset);
+}
+
+QString expandMarkdownLinksToHtml(const QString& markup) {
+    if (!markup.contains(QLatin1Char('['))) return markup;
+    auto utf8 = markup.toUtf8();
+    auto* document = cmark_parse_document(utf8.constData(), utf8.size(), CMARK_OPT_DEFAULT);
+    auto* iterator = cmark_iter_new(document);
+    std::vector<qsizetype> lineOffsets{0};
+    for (qsizetype i = 0; i < utf8.size(); ++i) {
+        if (utf8[i] == '\n') lineOffsets.push_back(i + 1);
+    }
+    struct LinkReplacement { qsizetype start; qsizetype length; QByteArray html; };
+    std::vector<LinkReplacement> links;
+    while (cmark_iter_next(iterator) != CMARK_EVENT_DONE) {
+        auto* node = cmark_iter_get_node(iterator);
+        if (cmark_iter_get_event_type(iterator) != CMARK_EVENT_ENTER || cmark_node_get_type(node) != CMARK_NODE_LINK) continue;
+        const auto start = lineOffsets[cmark_node_get_start_line(node) - 1] + cmark_node_get_start_column(node) - 1;
+        const auto end = lineOffsets[cmark_node_get_end_line(node) - 1] + cmark_node_get_end_column(node);
+        // Keep autolinks and literal HTML anchors on their existing parsing paths.
+        if (utf8[start] != '[') continue;
+        auto* html = cmark_render_html(node, CMARK_OPT_UNSAFE, nullptr);
+        links.push_back({start, end - start, QByteArray(html)});
+        std::free(html);
+    }
+    cmark_iter_free(iterator);
+    cmark_node_free(document);
+    for (auto it = links.rbegin(); it != links.rend(); ++it) {
+        utf8.replace(it->start, it->length, it->html);
+    }
+    return QString::fromUtf8(utf8);
+}
+
 QString expandMarkdownEmphasisToHtml(const QString& markup) {
     struct Replacement {
         QString marker;
@@ -401,8 +449,8 @@ struct TagState {
 InlineRichText::InlineRichText(QObject* parent)
     : QObject(parent) {}
 
-QVariantMap InlineRichText::parse(const QString& markup) const {
-    const auto expandedMarkup = expandMarkdownEmphasisToHtml(markup);
+QVariantMap InlineRichText::parse(const QString& markup, const QVariantMap& pageTitles) const {
+    const auto expandedMarkup = expandMarkdownEmphasisToHtml(expandMarkdownLinksToHtml(markup));
     QString plain;
     plain.reserve(expandedMarkup.size());
 
@@ -437,6 +485,16 @@ QVariantMap InlineRichText::parse(const QString& markup) const {
         const QChar ch = expandedMarkup[i];
         if (ch != '<') {
             maybeSwitchAttrs(plain.size());
+            if (ch == '&') {
+                static const QRegularExpression entity(QStringLiteral("&(?:#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);"));
+                const auto match = entity.match(expandedMarkup, i, QRegularExpression::NormalMatch,
+                                                QRegularExpression::AnchorAtOffsetMatchOption);
+                if (match.hasMatch()) {
+                    plain.append(decodeHtmlEntities(match.captured()));
+                    i = match.capturedEnd();
+                    continue;
+                }
+            }
             plain.append(ch);
             ++i;
             continue;
@@ -525,7 +583,7 @@ QVariantMap InlineRichText::parse(const QString& markup) const {
             const auto m = hrefAttrRe.match(tag);
             if (m.hasMatch()) {
                 InlineAttrs overlay;
-                overlay.href = m.captured(2);
+                overlay.href = decodeHtmlEntities(m.captured(2));
                 stack.push_back(TagState{overlay, current});
                 current = mergeAttrs(current, overlay);
                 consume();
@@ -565,6 +623,29 @@ QVariantMap InlineRichText::parse(const QString& markup) const {
     // Flush final run.
     flushRunTo(plain.size());
     runs = normalizeRuns(runs, plain.size());
+
+    // Work backwards so replacing a label cannot shift the remaining link ranges.
+    const auto originalRuns = runs;
+    for (int end = static_cast<int>(originalRuns.size()); end > 0;) {
+        const auto& last = originalRuns[end - 1];
+        int begin = end - 1;
+        while (begin > 0 && originalRuns[begin - 1].attrs.href == last.attrs.href) --begin;
+        const auto& first = originalRuns[begin];
+        const auto prefix = QStringLiteral("zinc://page/");
+        if (last.attrs.href.startsWith(prefix)) {
+            const auto id = last.attrs.href.mid(prefix.size());
+            if (pageTitles.contains(id)) {
+                auto title = pageTitles.value(id).toString();
+                if (title.isEmpty()) title = QStringLiteral("Untitled");
+                const int length = last.end - first.start;
+                if (plain.mid(first.start, length) != title) {
+                    plain.replace(first.start, length, title);
+                    runs = applyDelta(std::move(runs), first.start, length, title.size(), first.attrs, plain.size());
+                }
+            }
+        }
+        end = begin;
+    }
 
     QVariantMap out;
     out.insert(QStringLiteral("text"), plain);
@@ -757,6 +838,23 @@ QVariantMap InlineRichText::reconcileTextChange(const QString& beforeText,
         insertAttrs = attrsAtPos(runs, inheritPos);
     }
 
+    const auto inserted = afterText.mid(diff.start, diff.insertedLen);
+    const bool insertsIntoLink = diff.insertedLen > 0 && !insertAttrs.href.isEmpty();
+    // A second space typed at the end of a link ends it (a single space may be part of a title).
+    const bool atLinkEnd = diff.start >= static_cast<int>(beforeText.size()) ||
+                           attrsAtPos(runs, diff.start).href != insertAttrs.href;
+    const bool doubleSpaceExit = insertsIntoLink && diff.removedLen == 0 && diff.start > 0 && atLinkEnd &&
+                                 inserted.startsWith(QLatin1Char(' ')) &&
+                                 beforeText.at(diff.start - 1) == QLatin1Char(' ') &&
+                                 attrsAtPos(runs, diff.start - 1).href == insertAttrs.href;
+    const bool exitsLink = insertsIntoLink && (doubleSpaceExit || inserted.contains(QLatin1Char('\n')));
+    if (exitsLink) insertAttrs.href.clear();
+    if (doubleSpaceExit) {
+        // The first space moves out of the link too, so the title doesn't end in a space.
+        auto spaceAttrs = attrsAtPos(runs, diff.start - 1);
+        spaceAttrs.href.clear();
+        runs = applyDelta(std::move(runs), diff.start - 1, 1, 1, spaceAttrs, beforeText.size());
+    }
     runs = applyDelta(std::move(runs), diff.start, diff.removedLen, diff.insertedLen, insertAttrs, afterText.size());
 
     QVariantMap out;
@@ -764,6 +862,7 @@ QVariantMap InlineRichText::reconcileTextChange(const QString& beforeText,
 
     // Keep typing attrs stable unless the edit was pure deletion (so caret moved into new context).
     QVariantMap nextTyping = typingAttrsVar;
+    if (exitsLink) nextTyping = attrsToVariantMap(insertAttrs);
     if (diff.insertedLen == 0 && diff.removedLen > 0) {
         const int last = static_cast<int>(afterText.size()) - 1;
         const int p = std::max(0, std::min(cursorPosition, last));

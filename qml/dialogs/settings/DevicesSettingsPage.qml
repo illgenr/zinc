@@ -2,9 +2,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "../../components/Placeholders.js" as Placeholders
 
 SettingsPage {
     id: page
+    enabled: DataStore && DataStore.schemaVersion >= 0
 
     signal pairDevice()
 
@@ -18,6 +20,38 @@ SettingsPage {
     property var connectToPeer: null
     property string pendingDeviceName: ""
     property string statusMessage: ""
+    property var unpairedDevices: []
+    readonly property var blockedDeviceIds: page.unpairedDevices.reduce(function(ids, device) {
+        if (device && device.deviceId) ids[device.deviceId] = true
+        return ids
+    }, {})
+    property var sharedUserDevices: []
+
+    function refreshUnpairedDevices() {
+        page.unpairedDevices = DataStore ? DataStore.getUnpairedDevices() : []
+    }
+
+    function refreshSharedUserDevices() {
+        page.sharedUserDevices = DataStore ? DataStore.getSharedUsers() : []
+    }
+
+    // Unpair through the sync controller so the peer is notified and the
+    // device lands on the persisted blocklist; fall back to plain removal.
+    function unpairDevice(deviceId) {
+        if (page.syncController && page.syncController.unpairDevice) {
+            page.syncController.unpairDevice(deviceId)
+        } else if (DataStore) {
+            DataStore.removePairedDevice(deviceId)
+        }
+    }
+
+    function unpairAllDevices() {
+        if (!DataStore) return
+        const devices = DataStore.getPairedDevices()
+        for (let i = 0; i < devices.length; ++i) {
+            page.unpairDevice(devices[i].deviceId)
+        }
+    }
 
     function focusFirstControl() {
         if (!pairNewDeviceButton || !pairNewDeviceButton.visible || !pairNewDeviceButton.enabled) {
@@ -39,9 +73,15 @@ SettingsPage {
         return (Date.now() - t) < 15000
     }
 
+    // Reads peerCount so bindings re-evaluate as peers connect and disconnect.
+    function peerConnected(deviceId) {
+        if (!page.syncController || !deviceId || page.syncController.peerCount < 0) return false
+        return page.syncController.isPeerConnected(deviceId)
+    }
+
     function resolvedDeviceName(deviceId, discoveredName, pairedName) {
-        if (pairedName && pairedName !== "") return pairedName
-        if (discoveredName && discoveredName !== "") return discoveredName
+        if (pairedName && pairedName !== "") return Placeholders.deviceName(pairedName)
+        if (discoveredName && discoveredName !== "") return Placeholders.deviceName(discoveredName)
         return deviceId
     }
 
@@ -51,23 +91,36 @@ SettingsPage {
 
     function saveIdentity() {
         if (!page.syncController || !page.syncController.saveIdentity) {
-            statusMessage = "Sync controller unavailable"
+            statusMessage = qsTr("Sync controller unavailable")
             return
         }
         if (!page.syncController.saveIdentity(page.syncController.workspaceName, pendingDeviceName)) {
-            statusMessage = "Failed to save device name"
+            statusMessage = qsTr("Failed to save device name")
             return
         }
         page.syncFromController()
         statusMessage = page.syncController.syncing
-                ? "Device name saved and sync restarted."
-                : "Device name saved."
+                ? qsTr("Device name saved and sync restarted.")
+                : qsTr("Device name saved.")
     }
 
     Component.onCompleted: {
         page.syncFromController()
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
+        page.refreshUnpairedDevices()
+        page.refreshSharedUserDevices()
+        if (DataStore) {
+            DataStore.unpairedDevicesChanged.connect(page.refreshUnpairedDevices)
+            DataStore.sharedUsersChanged.connect(page.refreshSharedUserDevices)
+        }
+    }
+
+    Component.onDestruction: {
+        if (DataStore) {
+            DataStore.unpairedDevicesChanged.disconnect(page.refreshUnpairedDevices)
+            DataStore.sharedUsersChanged.disconnect(page.refreshSharedUserDevices)
+        }
     }
 
     onVisibleChanged: {
@@ -76,161 +129,108 @@ SettingsPage {
         page.statusMessage = ""
         if (page.refreshPairedDevices) page.refreshPairedDevices()
         if (page.refreshAvailableDevices) page.refreshAvailableDevices()
+        page.refreshUnpairedDevices()
+        page.refreshSharedUserDevices()
     }
 
     SettingsSection {
-        title: "This Device"
+        title: qsTr("This Device")
 
-        SettingsRow {
-            label: "This device name"
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("This device name")
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: ThemeManager.spacingSmall
 
             TextField {
                 id: deviceNameField
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: page.pendingDeviceName
-                placeholderText: "This Device"
+                placeholderText: qsTr("This Device")
                 onTextChanged: page.pendingDeviceName = text
                 onAccepted: page.saveIdentity()
             }
-        }
 
-        Flow {
-            Layout.fillWidth: true
-            spacing: ThemeManager.spacingSmall
-
-            SettingsButton {
-                text: "Save Name"
+            DeviceActionButton {
+                kind: "primary"
+                text: qsTr("Save Name")
+                touchSized: page.width < 520
                 enabled: page.pendingDeviceName.trim().length > 0
+                         && page.pendingDeviceName !== (page.syncController ? page.syncController.deviceName : "")
                 onClicked: page.saveIdentity()
             }
+        }
 
-            Text {
-                visible: page.statusMessage !== ""
-                text: page.statusMessage
-                color: ThemeManager.textSecondary
-                font.pixelSize: ThemeManager.fontSizeSmall
-                verticalAlignment: Text.AlignVCenter
-            }
+        Text {
+            Layout.fillWidth: true
+            visible: page.statusMessage !== ""
+            text: page.statusMessage
+            color: ThemeManager.success
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
         }
     }
 
     SettingsSection {
-        title: "Available Devices"
+        title: qsTr("Available Devices")
 
-        Text {
-            text: "No devices discovered"
-            color: ThemeManager.textSecondary
-            font.pixelSize: ThemeManager.fontSizeNormal
+        DeviceEmptyState {
             visible: page.availableDevicesModel && page.availableDevicesModel.count === 0
+            text: qsTr("No devices discovered")
+            hint: qsTr("Open Zinc on another device on this network and it will appear here.")
         }
 
         Repeater {
             model: page.availableDevicesModel
 
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: implicitHeight
-                implicitHeight: deviceRow.implicitHeight + ThemeManager.spacingSmall * 2
-                radius: ThemeManager.radiusSmall
-                color: ThemeManager.surfaceHover
-                border.width: 1
-                border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
+            DeviceCard {
+                id: availableCard
+                readonly property bool paired: !!pairedDeviceName && pairedDeviceName !== ""
+                readonly property bool blocked: !!page.blockedDeviceIds[model.deviceId]
+                readonly property bool hasEndpoint: !!host && host !== "" && !!port && port > 0
 
-                RowLayout {
-                    id: deviceRow
-                    anchors.fill: parent
-                    anchors.margins: ThemeManager.spacingSmall
-                    spacing: ThemeManager.spacingSmall
+                deviceId: model.deviceId
+                title: page.resolvedDeviceName(model.deviceId, deviceName, pairedDeviceName)
+                subtitle: workspaceName ? workspaceName : ""
+                detail: hasEndpoint ? (host + ":" + port) : qsTr("unknown")
+                status: blocked ? "blocked" : page.peerConnected(model.deviceId) ? "connected" : "available"
+                statusText: blocked ? qsTr("Blocked") : paired ? qsTr("Paired") : qsTr("New")
 
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 2
-                        clip: true
+                DeviceActionButton {
+                    objectName: "deviceUnblockButton"
+                    visible: availableCard.blocked
+                    text: qsTr("Unblock")
+                    onClicked: DataStore.removeUnpairedDevice(model.deviceId)
+                }
 
-                        Text {
-                            text: page.resolvedDeviceName(deviceId, deviceName, pairedDeviceName)
-                            color: ThemeManager.text
-                            font.pixelSize: ThemeManager.fontSizeNormal
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
-                            maximumLineCount: 1
-                            Layout.fillWidth: true
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            color: ThemeManager.textSecondary
-                            font.pixelSize: ThemeManager.fontSizeSmall
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
-                            maximumLineCount: 1
-                            text: (host && host !== "" && port && port > 0) ? (host + ":" + port) : "unknown"
+                DeviceActionButton {
+                    text: qsTr("Endpoint…")
+                    visible: !availableCard.blocked
+                    enabled: DataStore && model.deviceId && model.deviceId !== ""
+                    onClicked: {
+                        if (page.openEndpointEditor) {
+                            page.openEndpointEditor(model.deviceId, availableCard.title,
+                                                    availableCard.hasEndpoint ? host : "",
+                                                    availableCard.hasEndpoint ? ("" + port) : "")
                         }
                     }
+                }
 
-                    SettingsButton {
-                        text: "Endpoint…"
-                        enabled: DataStore && deviceId && deviceId !== ""
-                        Layout.preferredHeight: 28
-                        Layout.preferredWidth: 92
-                        Layout.minimumWidth: 92
-
-                        background: Rectangle {
-                            radius: ThemeManager.radiusSmall
-                            color: parent.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
-                            border.width: 1
-                            border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
-                        }
-
-                        contentItem: Text {
-                            text: parent.text
-                            color: ThemeManager.text
-                            font.pixelSize: ThemeManager.fontSizeSmall
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-
-                        onClicked: {
-                            if (page.openEndpointEditor) {
-                                page.openEndpointEditor(deviceId, page.resolvedDeviceName(deviceId, deviceName, pairedDeviceName),
-                                                        host && host !== "" ? host : "",
-                                                        port && port > 0 ? ("" + port) : "")
-                            }
-                        }
-                    }
-
-                    SettingsButton {
-                        text: "Connect"
-                        enabled: page.syncController && page.syncController.syncing &&
-                                 deviceId && deviceId !== "" &&
-                                 host && host !== "" && port && port > 0
-                        Layout.preferredHeight: 28
-                        Layout.preferredWidth: 80
-                        Layout.minimumWidth: 80
-
-                        background: Rectangle {
-                            radius: ThemeManager.radiusSmall
-                            color: parent.pressed ? ThemeManager.accentHover : ThemeManager.accent
-                        }
-
-                        contentItem: Text {
-                            text: parent.text
-                            color: "white"
-                            font.pixelSize: ThemeManager.fontSizeSmall
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-
-                        onClicked: {
-                            console.log("SettingsDialog: connect to discovered peer", deviceId, host, port)
-                            if (page.connectToPeer) page.connectToPeer(
-                                        deviceId,
-                                        page.resolvedDeviceName(deviceId, deviceName, pairedDeviceName),
-                                        host,
-                                        port)
-                        }
+                DeviceActionButton {
+                    kind: "primary"
+                    text: availableCard.paired ? qsTr("Connect") : qsTr("Pair")
+                    enabled: page.syncController && page.syncController.syncing &&
+                             model.deviceId && model.deviceId !== "" && availableCard.hasEndpoint
+                    onClicked: {
+                        console.log("SettingsDialog: connect to discovered peer", model.deviceId, host, port)
+                        if (page.connectToPeer) page.connectToPeer(model.deviceId, availableCard.title, host, port)
                     }
                 }
             }
@@ -238,187 +238,137 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Paired Devices"
+        title: qsTr("Paired Devices")
 
-        Text {
-            text: "No devices paired"
-            color: ThemeManager.textSecondary
-            font.pixelSize: ThemeManager.fontSizeNormal
+        DeviceEmptyState {
             visible: page.pairedDevicesModel && page.pairedDevicesModel.count === 0
+            text: qsTr("No devices paired")
+            hint: qsTr("Pair a device from Available Devices to keep your notes in sync.")
         }
 
         Repeater {
             model: page.pairedDevicesModel
 
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: implicitHeight
-                implicitHeight: deviceRow.implicitHeight + ThemeManager.spacingSmall * 2
-                radius: ThemeManager.radiusSmall
-                color: ThemeManager.surfaceHover
-                border.width: 1
-                border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
+            DeviceCard {
+                readonly property string endpoint: (host && host !== "" && port && port > 0)
+                                                   ? (host + ":" + port) : qsTr("unknown")
 
-                RowLayout {
-                    id: deviceRow
-                    anchors.fill: parent
-                    anchors.margins: ThemeManager.spacingSmall
-                    spacing: ThemeManager.spacingSmall
+                deviceId: model.deviceId
+                title: Placeholders.deviceName(deviceName)
+                subtitle: workspaceId
+                detail: endpoint
+                status: page.peerConnected(model.deviceId) ? "connected"
+                      : page.isOnline(lastSeen) ? "available" : "offline"
+                statusText: status === "connected" ? qsTr("Connected")
+                          : status === "available" ? qsTr("Available") : qsTr("Offline")
 
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 2
-                        clip: true
-
-                        Text {
-                            text: deviceName
-                            color: ThemeManager.text
-                            font.pixelSize: ThemeManager.fontSizeNormal
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
-                            maximumLineCount: 1
-                            Layout.fillWidth: true
-                        }
-
-                        Text {
-                            text: workspaceId
-                            color: ThemeManager.textMuted
-                            font.pixelSize: ThemeManager.fontSizeSmall
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
-                            maximumLineCount: 1
-                            Layout.fillWidth: true
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            color: ThemeManager.textSecondary
-                            font.pixelSize: ThemeManager.fontSizeSmall
-                            elide: Text.ElideRight
-                            wrapMode: Text.NoWrap
-                            maximumLineCount: 1
-                            text: {
-                                const online = page.isOnline(lastSeen)
-                                const endpoint = (host && host !== "" && port && port > 0) ? (host + ":" + port) : "unknown"
-                                return online ? ("Available (" + endpoint + ")") : ("Offline (" + endpoint + ")")
-                            }
+                DeviceActionButton {
+                    text: qsTr("Rename…")
+                    onClicked: {
+                        if (page.openRenameDeviceDialog) {
+                            page.openRenameDeviceDialog(model.deviceId, deviceName)
                         }
                     }
+                }
 
-                    Item {
-                        Layout.preferredWidth: 172
-                        Layout.minimumWidth: 172
-                        Layout.alignment: Qt.AlignVCenter
-                        implicitHeight: actionFlow.implicitHeight
-
-                        Flow {
-                            id: actionFlow
-                            width: parent.width
-                            spacing: ThemeManager.spacingSmall
-                            layoutDirection: Qt.LeftToRight
-                            flow: Flow.LeftToRight
-
-                            SettingsButton {
-                                text: "Rename…"
-                                width: 84
-                                height: 28
-
-                                background: Rectangle {
-                                    radius: ThemeManager.radiusSmall
-                                    color: parent.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
-                                    border.width: 1
-                                    border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
-                                }
-
-                                contentItem: Text {
-                                    text: parent.text
-                                    color: ThemeManager.text
-                                    font.pixelSize: ThemeManager.fontSizeSmall
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-
-                                onClicked: {
-                                    if (page.openRenameDeviceDialog) {
-                                        page.openRenameDeviceDialog(deviceId, deviceName)
-                                    }
-                                }
-                            }
-
-                            SettingsButton {
-                                text: "Remove"
-                                width: 80
-                                height: 28
-
-                                background: Rectangle {
-                                    radius: ThemeManager.radiusSmall
-                                    color: parent.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
-                                    border.width: 1
-                                    border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
-                                }
-
-                                contentItem: Text {
-                                    text: parent.text
-                                    color: ThemeManager.text
-                                    font.pixelSize: ThemeManager.fontSizeSmall
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-
-                                onClicked: DataStore.removePairedDevice(deviceId)
-                            }
-                        }
-                    }
+                DeviceActionButton {
+                    kind: "danger"
+                    text: qsTr("Remove")
+                    onClicked: page.unpairDevice(model.deviceId)
                 }
             }
         }
 
-        SettingsButton {
+        GridLayout {
             Layout.fillWidth: true
-            text: "Remove All Devices"
-            visible: page.pairedDevicesModel && page.pairedDevicesModel.count > 0
+            Layout.topMargin: ThemeManager.spacingTiny
+            columns: page.width < 460 ? 1 : 2
+            columnSpacing: ThemeManager.spacingSmall
+            rowSpacing: ThemeManager.spacingSmall
 
-            background: Rectangle {
-                implicitHeight: 44
-                radius: ThemeManager.radiusSmall
-                color: parent.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
-                border.width: 1
-                border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
+            DeviceActionButton {
+                id: pairNewDeviceButton
+                Layout.fillWidth: true
+                kind: "primary"
+                touchSized: true
+                text: qsTr("Pair from Available Devices")
+                onClicked: page.pairDevice()
             }
 
-            contentItem: Text {
-                text: parent.text
-                color: ThemeManager.text
-                font.pixelSize: ThemeManager.fontSizeNormal
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            DeviceActionButton {
+                kind: "danger"
+                touchSized: true
+                Layout.fillWidth: page.width < 460
+                text: qsTr("Remove All Devices")
+                visible: page.pairedDevicesModel && page.pairedDevicesModel.count > 0
+                onClicked: page.unpairAllDevices()
             }
+        }
+    }
 
-            onClicked: DataStore.clearPairedDevices()
+    SettingsSection {
+        title: qsTr("Shared User Devices")
+
+        DeviceEmptyState {
+            visible: page.sharedUserDevices.length === 0
+            text: qsTr("No shared user devices paired")
         }
 
-        SettingsButton {
-            id: pairNewDeviceButton
+        Repeater {
+            model: page.sharedUserDevices
+
+            DeviceCard {
+                deviceId: modelData.contactId
+                title: modelData.displayName && modelData.displayName !== ""
+                       ? modelData.displayName : qsTr("Unknown user")
+                subtitle: modelData.deviceName && modelData.deviceName !== ""
+                          ? Placeholders.deviceName(modelData.deviceName) : modelData.contactId
+                detail: modelData.host && modelData.host !== "" && modelData.port && modelData.port > 0
+                        ? modelData.host + ":" + modelData.port
+                        : qsTr("unknown endpoint")
+                glyph: "\u2194"
+                glyphToolTip: qsTr("Shared user device")
+                glyphItem.objectName: "sharedUserDeviceIcon"
+                glyphItem.color: ThemeManager.accent
+
+                DeviceActionButton {
+                    kind: "danger"
+                    text: qsTr("Remove")
+                    onClicked: DataStore.removeSharedContact(modelData.contactId)
+                }
+            }
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("Blocked Devices")
+        visible: page.unpairedDevices.length > 0
+
+        Text {
             Layout.fillWidth: true
-            text: "+ Pair New Device"
+            text: qsTr("Unpaired devices that cannot reconnect until paired again.")
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
 
-            background: Rectangle {
-                implicitHeight: 44
-                radius: ThemeManager.radiusSmall
-                color: parent.pressed ? ThemeManager.accentHover : ThemeManager.accent
+        Repeater {
+            model: page.unpairedDevices
+
+            DeviceCard {
+                deviceId: modelData.deviceId
+                title: modelData.deviceName && modelData.deviceName !== ""
+                       ? Placeholders.deviceName(modelData.deviceName) : modelData.deviceId
+                detail: modelData.lastHost && modelData.lastHost !== ""
+                        ? modelData.lastHost : qsTr("unknown host")
+                status: "blocked"
+
+                DeviceActionButton {
+                    objectName: "blockedDeviceUnblockButton"
+                    text: qsTr("Unblock")
+                    onClicked: DataStore.removeUnpairedDevice(modelData.deviceId)
+                }
             }
-
-            contentItem: Text {
-                text: parent.text
-                color: "white"
-                font.pixelSize: ThemeManager.fontSizeNormal
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
-
-            onClicked: page.pairDevice()
         }
     }
 }

@@ -8,6 +8,7 @@ RowLayout {
 
     required property bool autoSyncEnabled
     property bool compact: false
+    property bool showSettings: true
 
     signal settingsRequested()
     signal manualSyncRequested()
@@ -40,6 +41,7 @@ RowLayout {
 
     ToolButton {
         id: settings
+        visible: root.showSettings
         objectName: "settingsButton"
 
         width: root.compact ? 24 : implicitWidth

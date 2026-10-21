@@ -3,6 +3,7 @@
   <id>@ZINC_LINUX_APP_ID@.desktop</id>
   <name>Zinc</name>
   <summary>Local-first note taking with peer sync</summary>
+  <summary xml:lang="ja">ローカルファーストのノートアプリ。デバイス間でピアツーピア同期</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <developer id="io.github.illgenr">
@@ -12,6 +13,10 @@
     <p>
       Zinc is a Qt Quick note app with local-first storage, Markdown-based pages,
       and peer-to-peer sync.
+    </p>
+    <p xml:lang="ja">
+      Zinc は Qt Quick 製のノートアプリです。データはローカルに保存され、
+      ページは Markdown で書かれ、デバイス間でピアツーピア同期できます。
     </p>
   </description>
   <launchable type="desktop-id">@ZINC_LINUX_APP_ID@.desktop</launchable>
@@ -24,7 +29,11 @@
   </categories>
   <url type="homepage">https://github.com/illgenr/zinc</url>
   <releases>
-    <release version="@PROJECT_VERSION@" date="2026-03-10"/>
+    <release version="@PROJECT_VERSION@" date="2026-10-21"/>
   </releases>
+  <languages>
+    <lang>en</lang>
+    <lang>ja</lang>
+  </languages>
   <content_rating type="oars-1.1"/>
 </component>

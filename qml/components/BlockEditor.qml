@@ -5,30 +5,94 @@ import zinc
 import Zinc 1.0
 import "ScrollMath.js" as ScrollMath
 import "BlockEditorEnterLogic.js" as EnterLogic
-import "CursorMotionIndicatorLogic.js" as CursorMotionLogic
+import "TextPosition.js" as TextPosition
+import "blocks/ImeGuard.js" as ImeGuard
+import "blocks/InputTriggers.js" as InputTriggers
+import "Placeholders.js" as Placeholders
 
 FocusScope {
     id: root
+
+    property var blockLineNumbers: []
+
+    Timer {
+        id: lineNumberTimer
+        interval: 0
+        onTriggered: {
+            if (!EditorPreferences.showLineNumbers) { root.blockLineNumbers = []; return }
+            root.blockLineNumbers = Array.from({ length: blockModel.count }, (_, i) => i + 1)
+        }
+    }
+    Connections {
+        target: blockModel
+        function onDataChanged() {
+            if (EditorPreferences.showLineNumbers) lineNumberTimer.restart()
+            root.refreshBodyEmpty()
+        }
+        function onCountChanged() {
+            if (EditorPreferences.showLineNumbers) lineNumberTimer.restart()
+            root.refreshBodyEmpty()
+        }
+        function onRowsMoved() { if (EditorPreferences.showLineNumbers) lineNumberTimer.restart() }
+        function onBlocksLoaded() {
+            if (EditorPreferences.showLineNumbers) lineNumberTimer.restart()
+            root.refreshBodyEmpty()
+        }
+    }
+
+    // Set by the parent while this page's content may still be arriving from sync.
+    property bool contentLoadingHint: false
+    property bool bodyEmpty: true
+    readonly property bool showContentLoading: contentLoadingHint && bodyEmpty && pageId !== ""
+
+    function refreshBodyEmpty() {
+        const first = blockModel.count === 1 ? blockModel.get(0) : null
+        bodyEmpty = blockModel.count === 0
+            || (!!first && first.blockType === "paragraph" && (first.content || "") === "")
+    }
+    Connections {
+        target: EditorPreferences
+        function onShowLineNumbersChanged() { lineNumberTimer.restart() }
+    }
+    Component.onCompleted: lineNumberTimer.restart()
+
+    property string cursorTabId: ""
+    property var cursorStates: ({})
+    property string loadedCursorKey: ""
+
+    Connections {
+        target: root
+        function onCursorMoved(blockIndex, cursorPos) {
+            if (root.loadedCursorKey === JSON.stringify([root.cursorTabId, root.pageId, "block"])) {
+                root.cursorStates[root.loadedCursorKey] = { index: blockIndex, pos: cursorPos }
+            }
+        }
+    }
 
     function scheduleLater(callback) {
         if (typeof gammaRaySafeMode !== "undefined" && !!gammaRaySafeMode) return
         Qt.callLater(callback)
     }
-    readonly property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
+    property bool debugSearchUi: Qt.application.arguments.indexOf("--debug-search-ui") !== -1
+    property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
+    property bool debugKanban: Qt.application.arguments.indexOf("--debug-kanban") !== -1
+    property var textEditContextTarget: null
+    readonly property var contextMenuTextControl: textEditContextMenu.visible ? root.textEditContextTarget : null
+    property int textEditContextBlockIndex: -1
 
     // Keep undo/redo centralized (avoid per-TextEdit undo stacks).
-    Shortcut { sequences: ["Ctrl+Z", "Meta+Z"]; onActivated: root.performUndo() }
-    Shortcut { sequences: ["Ctrl+Shift+Z", "Meta+Shift+Z", "Ctrl+Y", "Meta+Y"]; onActivated: root.performRedo() }
+    Shortcut { enabled: root.visible && root.enabled; sequences: ["Ctrl+Z", "Meta+Z"]; onActivated: root.performUndo() }
+    Shortcut { enabled: root.visible && root.enabled; sequences: ["Ctrl+Shift+Z", "Meta+Shift+Z", "Ctrl+Y", "Meta+Y"]; onActivated: root.performRedo() }
 
     // Inline formatting shortcuts (hybrid editor).
-    Shortcut { sequence: ShortcutPreferences.boldShortcut; onActivated: formatBar.bold() }
-    Shortcut { sequence: ShortcutPreferences.italicShortcut; onActivated: formatBar.italic() }
-    Shortcut { sequence: ShortcutPreferences.underlineShortcut; onActivated: formatBar.underline() }
-    Shortcut { sequence: ShortcutPreferences.linkShortcut; onActivated: formatBar.link() }
-    Shortcut { sequence: ShortcutPreferences.toggleFormatBarShortcut; onActivated: formatBar.collapsed = !formatBar.collapsed }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.boldShortcut; onActivated: formatBar.bold() }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.italicShortcut; onActivated: formatBar.italic() }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.underlineShortcut; onActivated: formatBar.underline() }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.linkShortcut; onActivated: formatBar.link() }
+    Shortcut { enabled: root.visible && root.enabled; sequence: ShortcutPreferences.toggleFormatBarShortcut; onActivated: formatBar.collapsed = !formatBar.collapsed }
 
-    Shortcut { context: Qt.WidgetWithChildrenShortcut; sequences: ["Ctrl+Home", "Meta+Home"]; onActivated: root.focusDocumentStart() }
-    Shortcut { context: Qt.WidgetWithChildrenShortcut; sequences: ["Ctrl+End", "Meta+End"]; onActivated: root.focusDocumentEnd() }
+    Shortcut { enabled: root.visible && root.enabled; context: Qt.WidgetWithChildrenShortcut; sequences: ["Ctrl+Home", "Meta+Home"]; onActivated: root.focusDocumentStart() }
+    Shortcut { enabled: root.visible && root.enabled; context: Qt.WidgetWithChildrenShortcut; sequences: ["Ctrl+End", "Meta+End"]; onActivated: root.focusDocumentEnd() }
 
     // Cursor restore for undo/redo (best-effort, grouped typing).
     property bool typingMacroActive: false
@@ -52,20 +116,13 @@ FocusScope {
         onTriggered: root.keyboardSelecting = false
     }
 
-    property bool cursorMotionIndicatorActive: false
-
     Timer {
-        id: cursorMotionIndicatorTimer
+        id: editorStatsTimer
         interval: 250
         repeat: false
-        onTriggered: root.cursorMotionIndicatorActive = false
+        onTriggered: root.updateEditorStats()
     }
 
-    function armCursorMotionIndicator() {
-        cursorMotionIndicatorActive = true
-        cursorMotionIndicatorTimer.restart()
-    }
-    
     // UUID generator (Qt.uuidCreate requires Qt 6.4+)
     function generateUuid() {
         function s4() {
@@ -87,14 +144,120 @@ FocusScope {
         return formatLocalDate(d) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
     }
 
+    function formatPageTimestamp(value) {
+        const raw = (value || "").trim()
+        if (raw === "") return ""
+        const parsed = parseLocalDateOrDateTime(raw)
+        if (!parsed) return raw
+        return formatLocalDateTime(parsed.date)
+    }
+
+    function shouldUpdateEditorStats() {
+        return visible && pageId !== "" && (EditorPreferences.showWordCount || EditorPreferences.showCharacterCount)
+    }
+
+    function countWords(text) {
+        // Japanese and Chinese have no spaces between words; TextAnalysis counts them per character.
+        return TextAnalysis.wordCount(text)
+    }
+
+    function scheduleEditorStatsUpdate() {
+        if (!shouldUpdateEditorStats()) return
+        editorStatsTimer.restart()
+    }
+
+    function updateEditorStats() {
+        if (!shouldUpdateEditorStats()) return
+        const markdown = blockModel.serializeContentToMarkdown()
+        if (EditorPreferences.showCharacterCount) bodyCharacterCount = markdown.length
+        if (EditorPreferences.showWordCount) bodyWordCount = countWords(markdown)
+    }
+
     function defaultKanbanContent() {
-        return JSON.stringify({
-            columns: [
-                { title: "To Do", cards: ["Plan project"] },
-                { title: "Doing", cards: [] },
-                { title: "Done", cards: [] }
-            ]
-        })
+        return JSON.stringify({ columns: Placeholders.kanbanBoard() })
+    }
+
+    function defaultRecurringListContent() {
+        return JSON.stringify({ columns: Placeholders.recurringListColumns(), items: [] })
+    }
+
+    function defaultTableContent(rowCount, columnCount) {
+        const rows = []
+        for (let row = 0; row < Math.max(1, rowCount || 3); ++row) {
+            const values = []
+            for (let column = 0; column < Math.max(1, columnCount || 3); ++column) {
+                values.push("")
+            }
+            rows.push(values)
+        }
+        return JSON.stringify({ rows: rows })
+    }
+
+    function defaultChatContent() {
+        return JSON.stringify({ prompt: "", responseBlockId: "", status: "" })
+    }
+
+    function currentPageMarkdown() {
+        return blockModel.serializeContentToMarkdown()
+    }
+
+    function blockIndexForId(blockId) {
+        if (!blockId || blockId === "") return -1
+        for (let i = 0; i < blockModel.count; i++) {
+            if (blockModel.blockId(i) === blockId) return i
+        }
+        return -1
+    }
+
+    function chatOutputBlockId(chatBlockIndex, existingBlockId) {
+        const existingIndex = blockIndexForId(existingBlockId)
+        if (existingIndex >= 0) return existingBlockId
+
+        const responseBlock = {
+            blockId: generateUuid(),
+            blockType: "paragraph",
+            content: "",
+            depth: 0,
+            checked: false,
+            collapsed: false,
+            language: "",
+            headingLevel: 0
+        }
+        blockModel.insert(Math.min(blockModel.count, chatBlockIndex + 1), responseBlock)
+        return responseBlock.blockId
+    }
+
+    function updateChatOutputBlock(blockId, content) {
+        const idx = blockIndexForId(blockId)
+        if (idx < 0) return
+        blockModel.setPropertyWithoutUndo(idx, "blockType", "paragraph")
+        blockModel.setPropertyWithoutUndo(idx, "content", content || "")
+    }
+
+    function finishChatOutputBlock(blockId, content) {
+        updateChatOutputBlock(blockId, content)
+        scheduleAutosave()
+    }
+
+    function createChatInputBlockAfter(blockId) {
+        const idx = blockIndexForId(blockId)
+        if (idx < 0) return ""
+        const next = blockModel.get(idx + 1)
+        if (next && next.blockType === "chat") return next.blockId || ""
+
+        const inputBlock = {
+            blockId: generateUuid(),
+            blockType: "chat",
+            content: defaultChatContent(),
+            depth: 0,
+            checked: false,
+            collapsed: false,
+            language: "",
+            headingLevel: 0
+        }
+        blockModel.insert(Math.min(blockModel.count, idx + 1), inputBlock)
+        scheduleAutosave()
+        return inputBlock.blockId
     }
 
     function parseLocalDateOrDateTime(s) {
@@ -130,9 +293,26 @@ FocusScope {
     }
     
     property string pageTitle: ""
+    property string pageIcon: "📄"
+    property string pageCreatedAt: ""
+    property string pageUpdatedAt: ""
     property string pageId: ""
+    // Markdown files under Files: the title is the file name and cannot be edited here.
+    readonly property bool isFilePage: !!DataStore && pageId !== "" && DataStore.isFilePageId(pageId)
+    property bool readOnly: false
+    property bool fullWidth: false
+    // Desktop keeps the page icon in the left gutter so the title lines up with block text.
+    readonly property int pageIconGutterWidth: 36 + ThemeManager.spacingSmall
+    // How far Block.qml's drag/select gutter (and the line numbers beside it) reaches left of a block.
+    readonly property int blockGutterReach: 38 - ThemeManager.spacingSmall
+    // Full width only reserves the block gutter: none on touch, which has no drag gutter, unless numbers show.
+    readonly property int fullWidthHorizontalGutter: formatBar._isMobile && !EditorPreferences.showLineNumbers
+        ? 0 : blockGutterReach
     property int topLeftReservedWidth: 0
     property int topRightReservedWidth: 0
+    property alias formattingBarCollapsed: formatBar.collapsed
+    property alias formattingBarHidden: formatBar.mobileHidden
+    readonly property int topOverlayReservedHeight: formatBarWrap.height
     property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || Qt.platform.os === "ios"
     property double lastLocalEditMs: 0
     property bool pendingRemoteRefresh: false
@@ -142,21 +322,38 @@ FocusScope {
     property bool renderBlocksWhenNotFocused: true
     property int blockSelectDelayMs: AndroidUtils.isAndroid() ? 250 : 0
     property bool realtimeSyncEnabled: false
+    // A peer is connected but realtime sync is unconfirmed (no presence yet, or its autosync is
+    // off). Saves feed outgoing sync, so flush sooner than offline without per-keystroke writes.
+    property bool peerSyncConnected: false
+    readonly property int autosaveDebounceMs: realtimeSyncEnabled ? 1 : peerSyncConnected ? 250 : 1000
+    readonly property int autosaveMaxFlushMs: realtimeSyncEnabled ? 50 : peerSyncConnected ? 500 : 2000
     property bool dirty: false
     property bool debugSyncUi: false
     property string lastSavedMarkdown: ""
     property double lastSavedAtMs: 0
+    property int bodyWordCount: 0
+    property int bodyCharacterCount: 0
+    readonly property int bodyBlockCount: blockModel.count
+    readonly property bool editorStatsVisible: EditorPreferences.showBlockCount
+        || EditorPreferences.showWordCount
+        || EditorPreferences.showCharacterCount
+        || EditorPreferences.showCreatedDateTime
+        || EditorPreferences.showUpdatedDateTime
     
     signal blockFocused(int index)
     signal cursorMoved(int blockIndex, int cursorPos)
     signal contentSaved(string pageId)
     signal titleEdited(string newTitle)
     signal titleEditingFinished(string pageId, string newTitle)
+    signal pageIconSelected(string pageId, string icon)
     signal externalLinkRequested(string url)
     signal navigateToPage(string targetPageId)
+    // Main's WorkspaceFilesPane: pickers and confirmations for the File/Folder slash commands.
+    property var filesController: null
     signal showPagePicker(int blockIndex)
     signal createChildPageRequested(string title, int blockIndex)
     signal createChildPageInlineRequested(string title, int blockIndex, int replaceStart, int replaceEnd)
+    signal createChildPageFromTemplateInlineRequested(string templatePageId, int blockIndex, int replaceStart, int replaceEnd)
 
     property bool showRemoteCursor: false
     property string remoteCursorPageId: ""
@@ -177,6 +374,8 @@ FocusScope {
     }
     
     property var availablePages: []  // Set by parent to provide page list for linking
+    // Set by parent: returns the template pages offered by the "Page from Template" slash command.
+    property var templatePagesProvider: null
     property bool selectionDragging: false
     property bool blockRangeSelecting: false
     property bool keyboardSelecting: false
@@ -201,19 +400,178 @@ FocusScope {
     property var pendingInlineDateInsert: null
 
     function slashTokenAt(text, cursorPos) {
-        const s = text || ""
+        return InputTriggers.slashTokenAt(text, cursorPos)
+    }
+
+    function atNowShortcutRange(text, cursorPos) {
+        // Full-width ＠ｎｏｗ and the ideographic space count; positions match the original text.
+        const s = InputTriggers.normalize(text || "")
         const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
-        const prefix = s.substring(0, pos)
-        const lastSpace = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\n"), prefix.lastIndexOf("\t"))
-        const tokenStart = lastSpace + 1
-        if (tokenStart < 0 || tokenStart >= prefix.length) return null
-        if (prefix[tokenStart] !== "/") return null
+        if (pos < 5 || s[pos - 1] !== " ") return null
+        const tokenEnd = pos - 1
+        const tokenStart = tokenEnd - 4
+        if (tokenStart < 0 || s.substring(tokenStart, tokenEnd) !== "@now") return null
         if (tokenStart > 0) {
-            const prev = prefix[tokenStart - 1]
+            const prev = s[tokenStart - 1]
             if (prev !== " " && prev !== "\n" && prev !== "\t") return null
         }
-        const filter = prefix.substring(tokenStart + 1)
-        return { start: tokenStart, end: pos, filter: filter }
+        return { start: tokenStart, end: tokenEnd, cursorAfter: pos }
+    }
+
+    function debugTextPreview(text) {
+        const s = text || ""
+        const maxLen = 240
+        if (s.length <= maxLen) return s
+        return s.substring(0, maxLen) + "...<+" + (s.length - maxLen) + " chars>"
+    }
+
+    function debugBlockSummary(blocks) {
+        const out = []
+        const items = blocks || []
+        for (let i = 0; i < items.length; i++) {
+            const b = items[i] || {}
+            const content = b.content || ""
+            out.push({
+                index: i,
+                blockType: b.blockType || "",
+                contentLength: content.length,
+                contentPreview: debugTextPreview(content),
+                depth: b.depth || 0,
+                checked: !!b.checked,
+                collapsed: !!b.collapsed,
+                language: b.language || "",
+                headingLevel: b.headingLevel || 0
+            })
+        }
+        return out
+    }
+
+    function logCopyPaste(eventName, details) {
+        if (!root.debugUi) return
+        let payload = ""
+        try {
+            payload = JSON.stringify(details || {})
+        } catch (e) {
+            payload = "" + details
+        }
+        console.log("DEBUG_UI: BlockEditor copyPaste", eventName, payload)
+    }
+
+    // --debug-ui: records what the editor shows for a while after each page load, to diagnose
+    // content that is loaded but not visible (e.g. scrolled out of the viewport).
+    readonly property int debugLoadTraceWindowMs: 15000
+    property double debugLoadTraceStartMs: 0
+    property bool debugLoadTraceFrameLogged: false
+
+    function startLoadTrace() {
+        if (!root.debugUi) return
+        debugLoadTraceStartMs = Date.now()
+        debugLoadTraceFrameLogged = false
+        logLoadTrace("loaded")
+    }
+
+    function loadTraceSnapshot() {
+        const first = blockRepeater.count > 0 ? blockRepeater.itemAt(0) : null
+        const firstY = first ? first.mapToItem(flickable.contentItem, 0, 0).y : -1
+        return {
+            pageId: root.pageId,
+            visible: root.visible,
+            enabled: root.enabled,
+            opacity: root.opacity,
+            width: Math.round(root.width),
+            height: Math.round(root.height),
+            blocks: blockModel.count,
+            delegates: blockRepeater.count,
+            contentY: Math.round(flickable.contentY),
+            contentHeight: Math.round(flickable.contentHeight),
+            viewportHeight: Math.round(flickable.height),
+            columnWidth: Math.round(contentColumn.width),
+            columnHeight: Math.round(contentColumn.height),
+            firstBlockY: Math.round(firstY),
+            firstBlockHeight: first ? Math.round(first.height) : -1,
+            firstBlockVisible: first ? first.visible : false,
+            activeFocus: root.activeFocus
+        }
+    }
+
+    function logLoadTrace(eventName, details) {
+        if (!root.debugUi || debugLoadTraceStartMs <= 0) return
+        const elapsedMs = Date.now() - debugLoadTraceStartMs
+        if (elapsedMs > debugLoadTraceWindowMs) return
+        const payload = Object.assign({ elapsedMs: elapsedMs }, loadTraceSnapshot(), details || {})
+        console.log("DEBUG_UI: BlockEditor loadTrace", eventName, JSON.stringify(payload))
+    }
+
+    Timer {
+        id: debugLoadTraceTimer
+        interval: 500
+        repeat: true
+        running: root.debugUi && root.debugLoadTraceStartMs > 0 && root.visible
+        onTriggered: {
+            if (Date.now() - root.debugLoadTraceStartMs > root.debugLoadTraceWindowMs) {
+                root.debugLoadTraceStartMs = 0
+                return
+            }
+            root.logLoadTrace("tick")
+        }
+    }
+
+    Connections {
+        target: root.Window.window
+        enabled: root.debugUi && root.debugLoadTraceStartMs > 0 && root.visible && !root.debugLoadTraceFrameLogged
+        function onFrameSwapped() {
+            root.debugLoadTraceFrameLogged = true
+            root.logLoadTrace("frame")
+        }
+    }
+
+    onVisibleChanged: logLoadTrace("visibleChanged")
+
+    function expandAtNowShortcut(blockIndex, text, cursorPos) {
+        const range = atNowShortcutRange(text, cursorPos)
+        if (range === null) return false
+        const replacement = formatLocalDateTime(new Date())
+        const cursorAfter = range.start + replacement.length + 1
+        replaceBlockContentRange(blockIndex, range.start, range.end, replacement, cursorAfter)
+        return true
+    }
+
+    function leadingTodoMarker(text, cursorPos) {
+        const original = text || ""
+        // Match full-width markers (［ ］, －) too; the content keeps the characters as typed.
+        const s = InputTriggers.normalize(original)
+        const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
+        const patterns = [
+            /^(\s*)-\s+\[([ xX])\](\s+)([\s\S]*)$/,
+            /^(\s*)\[([ xX])\](\s+)([\s\S]*)$/
+        ]
+        for (let i = 0; i < patterns.length; i++) {
+            const m = s.match(patterns[i])
+            if (!m) continue
+            const markerEnd = s.length - (m[4] || "").length
+            if (pos < markerEnd) continue
+            return {
+                content: original.substring(markerEnd),
+                checked: m[2] === "x" || m[2] === "X",
+                cursorAfter: Math.max(0, pos - markerEnd)
+            }
+        }
+        return null
+    }
+
+    function convertLeadingTodoMarker(blockIndex, text, cursorPos) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return false
+        const row = blockModel.get(blockIndex)
+        if (!row || row.blockType !== "paragraph") return false
+        const marker = leadingTodoMarker(text, cursorPos)
+        if (marker === null) return false
+
+        blockModel.setProperty(blockIndex, "blockType", "todo")
+        blockModel.setProperty(blockIndex, "checked", marker.checked)
+        blockModel.setProperty(blockIndex, "content", marker.content)
+        scheduleAutosave()
+        scheduleLater(() => root.focusBlockAt(blockIndex, marker.cursorAfter))
+        return true
     }
 
     function replaceBlockContentRange(blockIndex, start, end, replacement, cursorAfter) {
@@ -242,6 +600,67 @@ FocusScope {
         }
     }
 
+    function slashCommandTransformsBlock(command) {
+        if (!command || !("type" in command)) return false
+        return command.type === "paragraph" ||
+               command.type === "heading" ||
+               command.type === "bulleted" ||
+               command.type === "numbered" ||
+               command.type === "todo" ||
+               command.type === "code" ||
+               command.type === "quote" ||
+               command.type === "divider" ||
+               command.type === "toggle"
+    }
+
+    function contentWithoutSlashToken(blockIndex, start, end) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return ""
+        const item = blockRepeater.itemAt(blockIndex)
+        const tc = item && item.textControl ? item.textControl : null
+        const row = blockModel.get(blockIndex)
+        const modelText = row && ("content" in row) ? (row.content || "") : ""
+        const current = tc && ("text" in tc) ? (tc.text || "") : modelText
+        const a = Math.max(0, Math.min(start, end, current.length))
+        const b = Math.max(0, Math.min(Math.max(start, end), current.length))
+        return current.substring(0, a) + current.substring(b)
+    }
+
+    function contentWithoutLeadingListMarker(content) {
+        const s = content || ""
+        const m = s.match(/^(\s*)(?:[-*•]\s+|\d+[.)]\s+|-\s+\[[ xX]\]\s+)([\s\S]*)$/)
+        return m ? ((m[1] || "") + (m[2] || "")) : s
+    }
+
+    function transformBlockFromSlashCommand(blockIndex, command, content) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count || !command) return
+        const type = command.type || "paragraph"
+        const nextType = type === "numbered" ? "paragraph" : type
+        const markerlessContent = root.contentWithoutLeadingListMarker(content || "")
+        const nextContent = type === "bulleted"
+            ? ("- " + markerlessContent)
+            : (type === "numbered" ? ("1. " + markerlessContent) : markerlessContent)
+        blockModel.setProperty(blockIndex, "blockType", nextType)
+        blockModel.setProperty(blockIndex, "content", nextContent)
+        if (type === "heading") {
+            blockModel.setProperty(blockIndex, "headingLevel", command.level || 1)
+        } else if (type === "todo") {
+            blockModel.setProperty(blockIndex, "checked", false)
+        } else if (type === "toggle" && (content || "") === "") {
+            blockModel.setProperty(blockIndex, "content", "Toggle")
+        }
+    }
+
+    // Copies or links a picked file into the workspace, then replaces the slash token with a link
+    // to it. Markdown links open in Zinc; other files open in their default application.
+    function requestWorkspaceFileLink(command, blockIndex, start, end) {
+        if (!root.filesController) return false
+        const requestedPageId = root.pageId
+        return root.filesController.requestFileReference(!!command.folder, !!command.link, function(reference, name) {
+            if (root.pageId !== requestedPageId || root.readOnly) return
+            root.insertPageLinkAt(blockIndex, start, end, reference, name)
+        })
+    }
+
     function insertPageLinkAt(blockIndex, start, end, pageId, pageTitle) {
         const href = "zinc://page/" + (pageId || "")
         if (blockIndex < 0 || blockIndex >= blockModel.count) return
@@ -254,9 +673,9 @@ FocusScope {
                                                item && item.inlineRuns ? (item.inlineRuns || []) : [],
                                                start,
                                                end,
-                                               pageTitle || "Untitled",
+                                               pageTitle || Placeholders.untitledPage,
                                                href)
-        const nextText = next && ("text" in next) ? (next.text || "") : (pageTitle || "Untitled")
+        const nextText = next && ("text" in next) ? (next.text || "") : (pageTitle || Placeholders.untitledPage)
         const nextRuns = next && ("runs" in next) ? (next.runs || []) : []
         const markup = InlineRichText.serialize(nextText, nextRuns)
 
@@ -336,10 +755,10 @@ FocusScope {
     function blockTextControlAtEditorPoint(editorPoint) {
         const idx = blockIndexAtEditorY(editorPoint.y)
         if (idx < 0) return { index: -1, pos: -1 }
-        const item = blockRepeater.itemAt(idx)
-        if (!item || !item.textControl) return { index: idx, pos: 0 }
-        const local = item.textControl.mapFromItem(root, editorPoint.x, editorPoint.y)
-        const pos = item.textControl.positionAt(local.x, local.y)
+        const tc = ensureBlockTextControl(blockRepeater.itemAt(idx))
+        if (!tc) return { index: idx, pos: 0 }
+        const local = tc.mapFromItem(root, editorPoint.x, editorPoint.y)
+        const pos = tc.positionAt(local.x, local.y)
         return { index: idx, pos: pos }
     }
 
@@ -356,6 +775,9 @@ FocusScope {
 
         for (let i = 0; i < blockRepeater.count; i++) {
             const item = blockRepeater.itemAt(i)
+            // The end blocks hold partial selections that copy reads back; fully selected middle
+            // blocks are copied from the model, so they need not build an editable control.
+            if (item && (i === firstBlock || i === lastBlock)) ensureBlockTextControl(item)
             if (!item || !item.textControl) continue
             const textLen = (item.textControl.text || "").length
             if (i < firstBlock || i > lastBlock) {
@@ -363,16 +785,16 @@ FocusScope {
                 continue
             }
             if (i === firstBlock && i === lastBlock) {
-                const a = Math.max(0, Math.min(firstPos, lastPos))
-                const b = Math.max(0, Math.max(firstPos, lastPos))
+                const a = Math.max(0, Math.min(textLen, firstPos, lastPos))
+                const b = Math.max(0, Math.min(textLen, Math.max(firstPos, lastPos)))
                 item.textControl.select(a, b)
                 continue
             }
             if (i === firstBlock) {
-                const a = Math.max(0, firstPos)
+                const a = Math.max(0, Math.min(textLen, firstPos))
                 item.textControl.select(a, textLen)
             } else if (i === lastBlock) {
-                const b = Math.max(0, lastPos)
+                const b = Math.max(0, Math.min(textLen, lastPos))
                 item.textControl.select(0, b)
             } else {
                 item.textControl.select(0, textLen)
@@ -464,7 +886,8 @@ FocusScope {
             if (item && item.textControl) {
                 const a = Math.min(item.textControl.selectionStart, item.textControl.selectionEnd)
                 const b = Math.max(item.textControl.selectionStart, item.textControl.selectionEnd)
-                if (a !== b) {
+                const renderedLength = (item.textControl.text || "").length
+                if (a !== b && !(a <= 0 && b >= renderedLength)) {
                     text = text.substring(a, b)
                 }
             }
@@ -482,8 +905,37 @@ FocusScope {
     }
 
     function copyCrossBlockSelectionToClipboard() {
-        if (selectionAnchorBlockIndex < 0 || selectionFocusBlockIndex < 0) return
-        Clipboard.setText(MarkdownBlocks.serialize(selectedBlocksForMarkdown()))
+        if (selectionAnchorBlockIndex < 0 || selectionFocusBlockIndex < 0) {
+            logCopyPaste("copy:skipNoSelection", {
+                selectionAnchorBlockIndex: selectionAnchorBlockIndex,
+                selectionFocusBlockIndex: selectionFocusBlockIndex
+            })
+            return
+        }
+
+        const blocks = selectedBlocksForMarkdown()
+        const markdown = MarkdownBlocks.serializeContent(blocks)
+        logCopyPaste("copy:selection", {
+            pageId: pageId || "",
+            blockCount: blocks.length,
+            modelCount: blockModel.count,
+            selectionAnchorBlockIndex: selectionAnchorBlockIndex,
+            selectionFocusBlockIndex: selectionFocusBlockIndex,
+            selectionStartBlockIndex: selectionStartBlockIndex,
+            selectionEndBlockIndex: selectionEndBlockIndex,
+            selectionAnchorPos: selectionAnchorPos,
+            selectionFocusPos: selectionFocusPos,
+            blocks: debugBlockSummary(blocks)
+        })
+        logCopyPaste("copy:payload", {
+            length: markdown.length,
+            lineCount: markdown.length === 0 ? 0 : markdown.split("\n").length,
+            markdown: markdown
+        })
+        Clipboard.setBlocksMarkdown(markdown)
+        logCopyPaste("copy:clipboardWritten", {
+            length: markdown.length
+        })
     }
 
     function deleteCrossBlockSelection() {
@@ -540,15 +992,106 @@ FocusScope {
         return true
     }
 
+    function selectAllBlocks() {
+        const count = blockRepeater.count
+        if (count <= 0) return false
+        finalizeTypingMacro()
+        keyboardSelecting = true
+        keyboardSelectionGuardTimer.restart()
+        selectionAnchorBlockIndex = 0
+        selectionAnchorPos = 0
+        selectionFocusBlockIndex = count - 1
+        selectionFocusPos = 1e9
+        applyCrossBlockSelection()
+        return true
+    }
+
+    // Ctrl+A selects the focused block's text first; once that text is fully
+    // selected (or the block has none, like an image) it selects every block.
+    function shouldSelectAllBlocksOnCtrlA() {
+        if (hasCrossBlockSelection) return true
+        const tc = activeCursorTargetState().target
+        if (!tc || tc === titleInput || !("text" in tc) || !("selectionStart" in tc) || !("selectionEnd" in tc)) return false
+        const textLen = (tc.text || "").length
+        const a = Math.min(tc.selectionStart, tc.selectionEnd)
+        const b = Math.max(tc.selectionStart, tc.selectionEnd)
+        return textLen === 0 || (a <= 0 && b >= textLen)
+    }
+
     function cutCrossBlockSelectionToClipboard() {
         if (!hasCrossBlockSelection) return false
         copyCrossBlockSelectionToClipboard()
         return deleteCrossBlockSelection()
     }
 
+    function moveCurrentBlockByShortcut(direction) {
+        const from = currentBlockIndex
+        const to = from + direction
+        if (from < 0 || to < 0 || from >= blockModel.count || to >= blockModel.count) return false
+
+        blockModel.move(from, to, 1)
+        currentBlockIndex = to
+        scheduleAutosave()
+        focusTimer.targetIndex = to
+        focusTimer.targetCursorPos = -1
+        focusTimer.attemptsRemaining = 10
+        focusTimer.start()
+        return true
+    }
+
     function openCrossBlockContextMenuAt(editorX, editorY) {
         if (!hasCrossBlockSelection) return
         multiBlockContextMenu.popup(editorX, editorY)
+    }
+
+    function textControlHasSelection(control) {
+        return control &&
+            ("selectionStart" in control) &&
+            ("selectionEnd" in control) &&
+            control.selectionStart !== control.selectionEnd
+    }
+
+    function openTextContextMenuForBlock(blockIndex, textControl, localX, localY) {
+        const tc = textControl || ensureBlockTextControl(blockItemAt(blockIndex))
+        if (!tc) return false
+
+        currentBlockIndex = blockIndex
+        textEditContextTarget = tc
+        textEditContextBlockIndex = blockIndex
+        tc.forceActiveFocus()
+
+        if (localX !== undefined && localY !== undefined && "positionAt" in tc && "cursorPosition" in tc) {
+            const pos = tc.positionAt(localX, localY)
+            const hasSelection = textControlHasSelection(tc)
+            const start = hasSelection ? Math.min(tc.selectionStart, tc.selectionEnd) : -1
+            const end = hasSelection ? Math.max(tc.selectionStart, tc.selectionEnd) : -1
+            if (!hasSelection || pos < start || pos > end) {
+                tc.cursorPosition = Math.max(0, pos)
+            }
+        }
+
+        spellingMenu.prepare(tc, localX !== undefined && localY !== undefined
+                             ? tc.positionAt(localX, localY) : tc.cursorPosition)
+
+        if (localX !== undefined && localY !== undefined && "mapToItem" in tc) {
+            const p = tc.mapToItem(root, localX, localY)
+            textEditContextMenu.popup(p.x, p.y)
+        } else if ("cursorRectangle" in tc && "mapToItem" in tc) {
+            const caret = tc.cursorRectangle
+            const p = tc.mapToItem(root, caret.x, caret.y + caret.height)
+            textEditContextMenu.popup(p.x, p.y)
+        } else {
+            textEditContextMenu.popup()
+        }
+        return true
+    }
+
+    function openTextContextMenuForFocusedBlock() {
+        const state = activeTextBlockCursorState()
+        const tc = state.target
+        if (!tc) return false
+
+        return openTextContextMenuForBlock(state.index, tc)
     }
 
     function pasteFromClipboard(atIndex) {
@@ -561,15 +1104,64 @@ FocusScope {
         return false
     }
 
+    // The context menu must take the same path as Ctrl+V so images and block payloads
+    // are handled; TextEdit.paste() alone only inserts text.
+    function pasteIntoTextContextTarget() {
+        const tc = root.textEditContextTarget
+        logCopyPaste("paste:contextMenu", {
+            hasTarget: !!tc,
+            blockIndex: root.textEditContextBlockIndex,
+            targetFocused: !!tc && tc.activeFocus,
+            clipboardTextLength: Clipboard.text().length,
+            clipboardHasImage: !!(Clipboard.hasImage && Clipboard.hasImage())
+        })
+        if (!tc) return false
+        if (pasteFromClipboard(root.textEditContextBlockIndex)) return true
+        if ("paste" in tc) {
+            tc.paste()
+            return true
+        }
+        return false
+    }
+
+    // Raw markdown for these block types is never useful inside a text block.
+    function parsedBlocksNeedBlockPaste(parsed) {
+        return parsed.some(block => block.blockType === "code" || block.blockType === "image")
+    }
+
     function pasteBlocksFromClipboard(atIndex) {
-        const markdown = Clipboard.text()
-        if (!MarkdownBlocks.isZincBlocksPayload(markdown)) {
-            return false
-        }
+        const zincBlocks = Clipboard.blocksMarkdown()
+        const markdown = zincBlocks.length > 0 ? zincBlocks : Clipboard.text()
+        logCopyPaste("paste:clipboardRead", {
+            atIndex: atIndex,
+            currentBlockIndex: currentBlockIndex,
+            fromZincBlocksMime: zincBlocks.length > 0,
+            length: markdown.length,
+            lineCount: markdown.length === 0 ? 0 : markdown.split("\n").length,
+            isZincBlocksPayload: MarkdownBlocks.isZincBlocksPayload(markdown),
+            preview: debugTextPreview(markdown),
+            markdown: markdown
+        })
         const parsed = MarkdownBlocks.parse(markdown)
-        if (!parsed || parsed.length === 0) {
+        if (zincBlocks.length === 0 &&
+            !MarkdownBlocks.isZincBlocksPayload(markdown) &&
+            !parsedBlocksNeedBlockPaste(parsed)) {
+            logCopyPaste("paste:skipNotZincPayload", {
+                length: markdown.length,
+                preview: debugTextPreview(markdown)
+            })
             return false
         }
+        if (!parsed || parsed.length === 0) {
+            logCopyPaste("paste:skipEmptyParsed", {
+                length: markdown.length
+            })
+            return false
+        }
+        logCopyPaste("paste:parsed", {
+            parsedCount: parsed.length,
+            blocks: debugBlockSummary(parsed)
+        })
 
         root.finalizeTypingMacro()
         const before = currentFocusSnapshot()
@@ -594,9 +1186,23 @@ FocusScope {
         const target = (atIndex >= 0 && atIndex < blockModel.count) ? atIndex : currentBlockIndex
         let insertAt = Math.max(0, target + 1)
         let lastInsertedIndex = -1
+        logCopyPaste("paste:insertPlan", {
+            requestedAtIndex: atIndex,
+            target: target,
+            initialInsertAt: insertAt,
+            beforeFocusIndex: before.index,
+            beforeFocusPos: before.pos,
+            modelCountBefore: blockModel.count,
+            blocks: debugBlockSummary(blocks)
+        })
         if (target >= 0 && target < blockModel.count) {
             const current = blockModel.get(target)
             if (current.blockType === "paragraph" && (current.content || "") === "") {
+                logCopyPaste("paste:replaceEmptyParagraph", {
+                    target: target,
+                    currentBlockType: current.blockType,
+                    currentContentLength: (current.content || "").length
+                })
                 blockModel.remove(target)
                 blockModel.insert(target, blocks[0])
                 insertAt = target + 1
@@ -627,9 +1233,20 @@ FocusScope {
         focusTimer.targetCursorPos = -1
         focusTimer.attemptsRemaining = 10
         focusTimer.start()
+        logCopyPaste("paste:complete", {
+            modelCountAfter: blockModel.count,
+            lastInsertedIndex: lastInsertedIndex,
+            focusTargetIndex: focusTimer.targetIndex,
+            undoIndex: undoIndex
+        })
         return true
         } finally {
-            if (!ended) blockModel.endUndoMacro()
+            if (!ended) {
+                logCopyPaste("paste:abort", {
+                    modelCount: blockModel.count
+                })
+                blockModel.endUndoMacro()
+            }
         }
     }
 
@@ -779,11 +1396,19 @@ FocusScope {
         if (!action || !("kind" in action) || action.kind === "noop") return
 
         if (action.kind === "convertTodoToParagraph") {
-            blockModel.setProperty(blockIndex, "blockType", "paragraph")
+            // Changing blockType swaps the delegate and destroys the focused
+            // TextEdit, so convert after the key event and refocus the paragraph.
+            scheduleLater(() => root.convertTodoToParagraphAt(blockIndex, 0))
             return
         }
 
         if (action.kind === "convertBulletedToParagraph") {
+            blockModel.setProperty(blockIndex, "blockType", "paragraph")
+            blockModel.setProperty(blockIndex, "content", "")
+            return
+        }
+
+        if (action.kind === "convertNumberedToParagraph") {
             blockModel.setProperty(blockIndex, "blockType", "paragraph")
             blockModel.setProperty(blockIndex, "content", "")
             return
@@ -814,6 +1439,7 @@ FocusScope {
         const capturedNewBlock = newBlock
         scheduleLater(() => {
             blockModel.insert(capturedInsertIndex, capturedNewBlock)
+            scheduleAutosave()
 
             // Focus the new block after a brief delay
             focusTimer.targetIndex = capturedInsertIndex
@@ -853,9 +1479,10 @@ FocusScope {
             console.log("SEARCHUI: BlockEditor.loadPage id=", id, "current=", pageId)
         }
         // Save current page first if we have one
-        if (pageId && pageId !== "" && pageId !== id) {
-            saveBlocks()
-        }
+        if (pageId && pageId !== "" && pageId !== id && !flushIfDirty()) return false
+        loadedCursorKey = ""
+        focusTimer.stop()
+        clearCrossBlockSelection()
         
         pageId = id
         blockModel.clearUndoStack()
@@ -875,43 +1502,71 @@ FocusScope {
                 headingLevel: 0
             })
         }
+        loadedCursorKey = JSON.stringify([cursorTabId, id, "block"])
+        if (visible && enabled && cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
+        scheduleEditorStatsUpdate()
+        startLoadTrace()
     }
 
     function clearPage() {
+        saveTimer.stop()
+        remoteMergeCoalesceTimer.stop()
+        remoteRefreshDeferTimer.stop()
+        _remoteMergeScheduled = false
+        loadedCursorKey = ""
+        focusTimer.stop()
+        clearCrossBlockSelection()
         pendingRemoteRefresh = false
         dirty = false
         pageId = ""
         blockModel.clearUndoStack()
         blockModel.clear()
+        bodyWordCount = 0
+        bodyCharacterCount = 0
     }
     
     function saveBlocks() {
-        if (!pageId || pageId === "") return
+        if (readOnly || !pageId || pageId === "") return false
         
         try {
             const markdown = blockModel.serializeContentToMarkdown()
+            // savePageContentMarkdown emits pageContentChanged synchronously; record the save
+            // first so that echo is recognized instead of merged back over the live blocks.
+            const previousMarkdown = lastSavedMarkdown
+            const previousSavedAtMs = lastSavedAtMs
             lastSavedMarkdown = markdown
             lastSavedAtMs = Date.now()
+            if (!DataStore || !DataStore.savePageContentMarkdown(pageId, markdown)) {
+                lastSavedMarkdown = previousMarkdown
+                lastSavedAtMs = previousSavedAtMs
+                return false
+            }
+            if (EditorPreferences.showCharacterCount) bodyCharacterCount = markdown.length
+            if (EditorPreferences.showWordCount) bodyWordCount = countWords(markdown)
             if (DataStore) {
-                DataStore.savePageContentMarkdown(pageId, markdown)
                 if (debugSyncUi) {
                     console.log("SYNCUI: BlockEditor contentSaved pageId=", pageId, "ts=", Date.now())
                 }
                 root.contentSaved(pageId)
             }
+            return true
         } catch (e) {
             console.log("Error saving blocks:", e)
+            return false
         }
     }
     
     function loadFromMarkdown(markdown) {
         blockModel.clear()
-        return blockModel.loadFromMarkdown(markdown || "")
+        const loaded = blockModel.loadFromMarkdown(markdown || "")
+        scheduleEditorStatsUpdate()
+        return loaded
     }
 
     function loadMarkdownFromStorage(id) {
         try {
             const markdown = DataStore ? DataStore.getPageContentMarkdown(id) : ""
+            lastSavedMarkdown = markdown || ""
             if (markdown && markdown !== "") {
                 return loadFromMarkdown(markdown)
             }
@@ -924,14 +1579,14 @@ FocusScope {
     // Auto-save timer
     Timer {
         id: saveTimer
-        interval: root.realtimeSyncEnabled ? 1 : 1000
+        interval: root.autosaveDebounceMs
         onTriggered: root.flushIfDirty()
     }
 
     // Ensure we still flush periodically even during continuous typing (debounce-only can starve).
     Timer {
         id: maxFlushTimer
-        interval: root.realtimeSyncEnabled ? 50 : 2000
+        interval: root.autosaveMaxFlushMs
         repeat: true
         running: root.dirty
         onTriggered: root.flushIfDirty()
@@ -958,21 +1613,25 @@ FocusScope {
     }
 
     function flushIfDirty() {
-        if (!dirty) return
+        if (!dirty) return true
         if (debugSyncUi) {
             console.log("SYNCUI: BlockEditor flushIfDirty pageId=", pageId, "realtime=", realtimeSyncEnabled, "ts=", Date.now())
         }
-        saveBlocks()
+        saveTimer.stop()
+        if (!saveBlocks()) return false
         dirty = false
+        return true
     }
     
     function scheduleAutosave() {
+        if (readOnly) return
         lastLocalEditMs = Date.now()
         dirty = true
         if (debugSyncUi) {
             console.log("SYNCUI: BlockEditor scheduleAutosave pageId=", pageId, "realtime=", realtimeSyncEnabled, "ts=", lastLocalEditMs)
         }
         saveTimer.restart()
+        scheduleEditorStatsUpdate()
     }
 
     function mergeBlocksFromStorage(options) {
@@ -983,6 +1642,7 @@ FocusScope {
             const markdown = DataStore ? DataStore.getPageContentMarkdown(pageId) : ""
             if (!markdown) return
             const afterRead = debugSyncUi ? Date.now() : 0
+            lastSavedMarkdown = markdown
             const preserveFocus = !(options && options.preserveFocus === false)
             const mobileImeVisible = (Qt.platform.os !== "android") || Qt.inputMethod.visible
             const restoreFocus = preserveFocus && currentBlockIndex >= 0 && mobileImeVisible
@@ -1104,6 +1764,11 @@ FocusScope {
                 }
             }
 
+            if (!root.visible) {
+                pendingRemoteRefresh = true
+                return
+            }
+
             const graceMs = root.realtimeSyncEnabled ? 350 : 1500
             const recentlyEdited = (now - lastLocalEditMs) < graceMs
             const shouldDefer = dirty || recentlyEdited
@@ -1139,6 +1804,18 @@ FocusScope {
                 root._lastRemoteMergeMs = Date.now()
                 mergeBlocksFromStorage()
             }
+        }
+    }
+
+    Connections {
+        target: EditorPreferences
+
+        function onShowWordCountChanged() {
+            root.scheduleEditorStatsUpdate()
+        }
+
+        function onShowCharacterCountChanged() {
+            root.scheduleEditorStatsUpdate()
         }
     }
     
@@ -1192,6 +1869,8 @@ FocusScope {
     }
 
     readonly property real keyboardInset: keyboardHeightInWindow()
+    readonly property var tableScrollViewport: flickable
+    readonly property real tableNavigationHeight: Math.max(48, flickable.height - keyboardInset)
 
     Connections {
         target: Qt.inputMethod
@@ -1207,6 +1886,8 @@ FocusScope {
     }
 
     function scheduleEnsureFocusedCursorVisible() {
+        const item = currentBlockIndex >= 0 ? blockRepeater.itemAt(currentBlockIndex) : null
+        if (item && item.blockControl && item.blockControl.suppressCursorReveal) return
         cursorRevealTimer.restart()
     }
 
@@ -1221,8 +1902,10 @@ FocusScope {
 
         const block = blockRepeater.itemAt(root.currentBlockIndex)
         if (!block || !block.textControl || !("cursorRectangle" in block.textControl)) return
+        if (block.blockControl && block.blockControl.suppressCursorReveal) return
 
-        const textControl = block.textControl
+        const textControl = block.blockControl && block.blockControl.cursorRevealControl
+                          ? block.blockControl.cursorRevealControl : block.textControl
         const cursor = textControl.cursorRectangle
         const cursorHalfH = cursor.height * 0.5
 
@@ -1457,14 +2140,53 @@ FocusScope {
         const mod = event.modifiers
         const ctrl = (mod & Qt.ControlModifier) || (mod & Qt.MetaModifier)
 
-        if (CursorMotionLogic.shouldArm(mod, event.key)) {
-            root.armCursorMotionIndicator()
+        if (ctrl && event.key === Qt.Key_X && hasCrossBlockSelection) {
+            event.accepted = true
+            cutCrossBlockSelectionToClipboard()
+            return true
+        }
+
+        if (ctrl && event.key === Qt.Key_C && hasCrossBlockSelection) {
+            event.accepted = true
+            copyCrossBlockSelectionToClipboard()
+            return true
+        }
+
+        if (ctrl && event.key === Qt.Key_A && !(mod & Qt.AltModifier) &&
+            ((mod & Qt.ShiftModifier) || shouldSelectAllBlocksOnCtrlA())) {
+            event.accepted = selectAllBlocks()
+            return event.accepted
+        }
+
+        if ((mod & Qt.AltModifier) &&
+            !(mod & (Qt.ControlModifier | Qt.ShiftModifier | Qt.MetaModifier)) &&
+            (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            const direction = event.key === Qt.Key_Up ? -1 : 1
+            if (moveCurrentBlockByShortcut(direction)) {
+                event.accepted = true
+                return true
+            }
+        }
+
+        if (event.key === Qt.Key_Menu ||
+            (event.key === Qt.Key_F10 && (mod & Qt.ShiftModifier))) {
+            event.accepted = openTextContextMenuForFocusedBlock()
+            return event.accepted
         }
 
         if ((mod & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-            event.accepted = true
-            keyboardExtendSelection(event.key === Qt.Key_Up ? -1 : 1)
-            return true
+            const direction = event.key === Qt.Key_Up ? -1 : 1
+            if (shouldHandleShiftArrowAsBlockSelection(direction)) {
+                event.accepted = true
+                keyboardExtendSelection(direction)
+                return true
+            }
+            if (shouldHandleShiftArrowAsSingleLineSelection()) {
+                event.accepted = true
+                keyboardSelectSingleLineBoundary(direction)
+                return true
+            }
+            return false
         }
 
         if (ctrl && event.key === Qt.Key_Z) {
@@ -1480,12 +2202,14 @@ FocusScope {
         }
         if (ctrl && event.key === Qt.Key_End) {
             event.accepted = true
-            focusDocumentEnd()
+            if (mod & Qt.ShiftModifier) keyboardSelectDocumentBoundary(1)
+            else focusDocumentEnd()
             return true
         }
         if (ctrl && event.key === Qt.Key_Home) {
             event.accepted = true
-            focusDocumentStart()
+            if (mod & Qt.ShiftModifier) keyboardSelectDocumentBoundary(-1)
+            else focusDocumentStart()
             return true
         }
         if (event.key === Qt.Key_PageDown) {
@@ -1498,12 +2222,187 @@ FocusScope {
             pageNavigate(-1)
             return true
         }
-        if (event.key === Qt.Key_Delete && hasCrossBlockSelection) {
+        if (isPlainArrowNavigationModifier(mod) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+            const state = activeCursorTargetState()
+            const nav = adjacentBlockNavigation(currentBlockIndex,
+                                                event.key,
+                                                state.cursorPosition,
+                                                state.target && ("text" in state.target) ? (state.target.text || "").length : 0)
+            if (nav && nav.handled) {
+                event.accepted = true
+                if (nav.targetTitle) focusTitleAtEnd()
+                else focusBlockAt(nav.targetIndex, nav.targetPos)
+                return true
+            }
+        }
+        if ((event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && hasCrossBlockSelection) {
             event.accepted = true
             deleteCrossBlockSelection()
             return true
         }
+        if (event.key === Qt.Key_Backspace && mod === 0 && convertFocusedPopulatedTodoToParagraphAtStart()) {
+            event.accepted = true
+            return true
+        }
+        if (event.key === Qt.Key_Backspace && mod === 0 && mergeFocusedBlockIntoPreviousAtStart()) {
+            event.accepted = true
+            return true
+        }
         return false
+    }
+
+    function isTextMergeableBlockType(type) {
+        const t = type || "paragraph"
+        return t === "paragraph" ||
+            t === "heading" ||
+            t === "todo" ||
+            t === "quote" ||
+            t === "toggle" ||
+            t === "code" ||
+            t === "bulleted" ||
+            t === "numbered"
+    }
+
+    function activeTextBlockCursorState() {
+        for (let i = 0; i < blockRepeater.count; i++) {
+            const item = blockRepeater.itemAt(i)
+            const tc = item && item.textControl ? item.textControl : null
+            if (!tc || !tc.activeFocus || !("cursorPosition" in tc)) continue
+            const start = ("selectionStart" in tc) ? tc.selectionStart : tc.cursorPosition
+            const end = ("selectionEnd" in tc) ? tc.selectionEnd : tc.cursorPosition
+            return {
+                target: tc,
+                index: i,
+                cursorPosition: tc.cursorPosition,
+                selectionStart: start,
+                selectionEnd: end,
+            }
+        }
+        return { target: null, index: -1, cursorPosition: -1, selectionStart: -1, selectionEnd: -1 }
+    }
+
+    function mergeFocusedBlockIntoPreviousAtStart() {
+        const state = activeTextBlockCursorState()
+        if (state.index <= 0 || state.cursorPosition !== 0) return false
+        if (state.selectionStart !== state.selectionEnd) return false
+        return mergeBlockIntoPrevious(state.index)
+    }
+
+    function convertFocusedPopulatedTodoToParagraphAtStart() {
+        const state = activeTextBlockCursorState()
+        if (state.index < 0 || state.cursorPosition !== 0) return false
+        if (state.selectionStart !== state.selectionEnd) return false
+
+        const row = blockModel.get(state.index)
+        if (!row || row.blockType !== "todo") return false
+        if ((row.content || "").length === 0) return false
+
+        return convertTodoToParagraphAt(state.index, 0)
+    }
+
+    function mergeBlockIntoPrevious(blockIndex) {
+        if (blockIndex <= 0 || blockIndex >= blockModel.count) return false
+        const previous = blockModel.get(blockIndex - 1)
+        const current = blockModel.get(blockIndex)
+        if (!previous || !current) return false
+        if (!isTextMergeableBlockType(previous.blockType) || !isTextMergeableBlockType(current.blockType)) return false
+
+        finalizeTypingMacro()
+        const previousContent = previous.content || ""
+        const currentContent = current.content || ""
+        const focusPos = previousContent.length
+
+        blockModel.beginUndoMacro("Merge blocks")
+        blockModel.setProperty(blockIndex - 1, "content", previousContent + currentContent)
+        blockModel.remove(blockIndex)
+        blockModel.endUndoMacro()
+
+        scheduleAutosave()
+        focusTimer.targetIndex = blockIndex - 1
+        focusTimer.targetCursorPos = focusPos
+        focusTimer.attemptsRemaining = 10
+        focusTimer.start()
+        return true
+    }
+
+    function isPlainArrowNavigationModifier(modifiers) {
+        const navigationBlockingModifiers =
+            Qt.ShiftModifier |
+            Qt.ControlModifier |
+            Qt.AltModifier |
+            Qt.MetaModifier
+        return (modifiers & navigationBlockingModifiers) === 0
+    }
+
+    function shouldHandleShiftArrowAsBlockSelection(direction) {
+        if (hasCrossBlockSelection) return true
+
+        const state = activeCursorTargetState()
+        const tc = state.target
+        if (!tc || !("cursorPosition" in tc) || !("selectionStart" in tc) || !("selectionEnd" in tc)) {
+            return false
+        }
+
+        const textLen = ("text" in tc) ? (tc.text || "").length : 0
+        // Nothing to select within an empty or non-text block (e.g. an image), so extend across blocks.
+        if (textLen === 0) return true
+        const a = Math.max(0, Math.min(tc.selectionStart, tc.selectionEnd))
+        const b = Math.max(0, Math.max(tc.selectionStart, tc.selectionEnd))
+        if (a === b) return false
+
+        if (direction < 0) {
+            return a <= 0
+        }
+        return b >= textLen
+    }
+
+    function shouldHandleShiftArrowAsSingleLineSelection() {
+        const state = activeCursorTargetState()
+        const tc = state.target
+        if (!tc || !("text" in tc) || !("selectionStart" in tc) || !("selectionEnd" in tc)) return false
+        if (tc.selectionStart !== tc.selectionEnd) return false
+        return (tc.text || "").indexOf("\n") < 0
+    }
+
+    function keyboardSelectSingleLineBoundary(direction) {
+        finalizeTypingMacro()
+
+        const state = activeCursorTargetState()
+        const tc = state.target
+        if (!tc || !("cursorPosition" in tc) || !("text" in tc) || !("select" in tc)) return
+
+        const textLen = (tc.text || "").length
+        const cursorPos = Math.max(0, Math.min(tc.cursorPosition, textLen))
+        const boundary = direction < 0 ? 0 : textLen
+        tc.select(cursorPos, boundary)
+        keyboardSelecting = true
+        keyboardSelectionGuardTimer.restart()
+        scheduleEnsureFocusedCursorVisible()
+    }
+
+    function keyboardSelectDocumentBoundary(direction) {
+        finalizeTypingMacro()
+        const state = activeCursorTargetState()
+        const tc = state.target
+        if (!tc || currentBlockIndex < 0 || blockRepeater.count <= 0) return
+        if (selectionAnchorBlockIndex < 0) {
+            selectionAnchorBlockIndex = currentBlockIndex
+            selectionAnchorPos = tc.selectionStart !== tc.selectionEnd
+                ? (tc.cursorPosition === tc.selectionStart ? tc.selectionEnd : tc.selectionStart)
+                : tc.cursorPosition
+        }
+        const index = direction < 0 ? 0 : blockRepeater.count - 1
+        const item = blockRepeater.itemAt(index)
+        const edgeControl = ensureBlockTextControl(item)
+        const pos = direction < 0 ? 0 : (edgeControl ? (edgeControl.text || "").length : 0)
+        keyboardSelecting = true
+        keyboardSelectionGuardTimer.restart()
+        selectionFocusBlockIndex = index
+        selectionFocusPos = pos
+        currentBlockIndex = index
+        focusBlockAt(index, pos)
+        applyCrossBlockSelection()
+        scheduleEnsureFocusedCursorVisible()
     }
 
     function keyboardExtendSelection(direction) {
@@ -1519,21 +2418,28 @@ FocusScope {
         const tc = caretItem && caretItem.textControl ? caretItem.textControl : null
         if (!tc || !("cursorPosition" in tc) || !("positionToRectangle" in tc) || !("positionAt" in tc)) return
 
-        const caretPos = selectionFocusPos >= 0 ? selectionFocusPos : tc.cursorPosition
+        const textLen = (tc.text || "").length
+        const hasTextSelection = ("selectionStart" in tc) && ("selectionEnd" in tc) && tc.selectionStart !== tc.selectionEnd
+        const selectedStart = hasTextSelection ? Math.max(0, Math.min(tc.selectionStart, tc.selectionEnd)) : -1
+        const selectedEnd = hasTextSelection ? Math.max(0, Math.max(tc.selectionStart, tc.selectionEnd)) : -1
+        const caretPos = selectionFocusPos >= 0
+            ? selectionFocusPos
+            : (hasTextSelection ? (direction < 0 ? selectedStart : selectedEnd) : tc.cursorPosition)
 
         const selectionEmpty = selectionAnchorBlockIndex < 0 || selectionFocusBlockIndex < 0
         if (selectionEmpty) {
             selectionAnchorBlockIndex = caretIndex
             selectionFocusBlockIndex = caretIndex
-            selectionAnchorPos = caretPos
+            selectionAnchorPos = hasTextSelection ? (direction < 0 ? selectedEnd : selectedStart) : caretPos
             selectionFocusPos = caretPos
         }
 
         let nextIndex = caretIndex
         let nextPos = caretPos
+        const extendFromExistingTextSelection = hasTextSelection || textLen === 0
 
         if (direction < 0) {
-            if (selectionEmpty) {
+            if (selectionEmpty && !extendFromExistingTextSelection) {
                 nextPos = 0
             } else if (caretIndex > 0) {
                 nextIndex = caretIndex - 1
@@ -1542,14 +2448,13 @@ FocusScope {
                 nextPos = 0
             }
         } else {
-            const len = (tc.text || "").length
-            if (selectionEmpty) {
-                nextPos = len
+            if (selectionEmpty && !extendFromExistingTextSelection) {
+                nextPos = textLen
             } else if (caretIndex < (count - 1)) {
                 nextIndex = caretIndex + 1
                 nextPos = 1e9
             } else {
-                nextPos = len
+                nextPos = textLen
             }
         }
 
@@ -1557,9 +2462,9 @@ FocusScope {
         keyboardSelectionGuardTimer.restart()
         selectionFocusBlockIndex = nextIndex
         selectionFocusPos = nextPos
-        applyCrossBlockSelection()
         currentBlockIndex = nextIndex
-        focusBlockAtDeferred(nextIndex, nextPos >= 1e9 ? -1 : nextPos)
+        focusBlockAt(nextIndex, nextPos >= 1e9 ? -1 : nextPos)
+        applyCrossBlockSelection()
         scheduleEnsureFocusedCursorVisible()
     }
 
@@ -1638,7 +2543,9 @@ FocusScope {
             anchors.right: parent.right
             anchors.top: parent.top
             z: 100
-            height: formatBarContainer.height + ((AndroidUtils.isAndroid() || Qt.platform.os === "ios") ? Math.round(ThemeManager.spacingSmall / 2) : ThemeManager.spacingSmall)
+            height: formatBar.visible
+                ? formatBarContainer.y + formatBarContainer.height + ThemeManager.spacingTiny
+                : 0
 
 	        Item {
 	            id: formatBarContainer
@@ -1657,7 +2564,7 @@ FocusScope {
 	                const base = Math.min(ThemeManager.editorMaxWidth, available)
 	                const natural = Math.min(available, Math.ceil(formatBar.implicitWidth || 0))
 	                const expanded = Math.max(base, natural)
-	                return formatBar.collapsed ? Math.min(expanded, 320) : expanded
+	                return expanded
 	            }
                 x: {
                     if (AndroidUtils.isAndroid() || Qt.platform.os === "ios") {
@@ -1666,7 +2573,7 @@ FocusScope {
                     return Math.round(desktopCenterX - width / 2)
                 }
 	            anchors.top: parent.top
-	            anchors.topMargin: (AndroidUtils.isAndroid() || Qt.platform.os === "ios") ? ThemeManager.spacingSmall : ThemeManager.spacingMedium
+	            anchors.topMargin: ThemeManager.spacingTiny
 	            height: formatBar.implicitHeight
 
             InlineFormatBar {
@@ -1703,6 +2610,11 @@ FocusScope {
 	                    const beforeRuns = (bcNow && ("inlineRuns" in bcNow)) ? (bcNow.inlineRuns || []) : []
 	                    const beforeTyping = (bcNow && ("typingAttrs" in bcNow)) ? (bcNow.typingAttrs || ({})) : ({})
 
+                        if (bcNow && ("applyInlineFormatState" in bcNow)) {
+                            bcNow.applyInlineFormatState(result)
+                            return
+                        }
+
 	                    const nextText = (result && ("text" in result)) ? (result.text || "") : beforeText
 	                    const focusTarget = (result && ("focusTarget" in result)) ? (result.focusTarget || "") : ""
 	                    const nextTyping = (result && ("typingAttrs" in result)) ? (result.typingAttrs || ({})) : beforeTyping
@@ -1729,8 +2641,7 @@ FocusScope {
 	                    if (bcNow && ("typingAttrs" in bcNow)) bcNow.typingAttrs = nextTyping
 	
 	                    scheduleLater(() => {
-	                        const item = blockRepeater.itemAt(idx)
-	                        const tc = item && item.textControl ? item.textControl : null
+	                        const tc = ensureBlockTextControl(blockRepeater.itemAt(idx))
 	                        if (!tc) return
 	                        if (focusTarget !== "toolbar") {
 	                            tc.forceActiveFocus()
@@ -1754,9 +2665,17 @@ FocusScope {
         
         anchors.fill: parent
         anchors.topMargin: formatBarWrap.height
+        anchors.bottomMargin: bottomStatsBar.visible ? bottomStatsBar.height : 0
         contentWidth: width
         contentHeight: contentColumn.height + 200
         clip: true
+
+        property real debugLoadTraceLastContentY: 0
+        onContentYChanged: {
+            if (root.debugLoadTraceStartMs <= 0 || Math.abs(contentY - debugLoadTraceLastContentY) < 40) return
+            root.logLoadTrace("contentY", { previousContentY: Math.round(debugLoadTraceLastContentY) })
+            debugLoadTraceLastContentY = contentY
+        }
         interactive: !(root.selectionDragging || root.reorderDragging)
         
         ScrollBar.vertical: ScrollBar {
@@ -1793,97 +2712,256 @@ FocusScope {
         
         ColumnLayout {
             id: contentColumn
+            objectName: "blockEditorContentColumn"
             
-            width: Math.min(ThemeManager.editorMaxWidth, parent.width - ThemeManager.spacingXXLarge * 2)
+            readonly property real lineNumberMargin: EditorPreferences.showLineNumbers
+                ? Math.max(32, String(root.blockLineNumbers[root.blockLineNumbers.length - 1] || 1).length * ThemeManager.fontSizeSmall * 0.7) + ThemeManager.spacingSmall : 0
+            readonly property int sideMargin: formatBar._isMobile
+                ? ThemeManager.spacingXXLarge
+                : Math.max(ThemeManager.spacingXXLarge, root.pageIconGutterWidth)
+            width: root.fullWidth
+                ? Math.max(0, parent.width - (root.fullWidthHorizontalGutter + lineNumberMargin) * 2)
+                : Math.min(ThemeManager.editorMaxWidth, parent.width - (sideMargin + lineNumberMargin) * 2)
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 0
-            
-            // Page title
-            TextEdit {
-                id: titleInput
-                
+
+            GridLayout {
+                id: pageHeaderLayout
+                readonly property bool compact: !formatBar._isMobile
+                // Size hints read the width the column offers, not the width this layout assigns itself,
+                // so a rearrange cannot change its own inputs.
+                readonly property real availableWidth: Math.max(0, contentColumn.width - Layout.leftMargin - Layout.rightMargin)
+                columns: compact ? 2 : 1
+                columnSpacing: ThemeManager.spacingMedium
+                rowSpacing: ThemeManager.spacingSmall
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
-                Layout.topMargin: ThemeManager.spacingXLarge
+                Layout.minimumHeight: compact ? pageIconButton.height : 0
+                Layout.topMargin: compact ? ThemeManager.spacingSmall : ThemeManager.spacingXLarge
                 Layout.bottomMargin: ThemeManager.spacingLarge
+                // Full width lets blocks run under the page icon, so indent the header to keep the icon on screen.
+                Layout.leftMargin: ThemeManager.spacingSmall + (root.fullWidth
+                    ? Math.max(0, root.pageIconGutterWidth - ThemeManager.spacingSmall
+                               - root.fullWidthHorizontalGutter - contentColumn.lineNumberMargin)
+                    : 0)
+                Layout.rightMargin: 0
+
+                BreadcrumbTrail {
+                    id: breadcrumbTrail
+                    objectName: "blockEditorBreadcrumbTrail"
+                    titleHeight: titleInput.height
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.row: 0
+                    Layout.column: pageHeaderLayout.compact ? 1 : 0
+                    Layout.maximumWidth: pageHeaderLayout.compact ? Math.max(0, pageHeaderLayout.availableWidth - titleHeader.Layout.minimumWidth - pageHeaderLayout.columnSpacing) : Infinity
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: pageHeaderLayout.compact ? Layout.maximumWidth : -1
+                    pageId: root.pageId
+                    pageTitle: root.pageTitle
+                    availablePages: root.availablePages || []
+                    alignment: pageHeaderLayout.compact ? "right" : GeneralPreferences.breadcrumbAlignment
+
+                    onPageSelected: function(targetPageId) {
+                        if (!targetPageId || targetPageId === "" || targetPageId === root.pageId) return
+                        root.navigateToPage(targetPageId)
+                    }
+                }
+
+                FontMetrics {
+                    id: titleMetrics
+                    font: titleInput.font
+                }
+
+                Item {
+                    id: titleHeader
+                    Layout.row: pageHeaderLayout.compact ? 0 : 1
+                    Layout.column: 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: pageHeaderLayout.compact ? Math.max(pageIconButton.height, titleInput.height) : titleInput.height
+                    Layout.minimumWidth: pageHeaderLayout.compact ? Math.min(pageHeaderLayout.availableWidth * 0.75, Math.max(180, titleMetrics.advanceWidth(titleInput.text))) : 0
+                    Layout.columnSpan: breadcrumbTrail.visible ? 1 : pageHeaderLayout.columns
+
+                    Item {
+                        id: pageIconButton
+                        objectName: "pageIconButton"
+
+                        width: 36
+                        height: 40
+                        x: -width - ThemeManager.spacingSmall
+                        anchors.verticalCenter: titleInput.verticalCenter
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: ThemeManager.radiusLarge
+                            color: ThemeManager.surfaceHover
+                            opacity: (iconHover.containsMouse || pageIconSelector.opened) && !root.isFilePage ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: ThemeManager.animationFast } }
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: root.pageIcon && root.pageIcon !== "" ? root.pageIcon : "📄"
+                            font.pixelSize: 28
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        MouseArea {
+                            id: iconHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            enabled: !root.readOnly
+                            onClicked: if (!root.isFilePage) pageIconSelector.openNear(pageIconButton)
+                        }
+                    }
+
+                    // Page title
+                    TextEdit {
+                        id: titleInput
+                        objectName: "titleInput"
+
+                        x: 0
+                        width: Math.max(0, parent.width - x)
+                        anchors.verticalCenter: parent.verticalCenter
+                        verticalAlignment: TextEdit.AlignVCenter
+                        horizontalAlignment: TextEdit.AlignLeft
+                        height: Math.max(ThemeManager.fontSizeH1 + ThemeManager.spacingSmall, contentHeight)
+
+                    text: Placeholders.editablePageTitle(pageTitle)
+                    readOnly: root.readOnly || root.isFilePage
+                    selectByMouse: !root.readOnly
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    clip: false
+                    color: ThemeManager.text
+                    font.pixelSize: ThemeManager.fontSizeH1
+                    font.weight: Font.Bold
+
+                    Text {
+                        anchors.fill: parent
+                        text: Placeholders.pageTitle("")
+                        color: ThemeManager.textPlaceholder
+                        font: parent.font
+                        verticalAlignment: Text.AlignVCenter
+                        visible: parent.text.length === 0 && !parent.activeFocus
+                    }
+
+                    Rectangle {
+                        readonly property int remotePos: root.remoteTitleCursorPos()
+                        visible: root.showRemoteCursor && remotePos >= 0 && !titleInput.activeFocus
+                        color: ThemeManager.remoteCursor
+                        width: 2
+                        height: Math.max(20, titleInput.cursorRectangle.height)
+                        x: TextPosition.rectangleAt(titleInput, remotePos).x
+                        y: TextPosition.rectangleAt(titleInput, remotePos).y
+                    }
+
+                    onTextChanged: {
+                        if (root.debugSyncUi) {
+                            console.log("SYNCUI: BlockEditor titleInput textChanged pageId=", root.pageId,
+                                        "text=", text,
+                                        "pageTitle=", pageTitle,
+                                        "willEmit=", (text !== pageTitle))
+                        }
+                        if (text !== Placeholders.editablePageTitle(pageTitle)) {
+                            root.titleEdited(text)
+                        }
+                        if (activeFocus) {
+                            root.cursorMoved(-1, cursorPosition)
+                        }
+                    }
+
+                    onCursorPositionChanged: {
+                        if (activeFocus) {
+                            root.cursorMoved(-1, cursorPosition)
+                        }
+                    }
+
+                    onActiveFocusChanged: {
+                        if (root.debugSyncUi) {
+                            console.log("SYNCUI: BlockEditor titleInput focusChanged pageId=", root.pageId,
+                                        "activeFocus=", activeFocus,
+                                        "text=", text)
+                        }
+                        if (activeFocus) {
+                            root.titleEditingPageId = root.pageId
+                            root.titleEditingOriginalTitle = text
+                            root.cursorMoved(-1, cursorPosition)
+                            return
+                        }
+                        root.cursorMoved(-1, -1)
+                        const editedId = root.titleEditingPageId
+                        const changed = editedId && editedId !== "" && text !== root.titleEditingOriginalTitle
+                        root.titleEditingPageId = ""
+                        root.titleEditingOriginalTitle = ""
+                        if (changed) {
+                            root.titleEditingFinished(editedId, text)
+                        }
+                    }
+
+                    Keys.onPressed: function(event) {
+                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                            event.accepted = true
+                            return
+                        }
+                        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            event.accepted = true
+                            scheduleLater(() => root.focusBlockAtDeferred(0, 0))
+                            return
+                        }
+                        if (isPlainArrowNavigationModifier(event.modifiers) && event.key === Qt.Key_Down) {
+                            event.accepted = true
+                            scheduleLater(() => root.focusBlockAtDeferred(0, 0))
+                            return
+                        }
+                    }
+                }
+                }
+
+            }
+
+            Flow {
+                Layout.fillWidth: true
                 Layout.leftMargin: ThemeManager.spacingSmall
                 Layout.rightMargin: ThemeManager.spacingSmall
-                
-                text: pageTitle
-                textFormat: TextEdit.PlainText
-                wrapMode: TextEdit.Wrap
-                color: ThemeManager.text
-                font.pixelSize: ThemeManager.fontSizeH1
-                font.weight: Font.Bold
-                selectByMouse: true
-                
+                Layout.bottomMargin: ThemeManager.spacingSmall
+                spacing: ThemeManager.spacingMedium
+                visible: root.editorStatsVisible && EditorPreferences.editorStatsBarLocation !== "bottom"
+
                 Text {
-                    anchors.fill: parent
-                    text: "Untitled"
-                    color: ThemeManager.textPlaceholder
-                    font: parent.font
-                    visible: parent.text.length === 0 && !parent.activeFocus
+                    objectName: "titleBlockCount"
+                    visible: EditorPreferences.showBlockCount
+                    text: qsTranslate("EditorStats", "%Ln block(s)", "", root.bodyBlockCount)
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
-                Rectangle {
-                    readonly property int remotePos: root.remoteTitleCursorPos()
-                    visible: root.showRemoteCursor && remotePos >= 0 && !titleInput.activeFocus
-                    color: ThemeManager.remoteCursor
-                    width: 2
-                    height: Math.max(20, titleInput.cursorRectangle.height)
-                    x: titleInput.positionToRectangle(remotePos).x
-                    y: titleInput.positionToRectangle(remotePos).y
-                }
-                
-                onTextChanged: {
-                    if (root.debugSyncUi) {
-                        console.log("SYNCUI: BlockEditor titleInput textChanged pageId=", root.pageId,
-                                    "text=", text,
-                                    "pageTitle=", pageTitle,
-                                    "willEmit=", (text !== pageTitle))
-                    }
-                    if (text !== pageTitle) {
-                        root.titleEdited(text)
-                    }
-                    if (activeFocus) {
-                        root.cursorMoved(-1, cursorPosition)
-                    }
+                Text {
+                    visible: EditorPreferences.showWordCount
+                    text: qsTranslate("EditorStats", "%Ln word(s)", "", root.bodyWordCount)
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
-                onCursorPositionChanged: {
-                    if (activeFocus) {
-                        root.cursorMoved(-1, cursorPosition)
-                    }
+                Text {
+                    visible: EditorPreferences.showCharacterCount
+                    text: qsTranslate("EditorStats", "%Ln character(s)", "", root.bodyCharacterCount)
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
-                onActiveFocusChanged: {
-                    if (root.debugSyncUi) {
-                        console.log("SYNCUI: BlockEditor titleInput focusChanged pageId=", root.pageId,
-                                    "activeFocus=", activeFocus,
-                                    "text=", text)
-                    }
-                    if (activeFocus) {
-                        root.titleEditingPageId = root.pageId
-                        root.titleEditingOriginalTitle = text
-                        root.cursorMoved(-1, cursorPosition)
-                        return
-                    }
-                    root.cursorMoved(-1, -1)
-                    const editedId = root.titleEditingPageId
-                    const changed = editedId && editedId !== "" && text !== root.titleEditingOriginalTitle
-                    root.titleEditingPageId = ""
-                    root.titleEditingOriginalTitle = ""
-                    if (changed) {
-                        root.titleEditingFinished(editedId, text)
-                    }
+                Text {
+                    visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
+                    text: qsTranslate("EditorStats", "Created %1").arg(root.formatPageTimestamp(root.pageCreatedAt))
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
                 }
 
-                Keys.onPressed: function(event) {
-                    if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        event.accepted = true
-                        scheduleLater(() => root.focusContent())
-                        return
-                    }
+                Text {
+                    visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
+                    text: qsTranslate("EditorStats", "Updated %1").arg(root.formatPageTimestamp(root.pageUpdatedAt))
+                    color: ThemeManager.textMuted
+                    font.pixelSize: ThemeManager.fontSizeSmall
                 }
             }
 
@@ -1898,6 +2976,7 @@ FocusScope {
                     
             blockIndex: index
             editor: root
+            enabled: !root.readOnly
             blockType: model.blockType
             content: model.content
             depth: model.depth
@@ -1905,6 +2984,7 @@ FocusScope {
                     collapsed: model.collapsed
                     language: model.language
                     headingLevel: model.headingLevel
+                    debugKanban: root.debugKanban
                     
                     onContentEdited: function(newContent) {
                         const item = blockRepeater.itemAt(index)
@@ -1917,6 +2997,24 @@ FocusScope {
                         model.content = newContent
                         currentBlockIndex = index
                         scheduleAutosave()
+
+                        if (root.convertLeadingTodoMarker(index, newContent, curPos)) {
+                            slashMenu.close()
+                            root.scheduleEnsureFocusedCursorVisible()
+                            return
+                        }
+
+                        if (root.expandAtNowShortcut(index, newContent, curPos)) {
+                            if (root.pendingSlashBlockIndex === index) {
+                                root.pendingSlashBlockIndex = -1
+                                root.pendingSlashReplaceStart = -1
+                                root.pendingSlashReplaceEnd = -1
+                                root.pendingSlashInline = false
+                            }
+                            slashMenu.close()
+                            root.scheduleEnsureFocusedCursorVisible()
+                            return
+                        }
                         
                         // Slash command: allow invocation mid-block (at a whitespace boundary).
                         const token = root.slashTokenAt(newContent, curPos)
@@ -2003,6 +3101,7 @@ FocusScope {
                     
                     onBlockCheckedToggled: {
                         model.checked = !model.checked
+                        scheduleAutosave()
                     }
                     
                     onBlockCollapseToggled: {
@@ -2051,7 +3150,7 @@ FocusScope {
                         }
                         
                         Text {
-                            text: "Add a block"
+                            text: qsTr("Add a block")
                             color: ThemeManager.textMuted
                             font.pixelSize: ThemeManager.fontSizeNormal
                             visible: addBlockMouse.containsMouse
@@ -2093,6 +3192,65 @@ FocusScope {
         }
     }
 
+    Rectangle {
+        id: bottomStatsBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? bottomStatsFlow.implicitHeight + ThemeManager.spacingSmall : 0
+        visible: root.editorStatsVisible && EditorPreferences.editorStatsBarLocation === "bottom"
+        color: ThemeManager.surface
+        border.width: 1
+        border.color: ThemeManager.border
+        z: flickable.z + 2
+
+        Flow {
+            id: bottomStatsFlow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: ThemeManager.spacingMedium
+            anchors.rightMargin: ThemeManager.spacingMedium
+            spacing: ThemeManager.spacingMedium
+
+            Text {
+                objectName: "bottomBlockCount"
+                visible: EditorPreferences.showBlockCount
+                text: qsTranslate("EditorStats", "%Ln block(s)", "", root.bodyBlockCount)
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showWordCount
+                text: qsTranslate("EditorStats", "%Ln word(s)", "", root.bodyWordCount)
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showCharacterCount
+                text: qsTranslate("EditorStats", "%Ln character(s)", "", root.bodyCharacterCount)
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showCreatedDateTime && root.pageCreatedAt !== ""
+                text: qsTranslate("EditorStats", "Created %1").arg(root.formatPageTimestamp(root.pageCreatedAt))
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: EditorPreferences.showUpdatedDateTime && root.pageUpdatedAt !== ""
+                text: qsTranslate("EditorStats", "Updated %1").arg(root.formatPageTimestamp(root.pageUpdatedAt))
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+            }
+        }
+    }
+
     Item {
         id: mobileRightMarginDismissZone
         objectName: "mobileRightMarginDismissZone"
@@ -2104,17 +3262,24 @@ FocusScope {
         z: flickable.z + 1
         visible: mobileKeyboardDismissEnabled && width > 0
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.dismissMobileKeyboardPreservingCursor()
+        // A TapHandler, unlike a MouseArea, lets swipes that start in the margin reach the Flickable below.
+        TapHandler {
+            onTapped: root.dismissMobileKeyboardPreservingCursor()
         }
     }
 
     Shortcut {
-        enabled: root.hasCrossBlockSelection
+        enabled: root.visible && root.enabled && root.hasCrossBlockSelection
         sequences: [StandardKey.Copy]
         context: Qt.ApplicationShortcut
         onActivated: root.copyCrossBlockSelectionToClipboard()
+    }
+
+    Shortcut {
+        enabled: root.visible && root.enabled && root.hasCrossBlockSelection
+        sequences: [StandardKey.Cut]
+        context: Qt.ApplicationShortcut
+        onActivated: root.cutCrossBlockSelectionToClipboard()
     }
 
     Timer {
@@ -2138,13 +3303,13 @@ FocusScope {
         objectName: "multiBlockContextMenu"
 
         MenuItem {
-            text: "Cut"
+            text: qsTr("Cut")
             enabled: root.hasCrossBlockSelection
             onTriggered: root.cutCrossBlockSelectionToClipboard()
         }
 
         MenuItem {
-            text: "Copy"
+            text: qsTr("Copy")
             enabled: root.hasCrossBlockSelection
             onTriggered: root.copyCrossBlockSelectionToClipboard()
         }
@@ -2152,9 +3317,73 @@ FocusScope {
         MenuSeparator {}
 
         MenuItem {
-            text: "Delete"
+            text: qsTr("Delete")
             enabled: root.hasCrossBlockSelection
             onTriggered: root.deleteCrossBlockSelection()
+        }
+    }
+
+    Menu {
+        id: textEditContextMenu
+        objectName: "textEditContextMenu"
+        palette.window: ThemeManager.surface
+        palette.base: ThemeManager.surface
+        palette.windowText: ThemeManager.text
+        palette.text: ThemeManager.text
+        palette.buttonText: ThemeManager.text
+        palette.highlight: ThemeManager.surfaceHover
+        palette.highlightedText: ThemeManager.text
+
+        SpellCheckMenu {
+            id: spellingMenu
+            objectName: "blockSpellingMenu"
+        }
+
+        readonly property bool hasTarget: root.textEditContextTarget !== null
+        readonly property bool hasSelection: root.textControlHasSelection(root.textEditContextTarget)
+
+        MenuItem {
+            text: qsTr("Cut")
+            palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+            palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+            enabled: textEditContextMenu.hasTarget && textEditContextMenu.hasSelection
+            onTriggered: {
+                if (root.textEditContextTarget && "cut" in root.textEditContextTarget) {
+                    root.textEditContextTarget.cut()
+                }
+            }
+        }
+
+        MenuItem {
+            text: qsTr("Copy")
+            palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
+            palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
+            enabled: textEditContextMenu.hasTarget && textEditContextMenu.hasSelection
+            onTriggered: {
+                if (root.textEditContextTarget && "copy" in root.textEditContextTarget) {
+                    root.textEditContextTarget.copy()
+                }
+            }
+        }
+
+        MenuItem {
+            text: qsTr("Paste")
+            enabled: textEditContextMenu.hasTarget
+            onTriggered: {
+                root.pasteIntoTextContextTarget()
+            }
+        }
+
+        MenuSeparator {}
+
+        MenuItem {
+            text: qsTr("Select all")
+            enabled: textEditContextMenu.hasTarget
+            onTriggered: {
+                if (root.textEditContextTarget && "selectAll" in root.textEditContextTarget) {
+                    root.textEditContextTarget.selectAll()
+                }
+            }
         }
     }
     
@@ -2168,10 +3397,12 @@ FocusScope {
             if (idx >= 0 && idx < blockModel.count) {
                 const inline = root.pendingSlashInline && root.pendingSlashBlockIndex === idx &&
                                root.pendingSlashReplaceStart >= 0 && root.pendingSlashReplaceEnd >= 0
+                const inlineBlockTransform = inline && root.slashCommandTransformsBlock(command)
                 const needsImmediateMutation = command.type !== "date" &&
                                               command.type !== "datetime" &&
-                                              command.type !== "image"
-                const needsBlockMutation = !inline
+                                              command.type !== "image" &&
+                                              command.type !== "workspaceFile"
+                const needsBlockMutation = !inline || inlineBlockTransform
                 if (needsImmediateMutation) {
                     if (needsBlockMutation) blockModel.beginUndoMacro("Slash command")
                 }
@@ -2188,6 +3419,9 @@ FocusScope {
                     datePicker.open()
                 } else if (inline && command.type === "now") {
                     root.replaceBlockContentRange(idx, root.pendingSlashReplaceStart, root.pendingSlashReplaceEnd, formatLocalDateTime(new Date()))
+                } else if (inlineBlockTransform) {
+                    const nextContent = root.contentWithoutSlashToken(idx, root.pendingSlashReplaceStart, root.pendingSlashReplaceEnd)
+                    root.transformBlockFromSlashCommand(idx, command, nextContent)
                 } else if (command.type === "page") {
                     const query = ""
                     const item = blockRepeater.itemAt(idx)
@@ -2202,6 +3436,23 @@ FocusScope {
                     } else {
                         inlinePagePicker.openAt(ThemeManager.spacingLarge, ThemeManager.spacingLarge, query)
                     }
+                } else if (command.type === "pageTemplate") {
+                    const item = blockRepeater.itemAt(idx)
+                    const tc = item && item.textControl ? item.textControl : null
+                    inlineTemplatePicker._blockIndex = idx
+                    inlineTemplatePicker._replaceStart = root.pendingSlashReplaceStart
+                    inlineTemplatePicker._replaceEnd = root.pendingSlashReplaceEnd
+                    inlineTemplatePicker.availablePages = typeof root.templatePagesProvider === "function"
+                        ? (root.templatePagesProvider() || []) : []
+                    if (tc && ("cursorRectangle" in tc)) {
+                        const rect = tc.cursorRectangle
+                        const p = tc.mapToItem(root, rect.x, rect.y + rect.height)
+                        inlineTemplatePicker.openAt(p.x, p.y + ThemeManager.spacingSmall, "")
+                    } else {
+                        inlineTemplatePicker.openAt(ThemeManager.spacingLarge, ThemeManager.spacingLarge, "")
+                    }
+                } else if (command.type === "workspaceFile") {
+                    root.requestWorkspaceFileLink(command, idx, root.pendingSlashReplaceStart, root.pendingSlashReplaceEnd)
                 } else if (!inline && command.type === "date") {
                     pendingDateInsertBlockIndex = idx
                     datePicker.selectedDate = new Date()
@@ -2227,32 +3478,55 @@ FocusScope {
                         blockModel.setProperty(idx, "blockType", "columns")
                         blockModel.setProperty(idx, "content", JSON.stringify({ cols: cols }))
                     }
+                } else if (command.type === "table") {
+                    if (!inline) {
+                        blockModel.setProperty(idx, "blockType", "table")
+                        blockModel.setProperty(idx,
+                                               "content",
+                                               root.defaultTableContent(command.rows || 3,
+                                                                        command.columns || 3))
+                    }
                 } else if (command.type === "kanban") {
                     if (!inline) {
                         blockModel.setProperty(idx, "blockType", "kanban")
                         blockModel.setProperty(idx, "content", defaultKanbanContent())
                     }
+                } else if (command.type === "recurring") {
+                    if (!inline) {
+                        blockModel.setProperty(idx, "blockType", "recurring")
+                        blockModel.setProperty(idx, "content", defaultRecurringListContent())
+                    }
+                } else if (command.type === "chat") {
+                    if (!inline) {
+                        blockModel.setProperty(idx, "blockType", "chat")
+                        blockModel.setProperty(idx, "content", defaultChatContent())
+                    }
                 } else {
                     // Transform current block
                     if (!inline) {
-                        blockModel.setProperty(idx, "blockType", command.type)
-                        const nextContent = command.type === "bulleted" ? "• " : ""
-                        blockModel.setProperty(idx, "content", nextContent)
-                        if (command.type === "heading") {
-                            blockModel.setProperty(idx, "headingLevel", command.level || 1)
-                        }
+                        root.transformBlockFromSlashCommand(idx, command, "")
                     }
                 }
                 if (needsImmediateMutation) {
                     if (needsBlockMutation) blockModel.endUndoMacro()
                 }
-                if (!inline) scheduleAutosave()
+                if (!inline || inlineBlockTransform) scheduleAutosave()
                 const shouldRefocus = command.type !== "date" &&
                                       command.type !== "datetime" &&
                                       command.type !== "image" &&
-                                      command.type !== "page"
-                if (shouldRefocus && !inline) {
-                    scheduleLater(() => root.focusBlock(idx))
+                                      command.type !== "page" &&
+                                      command.type !== "pageTemplate" &&
+                                      command.type !== "workspaceFile"
+                if (shouldRefocus && (!inline || inlineBlockTransform)) {
+                    scheduleLater(() => {
+                        const item = blockRepeater.itemAt(idx)
+                        if ((command.type === "columns" || command.type === "table" || command.type === "recurring") &&
+                            item && item.blockControl && ("focusEntry" in item.blockControl)) {
+                            item.blockControl.focusEntry(false)
+                        } else {
+                            root.focusBlock(idx)
+                        }
+                    })
                 }
             }
         }
@@ -2286,6 +3560,39 @@ FocusScope {
         }
     }
 
+    PageLoadingIndicator {
+        id: pageSyncLoadingIndicator
+        objectName: "pageSyncLoadingIndicator"
+        active: root.showContentLoading
+        text: qsTr("Checking your other devices…")
+        anchors.horizontalCenter: flickable.horizontalCenter
+        anchors.verticalCenter: flickable.verticalCenter
+        anchors.verticalCenterOffset: -flickable.height * 0.1
+        z: 10
+    }
+
+    InlinePagePickerPopup {
+        id: inlineTemplatePicker
+        objectName: "inlineTemplatePicker"
+        parent: root
+        z: 20000
+        allowCreate: false
+        placeholderText: qsTr("Template…")
+        parentPageId: root.pageId || ""
+
+        property int _blockIndex: -1
+        property int _replaceStart: -1
+        property int _replaceEnd: -1
+
+        onPageSelected: function(pageId, pageTitle) {
+            if (_blockIndex < 0) return
+            root.createChildPageFromTemplateInlineRequested(pageId, _blockIndex, _replaceStart, _replaceEnd)
+            _blockIndex = -1
+            _replaceStart = -1
+            _replaceEnd = -1
+        }
+    }
+
     DatePickerPopup {
         id: datePicker
         onAccepted: function(date) {
@@ -2311,17 +3618,25 @@ FocusScope {
         onCanceled: pendingDateInsertBlockIndex = -1
     }
 
-    function openImageFileDialog() {
+    PageIconSelectorPopup {
+        id: pageIconSelector
+        parent: root
+        currentIcon: root.pageIcon && root.pageIcon !== "" ? root.pageIcon : "📄"
+        onIconSelected: function(icon) {
+            root.pageIconSelected(root.pageId, icon)
+        }
+    }
+
+    function ensureImageFileDialog() {
         if (!imageFileDialog) {
             imageFileDialog = Qt.createQmlObject(
-                "import QtQuick\\n" +
-                "import QtQuick.Dialogs\\n" +
-                "FileDialog {\\n" +
-                "  title: \\\"Select an image\\\"\\n" +
-                "  nameFilters: [\\\"Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)\\\", \\\"All files (*)\\\"]\\n" +
-                "}",
+                "import QtQuick\n" +
+                "import QtQuick.Dialogs\n" +
+                "FileDialog {}",
                 root,
                 "imageFileDialog")
+            imageFileDialog.title = qsTr("Select an image")
+            imageFileDialog.nameFilters = [qsTr("Images (*.png *.jpg *.jpeg *.gif *.webp *.bmp)"), qsTr("All files (*)")]
 
             imageFileDialog.accepted.connect(function() {
                 const dataUrl = Clipboard.importImageFile(imageFileDialog.selectedFile)
@@ -2350,12 +3665,27 @@ FocusScope {
                 pendingImageUploadBlockIndex = -1
             })
         }
+        return imageFileDialog
+    }
 
-        imageFileDialog.open()
+    function openImageFileDialog() {
+        ensureImageFileDialog().open()
     }
 
     property var imageFileDialog: null
     
+    function convertTodoToParagraphAt(blockIndex, cursorPos) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return false
+        const row = blockModel.get(blockIndex)
+        if (!row || row.blockType !== "todo") return false
+        blockModel.setProperty(blockIndex, "blockType", "paragraph")
+        blockModel.setProperty(blockIndex, "checked", false)
+        scheduleAutosave()
+        const focusPos = Math.max(0, cursorPos || 0)
+        scheduleLater(() => root.focusBlockAt(blockIndex, focusPos))
+        return true
+    }
+
     property int pendingLinkBlockIndex: -1
     
     // Called when user selects a page from page picker
@@ -2372,10 +3702,10 @@ FocusScope {
         const href = "zinc://page/" + (pageId || "")
         blockModel.setProperty(blockIndex,
                                "content",
-                               InlineRichText.serialize(pageTitle || "Untitled",
+                               InlineRichText.serialize(pageTitle || Placeholders.untitledPage,
                                                         [{
                                                             start: 0,
-                                                            end: (pageTitle || "Untitled").length,
+                                                            end: (pageTitle || Placeholders.untitledPage).length,
                                                             attrs: { href: href }
                                                         }]))
         scheduleAutosave()
@@ -2399,10 +3729,12 @@ FocusScope {
                 } else if (attemptsRemaining > 0) {
                     attemptsRemaining = attemptsRemaining - 1
                     focusTimer.start()
+                    return // Keep the requested cursor position until the block exists.
                 }
             } else if (attemptsRemaining > 0) {
                 attemptsRemaining = attemptsRemaining - 1
                 focusTimer.start()
+                return
             }
             targetCursorPos = -1
         }
@@ -2413,13 +3745,12 @@ FocusScope {
         if (idx < 0 || idx >= blockRepeater.count) return
         const item = blockRepeater.itemAt(idx)
         if (!item) return
-        if (item.blockType === "kanban" &&
-            item.blockControl &&
-            ("focusEntry" in item.blockControl)) {
+        logLoadTrace("focusBlockAt", { index: idx, cursorPos: cursorPos })
+        if (item.blockControl && ("focusEntry" in item.blockControl)) {
             item.blockControl.focusEntry(cursorPos < 0)
             return
         }
-        const target = item.textControl ? item.textControl : item
+        const target = ensureBlockTextControl(item) || item
         target.forceActiveFocus()
         if ("cursorPosition" in target) {
             const text = target.text || ""
@@ -2433,6 +3764,38 @@ FocusScope {
         return blockRepeater.itemAt(idx)
     }
 
+    // Text blocks build their editable control on first use; item.textControl stays null until
+    // then. Call this where the editor acts on a block (focus, selection ends, caret mapping);
+    // plain reads such as "is this block focused?" can treat null as "not editing".
+    function ensureBlockTextControl(item) {
+        if (!item) return null
+        return ("ensureTextControl" in item) ? item.ensureTextControl() : (item.textControl || null)
+    }
+
+    function focusTodoCheckboxAt(idx) {
+        const item = blockItemAt(idx)
+        const checkbox = item && item.todoCheckboxControl ? item.todoCheckboxControl : null
+        if (!checkbox) return false
+        checkbox.forceActiveFocus()
+        return true
+    }
+
+    function navigateFromTodoCheckbox(blockIndex, key) {
+        const direction = key === Qt.Key_Up ? -1 : (key === Qt.Key_Down ? 1 : 0)
+        if (direction === 0) return false
+
+        const targetIndex = blockIndex + direction
+        if (targetIndex < 0 || targetIndex >= blockModel.count) return false
+
+        const target = blockModel.get(targetIndex)
+        if (target && target.blockType === "todo") {
+            return focusTodoCheckboxAt(targetIndex)
+        }
+
+        focusBlockAt(targetIndex, direction < 0 ? -1 : 0)
+        return true
+    }
+
     function adjacentBlockNavigation(blockIndex, key, cursorPos, textLen) {
         const count = blockModel.count
         const idx = blockIndex
@@ -2440,7 +3803,7 @@ FocusScope {
         if (idx < 0 || idx >= count) return { handled: false, targetIndex: -1, targetPos: 0 }
 
         const item = blockRepeater.itemAt(idx)
-        const tc = item && item.textControl ? item.textControl : null
+        const tc = ensureBlockTextControl(item)
         if (!tc || !("positionToRectangle" in tc) || !("mapToItem" in tc)) {
             return { handled: false, targetIndex: -1, targetPos: 0 }
         }
@@ -2450,16 +3813,22 @@ FocusScope {
         const editorX = center.x
 
         const contentH = ("contentHeight" in tc) ? tc.contentHeight : tc.height
-        const atTopLine = rect.y <= 0.5
-        const atBottomLine = (rect.y + rect.height) >= (contentH - 0.5)
+        const topPadding = ("topPadding" in tc) ? tc.topPadding : 0
+        const bottomPadding = ("bottomPadding" in tc) ? tc.bottomPadding : 0
+        const contentBottom = topPadding > 0 || bottomPadding > 0 ? topPadding + contentH : contentH
+        const atTopLine = rect.y <= (topPadding + 0.5)
+        const atBottomLine = (rect.y + rect.height) >= (contentBottom - 0.5)
 
+        if (key === Qt.Key_Up && idx === 0 && atTopLine) {
+            return { handled: true, targetIndex: -1, targetPos: -1, targetTitle: true }
+        }
         if (key === Qt.Key_Up && idx > 0 && atTopLine) {
             const targetIndex = idx - 1
             const targetItem = blockRepeater.itemAt(targetIndex)
             if (targetItem && targetItem.blockType === "kanban") {
                 return { handled: true, targetIndex: targetIndex, targetPos: -1 }
             }
-            const ttc = targetItem && targetItem.textControl ? targetItem.textControl : null
+            const ttc = ensureBlockTextControl(targetItem)
             if (!ttc || !("positionAt" in ttc) || !("mapFromItem" in ttc)) {
                 return { handled: true, targetIndex: targetIndex, targetPos: -1 }
             }
@@ -2474,7 +3843,7 @@ FocusScope {
             if (targetItem && targetItem.blockType === "kanban") {
                 return { handled: true, targetIndex: targetIndex, targetPos: 0 }
             }
-            const ttc = targetItem && targetItem.textControl ? targetItem.textControl : null
+            const ttc = ensureBlockTextControl(targetItem)
             if (!ttc || !("positionAt" in ttc) || !("mapFromItem" in ttc)) {
                 return { handled: true, targetIndex: targetIndex, targetPos: 0 }
             }
@@ -2495,6 +3864,12 @@ FocusScope {
 
     function focusBlockAtEnd(idx) {
         focusBlockAt(idx, -1)
+    }
+
+    function focusTitleAtEnd() {
+        focusTimer.stop()
+        titleInput.forceActiveFocus()
+        titleInput.cursorPosition = titleInput.text.length
     }
 
     function activeCursorTargetState() {
@@ -2538,8 +3913,33 @@ FocusScope {
         focusTimer.start()
     }
 
-    function focusContent() {
+    function focusContent(contentOnly) {
         if (blockModel.count <= 0) return
-        focusBlockAtDeferred(0, -1)
+        if (hasCrossBlockSelection) {
+            const focusControl = ensureBlockTextControl(blockItemAt(selectionFocusBlockIndex))
+            if (focusControl) {
+                const wasKeyboardSelecting = keyboardSelecting
+                keyboardSelecting = true
+                focusControl.forceActiveFocus()
+                applyCrossBlockSelection()
+                keyboardSelecting = wasKeyboardSelecting
+                return
+            }
+        }
+        const state = cursorStates[loadedCursorKey]
+        const item = state && state.index >= 0 ? blockItemAt(state.index) : null
+        const target = state && state.index < 0 && !contentOnly ? titleInput
+                     : item ? ensureBlockTextControl(item) : null
+        if (target && target.selectionStart !== target.selectionEnd) {
+            target.forceActiveFocus()
+            return
+        }
+        if (!contentOnly && state && state.index < 0) {
+            titleInput.forceActiveFocus()
+            titleInput.cursorPosition = Math.min(state.pos, titleInput.text.length)
+            return
+        }
+        focusBlockAtDeferred(state && state.index >= 0 ? Math.min(state.index, blockModel.count - 1) : 0,
+                             state && state.index >= 0 ? state.pos : -1)
     }
 }

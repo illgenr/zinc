@@ -17,10 +17,20 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Layout"
+        title: qsTr("Layout")
 
         SettingsRow {
-            label: "Gutter position (px)"
+            label: qsTr("Display line numbers")
+
+            SettingsSwitch {
+                objectName: "showLineNumbersSwitch"
+                checked: EditorPreferences.showLineNumbers
+                onToggled: EditorPreferences.showLineNumbers = checked
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Gutter position (px)")
 
             TextField {
                 id: gutterPositionField
@@ -60,10 +70,108 @@ SettingsPage {
 
         Text {
             Layout.fillWidth: true
-            text: "Positive values move the gutter right; negative values move it left."
+            text: qsTr("Positive values move the gutter right; negative values move it left.")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("To Do behavior")
+
+        SettingsRow {
+            label: qsTr("Grey out checked items")
+
+            SettingsSwitch {
+                id: todoGreyCheckedItemsSwitch
+                checked: EditorPreferences.todoGreyCheckedItems
+                onToggled: EditorPreferences.todoGreyCheckedItems = checked
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Strikethrough checked items")
+
+            SettingsSwitch {
+                id: todoStrikethroughCheckedItemsSwitch
+                checked: EditorPreferences.todoStrikethroughCheckedItems
+                onToggled: EditorPreferences.todoStrikethroughCheckedItems = checked
+            }
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("Statistics")
+
+        SettingsRow {
+            label: qsTr("Status bar location")
+
+            SettingsComboBox {
+                id: statsBarLocationCombo
+                model: [
+                    { text: qsTr("Under page title"), value: "title" },
+                    { text: qsTr("Bottom"), value: "bottom" }
+                ]
+                textRole: "text"
+                valueRole: "value"
+                currentIndex: EditorPreferences.editorStatsBarLocation === "bottom" ? 1 : 0
+                onActivated: function(index) {
+                    EditorPreferences.editorStatsBarLocation = currentValue || "title"
+                }
+
+                Connections {
+                    target: EditorPreferences
+                    function onEditorStatsBarLocationChanged() {
+                        statsBarLocationCombo.currentIndex = EditorPreferences.editorStatsBarLocation === "bottom" ? 1 : 0
+                    }
+                }
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Display block count")
+
+            SettingsSwitch {
+                checked: EditorPreferences.showBlockCount
+                onToggled: EditorPreferences.showBlockCount = checked
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Display word count")
+
+            SettingsSwitch {
+                checked: EditorPreferences.showWordCount
+                onToggled: EditorPreferences.showWordCount = checked
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Display character count")
+
+            SettingsSwitch {
+                checked: EditorPreferences.showCharacterCount
+                onToggled: EditorPreferences.showCharacterCount = checked
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Display created date/time")
+
+            SettingsSwitch {
+                checked: EditorPreferences.showCreatedDateTime
+                onToggled: EditorPreferences.showCreatedDateTime = checked
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Display last updated date/time")
+
+            SettingsSwitch {
+                checked: EditorPreferences.showUpdatedDateTime
+                onToggled: EditorPreferences.showUpdatedDateTime = checked
+            }
         }
     }
 }

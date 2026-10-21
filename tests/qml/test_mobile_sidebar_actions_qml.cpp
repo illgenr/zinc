@@ -29,18 +29,31 @@ TEST_CASE("QML: Mobile sidebar actions are consolidated", "[qml][sidebar]") {
     REQUIRE(actions.contains(QStringLiteral("mobileFindButton")));
     REQUIRE(actions.contains(QStringLiteral("mobileNewNotebookButton")));
     REQUIRE(actions.contains(QStringLiteral("mobileSortButton")));
-    REQUIRE(actions.contains(QStringLiteral("mobileCollapseButton")));
-    REQUIRE(actions.contains(QStringLiteral("mobileSortCollapseGroup")));
-    REQUIRE(actions.contains(QStringLiteral("signal collapseRequested")));
-    REQUIRE(actions.contains(QStringLiteral("ToolTip.text: \"Collapse actions\"")));
-    REQUIRE(actions.contains(QStringLiteral("ToolTip.text: \"Expand actions\"")));
+    // Collapse/expand lives in the header bar, not in the actions panel.
+    REQUIRE(!actions.contains(QStringLiteral("mobileCollapseButton")));
+    REQUIRE(!actions.contains(QStringLiteral("mobileExpandButton")));
+    REQUIRE(!actions.contains(QStringLiteral("signal collapseRequested")));
+    REQUIRE(actions.contains(QStringLiteral("mobileSharedButton")));
+    REQUIRE(actions.contains(QStringLiteral("property bool sharedOnly")));
+    REQUIRE(actions.contains(QStringLiteral("signal sharedOnlyToggled")));
 
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
     REQUIRE(main.contains(QStringLiteral("MobileSidebarActions {")));
     REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(property bool mobileSidebarActionsCollapsed:\s*false)"))));
-    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(collapsed:\s*mobileSidebarActionsCollapsed)"))));
-    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(onCollapseRequested:\s*mobileSidebarActionsCollapsed\s*=\s*!mobileSidebarActionsCollapsed)"))));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(visible:\s*!mobileSidebarActionsCollapsed)"))));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(property bool mobileSharedOnly:\s*false)"))));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(onSharedOnlyToggled:\s*mobileSharedOnly\s*=\s*!mobileSharedOnly)"))));
+    REQUIRE(containsRegex(main, QRegularExpression(QStringLiteral(R"(sharedOnly:\s*mobileSharedOnly)"))));
+
+    // The collapse toggle sits in the mobile header and uses an up/down chevron icon.
+    const auto toggleMarker = QStringLiteral("objectName: \"mobileSidebarActionsToggleButton\"");
+    const auto togglePos = main.indexOf(toggleMarker);
+    REQUIRE(togglePos >= 0);
+    REQUIRE(togglePos < main.indexOf(QStringLiteral("MobileSidebarActions {")));
+    const auto toggle = main.mid(togglePos, 2000);
+    REQUIRE(toggle.contains(QStringLiteral("direction: mobileSidebarActionsCollapsed ? \"down\" : \"up\"")));
+    REQUIRE(containsRegex(toggle, QRegularExpression(QStringLiteral(R"(onClicked:\s*mobileSidebarActionsCollapsed\s*=\s*!mobileSidebarActionsCollapsed)"))));
 
     // Mobile pageTree should hide its own top controls to avoid duplicating the actions.
     const auto marker = QStringLiteral("objectName: \"mobilePageTree\"");

@@ -18,4 +18,7 @@ qint64 max_log_file_size_bytes();
 // Returns the default log file path (may be empty if unavailable).
 QString default_log_file_path();
 
+// Flushes the current log file handle when file logging is installed.
+void flush_file_logging();
+
 } // namespace zinc::ui

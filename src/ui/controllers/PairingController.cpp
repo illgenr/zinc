@@ -26,9 +26,9 @@ QString PairingController::verificationCode() const {
 QString PairingController::status() const {
     switch (session_->state()) {
         case network::PairingSession::PairingState::Idle:
-            return "Ready";
+            return tr("Ready");
         case network::PairingSession::PairingState::WaitingForPeer:
-            return "Waiting for peer...";
+            return tr("Waiting for peer...");
     }
     return "";
 }
@@ -41,7 +41,7 @@ void PairingController::configureLocalDevice(const QString& deviceName,
                                              const QString& workspaceId,
                                              int listenPort) {
     Q_UNUSED(listenPort)
-    device_name_ = deviceName.isEmpty() ? QStringLiteral("This Device") : deviceName;
+    device_name_ = deviceName.isEmpty() ? QStringLiteral("This Device") : deviceName; // i18n-ignore: advertised to peers
     workspace_id_ = workspaceId;
     emit workspaceIdChanged();
 }

@@ -36,14 +36,14 @@ TEST_CASE("QML: startup sync recovery only infers a workspace when paired device
     REQUIRE_FALSE(block.contains(QStringLiteral("var wsId = devices[0].workspaceId")));
 }
 
-TEST_CASE("QML: Main promotes the first live peer after successful pairing", "[qml][sync]") {
+TEST_CASE("QML: Main opens discovery-based device pairing", "[qml][sync]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("property var pendingPostPairPromotion: null")));
-    REQUIRE(main.contains(QStringLiteral("onPairingSucceededApplied: function(workspaceName, peerHost, peerPort, peerDeviceName)")));
-    REQUIRE(main.contains(QStringLiteral("SYNCUI: pendingPostPairPromotion")));
-    REQUIRE(main.contains(QStringLiteral("SYNCUI: promoted post-pair live peer")));
+    REQUIRE(main.contains(QStringLiteral("id: pairingDialog")));
+    REQUIRE(main.contains(QStringLiteral("onPairDeviceRequested:")));
+    REQUIRE(main.contains(QStringLiteral("pairingDialog.open()")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("pendingPostPairPromotion")));
 }
 
 TEST_CASE("QML: Main resets sync coordinator state when the database is recreated", "[qml][sync]") {
@@ -61,8 +61,9 @@ TEST_CASE("QML: Main defines view history navigation helpers", "[qml][history]")
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("property var viewBackHistory: []")));
-    REQUIRE(main.contains(QStringLiteral("property var viewForwardHistory: []")));
+    REQUIRE(main.contains(QStringLiteral("property var editorTabHistoryById: ({})")));
+    REQUIRE(main.contains(QStringLiteral("function activeEditorTabHistory()")));
+    REQUIRE(main.contains(QStringLiteral("function updateActiveEditorTabHistory(back, forward)")));
     REQUIRE(main.contains(QStringLiteral("function navigateToPage(pageId, options)")));
     REQUIRE(main.contains(QStringLiteral("function navigateBackInHistory()")));
     REQUIRE(main.contains(QStringLiteral("function navigateForwardInHistory()")));
@@ -81,4 +82,16 @@ TEST_CASE("QML: Main exposes back/forward buttons beside editor mode toggle", "[
     REQUIRE(main.contains(QStringLiteral("id: editorModeToggleButton")));
     REQUIRE(main.contains(QStringLiteral("onClicked: root.navigateBackInHistory()")));
     REQUIRE(main.contains(QStringLiteral("onClicked: root.navigateForwardInHistory()")));
+}
+
+TEST_CASE("QML: Main exposes configurable history navigation shortcuts", "[qml][history][shortcuts]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.navigateBackShortcut")));
+    REQUIRE(main.contains(QStringLiteral("sequence: ShortcutPreferences.navigateForwardShortcut")));
+    REQUIRE(main.contains(QStringLiteral("enabled: !isMobile && root.canNavigateBackInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("enabled: !isMobile && root.canNavigateForwardInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("onActivated: root.navigateBackInHistory()")));
+    REQUIRE(main.contains(QStringLiteral("onActivated: root.navigateForwardInHistory()")));
 }

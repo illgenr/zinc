@@ -2,6 +2,10 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "LinkInteraction.js" as LinkInteraction
+import "ImeGuard.js" as ImeGuard
+import "InputTriggers.js" as InputTriggers
+import "../Placeholders.js" as Placeholders
 
 Item {
     id: root
@@ -21,16 +25,19 @@ Item {
     signal blockFocused()
 
     Shortcut {
+        enabled: root.visible && root.enabled
         context: Qt.ApplicationShortcut
         sequences: ["Ctrl+Left", "Meta+Left"]
         onActivated: root.moveActiveCardByShortcut(-1)
     }
     Shortcut {
+        enabled: root.visible && root.enabled
         context: Qt.ApplicationShortcut
         sequences: ["Ctrl+Right", "Meta+Right"]
         onActivated: root.moveActiveCardByShortcut(1)
     }
     Shortcut {
+        enabled: root.visible && root.enabled
         context: Qt.ApplicationShortcut
         sequences: ["Ctrl+Return", "Ctrl+Enter", "Meta+Return", "Meta+Enter"]
         onActivated: root.addCardAtActiveColumn()
@@ -40,7 +47,8 @@ Item {
     property var boardColumns: []
     property int columnCount: 0
     property bool wrapColumns: true
-    property string boardName: "Kanban"
+    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    property string boardName: Placeholders.kanbanName
     property int contextColumnIndex: -1
     property string lastSerializedContent: ""
     property bool debugKanban: Qt.application.arguments.indexOf("--debug-kanban") !== -1 ||
@@ -384,7 +392,7 @@ Item {
     }
 
     function cardRenderHtml(text) {
-        const html = Cmark.toHtml(text || "")
+        const html = Cmark.toHtml(text || "", DataStore.pageTitles)
         const singleParagraph = /^<p>([\s\S]*)<\/p>\s*$/.exec(html)
         if (singleParagraph && singleParagraph.length > 1) {
             return singleParagraph[1]
@@ -532,15 +540,7 @@ Item {
     }
 
     function slashTokenAt(text, cursorPos) {
-        const s = text || ""
-        const pos = Math.max(0, Math.min(cursorPos === undefined ? s.length : cursorPos, s.length))
-        const prefix = s.substring(0, pos)
-        const lastSpace = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\n"), prefix.lastIndexOf("\t"))
-        const tokenStart = lastSpace + 1
-        if (tokenStart < 0 || tokenStart >= prefix.length) return null
-        if (prefix[tokenStart] !== "/") return null
-        const filter = prefix.substring(tokenStart + 1)
-        return { start: tokenStart, end: pos, filter: filter }
+        return InputTriggers.slashTokenAt(text, cursorPos)
     }
 
     function closeCardSlashMenu() {
@@ -589,7 +589,8 @@ Item {
         if (command.type === "kanban") return ""
         if (command.type === "paragraph") return ""
         if (command.type === "heading") return ""
-        if (command.type === "bulleted") return "• "
+        if (command.type === "bulleted") return "- "
+        if (command.type === "numbered") return "1. "
         if (command.type === "todo") return ""
         if (command.type === "date") return ""
         if (command.type === "datetime") return ""
@@ -621,13 +622,9 @@ Item {
 
     function normalizeBoard(parsed) {
         const parsedWrap = parsed && parsed.wrapColumns
-        const input = parsed && parsed.columns && parsed.columns.length > 0 ? parsed.columns : [
-            { title: "To Do", cards: ["Plan project"] },
-            { title: "Doing", cards: [] },
-            { title: "Done", cards: [] }
-        ]
+        const input = parsed && parsed.columns && parsed.columns.length > 0 ? parsed.columns : Placeholders.kanbanBoard()
         return {
-            name: (parsed && typeof parsed.name === "string" && parsed.name.trim().length > 0) ? parsed.name.trim() : "Kanban",
+            name: (parsed && typeof parsed.name === "string" && parsed.name.trim().length > 0) ? parsed.name.trim() : Placeholders.kanbanName,
             columns: cloneColumns(input),
             wrapColumns: parsedWrap === undefined ? true : !!parsedWrap
         }
@@ -690,7 +687,7 @@ Item {
 
     function updateBoardName(name) {
         const next = String(name || "").trim()
-        const normalized = next.length > 0 ? next : "Kanban"
+        const normalized = next.length > 0 ? next : Placeholders.kanbanName
         if (boardName === normalized) return
         boardName = normalized
         lastEditMs = Date.now()
@@ -710,7 +707,7 @@ Item {
 
     function addColumn() {
         const cols = cloneColumns(boardColumns)
-        cols.push({ title: "New", cards: [""] })
+        cols.push({ title: Placeholders.kanbanColumnTitle(), cards: [""] })
         setBoard(cols)
     }
 
@@ -964,8 +961,8 @@ Item {
 
             TextField {
                 id: boardNameInput
-                text: root.boardName
-                placeholderText: "Kanban"
+                text: Placeholders.editableKanbanName(root.boardName)
+                placeholderText: qsTr("Kanban")
                 activeFocusOnTab: false
                 color: ThemeManager.text
                 placeholderTextColor: ThemeManager.textMuted
@@ -982,6 +979,10 @@ Item {
                 }
                 onTextEdited: root.updateBoardName(text)
                 Keys.onPressed: function(event) {
+                    if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                        event.accepted = true
+                        return
+                    }
                     if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
                     if (event.modifiers & Qt.ShiftModifier) return
                     const handled = root.requestInsertParagraphAboveFromTitle(cursorPosition)
@@ -994,13 +995,14 @@ Item {
             Item { Layout.fillWidth: true }
 
             Button {
-                text: "+ Column"
+                text: qsTr("+ Column")
                 activeFocusOnTab: false
                 onClicked: root.addColumn()
             }
 
             Button {
-                text: root.wrapColumns ? "Wrap" : "Horizontal"
+                //: Kanban column layout toggle: columns wrap onto new rows, or scroll horizontally
+                text: root.wrapColumns ? qsTr("Wrap") : qsTr("Horizontal")
                 activeFocusOnTab: false
                 onClicked: root.setWrapColumns(!root.wrapColumns)
             }
@@ -1141,7 +1143,7 @@ Item {
                                         activeFocusOnTab: false
                                         hoverEnabled: true
                                         text: ((root.boardColumns[columnPanel.index] && root.boardColumns[columnPanel.index].title) || "")
-                                        placeholderText: "Column"
+                                        placeholderText: qsTr("Column")
                                         color: ThemeManager.text
                                         placeholderTextColor: ThemeManager.textMuted
                                         background: Rectangle {
@@ -1157,14 +1159,28 @@ Item {
                                     }
 
                                     Button {
-                                        text: "+ Card"
+                                        text: qsTr("+ Card")
                                         activeFocusOnTab: false
                                         onClicked: root.addCard(index)
                                     }
 
                                     TapHandler {
+                                        enabled: !root._mobilePlatform
                                         acceptedButtons: Qt.RightButton
                                         onTapped: function(eventPoint) {
+                                            root.contextColumnIndex = columnPanel.index
+                                            const p = this.parent.mapToItem(root, eventPoint.position.x, eventPoint.position.y)
+                                            columnMenu.x = p.x
+                                            columnMenu.y = p.y
+                                            columnMenu.open()
+                                        }
+                                    }
+
+                                    TapHandler {
+                                        enabled: root._mobilePlatform
+                                        acceptedButtons: Qt.LeftButton
+                                        longPressThreshold: 900
+                                        onLongPressed: function(eventPoint) {
                                             root.contextColumnIndex = columnPanel.index
                                             const p = this.parent.mapToItem(root, eventPoint.position.x, eventPoint.position.y)
                                             columnMenu.x = p.x
@@ -1274,6 +1290,7 @@ Item {
                                                 }
 
                                                 TapHandler {
+                                                    enabled: !root._mobilePlatform
                                                     acceptedButtons: Qt.RightButton
                                                     onTapped: function(eventPoint) {
                                                         cardFrame.openCardMenuAtPoint(eventPoint)
@@ -1281,7 +1298,7 @@ Item {
                                                 }
 
                                                 TapHandler {
-                                                    enabled: AndroidUtils.isAndroid()
+                                                    enabled: root._mobilePlatform
                                                     acceptedButtons: Qt.LeftButton
                                                     longPressThreshold: 900
                                                     onTapped: function(eventPoint) {
@@ -1417,6 +1434,7 @@ Item {
 
                                                 TextEdit {
                                                     id: cardRendered
+                                                    objectName: "kanbanCardRendered"
                                                     anchors.left: todoToggle.visible ? todoToggle.right : parent.left
                                                     anchors.right: parent.right
                                                     anchors.top: dragBar.bottom
@@ -1430,27 +1448,58 @@ Item {
                                                     selectByMouse: false
 
                                                     MouseArea {
+                                                        id: cardRenderedMouse
                                                         anchors.fill: parent
-                                                        onClicked: function(mouse) {
-                                                            const link = cardRendered.linkAt(mouse.x, mouse.y)
-                                                            const ctrl = !!(mouse.modifiers & Qt.ControlModifier) || !!(mouse.modifiers & Qt.MetaModifier)
-                                                            if (ctrl && link && link.indexOf("zinc://page/") === 0 &&
-                                                                root.editor && ("navigateToPage" in root.editor)) {
-                                                                root.editor.navigateToPage(link.substring("zinc://page/".length))
+                                                        hoverEnabled: !root._mobilePlatform
+                                                        cursorShape: overLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+
+                                                        property bool overLink: false
+
+                                                        function rawLinkSpan(href) {
+                                                            return LinkInteraction.markdownLinkSpan(cardEditor.text, href)
+                                                        }
+
+                                                        onPositionChanged: function(mouse) {
+                                                            const href = cardRendered.linkAt(mouse.x, mouse.y) || ""
+                                                            const span = href !== "" ? rawLinkSpan(href) : null
+                                                            cardRenderedMouse.overLink = href !== ""
+                                                            if (!span) {
+                                                                cardLinkToolTip.clear()
                                                                 return
                                                             }
-                                                            if (ctrl && link && root.isExternalHttpLink(link) &&
+                                                            cardLinkToolTip.track(columnPanel.index + ":" + cardFrame.cardIndex + ":" + span.start,
+                                                                                  cardRendered.mapToItem(root, mouse.x, mouse.y))
+                                                        }
+
+                                                        onExited: {
+                                                            cardRenderedMouse.overLink = false
+                                                            cardLinkToolTip.clear()
+                                                        }
+
+                                                        onClicked: function(mouse) {
+                                                            cardLinkToolTip.clear()
+                                                            const href = cardRendered.linkAt(mouse.x, mouse.y) || ""
+                                                            const ctrl = !!(mouse.modifiers & Qt.ControlModifier) || !!(mouse.modifiers & Qt.MetaModifier)
+                                                            const span = ctrl && href !== "" ? rawLinkSpan(href) : null
+                                                            if (!ctrl && !root._mobilePlatform && LinkInteraction.isPageLink(href) &&
+                                                                root.editor && ("navigateToPage" in root.editor)) {
+                                                                root.editor.navigateToPage(href.substring("zinc://page/".length))
+                                                                return
+                                                            }
+                                                            if (!ctrl && !root._mobilePlatform && LinkInteraction.isExternalHttpLink(href) &&
                                                                 root.editor && ("externalLinkRequested" in root.editor)) {
-                                                                root.editor.externalLinkRequested(link)
+                                                                root.editor.externalLinkRequested(href)
                                                                 return
                                                             }
                                                             cardEditor.forceActiveFocus()
+                                                            if (span) cardEditor.select(span.start, span.end)
                                                         }
                                                     }
                                                 }
 
                                                 TextEdit {
                                                     id: cardEditor
+                                                    objectName: "kanbanCardEditor"
                                                     anchors.left: todoToggle.visible ? todoToggle.right : parent.left
                                                     anchors.right: parent.right
                                                     anchors.top: dragBar.bottom
@@ -1506,6 +1555,10 @@ Item {
                                                     }
 
                                                     Keys.onReturnPressed: function(event) {
+                                                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                                            event.accepted = true
+                                                            return
+                                                        }
                                                         const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
                                                         if (!ctrl) {
                                                             event.accepted = false
@@ -1513,6 +1566,10 @@ Item {
                                                     }
 
                                                     Keys.onPressed: function(event) {
+                                                        if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                                                            event.accepted = true
+                                                            return
+                                                        }
                                                         const ctrl = !!(event.modifiers & Qt.ControlModifier) || !!(event.modifiers & Qt.MetaModifier)
                                                         if (!ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                                                             if (event.modifiers & Qt.ShiftModifier) {
@@ -1680,6 +1737,12 @@ Item {
         }
     }
 
+    LinkHoverToolTip {
+        id: cardLinkToolTip
+        objectName: "cardLinkHoverToolTip"
+        host: root
+    }
+
     SlashMenu {
         id: cardSlashMenu
         property bool filteredKanban: false
@@ -1731,9 +1794,10 @@ Item {
             if (command.type === "date" || command.type === "datetime") {
                 root.debugLog("slash date picker open", "includeTime=", command.type === "datetime")
                 root.pendingSlashDateIncludeTime = command.type === "datetime"
-                cardDatePicker.selectedDate = new Date()
-                cardDatePicker.includeTime = root.pendingSlashDateIncludeTime
-                cardDatePicker.open()
+                const datePicker = cardDatePicker.ensure()
+                datePicker.selectedDate = new Date()
+                datePicker.includeTime = root.pendingSlashDateIncludeTime
+                datePicker.open()
                 cardSlashMenu.close()
                 return
             }
@@ -1765,7 +1829,7 @@ Item {
         parentPageId: (root.editor && ("pageId" in root.editor)) ? (root.editor.pageId || "") : ""
         onPageSelected: function(pageId, pageTitle) {
             if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0) return
-            const replacement = "[" + (pageTitle || "Untitled") + "](zinc://page/" + (pageId || "") + ")"
+            const replacement = "[" + (pageTitle || Placeholders.untitledPage) + "](zinc://page/" + (pageId || "") + ")"
             root.replaceCardContentRange(
                 root.pendingSlashCardColumn,
                 root.pendingSlashCardIndex,
@@ -1778,29 +1842,34 @@ Item {
         }
     }
 
-    DatePickerPopup {
+    // Built the first time a card's slash menu inserts a date.
+    LazyPopup {
         id: cardDatePicker
-        parent: root
-        onAccepted: function(selectedDate) {
-            if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0) return
-            const replacement = root.pendingSlashDateIncludeTime
-                ? Qt.formatDateTime(selectedDate, "yyyy-MM-dd hh:mm")
-                : Qt.formatDate(selectedDate, "yyyy-MM-dd")
-            root.replaceCardContentRange(
-                root.pendingSlashCardColumn,
-                root.pendingSlashCardIndex,
-                root.pendingSlashReplaceStart,
-                root.pendingSlashReplaceEnd,
-                replacement)
-            root.closeCardSlashMenu()
+        parentItem: root
+        component: Component {
+            DatePickerPopup {
+                onAccepted: function(selectedDate) {
+                    if (root.pendingSlashCardColumn < 0 || root.pendingSlashCardIndex < 0) return
+                    const replacement = root.pendingSlashDateIncludeTime
+                        ? Qt.formatDateTime(selectedDate, "yyyy-MM-dd hh:mm")
+                        : Qt.formatDate(selectedDate, "yyyy-MM-dd")
+                    root.replaceCardContentRange(
+                        root.pendingSlashCardColumn,
+                        root.pendingSlashCardIndex,
+                        root.pendingSlashReplaceStart,
+                        root.pendingSlashReplaceEnd,
+                        replacement)
+                    root.closeCardSlashMenu()
+                }
+                onCanceled: root.closeCardSlashMenu()
+            }
         }
-        onCanceled: root.closeCardSlashMenu()
     }
 
     Menu {
         id: cardMenu
         MenuItem {
-            text: "Delete Card"
+            text: qsTr("Delete Card")
             enabled: root.contextCardColumnIndex >= 0 && root.contextCardIndex >= 0
             onTriggered: root.removeCard(root.contextCardColumnIndex, root.contextCardIndex)
         }
@@ -1809,7 +1878,7 @@ Item {
     Menu {
         id: columnMenu
         MenuItem {
-            text: "Delete Group"
+            text: qsTr("Delete Group")
             enabled: root.contextColumnIndex >= 0 && root.boardColumns.length > 1
             onTriggered: root.removeColumn(root.contextColumnIndex)
         }

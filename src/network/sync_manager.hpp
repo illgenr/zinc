@@ -10,7 +10,13 @@
 #include <QJsonObject>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
+#include <utility>
+
+#ifndef ZINC_DB_SCHEMA_VERSION
+#define ZINC_DB_SCHEMA_VERSION 16
+#endif
 
 namespace zinc::network {
 
@@ -36,6 +42,11 @@ struct PeerConnection {
     int retry_count = 0;
     bool initiated_by_us = false;
     bool hello_received = false;
+    bool document_protocol_supported = false;
+    bool document_receipts_supported = false;
+    bool document_chunks_supported = false;
+    bool document_offers_supported = false;
+    bool document_tombstones_supported = false;
     bool approved = true;
     // When true, the peers_ map key is a temporary placeholder and may be rekeyed
     // to the real remoteId after Hello (e.g. inbound connections or manual hostname connect).
@@ -43,8 +54,11 @@ struct PeerConnection {
     // Pairing bootstrap connections must not become sync-approved until pairing is accepted.
     bool pairing_only = false;
     QString device_name;
+    QString user_name;
     QHostAddress host;
     uint16_t port = 0;
+    // Latest manifest received while awaiting approval, replayed once the peer is approved.
+    std::optional<std::pair<QByteArray, QJsonObject>> deferred_manifest;
 };
 
 /**
@@ -72,7 +86,8 @@ public:
     void initialize(const crypto::KeyPair& identity,
                    const QString& workspace_name,
                    const QString& device_name,
-                   const Uuid& device_id);
+                   const Uuid& device_id,
+                   const QString& user_name = {});
     
     /**
      * Start discovery and listening for connections.
@@ -83,6 +98,7 @@ public:
      * Stop all sync activity.
      */
     Q_INVOKABLE void stop();
+    [[nodiscard]] quint64 sessionGeneration() const { return session_generation_; }
     
     /**
      * Connect to a specific peer.
@@ -118,12 +134,64 @@ public:
      */
     void sendPairingRequest(const Uuid& device_id,
                             const QString& workspace_name);
+    // Name the peer announced in its Hello; empty when unknown.
+    [[nodiscard]] QString peerDeviceName(const Uuid& device_id) const;
     void sendPairingResponse(const Uuid& device_id,
                              bool accepted,
                              const QString& reason,
                              const QString& workspace_name);
+    bool sendDirectShareRequest(const Uuid& device_id,
+                                const QString& share_channel_id,
+                                const QString& user_name);
+    bool sendDirectShareResponse(const Uuid& device_id,
+                                 const QString& share_channel_id,
+                                 const QString& user_name,
+                                 bool accepted,
+                                 bool blocked,
+                                 const QString& reason);
+    bool sendDirectSharePayload(const Uuid& device_id,
+                                const QString& share_channel_id,
+                                const std::vector<uint8_t>& payload);
 
     void setTrustedPeerIds(const std::set<Uuid>& device_ids);
+
+    /**
+     * Explicitly unpaired peers: their connections are dropped at Hello without
+     * an approval prompt, and any existing connection is disconnected.
+     */
+    void setBlockedPeerIds(const std::set<Uuid>& device_ids);
+
+    /**
+     * Notify a connected peer that we unpaired it, so it can remove its side
+     * of the pairing and stop reconnecting.
+     */
+    void sendUnpair(const Uuid& device_id);
+
+    void setCompatibilityInfo(const QString& client_version,
+                              int db_schema_version);
+
+    // Opt in before start only when a document receiver is installed.
+    // Disabled by default; callers install a staged receiver before opting in.
+    bool setDocumentTransferEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocuments(const Uuid& device_id) const;
+    [[nodiscard]] std::vector<Uuid> documentPeerIds() const;
+    bool sendDocumentPayload(const Uuid& device_id, const QByteArray& payload);
+    bool setDocumentOffersEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocumentOffers(const Uuid& device_id) const;
+    bool sendDocumentOffer(const Uuid& device_id, const QByteArray& payload);
+    // Deletion tombstones travel as payloads only to peers that advertise them.
+    bool setDocumentTombstonesEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocumentTombstones(const Uuid& device_id) const;
+    bool setDocumentChunksEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocumentChunks(const Uuid& device_id) const;
+    bool sendDocumentChunk(const Uuid& device_id, const QByteArray& payload);
+    static constexpr int DOCUMENT_CHUNK_BYTES = 64 * 1024;
+    static constexpr int MAX_DOCUMENT_CHUNK_MESSAGE_BYTES = 96 * 1024;
+    bool setDocumentReceiptsEnabled(bool enabled);
+    [[nodiscard]] bool peerSupportsDocumentReceipts(const Uuid& device_id) const;
+    [[nodiscard]] Connection* documentConnection(const Uuid& device_id) const;
+    bool sendDocumentReceipt(const Uuid& device_id, const QByteArray& payload);
+    static constexpr int MAX_DOCUMENT_PAYLOAD_BYTES = 512 * 1024;
     
     /**
      * Disconnect from a peer.
@@ -133,12 +201,15 @@ public:
     [[nodiscard]] bool isSyncing() const { return syncing_; }
     [[nodiscard]] int connectedPeerCount() const;
     [[nodiscard]] bool isPeerConnected(const Uuid& device_id) const;
+    // True once the peer's Hello arrived, approved or not: pairing messages travel on unapproved links.
+    [[nodiscard]] bool isPeerReadyForPairing(const Uuid& device_id) const;
     [[nodiscard]] uint16_t listeningPort() const;
     [[nodiscard]] DiscoveryService* discovery() { return discovery_.get(); }
 
     class LoopbackSyncTransport* loopbackTransport() const { return loopback_transport_; }
     void attachLoopbackTransport(class LoopbackSyncTransport* transport);
     void receiveLoopbackPeerConnected(const Uuid& device_id);
+    void receiveLoopbackPeerDisconnected(const Uuid& device_id);
     void receiveLoopbackMessage(const Uuid& peer_id,
                                 const QString& peer_device_name,
                                 MessageType type,
@@ -166,25 +237,64 @@ signals:
                                const QString& device_name,
                                const QString& host,
                                uint16_t port);
+    void peerSchemaMismatch(const Uuid& device_id,
+                            int remote_db_schema_version,
+                            int local_db_schema_version,
+                            const QString& device_name,
+                            const QString& host,
+                            uint16_t port);
+    void peerClientVersionMismatch(const Uuid& device_id,
+                                   const QString& remote_client_version,
+                                   const QString& local_client_version,
+                                   const QString& device_name,
+                                   const QString& host,
+                                   uint16_t port);
     void peerApprovalRequired(const Uuid& device_id,
                               const QString& device_name,
                               const QString& host,
-                              uint16_t port);
+                              uint16_t port,
+                              const QString& user_name = {});
+    void peerUnpaired(const Uuid& device_id);
     void pairingRequestReceived(const Uuid& device_id,
                                 const QString& device_name,
                                 const QString& host,
                                 uint16_t port,
-                                const QString& workspace_name);
+                                const QString& workspace_name,
+                                const QString& user_name = {});
     void pairingResponseReceived(const Uuid& device_id,
                                  bool accepted,
                                  const QString& reason,
                                  const QString& workspace_name);
+    void directShareRequestReceived(const Uuid& device_id,
+                                    const QString& device_name,
+                                    const QString& user_name,
+                                    const QString& host,
+                                    uint16_t port,
+                                    const QString& share_channel_id);
+    void directShareResponseReceived(const Uuid& device_id,
+                                     const QString& device_name,
+                                     const QString& user_name,
+                                     bool accepted,
+                                     bool blocked,
+                                     const QString& reason,
+                                     const QString& share_channel_id,
+                                     const QString& host,
+                                     uint16_t port);
+    void directSharePayloadReceived(const Uuid& device_id,
+                                    const QString& share_channel_id,
+                                    const QByteArray& payload);
     void pageSnapshotReceived(const QByteArray& payload,
                               const QJsonObject& parsed,
                               const Uuid& peer_id,
                               const QString& peer_device_name);
     void presenceReceived(const Uuid& peer_id, const QByteArray& payload);
+    void documentChunkReceived(const Uuid& peer_id, const QByteArray& payload);
+    void documentReceiptReceived(const Uuid& peer_id, const QByteArray& payload);
+    void documentOfferReceived(const Uuid& peer_id, const QByteArray& payload);
+    void documentPayloadReceived(const Uuid& peer_id, const QByteArray& payload);
     void error(const QString& message);
+    // Something worth telling the user about while sync carries on; never a failure.
+    void warning(const QString& message);
 
 private slots:
     void onPeerDiscovered(const PeerInfo& peer);
@@ -204,7 +314,16 @@ private:
     QString workspace_name_;
     Uuid device_id_;
     QString device_name_;
+    QString user_name_;
+    QString client_version_;
+    int db_schema_version_ = ZINC_DB_SCHEMA_VERSION;
+    bool document_transfer_enabled_ = false;
+    bool document_receipts_enabled_ = false;
+    bool document_chunks_enabled_ = false;
+    bool document_offers_enabled_ = false;
+    bool document_tombstones_enabled_ = false;
     
+    quint64 session_generation_ = 0;
     bool syncing_ = false;
     bool started_ = false;
     bool stopping_ = false;
@@ -212,6 +331,7 @@ private:
     // Prevent repeated auto-connect attempts on every discovery heartbeat.
     std::set<Uuid> autoconnect_attempted_;
     std::set<Uuid> trusted_peer_ids_;
+    std::set<Uuid> blocked_peer_ids_;
     class LoopbackSyncTransport* loopback_transport_ = nullptr;
     std::set<Uuid> loopback_connected_peer_ids_;
     
@@ -219,6 +339,7 @@ private:
     void sendHello(Connection& conn) const;
     void handleHello(Connection& conn, const std::vector<uint8_t>& payload);
     [[nodiscard]] bool isTrustedPeer(const Uuid& device_id) const;
+    [[nodiscard]] bool isBlockedPeer(const Uuid& device_id) const;
 
 public:
     void sendPageSnapshot(const std::vector<uint8_t>& payload);

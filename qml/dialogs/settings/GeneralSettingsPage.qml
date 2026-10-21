@@ -1,11 +1,19 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import QtCore
 import zinc
+import "../../components/Placeholders.js" as Placeholders
 
 SettingsPage {
     id: page
+    property FileDialog dictionaryDialog: FileDialog {
+        title: qsTr("Add spelling dictionary")
+        currentFolder: SpellChecker.dictionaryFolder
+        nameFilters: [qsTr("Spelling dictionary (*.aff)")]
+        onAccepted: dictionaryError.text = SpellChecker.importDictionary(selectedFile)
+    }
     property ListModel startupPagesModel: ListModel {}
 
     function focusFirstControl() {
@@ -31,7 +39,7 @@ SettingsPage {
             if (p.pageId) {
                 startupPagesModel.append({
                     pageId: p.pageId,
-                    title: prefix + (p.title || "Untitled")
+                    title: prefix + Placeholders.pageTitle(p.title)
                 })
             }
         }
@@ -47,7 +55,10 @@ SettingsPage {
         }
     }
 
-    Component.onCompleted: refreshStartupPages()
+    Component.onCompleted: {
+        refreshStartupPages()
+        SpellChecker.refreshDictionaries()
+    }
 
     property Connections dataStoreConnections: Connections {
         target: DataStore
@@ -57,14 +68,14 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Appearance"
+        title: qsTr("Appearance")
 
         SettingsRow {
-            label: "Theme"
+            label: qsTr("Theme")
             SettingsComboBox {
                 id: themeCombo
                 width: parent.width
-                model: ["Dark", "Light", "System"]
+                model: [qsTr("Dark"), qsTr("Light"), qsTr("System")]
                 currentIndex: ThemeManager.currentMode
 
                 onCurrentIndexChanged: ThemeManager.setMode(currentIndex)
@@ -72,33 +83,120 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Font size"
+            label: qsTr("Language")
+            SettingsComboBox {
+                id: languageCombo
+                objectName: "languageCombo"
+                width: parent.width
+                textRole: "name"
+                valueRole: "code"
+                model: [{ code: "system", name: qsTr("System default") }].concat(LocaleManager.availableLanguages)
+                currentIndex: count > 0 ? indexOfValue(GeneralPreferences.uiLanguage) : -1
+
+                onActivated: LocaleManager.setLanguage(currentValue)
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Layout Size")
             SettingsComboBox {
                 id: fontCombo
                 width: parent.width
-                model: ["Small", "Medium", "Large"]
-                currentIndex: ThemeManager.fontSizeScale
+                model: [qsTr("Extra Small"), qsTr("Small"), qsTr("Medium"), qsTr("Large"), qsTr("Extra Large")]
+                readonly property var scales: [ThemeManager.FontScale.ExtraSmall, ThemeManager.FontScale.Small, ThemeManager.FontScale.Medium, ThemeManager.FontScale.Large, ThemeManager.FontScale.ExtraLarge]
+                currentIndex: scales.indexOf(ThemeManager.fontSizeScale)
 
-                onCurrentIndexChanged: ThemeManager.setFontScale(currentIndex)
+                onActivated: ThemeManager.setFontScale(scales[currentIndex])
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Layout Padding")
+            SettingsComboBox {
+                objectName: "layoutPaddingCombo"
+                width: parent.width
+                model: [qsTr("Compact"), qsTr("Normal"), qsTr("Wide")]
+                readonly property var paddings: [ThemeManager.LayoutPadding.Compact, ThemeManager.LayoutPadding.Normal, ThemeManager.LayoutPadding.Wide]
+                currentIndex: paddings.indexOf(ThemeManager.layoutPadding)
+
+                onActivated: ThemeManager.setLayoutPadding(paddings[currentIndex])
             }
         }
     }
 
     SettingsSection {
-        title: "Navigation"
+        title: qsTr("Spelling")
+        visible: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
 
         SettingsRow {
-            label: "Jump to new page on creation"
-
+            label: qsTr("Check spelling")
             SettingsSwitch {
-                id: jumpToNewPageSwitch
-                checked: GeneralPreferences.jumpToNewPageOnCreate
-                onToggled: GeneralPreferences.jumpToNewPageOnCreate = checked
+                objectName: "spellCheckSwitch"
+                checked: GeneralPreferences.spellCheckEnabled
+                onToggled: GeneralPreferences.spellCheckEnabled = checked
             }
         }
 
+        Flow {
+            Layout.fillWidth: true
+            spacing: ThemeManager.spacingSmall
+
+            Text {
+                text: qsTr("Dictionary")
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                height: 36
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            SettingsComboBox {
+                id: dictionaryCombo
+                objectName: "spellCheckDictionaryCombo"
+                width: Math.min(220, parent.width)
+                model: SpellChecker.dictionaries
+                textRole: "name"
+                valueRole: "id"
+                currentIndex: {
+                    const dictionary = SpellChecker.currentDictionary
+                    return count > 0 ? indexOfValue(dictionary) : -1
+                }
+                onActivated: SpellChecker.currentDictionary = currentValue
+            }
+
+            SettingsButton {
+                objectName: "addDictionaryButton"
+                text: qsTr("Add dictionary…")
+                onClicked: {
+                    dictionaryDialog.currentFolder = SpellChecker.dictionaryFolder
+                    dictionaryDialog.open()
+                }
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Add an .aff file and its matching .dic file from the same folder.")
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+
+        Text {
+            id: dictionaryError
+            objectName: "dictionaryImportError"
+            Layout.fillWidth: true
+            visible: text.length > 0
+            color: ThemeManager.danger
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+    }
+
+    SettingsSection {
+        title: qsTr("Navigation")
+
         SettingsRow {
-            label: "Remember window position"
+            label: qsTr("Remember window position")
 
             SettingsSwitch {
                 id: rememberWindowPositionSwitch
@@ -108,22 +206,32 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Page tree title display"
+            label: qsTr("Save editor tab layout")
+
+            SettingsSwitch {
+                id: saveEditorTabLayoutSwitch
+                checked: GeneralPreferences.saveEditorTabLayoutOnClose
+                onToggled: GeneralPreferences.saveEditorTabLayoutOnClose = checked
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Breadcrumb alignment")
 
             SettingsComboBox {
-                id: pageTreeTitleDisplayCombo
+                id: breadcrumbAlignmentCombo
                 width: parent.width
-                model: ["Wrap", "Truncate with ellipses"]
-                currentIndex: GeneralPreferences.pageTreeTitleDisplayMode === "truncate" ? 1 : 0
+                model: [qsTr("Left"), qsTr("Right")]
+                currentIndex: GeneralPreferences.breadcrumbAlignment === "right" ? 1 : 0
 
                 onActivated: {
-                    GeneralPreferences.pageTreeTitleDisplayMode = currentIndex === 1 ? "truncate" : "wrap"
+                    GeneralPreferences.breadcrumbAlignment = currentIndex === 1 ? "right" : "left"
                 }
             }
         }
 
         SettingsRow {
-            label: "View history depth"
+            label: qsTr("View history depth")
 
             SpinBox {
                 id: viewHistoryDepthSpinBox
@@ -153,14 +261,14 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Startup"
+        title: qsTr("Startup")
 
         SettingsRow {
-            label: "Open on launch"
+            label: qsTr("Open on launch")
             SettingsComboBox {
                 id: startupModeCombo
                 width: parent.width
-                model: ["Last viewed page", "Always open a page"]
+                model: [qsTr("Last viewed page"), qsTr("Always open a page")]
                 Component.onCompleted: {
                     startupModeCombo.currentIndex = DataStore ? DataStore.startupPageMode() : 0
                 }
@@ -173,7 +281,7 @@ SettingsPage {
 
         SettingsRow {
             visible: startupModeCombo.currentIndex === 1
-            label: "Page"
+            label: qsTr("Page")
             SettingsComboBox {
                 id: startupPageCombo
                 width: parent.width
@@ -199,10 +307,10 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: "Logging"
+        title: qsTr("Logging")
 
         SettingsRow {
-            label: "Enable logging"
+            label: qsTr("Enable logging")
 
             SettingsSwitch {
                 id: loggingEnabledSwitch
@@ -212,7 +320,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            label: "Log size"
+            label: qsTr("Log size")
 
             SpinBox {
                 id: logSizeSpinBox
@@ -228,7 +336,7 @@ SettingsPage {
                 }
 
                 textFromValue: function(value) {
-                    return value + " MB"
+                    return qsTr("%1 MB").arg(value)
                 }
 
                 valueFromText: function(text) {
@@ -250,7 +358,7 @@ SettingsPage {
             spacing: ThemeManager.spacingSmall
 
             Text {
-                text: "Log location"
+                text: qsTr("Log location")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeNormal
             }

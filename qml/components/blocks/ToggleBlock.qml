@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
+import "ImeGuard.js" as ImeGuard
 
 Item {
     id: root
@@ -19,6 +20,7 @@ Item {
 
     property var inlineRuns: []
     property var typingAttrs: ({})
+    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
 
     property string _lastAppliedMarkup: ""
     property string _lastPlainText: ""
@@ -29,17 +31,35 @@ Item {
         const markup = root.content || ""
         if (markup === root._lastAppliedMarkup) return
         root._syncingFromModel = true
-        const parsed = InlineRichText.parse(markup)
+        const parsed = InlineRichText.parse(markup, DataStore.pageTitles)
         const plain = parsed && ("text" in parsed) ? (parsed.text || "") : ""
         root.inlineRuns = parsed && ("runs" in parsed) ? (parsed.runs || []) : []
         root._lastAppliedMarkup = markup
+        const cursorPos = textEdit.cursorPosition
+        const wasAtEnd = cursorPos === textEdit.text.length
+        const textChanged = textEdit.text !== plain
         root._lastPlainText = plain
         if (textEdit.text !== plain) textEdit.text = plain
+        if (textChanged) textEdit.cursorPosition = wasAtEnd ? plain.length : Math.min(cursorPos, plain.length)
         root._syncingFromModel = false
+    }
+
+    Connections {
+        target: DataStore
+        function onPageTitlesChanged() {
+            root._lastAppliedMarkup = ""
+            root._syncFromMarkup()
+        }
     }
 
     onContentChanged: _syncFromMarkup()
     Component.onCompleted: _syncFromMarkup()
+
+    function openContextMenuAt(localX, localY) {
+        if (root.editor && root.editor.openTextContextMenuForBlock) {
+            root.editor.openTextContextMenuForBlock(root.blockIndex, textEdit, localX, localY)
+        }
+    }
     
     implicitHeight: Math.max(rowLayout.height + ThemeManager.spacingSmall * 2, 32)
     
@@ -79,7 +99,26 @@ Item {
 	            selectByMouse: true
 	            persistentSelection: true
 
-                InlineRichTextHighlighter {
+                TapHandler {
+                    enabled: !root._mobilePlatform
+                    acceptedButtons: Qt.RightButton
+                    onTapped: function(eventPoint) {
+                        root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+                    }
+                }
+
+                TapHandler {
+                    enabled: root._mobilePlatform
+                    acceptedButtons: Qt.LeftButton
+                    longPressThreshold: 900
+                    onLongPressed: function(eventPoint) {
+                        root.openContextMenuAt(eventPoint.position.x, eventPoint.position.y)
+                    }
+                }
+
+                SpellCheckHighlighter {
+                    spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                    spellingColor: ThemeManager.danger
                     document: textEdit.textDocument
                     runs: root.inlineRuns
                 }
@@ -87,7 +126,7 @@ Item {
             // Placeholder
             Text {
                 anchors.fill: parent
-                text: "Toggle"
+                text: qsTr("Toggle")
                 color: ThemeManager.textPlaceholder
                 font: parent.font
                 visible: parent.text.length === 0 && !parent.activeFocus
@@ -122,25 +161,26 @@ Item {
                     if (root._syncingFromModel) return
                     root.typingAttrs = InlineRichText.attrsAt(root.inlineRuns || [], cursorPosition)
                 }
-
-            Keys.onShortcutOverride: function(event) {
-                if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                    if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
-                        event.accepted = true
-                    }
+                Keys.onReturnPressed: function(event) {
+                if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
                 }
-            }
-            
-            Keys.onReturnPressed: function(event) {
                 event.accepted = true
                 root.enterPressed()
             }
 
-            Keys.onPressed: function(event) {
-                if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                    // Handled via Keys.onShortcutOverride to avoid duplicate handling.
-                    return
-                }
+                Keys.onPressed: function(event) {
+                    if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                        event.accepted = true
+                        return
+                    }
+                    if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                    if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
+                        event.accepted = true
+                    }
+                        return
+                    }
                 if (root.editor && root.editor.handleEditorKeyEvent && root.editor.handleEditorKeyEvent(event)) {
                     return
                 }

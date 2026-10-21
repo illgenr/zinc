@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -66,7 +67,71 @@ QQuickItem* requireItem(QObject* root, const QString& objectName) {
     return item;
 }
 
+QQuickItem* findVisualItem(QQuickItem* item, const QString& name) {
+    if (item->objectName() == name) return item;
+    for (auto* child : item->childItems()) {
+        if (auto* found = findVisualItem(child, name)) return found;
+    }
+    return nullptr;
+}
+
 } // namespace
+
+TEST_CASE("QML: Find shows notebook and ancestor paths for duplicate page titles", "[qml][search][paths]") {
+    const auto width = GENERATE(320, 800);
+    registerTypesOnce();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        import zinc
+        ApplicationWindow {
+            width: 320; height: 480; visible: true
+            SearchDialog { objectName: "searchDialog"; parent: Overlay.overlay }
+            Component.onCompleted: {
+                DataStore.resetDatabase()
+                DataStore.applyNotebookUpdates([{ notebookId: "paths_nb", name: "My notebook", updatedAt: "2026-10-06T00:00:00Z" }])
+                DataStore.savePage({ pageId: "paths_parent", notebookId: "paths_nb", title: "Projects", parentId: "", contentMarkdown: "" })
+                DataStore.savePage({ pageId: "paths_a", notebookId: "paths_nb", title: "Notes", parentId: "paths_parent", contentMarkdown: "" })
+                DataStore.savePageContentMarkdown("paths_a", "needle")
+                DataStore.savePage({ pageId: "paths_b", notebookId: "paths_nb", title: "Notes", parentId: "", contentMarkdown: "" })
+                DataStore.savePage({ pageId: "paths_unique", notebookId: "paths_nb", title: "Unique", parentId: "", contentMarkdown: "" })
+                DataStore.savePageContentMarkdown("paths_unique", "needle")
+            }
+        }
+    )", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/FindPaths.qml")));
+    INFO(formatErrors(component.errors()).toStdString());
+    REQUIRE(component.isReady());
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    root->setProperty("width", width);
+    auto* dialog = requireObject(root.get(), QStringLiteral("searchDialog"));
+    REQUIRE(QMetaObject::invokeMethod(dialog, "open"));
+    auto* field = requireObject(root.get(), QStringLiteral("searchField"));
+    field->setProperty("text", QStringLiteral("needle"));
+    QTest::qWait(300);
+    REQUIRE(requireItem(root.get(), QStringLiteral("resultsList"))->property("count").toInt() == 2);
+    auto* content = requireWindow(root.get())->contentItem();
+    auto* path = findVisualItem(content, QStringLiteral("pagePath_paths_a"));
+    REQUIRE(path);
+    REQUIRE(path->property("text").toString() == "My notebook > Projects > Notes");
+    REQUIRE(path->isVisible());
+    REQUIRE(path->width() > 0);
+    REQUIRE(path->height() > 0);
+    auto* uniquePath = findVisualItem(content, QStringLiteral("pagePath_paths_unique"));
+    REQUIRE(uniquePath);
+    REQUIRE(uniquePath->property("text").toString().isEmpty());
+    // A rename must remove the now unnecessary disambiguation.
+    auto* store = engine.singletonInstance<QObject*>("zinc", "DataStore");
+    REQUIRE(store);
+    REQUIRE(QMetaObject::invokeMethod(store, "savePage", Q_ARG(QVariantMap,
+        (QVariantMap{{"pageId", "paths_b"}, {"title", "Other"}, {"notebookId", "paths_nb"}, {"parentId", ""}, {"contentMarkdown", ""}}))));
+    QTest::qWait(300);
+    path = findVisualItem(content, QStringLiteral("pagePath_paths_a"));
+    REQUIRE(path);
+    REQUIRE(path->property("text").toString().isEmpty());
+}
 
 TEST_CASE("QML: SearchDialog does not overflow small windows", "[qml]") {
     registerTypesOnce();

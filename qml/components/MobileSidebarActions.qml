@@ -6,21 +6,19 @@ import zinc
 Item {
     id: root
 
-    property bool collapsed: false
     property string sortMode: "alphabetical" // "alphabetical" | "updatedAt" | "createdAt"
     property bool canCreate: true
+    property bool sharedOnly: false
 
     signal newPageRequested()
     signal findRequested()
     signal newNotebookRequested()
     signal sortModeRequested(string mode)
-    signal collapseRequested()
+    signal sharedOnlyToggled()
 
-    readonly property int _buttonHeight: 44
+    readonly property int _buttonHeight: ThemeManager.mobileControlHeight
 
-    implicitHeight: root.collapsed
-        ? root._buttonHeight
-        : (root._buttonHeight * 2 + ThemeManager.spacingSmall)
+    implicitHeight: root._buttonHeight * 2 + ThemeManager.spacingSmall
 
     ColumnLayout {
         id: mobileActionsColumn
@@ -32,7 +30,6 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: root._buttonHeight
             spacing: ThemeManager.spacingSmall
-            visible: !root.collapsed
 
             Rectangle {
                 objectName: "mobileNewPageButton"
@@ -46,14 +43,13 @@ Item {
                     anchors.centerIn: parent
                     spacing: ThemeManager.spacingSmall
 
-                    Text {
-                        text: "🗎"
+                    DocumentIcon {
                         color: "white"
-                        font.pixelSize: ThemeManager.fontSizeNormal
+                        pixelSize: ThemeManager.fontSizeNormal
                     }
 
                     Text {
-                        text: "New Page"
+                        text: qsTr("New Page")
                         color: "white"
                         font.pixelSize: ThemeManager.fontSizeNormal
                         font.weight: Font.Medium
@@ -61,7 +57,7 @@ Item {
                     }
                 }
 
-                Accessible.name: "New Page"
+                Accessible.name: qsTr("New Page")
 
                 MouseArea {
                     id: newPageMouse
@@ -88,7 +84,7 @@ Item {
                     }
 
                     Text {
-                        text: "Find"
+                        text: qsTr("Find")
                         color: ThemeManager.text
                         font.weight: Font.Medium
                         font.pixelSize: ThemeManager.fontSizeNormal
@@ -96,7 +92,7 @@ Item {
                     }
                 }
 
-                Accessible.name: "Find"
+                Accessible.name: qsTr("Find")
 
                 MouseArea {
                     id: findMouse
@@ -111,7 +107,6 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: root._buttonHeight
             spacing: ThemeManager.spacingSmall
-            visible: !root.collapsed
 
             Rectangle {
                 objectName: "mobileNewNotebookButton"
@@ -134,7 +129,7 @@ Item {
                     }
 
                     Text {
-                        text: "New Notebook"
+                        text: qsTr("New Notebook")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         font.weight: Font.Medium
@@ -142,7 +137,7 @@ Item {
                     }
                 }
 
-                Accessible.name: "New Notebook"
+                Accessible.name: qsTr("New Notebook")
 
                 MouseArea {
                     id: newNotebookMouse
@@ -153,7 +148,7 @@ Item {
             }
 
             Item {
-                objectName: "mobileSortCollapseGroup"
+                objectName: "mobileSortSharedGroup"
                 Layout.fillWidth: true
                 Layout.preferredHeight: root._buttonHeight
 
@@ -181,7 +176,7 @@ Item {
                             }
 
                             Text {
-                                text: "Sort"
+                                text: qsTr("Sort")
                                 color: ThemeManager.text
                                 font.pixelSize: ThemeManager.fontSizeNormal
                                 font.weight: Font.Medium
@@ -189,7 +184,7 @@ Item {
                             }
                         }
 
-                        Accessible.name: "Sort"
+                        Accessible.name: qsTr("Sort")
 
                         MouseArea {
                             id: sortMouse
@@ -202,19 +197,19 @@ Item {
                             modal: true
 
                             MenuItem {
-                                text: "Alphabetical"
+                                text: qsTr("Alphabetical")
                                 checkable: true
                                 checked: root.sortMode === "alphabetical"
                                 onTriggered: root.sortModeRequested("alphabetical")
                             }
                             MenuItem {
-                                text: "Updated at"
+                                text: qsTr("Updated at")
                                 checkable: true
                                 checked: root.sortMode === "updatedAt"
                                 onTriggered: root.sortModeRequested("updatedAt")
                             }
                             MenuItem {
-                                text: "Created at"
+                                text: qsTr("Created at")
                                 checkable: true
                                 checked: root.sortMode === "createdAt"
                                 onTriggered: root.sortModeRequested("createdAt")
@@ -223,72 +218,45 @@ Item {
                     }
 
                     Rectangle {
-                        objectName: "mobileCollapseButton"
-                        Layout.preferredWidth: root._buttonHeight
+                        objectName: "mobileSharedButton"
+                        Layout.fillWidth: true
                         Layout.preferredHeight: root._buttonHeight
                         radius: ThemeManager.radiusMedium
-                        color: collapseMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
+                        color: sharedMouse.pressed
+                            ? ThemeManager.surfaceActive
+                            : (root.sharedOnly ? ThemeManager.surfaceHover : ThemeManager.surface)
                         border.width: 1
-                        border.color: ThemeManager.border
+                        border.color: root.sharedOnly ? ThemeManager.accent : ThemeManager.border
 
-                        Text {
+                        RowLayout {
                             anchors.centerIn: parent
-                            text: "⟨"
-                            color: ThemeManager.text
-                            font.pixelSize: ThemeManager.fontSizeNormal
+                            spacing: ThemeManager.spacingSmall
+
+                            Text {
+                                text: "⇄"
+                                color: root.sharedOnly ? ThemeManager.accent : ThemeManager.text
+                                font.pixelSize: ThemeManager.fontSizeNormal
+                            }
+
+                            Text {
+                                text: qsTr("Shared")
+                                color: root.sharedOnly ? ThemeManager.accent : ThemeManager.text
+                                font.pixelSize: ThemeManager.fontSizeNormal
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
                         }
 
-                        ToolTip.visible: collapseMouse.pressed
-                        ToolTip.text: "Collapse actions"
-
-                        Accessible.name: "Collapse actions"
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: qsTr("Shared only")
+                        Accessible.checked: root.sharedOnly
 
                         MouseArea {
-                            id: collapseMouse
+                            id: sharedMouse
                             anchors.fill: parent
-                            onClicked: root.collapseRequested()
+                            onClicked: root.sharedOnlyToggled()
                         }
                     }
-                }
-            }
-        }
-
-        RowLayout {
-            objectName: "mobileCollapsedRow"
-            Layout.fillWidth: true
-            Layout.preferredHeight: root._buttonHeight
-            spacing: ThemeManager.spacingSmall
-            visible: root.collapsed
-
-            Item {
-                Layout.fillWidth: true
-            }
-
-            Rectangle {
-                objectName: "mobileExpandButton"
-                Layout.preferredWidth: root._buttonHeight
-                Layout.preferredHeight: root._buttonHeight
-                radius: ThemeManager.radiusMedium
-                color: expandMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surface
-                border.width: 1
-                border.color: ThemeManager.border
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "⟩"
-                    color: ThemeManager.text
-                    font.pixelSize: ThemeManager.fontSizeNormal
-                }
-
-                ToolTip.visible: expandMouse.pressed
-                ToolTip.text: "Expand actions"
-
-                Accessible.name: "Expand actions"
-
-                MouseArea {
-                    id: expandMouse
-                    anchors.fill: parent
-                    onClicked: root.collapseRequested()
                 }
             }
         }
