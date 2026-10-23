@@ -2653,11 +2653,20 @@ void DataStore::resolvePageConflict(const QString& pageId, const QString& resolu
     del.addBindValue(pageId);
     del.exec();
 
+    // The peer holds the conflict's remote version, so the resolution goes out as a delta on
+    // top of it. A pending row left from the local edit diffs against an older base the peer
+    // no longer has, so it is replaced rather than extended.
+    delete_pending_page_sync(m_db, pageId);
+    mark_page_pending_for_sync(m_db, pageId,
+                               conflict.value(QStringLiteral("remoteUpdatedAt")).toString(),
+                               remoteMd, resolvedUpdatedAt, resolvedMd);
+
     m_db.commit();
 
     emit pagesChanged();
     emit pageContentChanged(pageId);
     emit pageConflictsChanged();
+    emit pageConflictResolved(pageId);
 }
 
 QVariantList DataStore::getDeletedPagesForSync() {

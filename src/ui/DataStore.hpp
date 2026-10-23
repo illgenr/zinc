@@ -459,6 +459,8 @@ signals:
     void pageContentPatchRejected(const QStringList& pageIds);
     // Emitted when concurrent edits merged cleanly; the merged pages are queued to send back.
     void pagesAutoMerged(const QStringList& pageIds);
+    // Emitted when the user resolved a sync conflict; the resolved page is queued to send.
+    void pageConflictResolved(const QString& pageId);
     void notebooksChanged();
     void importProgress(const QString& message);
     void error(const QString& message);

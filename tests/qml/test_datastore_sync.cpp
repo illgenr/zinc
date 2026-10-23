@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <QObject>
 #include <QString>
@@ -1332,6 +1333,61 @@ TEST_CASE("DataStore: resolvePageConflict uses timestamp newer than both conflic
     const auto remoteTime = QDateTime::fromString(remoteUpdated, "yyyy-MM-dd HH:mm:ss.zzz");
     REQUIRE(remoteTime.isValid());
     REQUIRE(resolvedTime > remoteTime);
+}
+
+TEST_CASE("DataStore: resolvePageConflict queues the resolved page for the peer", "[qml][datastore][sync]") {
+    const auto resolution = GENERATE(QStringLiteral("local"), QStringLiteral("remote"));
+
+    zinc::ui::DataStore local;
+    REQUIRE(local.initialize());
+    REQUIRE(local.resetDatabase());
+
+    const auto pageId = QStringLiteral("p_resolve_push");
+    const auto baseTs = QStringLiteral("2026-01-11 00:00:00.000");
+    const auto baseMd = linesDoc(QStringLiteral("A"), QStringLiteral("C"));
+    const auto localMd = linesDoc(QStringLiteral("A local"), QStringLiteral("C"));
+    const auto remoteMd = linesDoc(QStringLiteral("A remote"), QStringLiteral("C"));
+    local.applyPageUpdates({makePage(pageId, QStringLiteral("Page"), baseTs, baseMd)});
+    local.savePageContentMarkdown(pageId, localMd);
+    const auto localUpdated = updatedAtForPage(local, pageId);
+    const auto localTime = QDateTime::fromString(localUpdated, "yyyy-MM-dd HH:mm:ss.zzz");
+    REQUIRE(localTime.isValid());
+    const auto remoteUpdated = localTime.addSecs(10).toString("yyyy-MM-dd HH:mm:ss.zzz");
+    local.applyPageUpdates({makePage(pageId, QStringLiteral("Page"), remoteUpdated, remoteMd)});
+    REQUIRE(local.hasPageConflict(pageId));
+
+    QSignalSpy resolvedSpy(&local, &zinc::ui::DataStore::pageConflictResolved);
+    REQUIRE(resolvedSpy.isValid());
+    local.resolvePageConflict(pageId, resolution);
+    REQUIRE(resolvedSpy.count() == 1);
+    const auto resolvedMd = resolution == QStringLiteral("local") ? localMd : remoteMd;
+    REQUIRE(local.getPageContentMarkdown(pageId) == resolvedMd);
+
+    // Without a pending row, delta syncs never send the resolution and the peer keeps its version.
+    QVariantMap pending;
+    for (const auto& entry : local.getPendingPagesForSync()) {
+        if (entry.toMap().value(QStringLiteral("pageId")).toString() == pageId) pending = entry.toMap();
+    }
+    REQUIRE_FALSE(pending.isEmpty());
+    REQUIRE(pending.value(QStringLiteral("updatedAt")).toString() == updatedAtForPage(local, pageId));
+
+    // Peer view: it holds remoteMd from its own edit and recorded the same conflict.
+    zinc::ui::DataStore& peer = local;
+    peer.resetDatabase();
+    peer.applyPageUpdates({makePage(pageId, QStringLiteral("Page"), baseTs, baseMd)});
+    peer.savePageContentMarkdown(pageId, remoteMd);
+    const auto peerTime = QDateTime::fromString(updatedAtForPage(peer, pageId), "yyyy-MM-dd HH:mm:ss.zzz");
+    REQUIRE(peerTime.isValid());
+    peer.applyPageUpdates({makePage(pageId,
+                                    QStringLiteral("Page"),
+                                    peerTime.addSecs(1).toString("yyyy-MM-dd HH:mm:ss.zzz"),
+                                    localMd)});
+    REQUIRE(peer.hasPageConflict(pageId));
+
+    peer.applyPageUpdates({pending});
+
+    REQUIRE_FALSE(peer.hasPageConflict(pageId));
+    REQUIRE(peer.getPageContentMarkdown(pageId) == resolvedMd);
 }
 
 TEST_CASE("DataStore: incoming resolved page clears existing conflict", "[qml][datastore]") {
