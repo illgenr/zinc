@@ -9,7 +9,7 @@ if(APPLE AND ZINC_IOS_SIMULATOR)
     endif()
 endif()
 
-project(zinc VERSION 2.0.0 LANGUAGES C CXX)
+project(zinc VERSION 2.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -676,6 +676,28 @@ if(NOT ANDROID)
     set_target_properties(appzinc PROPERTIES OUTPUT_NAME zinc)
     # Avoid clashing with generated QML directories like `${CMAKE_CURRENT_BINARY_DIR}/zinc/`.
     set_target_properties(appzinc PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin)
+endif()
+
+# FindICU only exposes MinGW import libraries, so copy the matching ICU runtime
+# DLLs beside zinc.exe to keep the bin directory a complete portable package.
+if(WIN32 AND NOT ANDROID)
+    get_filename_component(ZINC_ICU_PREFIX "${ICU_INCLUDE_DIR}" DIRECTORY)
+    file(STRINGS "${ICU_INCLUDE_DIR}/unicode/uvernum.h" _zinc_icu_major_line
+        REGEX "^#define U_ICU_VERSION_MAJOR_NUM [0-9]+")
+    string(REGEX MATCH "[0-9]+$" ZINC_ICU_VERSION_MAJOR "${_zinc_icu_major_line}")
+    set(ZINC_ICU_RUNTIME_DLLS
+        "${ZINC_ICU_PREFIX}/bin/icuuc${ZINC_ICU_VERSION_MAJOR}.dll"
+        "${ZINC_ICU_PREFIX}/bin/icudt${ZINC_ICU_VERSION_MAJOR}.dll")
+    foreach(_zinc_icu_dll IN LISTS ZINC_ICU_RUNTIME_DLLS)
+        if(NOT EXISTS "${_zinc_icu_dll}")
+            message(FATAL_ERROR "ICU runtime DLL not found: ${_zinc_icu_dll} (set ICU_ROOT to the ICU install prefix)")
+        endif()
+    endforeach()
+    add_custom_command(TARGET appzinc POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ZINC_ICU_RUNTIME_DLLS} "$<TARGET_FILE_DIR:appzinc>"
+        COMMENT "Copying ICU runtime DLLs beside zinc.exe"
+        VERBATIM
+    )
 endif()
 
 if(ANDROID)

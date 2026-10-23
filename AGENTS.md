@@ -149,7 +149,7 @@ $env:Path = "C:\\Qt\\Tools\\mingw1310_64\\bin;" + $env:Path
   PYTHON= CC=gcc CXX=g++ ../icu/source/configure --host=x86_64-w64-mingw32 --build=x86_64-w64-mingw32 --prefix=/c/code/icu-mingw64 --enable-shared --disable-static --disable-tests --disable-samples --disable-extras --disable-icuio --disable-layoutex
   mingw32-make SHELL=C:/PROGRA~1/Git/usr/bin/sh.exe -j8 && mingw32-make SHELL=C:/PROGRA~1/Git/usr/bin/sh.exe install
   ```
-  (`SHELL` must be a path without spaces.) Then add `-DICU_ROOT=C:/code/icu-mingw64` to the configure command below and copy `icuuc77.dll` and `icudt77.dll` beside `zinc.exe`.
+  (`SHELL` must be a path without spaces.) Then add `-DICU_ROOT=C:/code/icu-mingw64` to the configure command below. The build copies the matching `icuuc<N>.dll` and `icudt<N>.dll` from `<ICU_ROOT>/bin` beside `zinc.exe`.
 
 ### Configure
 ```bash
@@ -378,9 +378,9 @@ Appimage instruction
 
 ### Windows
 
-The build-release/bin directory can be zipped and deployed as a portable program. Qt's Japanese (and other UI language) translations are embedded in `zinc.exe`, so no `translations/` folder from `windeployqt` is required.
+`scripts/build_windows_release.ps1` configures, builds, and deploys `./build/build-release/bin/` in one step (`powershell -ExecutionPolicy Bypass -File scripts/build_windows_release.ps1`, optional `-Run`, `-QtDir`, `-MingwDir`, `-IcuRoot`, `-IfwDir`, `-BuildDir`). Add `-Installer` to also run the installer steps below and write `install/wininstaller/Zinc-v<version>.exe` (version from `CMakeLists.txt`). Manually: after a release build, run `& C:\Qt\6.10.1\mingw_64\bin\windeployqt.exe --release --no-translations --qmldir=.\qml .\build\build-release\bin\zinc.exe`; the build-release/bin directory can then be zipped and deployed as a portable program. The build copies the ICU DLLs beside `zinc.exe`, and Qt's Japanese (and other UI language) translations are embedded in `zinc.exe`, so no `translations/` folder from `windeployqt` is required.
 
-The Windows installer uses the QT Installer Framework
+The Windows installer uses the QT Installer Framework. Its component script (`install/wininstaller/packages/Zinc/meta/installscript.qs`) finds existing installs through the Windows Uninstall registry keys (`DisplayName` `Zinc`, `Publisher` `Zinc Notes`). After the user confirms, it purges an older or same-version install with `maintenancetool.exe purge -c` and reinstalls to the same location. If a newer version is installed, it stops and asks for a manual uninstall. The version it compares against is `<Version>` in `packages/Zinc/meta/package.xml`, which `scripts/update_version.sh` keeps in sync.
 cd .\install\wininstaller
 robocopy ..\..\build\build-release\bin .\packages\Zinc\data /MIR
 Copy-Item ..\..\LICENSES\GPL-3.0.txt .\packages\Zinc\meta\GPL-3.0.txt -Force

@@ -180,23 +180,25 @@ adb install -r ./android-build/build/outputs/apk/debug/android-build-debug.apk &
 
 ## Windows build
 
-From repo root
+From repo root, the script below configures, builds, and runs `windeployqt` (add `-Run` to launch Zinc afterwards). Add `-Installer` to also build the offline installer at `install/wininstaller/Zinc-v<version>.exe`. Override `-QtDir`, `-MingwDir`, `-IcuRoot`, `-IfwDir`, or `-BuildDir` if your paths differ:
+
+```ps
+powershell -ExecutionPolicy Bypass -File scripts/build_windows_release.ps1
+```
+
+Manual steps:
 
 ```ps
 $env:Path = "C:\\Qt\\Tools\\mingw1310_64\\bin;" + $env:Path
 
-cmake -S . -B ./build/build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\mingw_64\bin -DQt6_DIR=C:/Qt/6.10.1/mingw_64/lib/cmake/Qt6 -DZINC_BUILD_TESTS=OFF "-DQT_QMAKE_EXECUTABLE:FILEPATH=C:/Qt/6.10.1/mingw_64/bin/qmake.exe" "-DCMAKE_C_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/gcc.exe" "-DCMAKE_CXX_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/g++.exe"
+cmake -S . -B ./build/build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\mingw_64\bin -DQt6_DIR=C:/Qt/6.10.1/mingw_64/lib/cmake/Qt6 -DZINC_BUILD_TESTS=OFF -DICU_ROOT=C:/code/icu-mingw64 "-DQT_QMAKE_EXECUTABLE:FILEPATH=C:/Qt/6.10.1/mingw_64/bin/qmake.exe" "-DCMAKE_C_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/gcc.exe" "-DCMAKE_CXX_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/g++.exe"
 
-ninja -C .\build\build-release\ 
+ninja -C .\build\build-release\
+
+& "C:\Qt\6.10.1\mingw_64\bin\windeployqt.exe" --release --no-translations --qmldir=.\qml .\build\build-release\bin\zinc.exe
+
+.\build\build-release\bin\zinc.exe
 ```
-
-This dll copy command doesn't run in ps for some reason. Use cmd
-```cmd
- "C:\Qt\6.10.1\mingw_64\bin\windeployqt.exe" --qmldir=.\qml .\build\build-release\bin\zinc.exe
- 
- .\build\build-release\bin\zinc.exe
-```
-
 
 ## Maintenance Commands
 
