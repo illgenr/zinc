@@ -28,7 +28,8 @@ This repository uses CMake + Ninja for native builds and CMake (Android toolchai
 - Native debug build output: `./build/build-debug/`
 - Native debug release output: `./build/build-release/`
 - Native test build output: `./build-tests/`
-- Android build directory: `./build-android/`
+- Android build directory: `./build-android/` (debug)
+- Android release (AAB) build directory: `./build-android-release/`
 - Android Gradle output APK (expected): `./android-build/build/outputs/apk/debug/android-build-debug.apk`
 
 If your tree differs, update the commands below to match the repo.
@@ -271,7 +272,7 @@ Native
 rm -rf ./build/build-debug
 
 Android
-rm -rf ./build-android
+rm -rf ./build-android ./build-android-release
 
 
 Re-run the configure + build steps after cleaning.
@@ -404,19 +405,41 @@ bash scripts/build_macos_release.sh
 - Check the script wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`
 
 ### Android
-    Create an aab bundle for release
+Create a release AAB bundle in its own build directory, `./build-android-release/`. Do not reuse `./build-android/`: switching it to Release leaves the debug APK at `./build-android/android-build/build/outputs/apk/debug/` stale, and `adb install` then installs an old version.
 
-cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" -DCMAKE_FIND_ROOT_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" -DQT_HOST_PATH=/home/raleigh/Qt/6.10.1/gcc_64 -DANDROID_SDK_ROOT=/home/raleigh/Android/Sdk -DANDROID_NDK=/home/raleigh/Android/Sdk/ndk/28.2.13676358 -DQT_ANDROID_ABIS="arm64-v8a"  -DCMAKE_TOOLCHAIN_FILE=/home/raleigh/Android/Sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24  .. && cmake --build . --target aab --parallel
+Configure and build (from repo root):
+```bash
+cmake -S . -B ./build-android-release -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" \
+  -DCMAKE_FIND_ROOT_PATH="/home/raleigh/Qt/6.10.1/android_arm64_v8a" \
+  -DQT_HOST_PATH=/home/raleigh/Qt/6.10.1/gcc_64 \
+  -DANDROID_SDK_ROOT=/home/raleigh/Android/Sdk \
+  -DANDROID_NDK=/home/raleigh/Android/Sdk/ndk/28.2.13676358 \
+  -DQT_ANDROID_ABIS="arm64-v8a" \
+  -DCMAKE_TOOLCHAIN_FILE=/home/raleigh/Android/Sdk/ndk/28.2.13676358/build/cmake/android.toolchain.cmake \
+  -DANDROID_ABI=arm64-v8a \
+  -DANDROID_PLATFORM=android-24
+cmake --build ./build-android-release --target aab --parallel
+```
 
-cp ./android-build/build/outputs/bundle/release/android-build-release.aab \ 
-     ./android-build/build/outputs/bundle/release/android-build-release-signed.aab 
+Sign:
+```bash
+cp ./build-android-release/android-build/build/outputs/bundle/release/android-build-release.aab \
+   ./build-android-release/android-build/build/outputs/bundle/release/android-build-release-signed.aab
 
-jarsigner \                                    
-    -keystore ~/.android/upload.keystore \
-    -sigalg SHA256withRSA \
-    -digestalg SHA-256 \
-    ./android-build/build/outputs/bundle/release/android-build-release-signed.aab \
-    upload
+jarsigner \
+  -keystore ~/.android/upload.keystore \
+  -sigalg SHA256withRSA \
+  -digestalg SHA-256 \
+  ./build-android-release/android-build/build/outputs/bundle/release/android-build-release-signed.aab \
+  upload
+```
+
+Before uploading, check that the bundle has the expected version (from `scripts/update_version.sh`):
+```bash
+grep -n 'android:version' ./build-android-release/android-build/AndroidManifest.xml
+```
 
 # Agent Expectations
 
