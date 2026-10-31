@@ -14,6 +14,7 @@ Item {
     signal newPageRequested()
     signal findRequested()
     signal graphRequested()
+    signal todayRequested()
     signal newNotebookRequested()
     signal sortModeRequested(string mode)
 
@@ -63,15 +64,20 @@ Item {
     readonly property real _newNotebookMinButtonWidth: root._labelMinButtonWidth(
         newNotebookIcon.implicitWidth,
         Math.ceil(normalLabelMetrics.advanceWidth(qsTr("New Notebook"))))
+    readonly property real _todayMinButtonWidth: root._labelMinButtonWidth(
+        todayIcon.implicitWidth,
+        Math.ceil(smallLabelMetrics.advanceWidth(qsTr("Today"))))
     readonly property real _sortMinButtonWidth: root._labelMinButtonWidth(
         sortIcon.implicitWidth,
         Math.ceil(normalLabelMetrics.advanceWidth(qsTr("Sort"))))
     readonly property real _findIconOnlyWidth: root._iconOnlyButtonWidth(findIcon.implicitWidth)
+    readonly property real _todayIconOnlyWidth: root._iconOnlyButtonWidth(todayIcon.implicitWidth)
     // Graph and Sort share their half evenly, so they share one minimum.
     readonly property real _graphSortIconOnlyWidth: Math.max(
         root._iconOnlyButtonWidth(graphIcon.implicitWidth),
         root._iconOnlyButtonWidth(sortIcon.implicitWidth))
-    readonly property real _topRowOthersIconOnlyWidth: ThemeManager.spacingSmall + root._findIconOnlyWidth
+    readonly property real _topRowOthersIconOnlyWidth: ThemeManager.spacingSmall * 2 + root._findIconOnlyWidth
+        + root._todayIconOnlyWidth
     readonly property real _bottomRowOthersIconOnlyWidth: ThemeManager.spacingSmall * 2
         + root._graphSortIconOnlyWidth * 2
     property double _lastResizeLogMs: 0
@@ -156,6 +162,50 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     enabled: root.canCreate
                     onClicked: root.newPageRequested()
+                }
+            }
+
+            Rectangle {
+                id: todayButton
+                objectName: "desktopTodayButton"
+                Layout.fillWidth: true
+                Layout.minimumWidth: root._todayIconOnlyWidth
+                Layout.preferredHeight: root._buttonHeight
+                radius: ThemeManager.radiusMedium
+                color: todayMouse.containsMouse || todayMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
+                opacity: root.canCreate ? 1.0 : 0.45
+
+                RowLayout {
+                    anchors.centerIn: parent
+                    spacing: ThemeManager.spacingSmall
+
+                    Text {
+                        id: todayIcon
+                        text: "📅"
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                    }
+
+                    Text {
+                        id: todayLabel
+                        text: qsTr("Today")
+                        color: ThemeManager.textMuted
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                        visible: todayButton.width >= root._todayMinButtonWidth
+                    }
+                }
+
+                ToolTip.visible: todayMouse.containsMouse
+                ToolTip.text: qsTr("Today's journal page (%1)").arg(ShortcutPreferences.openTodayShortcut)
+
+                Accessible.name: qsTr("Today")
+
+                MouseArea {
+                    id: todayMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    enabled: root.canCreate
+                    onClicked: root.todayRequested()
                 }
             }
 

@@ -46,6 +46,13 @@ const std::vector<std::pair<QString, MacroValue>>& macro_table() {
             {QStringLiteral("ww"), [](const auto& c) {
                  return QStringLiteral("%1").arg(c.now.date().weekNumber(), 2, 10, QLatin1Char('0'));
              }},
+            {QStringLiteral("w"), [](const auto& c) { return QString::number(c.now.date().weekNumber()); }},
+            // The year the ISO week belongs to: 2025-12-30 is in week 1 of 2026.
+            {QStringLiteral("wyear"), [](const auto& c) {
+                 int year = 0;
+                 c.now.date().weekNumber(&year);
+                 return QString::number(year);
+             }},
             {QStringLiteral("title"), [](const auto& c) { return c.title; }},
             {QStringLiteral("parent"), [](const auto& c) { return c.parentTitle; }},
             {QStringLiteral("notebook"), [](const auto& c) { return c.notebookName; }},
@@ -79,7 +86,7 @@ QJsonValue expand_json_value(const QJsonValue& value, const TemplateMacroContext
 }
 
 bool is_json_block_type(const QString& blockType) {
-    static const QStringList types{QStringLiteral("table"), QStringLiteral("kanban"), QStringLiteral("recurring"),
+    static const QStringList types{QStringLiteral("table"), QStringLiteral("kanban"), QStringLiteral("recurring"), QStringLiteral("calendar"),
                                    QStringLiteral("columns"), QStringLiteral("chat")};
     return types.contains(blockType);
 }

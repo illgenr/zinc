@@ -665,6 +665,13 @@ ApplicationWindow {
     }
     
     Shortcut {
+        sequence: ShortcutPreferences.openTodayShortcut
+        enabled: root.databaseActive
+        context: Qt.WindowShortcut
+        onActivated: root.openTodayPage()
+    }
+
+    Shortcut {
         sequence: ShortcutPreferences.findShortcut
         enabled: !isMobile
         context: Qt.ApplicationShortcut
@@ -1026,6 +1033,10 @@ ApplicationWindow {
                         mobilePageTree.createPage("")
                     }
                     onFindRequested: searchDialog.open()
+                    onTodayRequested: {
+                        mobileSharedOnly = false
+                        root.openTodayPage()
+                    }
                     onNewNotebookRequested: {
                         mobileSharedOnly = false
                         pageTree.beginNewNotebook()
@@ -2496,6 +2507,7 @@ ApplicationWindow {
                     onNewPageRequested: pageTree.createPage("")
                     onFindRequested: searchDialog.open()
                     onGraphRequested: root.pageGraphVisible = !root.pageGraphVisible
+                    onTodayRequested: root.openTodayPage()
                     onNewNotebookRequested: pageTree.beginNewNotebook()
                     onSortModeRequested: function(mode) { pageTree.sortMode = mode }
                 }
@@ -6065,6 +6077,15 @@ ApplicationWindow {
             if (blockEditor && blockEditor.clearPage) blockEditor.clearPage()
             if (markdownEditor && markdownEditor.clearPage) markdownEditor.clearPage()
         }
+    }
+
+    // Opens today's journal page, creating it (and its parent pages) on first use.
+    function openTodayPage() {
+        const pageId = DataStore && DataStore.ensureDailyPage
+            ? DataStore.ensureDailyPage(Qt.formatDate(new Date(), "yyyy-MM-dd"))
+            : ""
+        if (!pageId) return false
+        return root.navigateToPage(pageId, { focusTarget: "content" })
     }
 
     function navigateToParentPage() {

@@ -6,7 +6,9 @@
 #include <QJsonArray>
 #include <QJsonParseError>
 #include <QStringList>
+#include <QDate>
 #include <algorithm>
+#include <functional>
 #include <optional>
 
 namespace zinc::ui {
@@ -318,6 +320,224 @@ QString parse_recurring(QJsonObject meta, const QStringList& rows) {
     return QString::fromUtf8(QJsonDocument(meta).toJson(QJsonDocument::Compact));
 }
 
+// Calendars are stored as JSON ({view, year, month | start, mondayFirst, weekNumbers, crossPast,
+// days: {"yyyy-MM-dd": [items]}}) but written to Markdown like mdcal: a marker comment carrying
+// the settings, then one labelled GFM table per month (twelve for a year, a single row for a
+// week) whose day cells list their items as "3<br>- Dentist". The tables hold the items, so
+// edits made in other editors come back. Past days are crossed out in the app only, so the
+// Markdown does not change from one day to the next.
+struct CalendarSettings {
+    QString view; // "month", "week" or "year"
+    int year = 0;
+    int month = 0;
+    QDate start; // first day of a week view
+    bool mondayFirst = false;
+    bool weekNumbers = false;
+    bool crossPast = false;
+    bool journal = false;   // items come from the notes (Journal.hpp) instead of the tables
+    bool pageScope = false; // a journal calendar showing only the pages under its own page
+};
+
+struct CalendarPeriod {
+    QString label;
+    QDate first;
+    QDate last;
+    QList<QList<QDate>> weeks; // seven consecutive days each
+};
+
+QDate week_start(const QDate& date, bool mondayFirst) {
+    return date.addDays(-(mondayFirst ? date.dayOfWeek() - 1 : date.dayOfWeek() % 7));
+}
+
+CalendarSettings calendar_settings(const QJsonObject& object, const QDate& today) {
+    CalendarSettings s;
+    const auto view = object.value(QStringLiteral("view")).toString();
+    s.view = view == QStringLiteral("week") || view == QStringLiteral("year") ? view : QStringLiteral("month");
+    s.mondayFirst = object.value(QStringLiteral("mondayFirst")).toBool();
+    s.weekNumbers = object.value(QStringLiteral("weekNumbers")).toBool();
+    s.crossPast = object.value(QStringLiteral("crossPast")).toBool();
+    s.journal = object.value(QStringLiteral("source")).toString() == QStringLiteral("journal");
+    s.pageScope = s.journal && object.value(QStringLiteral("scope")).toString() == QStringLiteral("page");
+    const int year = object.value(QStringLiteral("year")).toInt();
+    s.year = year >= 1 && year <= 9999 ? year : today.year();
+    const int month = object.value(QStringLiteral("month")).toInt();
+    s.month = month >= 1 && month <= 12 ? month : today.month();
+    s.start = QDate::fromString(object.value(QStringLiteral("start")).toString(), Qt::ISODate);
+    if (!s.start.isValid()) s.start = week_start(today, s.mondayFirst);
+    return s;
+}
+
+QJsonObject calendar_meta(const CalendarSettings& s) {
+    QJsonObject meta{{QStringLiteral("view"), s.view}};
+    if (s.view == QStringLiteral("week")) meta.insert(QStringLiteral("start"), s.start.toString(Qt::ISODate));
+    else meta.insert(QStringLiteral("year"), s.year);
+    if (s.view == QStringLiteral("month")) meta.insert(QStringLiteral("month"), s.month);
+    if (s.mondayFirst) meta.insert(QStringLiteral("mondayFirst"), true);
+    if (s.weekNumbers) meta.insert(QStringLiteral("weekNumbers"), true);
+    if (s.crossPast) meta.insert(QStringLiteral("crossPast"), true);
+    if (s.journal) meta.insert(QStringLiteral("source"), QStringLiteral("journal"));
+    if (s.pageScope) meta.insert(QStringLiteral("scope"), QStringLiteral("page"));
+    return meta;
+}
+
+CalendarPeriod month_period(int year, int month, bool mondayFirst) {
+    const QDate first(year, month, 1);
+    CalendarPeriod period{QStringLiteral("%1/%2").arg(year).arg(month), first, first.addDays(first.daysInMonth() - 1), {}};
+    for (auto day = week_start(first, mondayFirst); day <= period.last; day = day.addDays(7)) {
+        QList<QDate> week;
+        for (int d = 0; d < 7; ++d) week << day.addDays(d);
+        period.weeks << week;
+    }
+    return period;
+}
+
+QList<CalendarPeriod> calendar_periods(const CalendarSettings& s) {
+    if (s.view == QStringLiteral("week")) {
+        const auto last = s.start.addDays(6);
+        QList<QDate> week;
+        for (int d = 0; d < 7; ++d) week << s.start.addDays(d);
+        const auto format = QStringLiteral("yyyy/MM/dd");
+        return {CalendarPeriod{s.start.toString(format) + QStringLiteral(" - ") + last.toString(format), s.start, last, {week}}};
+    }
+    if (s.view == QStringLiteral("year")) {
+        QList<CalendarPeriod> months;
+        for (int m = 1; m <= 12; ++m) months << month_period(s.year, m, s.mondayFirst);
+        return months;
+    }
+    return {month_period(s.year, s.month, s.mondayFirst)};
+}
+
+// ISO week of the week's Monday, whichever day the week starts on.
+int calendar_week_number(const QList<QDate>& week, bool mondayFirst) {
+    return week.at(mondayFirst ? 0 : 1).weekNumber();
+}
+
+QString calendar_cell(const QDate& date, const CalendarPeriod& period, const QJsonArray& items) {
+    if (date < period.first || date > period.last) return {};
+    QString cell = QString::number(date.day());
+    for (const auto& item : items) {
+        cell += QStringLiteral("<br>- ") + escape_table_cell(item.toString().simplified());
+    }
+    return cell;
+}
+
+QString calendar_to_markdown(const QString& content, const QDate& today) {
+    const auto object = QJsonDocument::fromJson(content.trimmed().toUtf8()).object();
+    const auto s = calendar_settings(object, today);
+    const auto days = object.value(QStringLiteral("days")).toObject();
+    // Stored data stays English (Qt day numbers: Monday is 1).
+    static const QStringList dayNames{QStringLiteral("Mon"), QStringLiteral("Tue"), QStringLiteral("Wed"),
+                                      QStringLiteral("Thu"), QStringLiteral("Fri"), QStringLiteral("Sat"),
+                                      QStringLiteral("Sun")};
+    const auto meta = QString::fromUtf8(QJsonDocument(calendar_meta(s)).toJson(QJsonDocument::Compact));
+    QStringList lines{QStringLiteral("<!-- zinc-calendar v1 %1 -->").arg(meta)};
+    const auto periods = calendar_periods(s);
+    for (const auto& period : periods) {
+        if (lines.size() > 1) lines << QString();
+        lines << QStringLiteral("**%1**").arg(period.label) << QString();
+        QStringList header;
+        if (s.weekNumbers) header << QStringLiteral("Week");
+        for (const auto& day : period.weeks.first()) header << dayNames.at(day.dayOfWeek() - 1);
+        lines << table_row(header) << table_row(QStringList(header.size(), QStringLiteral(":-:")));
+        for (const auto& week : period.weeks) {
+            QStringList row;
+            if (s.weekNumbers) row << QString::number(calendar_week_number(week, s.mondayFirst));
+            for (const auto& day : week) {
+                row << calendar_cell(day, period, days.value(day.toString(Qt::ISODate)).toArray());
+            }
+            lines << table_row(row);
+        }
+    }
+    return lines.join('\n');
+}
+
+std::optional<QJsonObject> parse_calendar_marker(const QString& line) {
+    static const QRegularExpression re(
+        R"(^<!--\s*zinc-calendar\s+v1\s+(.+?)\s*-->\s*$)");
+    const auto m = re.match(line);
+    if (!m.hasMatch()) return std::nullopt;
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(m.captured(1).trimmed().toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return std::nullopt;
+    return doc.object();
+}
+
+bool is_calendar_label(const QString& line) {
+    static const QRegularExpression re(R"(^\*\*[^*]+\*\*$)");
+    return re.match(line.trimmed()).hasMatch();
+}
+
+struct CalendarExtent {
+    QList<QStringList> tables;
+    qsizetype lastLine = 0;
+};
+
+// The lines after a calendar marker that belong to it: up to `maxTables` tables, each right after
+// the marker or after a "**label**" line. A table that follows only a blank line is not taken.
+CalendarExtent calendar_extent(qsizetype markerLine, qsizetype count, qsizetype maxTables,
+                               const std::function<QString(qsizetype)>& lineAt) {
+    CalendarExtent extent{{}, markerLine};
+    const auto blank = [&](qsizetype k) { return lineAt(k).trimmed().isEmpty(); };
+    while (extent.tables.size() < maxTables) {
+        qsizetype k = extent.lastLine + 1;
+        qsizetype label = k;
+        while (label < count && blank(label)) ++label;
+        if (label < count && is_calendar_label(lineAt(label))) {
+            k = label + 1;
+            while (k < count && blank(k)) ++k;
+        }
+        if (k >= count || !is_table_row(lineAt(k))) break;
+        QStringList rows;
+        for (; k < count && is_table_row(lineAt(k)); ++k) rows << lineAt(k);
+        extent.tables << rows;
+        extent.lastLine = k - 1;
+    }
+    return extent;
+}
+
+qsizetype calendar_max_tables(const QJsonObject& meta) {
+    return meta.value(QStringLiteral("view")).toString() == QStringLiteral("year") ? 12 : 1;
+}
+
+// A cell's items: its lines after the (optionally struck-out) day number, without list bullets.
+QJsonArray calendar_cell_items(const QString& cell) {
+    static const QRegularExpression dayNumber(R"(^(~~)?\d{1,2}(~~)?$)");
+    static const QRegularExpression bullet(R"(^[-*+]\s+)");
+    QJsonArray items;
+    const auto parts = cell.split(QLatin1Char('\n'));
+    for (qsizetype k = 0; k < parts.size(); ++k) {
+        auto text = parts.at(k).trimmed();
+        if (k == 0 && dayNumber.match(text).hasMatch()) continue;
+        text.remove(bullet);
+        if (!text.isEmpty()) items.append(text);
+    }
+    return items;
+}
+
+QString parse_calendar(const QJsonObject& meta, const QList<QStringList>& tables, const QDate& today) {
+    const auto s = calendar_settings(meta, today);
+    const auto periods = calendar_periods(s);
+    const qsizetype offset = s.weekNumbers ? 1 : 0;
+    QJsonObject days;
+    for (qsizetype p = 0; p < std::min(tables.size(), periods.size()); ++p) {
+        const auto& rows = tables.at(p);
+        const auto& period = periods.at(p);
+        const qsizetype first = rows.size() > 1 && is_table_delimiter_row(rows.at(1)) ? 2 : 1;
+        for (qsizetype r = first; r < rows.size() && r - first < period.weeks.size(); ++r) {
+            const auto cells = split_table_row(rows.at(r));
+            const auto& week = period.weeks.at(r - first);
+            for (qsizetype d = 0; d < week.size(); ++d) {
+                if (week.at(d) < period.first || week.at(d) > period.last) continue;
+                const auto items = calendar_cell_items(cells.value(d + offset));
+                if (!items.isEmpty()) days.insert(week.at(d).toString(Qt::ISODate), items);
+            }
+        }
+    }
+    auto object = calendar_meta(s);
+    object.insert(QStringLiteral("days"), days);
+    return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+}
+
 std::optional<QString> parse_chat(const QString& line) {
     static const QRegularExpression re(
         R"(^<!--\s*zinc-chat\s+v1\s+(.+?)\s*-->\s*$)");
@@ -397,6 +617,8 @@ QString MarkdownBlocks::serialize(const QVariantList& blocks) const {
             emit_block(QStringLiteral("<!-- zinc-kanban v1 %1 -->").arg(json));
         } else if (type == "recurring") {
             emit_block(recurring_to_markdown(content));
+        } else if (type == "calendar") {
+            emit_block(calendar_to_markdown(content, QDate::currentDate()));
         } else if (type == "chat") {
             const auto json = content.trimmed().isEmpty()
                                   ? QStringLiteral(R"({"prompt":"","response":"","status":""})")
@@ -477,6 +699,8 @@ QString MarkdownBlocks::serializeContent(const QVariantList& blocks) const {
             emit_block(QStringLiteral("<!-- zinc-kanban v1 %1 -->").arg(json));
         } else if (type == "recurring") {
             emit_block(recurring_to_markdown(content));
+        } else if (type == "calendar") {
+            emit_block(calendar_to_markdown(content, QDate::currentDate()));
         } else if (type == "chat") {
             const auto json = content.trimmed().isEmpty()
                                   ? QStringLiteral(R"({"prompt":"","response":"","status":""})")
@@ -597,6 +821,15 @@ QVariantList MarkdownBlocks::parse(const QString& markdown) const {
             QStringList rows;
             while (i + 1 < lines.size() && is_table_row(lines[i + 1])) rows << lines[++i];
             blocks.append(make_block("recurring", parse_recurring(*meta, rows)));
+            continue;
+        }
+
+        if (auto meta = parse_calendar_marker(line)) {
+            emit_paragraph(paragraph);
+            const auto extent = calendar_extent(i, lines.size(), calendar_max_tables(*meta),
+                                                [&](qsizetype k) { return lines.at(k); });
+            blocks.append(make_block("calendar", parse_calendar(*meta, extent.tables, QDate::currentDate())));
+            i = extent.lastLine;
             continue;
         }
 
@@ -786,6 +1019,15 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
             continue;
         }
 
+        if (auto meta = parse_calendar_marker(lines[i].view)) {
+            const auto extent = calendar_extent(i, lines.size(), calendar_max_tables(*meta),
+                                                [&](qsizetype k) { return lines[k].view; });
+            addBlock(make_block("calendar", parse_calendar(*meta, extent.tables, QDate::currentDate())),
+                     blockStartOffset, lines[extent.lastLine].end);
+            i = extent.lastLine + 1;
+            continue;
+        }
+
         if (auto chat = parse_chat(lines[i].view)) {
             addBlock(make_block("chat", *chat), blockStartOffset, lines[i].end);
             i = i + 1;
@@ -899,7 +1141,7 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
             static const QRegularExpression headingStart(R"(^(#{1,3})\s+(.*)$)");
             static const QRegularExpression todoStart(R"(^(\s*)-\s+\[([ xX])\]\s+(.*)$)");
             return is_bulleted_list_item(line.view) || parse_columns(line.view) || parse_table(line.view)
-                || parse_kanban(line.view) || parse_recurring_marker(line.view) || parse_chat(line.view) || parse_image(line.view)
+                || parse_kanban(line.view) || parse_recurring_marker(line.view) || parse_calendar_marker(line.view) || parse_chat(line.view) || parse_image(line.view)
                 || line.trimmed.startsWith("```") || line.trimmed.startsWith("<details") || line.trimmed == "---"
                 || headingStart.match(line.trimmed).hasMatch() || todoStart.match(line.view).hasMatch()
                 || line.trimmed.startsWith(">");

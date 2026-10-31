@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QDate>
 #include <QFile>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -13,8 +14,10 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QRegularExpression>
+#include <functional>
 #include <memory>
 
+#include "ui/DataStore.hpp"
 #include "ui/qml_types.hpp"
 
 namespace {
@@ -937,4 +940,152 @@ TEST_CASE("QML: BlockEditor creates a titled image file dialog", "[qml][blockedi
     REQUIRE(filters.size() == 2);
     CHECK(filters.at(0).startsWith(QStringLiteral("Images (*.png")));
     CHECK(filters.at(1) == QStringLiteral("All files (*)"));
+}
+
+TEST_CASE("QML: BlockEditor calendar slash commands insert this month, week or year", "[qml][blockeditor][slashmenu][calendar]") {
+    registerTypesOnce();
+
+    for (const auto& view : {QStringLiteral("month"), QStringLiteral("week"), QStringLiteral("year")}) {
+        DYNAMIC_SECTION("view " << view.toStdString()) {
+            QQmlEngine engine;
+            QQmlComponent component(&engine);
+            component.setData(
+                "import QtQuick\n"
+                "import QtQuick.Controls\n"
+                "import zinc\n"
+                "ApplicationWindow {\n"
+                "    width: 900\n"
+                "    height: 700\n"
+                "    visible: true\n"
+                "    BlockEditor {\n"
+                "        id: editor\n"
+                "        objectName: \"blockEditor\"\n"
+                "        anchors.fill: parent\n"
+                "    }\n"
+                "    Component.onCompleted: {\n"
+                "        editor.blocksModel.clear()\n"
+                "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"\", depth: 0,\n"
+                "            checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+                "    }\n"
+                "}\n",
+                QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorSlashCalendarHost.qml")));
+            if (component.status() == QQmlComponent::Error) {
+                FAIL(formatErrors(component.errors()).toStdString());
+            }
+            std::unique_ptr<QObject> root(component.create());
+            REQUIRE(root);
+            requireWindow(root.get())->show();
+            QTest::qWait(100);
+
+            auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+            auto* blockModel = root->findChild<QObject*>(QStringLiteral("blockModel"));
+            auto* slashMenu = root->findChild<QObject*>(QStringLiteral("slashMenu"));
+            REQUIRE(editor);
+            REQUIRE(blockModel);
+            REQUIRE(slashMenu);
+            editor->setProperty("pendingSlashInline", false);
+            editor->setProperty("pendingSlashBlockIndex", 0);
+            slashMenu->setProperty("currentBlockIndex", 0);
+
+            const QVariantMap command{{QStringLiteral("type"), QStringLiteral("calendar")},
+                                      {QStringLiteral("view"), view},
+                                      {QStringLiteral("label"), QStringLiteral("Calendar")}};
+            REQUIRE(QMetaObject::invokeMethod(slashMenu, "commandSelected", Q_ARG(QVariant, command)));
+            QTest::qWait(80);
+
+            QVariantMap row;
+            REQUIRE(QMetaObject::invokeMethod(blockModel, "get", Q_RETURN_ARG(QVariantMap, row), Q_ARG(int, 0)));
+            REQUIRE(row.value(QStringLiteral("blockType")).toString() == QStringLiteral("calendar"));
+            const auto obj = QJsonDocument::fromJson(row.value(QStringLiteral("content")).toString().toUtf8()).object();
+            const auto today = QDate::currentDate();
+            REQUIRE(obj.value(QStringLiteral("view")).toString() == view);
+            REQUIRE(obj.value(QStringLiteral("days")).toObject().isEmpty());
+            // New calendars show the journal.
+            REQUIRE(obj.value(QStringLiteral("source")).toString() == QStringLiteral("journal"));
+            if (view == QStringLiteral("week")) {
+                const auto start = QDate::fromString(obj.value(QStringLiteral("start")).toString(), Qt::ISODate);
+                REQUIRE(start.dayOfWeek() == 7);
+                REQUIRE(start.daysTo(today) >= 0);
+                REQUIRE(start.daysTo(today) < 7);
+            } else {
+                REQUIRE(obj.value(QStringLiteral("year")).toInt() == today.year());
+                REQUIRE(obj.contains(QStringLiteral("month")) == (view == QStringLiteral("month")));
+            }
+        }
+    }
+}
+
+TEST_CASE("QML: date links open the day's journal page", "[qml][blockeditor][journal]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto* store = qobject_cast<zinc::ui::DataStore*>(engine.singletonInstance<QObject*>("zinc", "DataStore"));
+    REQUIRE(store);
+    REQUIRE(store->initialize());
+    REQUIRE(store->resetDatabase());
+    store->setJournalPathPattern(QString());
+
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 900\n"
+        "    height: 700\n"
+        "    visible: true\n"
+        "    property string navigated: \"\"\n"
+        "    BlockEditor {\n"
+        "        id: editor\n"
+        "        objectName: \"blockEditor\"\n"
+        "        anchors.fill: parent\n"
+        "        onNavigateToPage: (id) => navigated = id\n"
+        "    }\n"
+        "    Component.onCompleted: {\n"
+        "        editor.blocksModel.clear()\n"
+        "        editor.blocksModel.append({ blockId: \"a\", blockType: \"paragraph\", content: \"Due 2026-10-30\", depth: 0,\n"
+        "            checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/BlockEditorDateLinkHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    QTest::qWait(100);
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    QVariant opened;
+    REQUIRE(QMetaObject::invokeMethod(editor, "openDatePage", Q_RETURN_ARG(QVariant, opened),
+                                      Q_ARG(QVariant, QStringLiteral("2026-10-30T14:00"))));
+    REQUIRE(opened.toBool());
+    const auto day = store->dailyPageId(QStringLiteral("2026-10-30"));
+    REQUIRE_FALSE(day.isEmpty());
+    REQUIRE(root->property("navigated").toString() == day);
+
+    QVariant invalid;
+    REQUIRE(QMetaObject::invokeMethod(editor, "openDatePage", Q_RETURN_ARG(QVariant, invalid),
+                                      Q_ARG(QVariant, QStringLiteral("someday"))));
+    REQUIRE_FALSE(invalid.toBool());
+
+    // Text blocks route date links there too.
+    root->setProperty("navigated", QString());
+    // Block delegates are in the visual tree, not QObject children.
+    std::function<QQuickItem*(QQuickItem*)> findParagraph = [&](QQuickItem* item) -> QQuickItem* {
+        if (!item) return nullptr;
+        if (QString::fromLatin1(item->metaObject()->className()).startsWith(QStringLiteral("ParagraphBlock"))) return item;
+        for (auto* child : item->childItems()) {
+            if (auto* found = findParagraph(child)) return found;
+        }
+        return nullptr;
+    };
+    QObject* paragraph = findParagraph(requireWindow(root.get())->contentItem());
+    REQUIRE(paragraph);
+    QVariant handled;
+    const QVariantMap link{{QStringLiteral("href"), QStringLiteral("zinc://date/2026-10-31")}};
+    REQUIRE(QMetaObject::invokeMethod(paragraph, "activateLink", Q_RETURN_ARG(QVariant, handled),
+                                      Q_ARG(QVariant, link)));
+    REQUIRE(handled.toBool());
+    REQUIRE(root->property("navigated").toString() == store->dailyPageId(QStringLiteral("2026-10-31")));
 }

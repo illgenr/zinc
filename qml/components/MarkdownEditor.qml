@@ -5,6 +5,7 @@ import zinc
 import "TextPosition.js" as TextPosition
 import "blocks/ImeGuard.js" as ImeGuard
 import "blocks/InputTriggers.js" as InputTriggers
+import "blocks/Calendar.js" as Calendar
 import "Placeholders.js" as Placeholders
 
 Item {
@@ -434,7 +435,8 @@ Item {
     }
 
     function currentBlockIndex() {
-        const t = textItem()
+        // A TextArea has no contentItem; it is itself the text item.
+        const t = textItem() || editor
         if (!t) return -1
         const pos = t.cursorPosition
         for (let i = 0; i < blockSpans.length; i++) {
@@ -1070,6 +1072,7 @@ Item {
 
     SlashMenu {
         id: slashMenu
+        objectName: "markdownSlashMenu"
         z: 9999
         excludedCommandTypes: ["pageTemplate"]
         onCommandSelected: function(command) {
@@ -1123,6 +1126,10 @@ Item {
                 replaceWith("<!-- zinc-table v1 " + JSON.stringify({ rows: rows }) + " -->")
             } else if (command.type === "recurring") {
                 replaceWith("<!-- zinc-recurring v1 {} -->\n|   | Item | Qty |\n| :-: | --- | --- |\n| [ ] | " + content + " |  |")
+            } else if (command.type === "calendar") {
+                // The block codec writes the tables, so both editors store the same Markdown.
+                const calendar = Calendar.serialize(Calendar.create(command.view, Calendar.today(), "journal"))
+                replaceWith(MarkdownBlocks.serializeContent([{ blockType: "calendar", content: calendar }]).replace(/\n+$/, ""))
             } else if (command.type === "quote") {
                 const lines = content.split("\n")
                 replaceWith(lines.map(l => "> " + l).join("\n"))

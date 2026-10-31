@@ -422,6 +422,7 @@ TEST_CASE("QML: primary sidebar labels fit the default width in every language",
         CHECK(newNotebook->isVisible());
         // The secondary buttons give way but keep room for their icons.
         CHECK(buttonWidth("desktopFindButton") >= 24);
+        CHECK(buttonWidth("desktopTodayButton") >= 24);
         CHECK(buttonWidth("desktopGraphButton") >= 24);
         CHECK(buttonWidth("desktopSortButton") >= 24);
     }

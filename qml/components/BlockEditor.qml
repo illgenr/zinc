@@ -8,6 +8,7 @@ import "BlockEditorEnterLogic.js" as EnterLogic
 import "TextPosition.js" as TextPosition
 import "blocks/ImeGuard.js" as ImeGuard
 import "blocks/InputTriggers.js" as InputTriggers
+import "blocks/Calendar.js" as Calendar
 import "Placeholders.js" as Placeholders
 
 FocusScope {
@@ -181,6 +182,10 @@ FocusScope {
         return JSON.stringify({ columns: Placeholders.recurringListColumns(), items: [] })
     }
 
+    function defaultCalendarContent(view) {
+        return Calendar.serialize(Calendar.create(view, Calendar.today(), "journal"))
+    }
+
     function defaultTableContent(rowCount, columnCount) {
         const rows = []
         for (let row = 0; row < Math.max(1, rowCount || 3); ++row) {
@@ -281,6 +286,15 @@ FocusScope {
             }
         }
         return { date: new Date(y, mo, d, h, min), hasTime: hasTime }
+    }
+
+    // Opens the journal page of a date ("yyyy-MM-dd", optionally with a time), creating it on first use.
+    function openDatePage(value) {
+        const date = String(value || "").slice(0, 10)
+        const pageId = DataStore && DataStore.ensureDailyPage ? DataStore.ensureDailyPage(date) : ""
+        if (!pageId) return false
+        root.navigateToPage(pageId)
+        return true
     }
 
     function openDateEditor(blockIndex, initialValue) {
@@ -3495,6 +3509,11 @@ FocusScope {
                     if (!inline) {
                         blockModel.setProperty(idx, "blockType", "recurring")
                         blockModel.setProperty(idx, "content", defaultRecurringListContent())
+                    }
+                } else if (command.type === "calendar") {
+                    if (!inline) {
+                        blockModel.setProperty(idx, "blockType", "calendar")
+                        blockModel.setProperty(idx, "content", defaultCalendarContent(command.view))
                     }
                 } else if (command.type === "chat") {
                     if (!inline) {

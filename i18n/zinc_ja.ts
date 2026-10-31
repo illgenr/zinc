@@ -107,6 +107,94 @@
     </message>
 </context>
 <context>
+    <name>CalendarBlock</name>
+    <message>
+        <source>%1 – %2</source>
+        <extracomment>Date range of a calendar week, e.g. &quot;10/25/26 – 10/31/26&quot;</extracomment>
+        <translation>%1～%2</translation>
+    </message>
+    <message>
+        <source>MMMM yyyy</source>
+        <extracomment>Month and year above a calendar. A Qt date format: MMMM is the month name, yyyy the year.</extracomment>
+        <translation>yyyy年M月</translation>
+    </message>
+    <message>
+        <source>Previous week</source>
+        <translation>前の週</translation>
+    </message>
+    <message>
+        <source>Previous year</source>
+        <translation>前の年</translation>
+    </message>
+    <message>
+        <source>Previous month</source>
+        <translation>前の月</translation>
+    </message>
+    <message>
+        <source>Next week</source>
+        <translation>次の週</translation>
+    </message>
+    <message>
+        <source>Next year</source>
+        <translation>次の年</translation>
+    </message>
+    <message>
+        <source>Next month</source>
+        <translation>次の月</translation>
+    </message>
+    <message>
+        <source>Open the day&apos;s page</source>
+        <translation>その日のページを開く</translation>
+    </message>
+    <message>
+        <source>Create the day&apos;s page</source>
+        <translation>その日のページを作成</translation>
+    </message>
+    <message>
+        <source>MMM d</source>
+        <translation>M月d日</translation>
+    </message>
+    <message>
+        <source>Add item</source>
+        <translation>項目を追加</translation>
+    </message>
+    <message>
+        <source>+%1 more</source>
+        <extracomment>More journal items on a calendar day than fit, e.g. &quot;+3 more&quot;</extracomment>
+        <translation>他 %1 件</translation>
+    </message>
+    <message>
+        <source>New item</source>
+        <extracomment>Placeholder of the field that adds an item to a day&apos;s journal page</extracomment>
+        <translation>新しい項目</translation>
+    </message>
+    <message>
+        <source>Wk</source>
+        <extracomment>Header of the calendar&apos;s week-number column (short for &quot;week&quot;)</extracomment>
+        <translation>週</translation>
+    </message>
+    <message>
+        <source>Cross out past days</source>
+        <translation>過ぎた日に×を付ける</translation>
+    </message>
+    <message>
+        <source>Start week on Monday</source>
+        <translation>週の始まりを月曜日にする</translation>
+    </message>
+    <message>
+        <source>Show week numbers</source>
+        <translation>週番号を表示</translation>
+    </message>
+    <message>
+        <source>Show journal</source>
+        <translation>ジャーナルを表示</translation>
+    </message>
+    <message>
+        <source>Only notes under this page</source>
+        <translation>このページ以下のノートのみ</translation>
+    </message>
+</context>
+<context>
     <name>ChatBlock</name>
     <message>
         <source>Sending...</source>
@@ -487,12 +575,20 @@
         <translation>新しいノートブック</translation>
     </message>
     <message>
+        <source>Today</source>
+        <translation>今日</translation>
+    </message>
+    <message>
         <source>Sort</source>
         <translation>並べ替え</translation>
     </message>
     <message>
         <source>New page (%1)</source>
         <translation>新しいページ (%1)</translation>
+    </message>
+    <message>
+        <source>Today&apos;s journal page (%1)</source>
+        <translation>今日のジャーナルページ (%1)</translation>
     </message>
     <message>
         <source>Find (%1)</source>
@@ -1011,6 +1107,23 @@
         <translation>ページ</translation>
     </message>
     <message>
+        <source>Journal</source>
+        <translation>ジャーナル</translation>
+    </message>
+    <message>
+        <source>Day page location</source>
+        <translation>日別ページの場所</translation>
+    </message>
+    <message>
+        <source>Today: %1</source>
+        <extracomment>%1 is where today&apos;s journal page goes, e.g. &quot;Journal › 2026 › 2026 Week 44 › 2026-10-29&quot;</extracomment>
+        <translation>今日: %1</translation>
+    </message>
+    <message>
+        <source>Pages separated by /. Dates use template macros: %wyear and %w for the ISO week, %yyyy, %mm, %mmmm, %dd and %date. Calendars, date links and the Today button use this location.</source>
+        <translation>ページは / で区切ります。日付にはテンプレートマクロを使います: ISO 週は %wyear と %w、ほかに %yyyy、%mm、%mmmm、%dd、%date。カレンダー、日付リンク、「今日」ボタンはこの場所を使います。</translation>
+    </message>
+    <message>
         <source>Logging</source>
         <translation>ログ</translation>
     </message>
@@ -1158,6 +1271,10 @@
     <message>
         <source>New page</source>
         <translation>新しいページ</translation>
+    </message>
+    <message>
+        <source>Today&apos;s journal page</source>
+        <translation>今日のジャーナルページ</translation>
     </message>
     <message>
         <source>Find</source>
@@ -1877,6 +1994,10 @@ Endpoint: %4:%5</source>
     <message>
         <source>New Page</source>
         <translation>新しいページ</translation>
+    </message>
+    <message>
+        <source>Today</source>
+        <translation>今日</translation>
     </message>
     <message>
         <source>Find</source>
@@ -4425,6 +4546,10 @@ This will delete all your notes.</source>
         <translation>新しいページ</translation>
     </message>
     <message>
+        <source>Today&apos;s journal page</source>
+        <translation>今日のジャーナルページ</translation>
+    </message>
+    <message>
         <source>Find</source>
         <translation>検索</translation>
     </message>
@@ -4712,6 +4837,30 @@ This will delete all your notes.</source>
         <translation>再利用できるチェックリスト (買い物など)</translation>
     </message>
     <message>
+        <source>Calendar</source>
+        <translation>カレンダー</translation>
+    </message>
+    <message>
+        <source>Month calendar with a list for each day</source>
+        <translation>日ごとにリストを書ける月のカレンダー</translation>
+    </message>
+    <message>
+        <source>Calendar week</source>
+        <translation>週のカレンダー</translation>
+    </message>
+    <message>
+        <source>This week, with a list for each day</source>
+        <translation>日ごとにリストを書ける今週のカレンダー</translation>
+    </message>
+    <message>
+        <source>Calendar year</source>
+        <translation>年のカレンダー</translation>
+    </message>
+    <message>
+        <source>All twelve months of this year</source>
+        <translation>今年の12か月すべて</translation>
+    </message>
+    <message>
         <source>Code</source>
         <translation>コード</translation>
     </message>
@@ -4865,6 +5014,18 @@ This will delete all your notes.</source>
     <message>
         <source>reusable list shopping list grocery list</source>
         <translation>くりかえし 繰り返し 買い物 かいもの チェックリスト</translation>
+    </message>
+    <message>
+        <source>month planner schedule</source>
+        <translation>かれんだー カレンダー 月 つき 予定 よてい スケジュール</translation>
+    </message>
+    <message>
+        <source>week planner weekly</source>
+        <translation>しゅう 週 週間 しゅうかん 予定 よてい</translation>
+    </message>
+    <message>
+        <source>year annual yearly</source>
+        <translation>ねん 年 年間 ねんかん 一年 いちねん</translation>
     </message>
     <message>
         <source>snippet</source>

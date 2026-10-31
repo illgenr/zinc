@@ -195,3 +195,43 @@ TEST_CASE("QML: SlashMenu finds Recurring List by name and by its Reusable List 
         REQUIRE(filtered.first().toMap().value(QStringLiteral("type")).toString() == QStringLiteral("recurring"));
     }
 }
+
+TEST_CASE("QML: SlashMenu offers month, week and year calendars", "[qml][slashmenu][calendar]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: false\n"
+        "    SlashMenu { id: menu; objectName: \"slashMenu\" }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/SlashMenuCalendarHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* menu = root->findChild<QObject*>(QStringLiteral("slashMenu"));
+    REQUIRE(menu);
+
+    const auto first = [&](const QString& filter) {
+        REQUIRE(menu->setProperty("filterText", filter));
+        QMetaObject::invokeMethod(menu, "updateFilteredCommands");
+        const auto filtered = menu->property("filteredCommands").toList();
+        REQUIRE(!filtered.isEmpty());
+        const auto command = filtered.first().toMap();
+        return command.value(QStringLiteral("type")).toString() + QLatin1Char(':') + command.value(QStringLiteral("view")).toString();
+    };
+    CHECK(first(QStringLiteral("calendar")) == QStringLiteral("calendar:month"));
+    CHECK(first(QStringLiteral("cal")) == QStringLiteral("calendar:month"));
+    CHECK(first(QStringLiteral("calendar week")) == QStringLiteral("calendar:week"));
+    CHECK(first(QStringLiteral("weekly")) == QStringLiteral("calendar:week"));
+    CHECK(first(QStringLiteral("calendar year")) == QStringLiteral("calendar:year"));
+    CHECK(first(QStringLiteral("annual")) == QStringLiteral("calendar:year"));
+}

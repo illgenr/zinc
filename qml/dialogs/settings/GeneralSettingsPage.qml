@@ -307,6 +307,60 @@ SettingsPage {
     }
 
     SettingsSection {
+        title: qsTr("Journal")
+
+        SettingsRow {
+            label: qsTr("Day page location")
+            controlWidth: 280
+
+            TextField {
+                id: journalPathField
+                objectName: "journalPathField"
+                width: parent.width
+                selectByMouse: true
+                text: DataStore ? DataStore.journalPathPattern() : ""
+                placeholderText: DataStore ? DataStore.defaultJournalPathPattern() : ""
+                color: ThemeManager.text
+                placeholderTextColor: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeNormal
+                onEditingFinished: {
+                    if (!DataStore) return
+                    DataStore.setJournalPathPattern(text)
+                    text = DataStore.journalPathPattern()
+                }
+
+                background: Rectangle {
+                    implicitHeight: 36
+                    color: ThemeManager.background
+                    border.width: 1
+                    border.color: journalPathField.activeFocus ? ThemeManager.accent : ThemeManager.border
+                    radius: ThemeManager.radiusSmall
+                }
+            }
+        }
+
+        Text {
+            objectName: "journalPathPreview"
+            Layout.fillWidth: true
+            //: %1 is where today's journal page goes, e.g. "Journal › 2026 › 2026 Week 44 › 2026-10-29"
+            text: qsTr("Today: %1").arg(DataStore
+                ? DataStore.journalPathTitles(journalPathField.text, Qt.formatDate(new Date(), "yyyy-MM-dd")).join(" › ") // i18n-ignore: ISO date
+                : "")
+            color: ThemeManager.text
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Pages separated by /. Dates use template macros: %wyear and %w for the ISO week, %yyyy, %mm, %mmmm, %dd and %date. Calendars, date links and the Today button use this location.")
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+    }
+
+    SettingsSection {
         title: qsTr("Logging")
 
         SettingsRow {

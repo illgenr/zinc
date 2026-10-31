@@ -414,3 +414,49 @@ TEST_CASE("QML: MarkdownEditor uses an installed font family, not the preference
     CHECK(family == root->property("resolvedMono").toString());
     CHECK_FALSE(family.contains(QLatin1Char(',')));
 }
+
+TEST_CASE("QML: MarkdownEditor calendar slash command writes the calendar tables", "[qml][markdowneditor][slashmenu][calendar]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: false\n"
+        "    MarkdownEditor { id: editor; objectName: \"markdownEditor\"; anchors.fill: parent }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/MarkdownEditorCalendarHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    auto* editor = root->findChild<QObject*>(QStringLiteral("markdownEditor"));
+    auto* textArea = editor ? editor->findChild<QObject*>(QStringLiteral("markdownEditorTextArea")) : nullptr;
+    auto* slashMenu = editor ? editor->findChild<QObject*>(QStringLiteral("markdownSlashMenu")) : nullptr;
+    REQUIRE(textArea);
+    REQUIRE(slashMenu);
+
+    textArea->setProperty("text", QStringLiteral("Before\n\n/cal\n"));
+    textArea->setProperty("cursorPosition", 9);
+    REQUIRE(QMetaObject::invokeMethod(editor, "parseMarkdownForCursorSync"));
+    QVariant blockIndex;
+    REQUIRE(QMetaObject::invokeMethod(editor, "currentBlockIndex", Q_RETURN_ARG(QVariant, blockIndex)));
+    REQUIRE(blockIndex.toInt() == 1);
+
+    const QVariantMap command{{QStringLiteral("type"), QStringLiteral("calendar")}, {QStringLiteral("view"), QStringLiteral("week")}};
+    REQUIRE(QMetaObject::invokeMethod(slashMenu, "commandSelected", Q_ARG(QVariant, command)));
+
+    const auto text = textArea->property("text").toString();
+    INFO(text.toStdString());
+    REQUIRE(text.startsWith(QStringLiteral("Before\n\n<!-- zinc-calendar v1 {\"source\":\"journal\",\"start\":\"")));
+    REQUIRE(text.contains(QStringLiteral("\"view\":\"week\"} -->\n**")));
+    REQUIRE(text.contains(QStringLiteral("\n| Sun | Mon | Tue | Wed | Thu | Fri | Sat |\n| :-: |")));
+    REQUIRE_FALSE(text.contains(QStringLiteral("/cal")));
+    REQUIRE(text.endsWith(QStringLiteral(" |\n")));
+}

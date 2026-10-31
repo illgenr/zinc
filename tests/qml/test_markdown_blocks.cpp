@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QDate>
 
 #include "ui/MarkdownBlocks.hpp"
 
@@ -291,4 +292,177 @@ TEST_CASE("MarkdownBlocks: recurring list parsing tolerates hand-edited tables",
     REQUIRE(bareObj.value("title").toString() == QStringLiteral("Hardware"));
     REQUIRE(bareObj.value("columns").toArray() == QJsonArray{QStringLiteral("Item")});
     REQUIRE(bareObj.value("items").toArray().isEmpty());
+}
+
+namespace {
+
+QJsonObject contentObject(const QVariant& block) {
+    return QJsonDocument::fromJson(block.toMap().value("content").toString().toUtf8()).object();
+}
+
+} // namespace
+
+TEST_CASE("MarkdownBlocks: month calendars serialize as mdcal-style GFM tables", "[qml][markdown][calendar]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    QVariantList blocks;
+    blocks.append(block("calendar",
+                        R"({"view":"month","year":2026,"month":10,"crossPast":true,)"
+                        R"("days":{"2026-10-03":["Dentist","Gym | pool"],"2026-10-31":["Party"]}})"));
+    blocks.append(block("paragraph", "After"));
+
+    const auto md = codec.serializeContent(blocks);
+    REQUIRE(md == QStringLiteral(
+        "<!-- zinc-calendar v1 {\"crossPast\":true,\"month\":10,\"view\":\"month\",\"year\":2026} -->\n"
+        "**2026/10**\n"
+        "\n"
+        "| Sun | Mon | Tue | Wed | Thu | Fri | Sat |\n"
+        "| :-: | :-: | :-: | :-: | :-: | :-: | :-: |\n"
+        "|  |  |  |  | 1 | 2 | 3<br>- Dentist<br>- Gym \\| pool |\n"
+        "| 4 | 5 | 6 | 7 | 8 | 9 | 10 |\n"
+        "| 11 | 12 | 13 | 14 | 15 | 16 | 17 |\n"
+        "| 18 | 19 | 20 | 21 | 22 | 23 | 24 |\n"
+        "| 25 | 26 | 27 | 28 | 29 | 30 | 31<br>- Party |\n"
+        "\n"
+        "After\n"));
+
+    const auto parsed = codec.parse(md);
+    REQUIRE(parsed.size() == 2);
+    REQUIRE(parsed[0].toMap().value("blockType").toString() == QStringLiteral("calendar"));
+    REQUIRE(contentObject(parsed[0]) == contentObject(blocks[0]));
+    REQUIRE(parsed[1].toMap().value("content").toString() == QStringLiteral("After"));
+
+    const auto spans = codec.parseWithSpans(md);
+    REQUIRE(spans.size() == 2);
+    REQUIRE(spans[0].toMap().value("blockType").toString() == QStringLiteral("calendar"));
+    REQUIRE(spans[0].toMap().value("raw").toString().endsWith(QStringLiteral("- Party |\n")));
+    REQUIRE(spans[0].toMap().value("content") == parsed[0].toMap().value("content"));
+    REQUIRE(spans[1].toMap().value("blockType").toString() == QStringLiteral("paragraph"));
+}
+
+TEST_CASE("MarkdownBlocks: calendar week numbers and Monday start", "[qml][markdown][calendar]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    QVariantList blocks;
+    blocks.append(block("calendar",
+                        R"({"view":"month","year":2026,"month":10,"mondayFirst":true,"weekNumbers":true,)"
+                        R"("days":{"2026-10-26":["Review"]}})"));
+    const auto md = codec.serializeContent(blocks);
+    REQUIRE(md == QStringLiteral(
+        "<!-- zinc-calendar v1 {\"mondayFirst\":true,\"month\":10,\"view\":\"month\",\"weekNumbers\":true,\"year\":2026} -->\n"
+        "**2026/10**\n"
+        "\n"
+        "| Week | Mon | Tue | Wed | Thu | Fri | Sat | Sun |\n"
+        "| :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |\n"
+        "| 40 |  |  |  | 1 | 2 | 3 | 4 |\n"
+        "| 41 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |\n"
+        "| 42 | 12 | 13 | 14 | 15 | 16 | 17 | 18 |\n"
+        "| 43 | 19 | 20 | 21 | 22 | 23 | 24 | 25 |\n"
+        "| 44 | 26<br>- Review | 27 | 28 | 29 | 30 | 31 |  |\n"));
+    REQUIRE(contentObject(codec.parse(md).value(0)) == contentObject(blocks[0]));
+}
+
+TEST_CASE("MarkdownBlocks: journal calendars keep their source and scope", "[qml][markdown][calendar]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    QVariantList blocks;
+    blocks.append(block("calendar", R"({"view":"week","start":"2026-10-26","mondayFirst":true,)"
+                                    R"("source":"journal","scope":"page","days":{}})"));
+    const auto md = codec.serializeContent(blocks);
+    REQUIRE(md.startsWith(QStringLiteral(
+        "<!-- zinc-calendar v1 {\"mondayFirst\":true,\"scope\":\"page\",\"source\":\"journal\","
+        "\"start\":\"2026-10-26\",\"view\":\"week\"} -->\n")));
+    REQUIRE(contentObject(codec.parse(md).value(0)) == contentObject(blocks[0]));
+
+    // A scope means nothing without the journal source; unknown sources are dropped.
+    QVariantList local;
+    local.append(block("calendar", R"({"view":"week","start":"2026-10-25","source":"elsewhere","scope":"page","days":{}})"));
+    const auto localMd = codec.serializeContent(local);
+    REQUIRE_FALSE(localMd.contains(QStringLiteral("source")));
+    REQUIRE_FALSE(localMd.contains(QStringLiteral("scope")));
+}
+
+TEST_CASE("MarkdownBlocks: week calendars hold one row that may span two months", "[qml][markdown][calendar]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    QVariantList blocks;
+    blocks.append(block("calendar",
+                        R"({"view":"week","start":"2026-10-25","weekNumbers":true,)"
+                        R"("days":{"2026-10-25":["Brunch"],"2026-11-01":["Run"]}})"));
+    const auto md = codec.serializeContent(blocks);
+    REQUIRE(md == QStringLiteral(
+        "<!-- zinc-calendar v1 {\"start\":\"2026-10-25\",\"view\":\"week\",\"weekNumbers\":true} -->\n"
+        "**2026/10/25 - 2026/10/31**\n"
+        "\n"
+        "| Week | Sun | Mon | Tue | Wed | Thu | Fri | Sat |\n"
+        "| :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |\n"
+        "| 44 | 25<br>- Brunch | 26 | 27 | 28 | 29 | 30 | 31 |\n"));
+    // 2026-11-01 lies outside the week, so it is not written and does not come back.
+    const auto parsed = contentObject(codec.parse(md).value(0));
+    REQUIRE(parsed.value("days").toObject() == QJsonObject{{"2026-10-25", QJsonArray{"Brunch"}}});
+    REQUIRE(parsed.value("start").toString() == QStringLiteral("2026-10-25"));
+}
+
+TEST_CASE("MarkdownBlocks: year calendars write twelve labelled month tables", "[qml][markdown][calendar]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    QVariantList blocks;
+    blocks.append(block("calendar",
+                        R"({"view":"year","year":2026,"days":{"2026-01-01":["New year"],"2026-12-25":["Holiday"]}})"));
+    blocks.append(block("paragraph", "**Not a month**"));
+    const auto md = codec.serializeContent(blocks);
+
+    REQUIRE(md.startsWith(QStringLiteral(
+        "<!-- zinc-calendar v1 {\"view\":\"year\",\"year\":2026} -->\n"
+        "**2026/1**\n"
+        "\n"
+        "| Sun | Mon | Tue | Wed | Thu | Fri | Sat |\n"
+        "| :-: | :-: | :-: | :-: | :-: | :-: | :-: |\n"
+        "|  |  |  |  | 1<br>- New year | 2 | 3 |\n")));
+    REQUIRE(md.contains(QStringLiteral("\n\n**2026/2**\n\n| Sun |")));
+    // February 2026 starts on Sunday and fills exactly four rows.
+    REQUIRE(md.contains(QStringLiteral("| 22 | 23 | 24 | 25 | 26 | 27 | 28 |\n\n**2026/3**\n")));
+    REQUIRE(md.count(QStringLiteral("\n| :-: | :-: | :-: | :-: | :-: | :-: | :-: |\n")) == 12);
+    REQUIRE(md.endsWith(QStringLiteral("25<br>- Holiday | 26 |\n| 27 | 28 | 29 | 30 | 31 |  |  |\n\n**Not a month**\n")));
+
+    const auto parsed = codec.parse(md);
+    REQUIRE(parsed.size() == 2);
+    REQUIRE(contentObject(parsed[0]) == contentObject(blocks[0]));
+    REQUIRE(parsed[1].toMap().value("content").toString() == QStringLiteral("**Not a month**"));
+
+    const auto spans = codec.parseWithSpans(md);
+    REQUIRE(spans.size() == 2);
+    REQUIRE(spans[0].toMap().value("content") == parsed[0].toMap().value("content"));
+    REQUIRE(spans[1].toMap().value("raw").toString().startsWith(QStringLiteral("**Not a month**")));
+}
+
+TEST_CASE("MarkdownBlocks: calendar parsing tolerates hand-edited tables", "[qml][markdown][calendar]") {
+    zinc::ui::MarkdownBlocks codec;
+
+    // No label, struck-out day numbers, bare items without a day number, and "*" bullets.
+    const auto md = QStringLiteral(
+        "<!-- zinc-calendar v1 {\"view\":\"month\",\"year\":2026,\"month\":2} -->\n"
+        "|Sun|Mon|Tue|Wed|Thu|Fri|Sat|\n"
+        "|:-:|:-:|:-:|:-:|:-:|:-:|:-:|\n"
+        "|~~1~~<br>- Moved in|Call mom|3<br>* Pay rent<br>  |4|5|6|7|\n"
+        "\n"
+        "| Other | table |\n"
+        "| --- | --- |\n");
+    const auto parsed = codec.parse(md);
+    REQUIRE(parsed.size() == 2);
+    const auto days = contentObject(parsed[0]).value("days").toObject();
+    REQUIRE(days == QJsonObject{{"2026-02-01", QJsonArray{"Moved in"}},
+                                {"2026-02-02", QJsonArray{"Call mom"}},
+                                {"2026-02-03", QJsonArray{"Pay rent"}}});
+    // A plain table after a blank line is not taken into the calendar.
+    REQUIRE(parsed[1].toMap().value("blockType").toString() != QStringLiteral("calendar"));
+
+    // A bare marker yields an empty calendar; bad fields fall back to defaults.
+    const auto bare = codec.parse(QStringLiteral("<!-- zinc-calendar v1 {\"view\":\"week\",\"start\":\"nope\"} -->\n"));
+    REQUIRE(bare.size() == 1);
+    REQUIRE(bare[0].toMap().value("blockType").toString() == QStringLiteral("calendar"));
+    const auto bareObj = contentObject(bare[0]);
+    REQUIRE(bareObj.value("view").toString() == QStringLiteral("week"));
+    REQUIRE(QDate::fromString(bareObj.value("start").toString(), Qt::ISODate).isValid());
+    REQUIRE(bareObj.value("days").toObject().isEmpty());
 }

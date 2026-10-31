@@ -139,6 +139,10 @@ Item {
 
     function activateLink(link) {
         if (!root.editor || !link || !link.href) return false
+        if (link.href.indexOf("zinc://date/") === 0 && "openDatePage" in root.editor) {
+            root.editor.openDatePage(link.href.substring("zinc://date/".length))
+            return true
+        }
         if (link.href.indexOf("zinc://page/") === 0) {
             root.editor.navigateToPage(link.href.substring("zinc://page/".length))
             return true
@@ -349,7 +353,8 @@ Item {
                     if (!root.editor) return
                     linkToolTip.clear()
                     const href = rendered.linkAt(mouse.x, mouse.y) || ""
-                    if (href.indexOf("zinc://date/") === 0 && "openDateEditor" in root.editor) {
+                    // A date opens its day page; Ctrl+click edits the date.
+                    if (href.indexOf("zinc://date/") === 0 && (mouse.modifiers & Qt.ControlModifier) && "openDateEditor" in root.editor) {
                         root.editor.openDateEditor(root.blockIndex, href.substring("zinc://date/".length))
                         return
                     }

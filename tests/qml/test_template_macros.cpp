@@ -35,6 +35,14 @@ TEST_CASE("TemplateMacros: date and time parts", "[template][macros]") {
     CHECK(expand(QStringLiteral("%ddd %mmm")) == QStringLiteral("Sat Mar"));
     CHECK(expand(QStringLiteral("%hh:%mi:%ss")) == QStringLiteral("09:05:04"));
     CHECK(expand(QStringLiteral("Week %ww")) == QStringLiteral("Week 10"));
+    CHECK(expand(QStringLiteral("%wyear Week %w")) == QStringLiteral("2026 Week 10"));
+}
+
+TEST_CASE("TemplateMacros: %wyear is the year of the ISO week", "[template][macros]") {
+    auto context = fixedContext();
+    context.now = QDateTime(QDate(2025, 12, 30), QTime(9, 0));
+    CHECK(zinc::ui::expandTemplateMacros(QStringLiteral("%wyear Week %w (%yyyy)"), context)
+          == QStringLiteral("2026 Week 1 (2025)"));
 }
 
 TEST_CASE("TemplateMacros: shortcuts and relative dates", "[template][macros]") {

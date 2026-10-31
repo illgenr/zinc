@@ -12,6 +12,7 @@ Item {
 
     signal newPageRequested()
     signal findRequested()
+    signal todayRequested()
     signal newNotebookRequested()
     signal sortModeRequested(string mode)
     signal sharedOnlyToggled()
@@ -64,6 +65,42 @@ Item {
                     anchors.fill: parent
                     enabled: root.canCreate
                     onClicked: root.newPageRequested()
+                }
+            }
+
+            Rectangle {
+                objectName: "mobileTodayButton"
+                Layout.fillWidth: true
+                Layout.preferredHeight: root._buttonHeight
+                radius: ThemeManager.radiusMedium
+                color: todayMouse.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover
+                opacity: root.canCreate ? 1.0 : 0.45
+
+                RowLayout {
+                    anchors.centerIn: parent
+                    spacing: ThemeManager.spacingSmall
+
+                    Text {
+                        text: "📅"
+                        font.pixelSize: ThemeManager.fontSizeNormal
+                    }
+
+                    Text {
+                        text: qsTr("Today")
+                        color: ThemeManager.text
+                        font.weight: Font.Medium
+                        font.pixelSize: ThemeManager.fontSizeNormal
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Accessible.name: qsTr("Today")
+
+                MouseArea {
+                    id: todayMouse
+                    anchors.fill: parent
+                    enabled: root.canCreate
+                    onClicked: root.todayRequested()
                 }
             }
 

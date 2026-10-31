@@ -3111,14 +3111,27 @@ QString DataStore::createPage(const QString& title,
     // File pages are leaves: notes cannot be nested under a file another device may lack.
     if (!m_ready || isFilePageId(parentId)) return {};
 
-    const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    const auto updatedAt = now_timestamp_utc();
-    const auto authorName = current_user_name();
     const auto resolvedNotebookId =
         notebookId.isEmpty()
             ? (parentId.isEmpty() ? ensureDefaultNotebook() : QStringLiteral(""))
             : notebookId;
     const auto resolvedTitle = unique_sibling_page_title(m_db, title, parentId, resolvedNotebookId);
+    const auto pageId = insertPage(QUuid::createUuid().toString(QUuid::WithoutBraces), resolvedTitle,
+                                   parentId, resolvedNotebookId, depth, sortOrder, kDefaultPageIcon, {});
+    if (!pageId.isEmpty()) emit pagesChanged();
+    return pageId;
+}
+
+QString DataStore::insertPage(const QString& pageId,
+                              const QString& title,
+                              const QString& parentId,
+                              const QString& notebookId,
+                              int depth,
+                              int sortOrder,
+                              const QString& icon,
+                              const QString& contentMarkdown) {
+    const auto updatedAt = now_timestamp_utc();
+    const auto authorName = current_user_name();
 
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
@@ -3129,11 +3142,11 @@ QString DataStore::createPage(const QString& title,
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     )SQL");
     query.addBindValue(pageId);
-    query.addBindValue(resolvedNotebookId);
-    query.addBindValue(resolvedTitle);
-    query.addBindValue(kDefaultPageIcon);
+    query.addBindValue(notebookId);
+    query.addBindValue(title);
+    query.addBindValue(icon);
     query.addBindValue(normalize_parent_id(parentId));
-    query.addBindValue(QStringLiteral(""));
+    query.addBindValue(contentMarkdown.isNull() ? QStringLiteral("") : contentMarkdown);
     query.addBindValue(std::max(depth, 0));
     query.addBindValue(sortOrder);
     query.addBindValue(authorName);
@@ -3145,8 +3158,14 @@ QString DataStore::createPage(const QString& title,
         return {};
     }
 
-    mark_page_pending_for_sync(m_db, pageId, QString(), QString(), updatedAt, std::nullopt);
-    emit pagesChanged();
+    // A page recreated with a known id (journal pages) must not stay deleted for sync.
+    QSqlQuery tombstone(m_db);
+    tombstone.prepare(QStringLiteral("DELETE FROM deleted_pages WHERE page_id = ?"));
+    tombstone.addBindValue(pageId);
+    tombstone.exec();
+
+    mark_page_pending_for_sync(m_db, pageId, QString(), QString(), updatedAt,
+                               contentMarkdown.isEmpty() ? std::nullopt : std::optional<QString>(contentMarkdown));
     return pageId;
 }
 

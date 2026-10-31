@@ -289,6 +289,7 @@ add_library(zinc_ui STATIC
     src/ui/DataStore.hpp
     src/ui/DataStore.cpp
     src/ui/DataStoreHistory.cpp
+    src/ui/DataStoreJournal.cpp
     src/ui/DataStoreDocuments.cpp
     src/ui/SnapshotBuilder.hpp
     src/ui/SnapshotBuilder.cpp
@@ -424,6 +425,8 @@ target_sources(zinc_ui PRIVATE
     src/ui/TextDiff.cpp
     src/ui/TemplateMacros.hpp
     src/ui/TemplateMacros.cpp
+    src/ui/Journal.hpp
+    src/ui/Journal.cpp
     src/ui/UserProfile.hpp
     src/ui/UserProfile.cpp
 )
@@ -524,6 +527,8 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/KanbanBlock.qml
 	    qml/components/blocks/RecurringList.js
 	    qml/components/blocks/RecurringListBlock.qml
+	    qml/components/blocks/Calendar.js
+	    qml/components/blocks/CalendarBlock.qml
 	    qml/components/blocks/ChatBlock.qml
 	    qml/components/blocks/CodeBlock.qml
 	    qml/components/blocks/QuoteBlock.qml
@@ -1106,6 +1111,8 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_visible_rows_proxy_model.cpp
                     tests/qml/test_block_lazy_controls_qml.cpp
                     tests/qml/test_template_macros.cpp
+                    tests/qml/test_journal.cpp
+                    tests/qml/test_datastore_journal.cpp
                     tests/qml/test_page_graph.cpp
 			        tests/qml/test_markdown_blocks.cpp
                     tests/qml/test_snapshot_builder.cpp
@@ -1151,6 +1158,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_table_block_qml.cpp
                     tests/qml/test_kanban_block_qml.cpp
                     tests/qml/test_recurring_list_block_qml.cpp
+                    tests/qml/test_calendar_block_qml.cpp
 		        tests/qml/test_slash_menu_qml.cpp
 				        tests/qml/test_image_block_interactions.cpp
 				        tests/qml/test_page_tree_keyboard_shortcut_qml.cpp

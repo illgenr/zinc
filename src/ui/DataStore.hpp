@@ -102,6 +102,23 @@ public:
                                          const QString& targetKind,
                                          const QString& targetId,
                                          bool copy);
+    // Journal (DataStoreJournal.cpp, Journal.hpp). Dates are ISO yyyy-MM-dd.
+    Q_INVOKABLE QString journalPathPattern() const;
+    Q_INVOKABLE void setJournalPathPattern(const QString& pattern);
+    Q_INVOKABLE QString defaultJournalPathPattern() const;
+    // The page titles `pattern` gives a day, from the journal root down (a preview).
+    Q_INVOKABLE QStringList journalPathTitles(const QString& pattern, const QString& date) const;
+    // The day's journal page, or "" while it does not exist.
+    Q_INVOKABLE QString dailyPageId(const QString& date);
+    // The day's journal page, created along with any missing parent pages.
+    Q_INVOKABLE QString ensureDailyPage(const QString& date);
+    // Appends a bullet to the day's journal page.
+    Q_INVOKABLE bool appendDailyItem(const QString& date, const QString& text);
+    // The journal for a range of days: { pages: { date: pageId }, items: [{ date, pageId, pageTitle,
+    // blockIndex, text, kind ("daily" or "reference"), todo, checked }] }. A scope page limits the
+    // items to it and the pages under it.
+    Q_INVOKABLE QVariantMap journalEntries(const QString& first, const QString& last,
+                                           const QString& scopePageId = {});
     Q_INVOKABLE bool renamePage(const QString& pageId, const QString& title);
     Q_INVOKABLE void setPageIcon(const QString& pageId, const QString& icon);
     Q_INVOKABLE void setPageFullWidth(const QString& pageId, bool fullWidth);
@@ -436,6 +453,7 @@ signals:
     void schemaVersionChanged();
     void pagesChanged();
     void pageContentChanged(const QString& pageId);
+    void journalPathPatternChanged();
     void attachmentsChanged();
     void workspaceDocumentsChanged();
     // A local import, refresh, delete or restore changed managed documents (not incoming sync).
@@ -466,6 +484,10 @@ signals:
     void error(const QString& message);
 
 private:
+    // Inserts a page row with the given id and marks it for sync; emits nothing.
+    QString insertPage(const QString& pageId, const QString& title, const QString& parentId,
+                       const QString& notebookId, int depth, int sortOrder, const QString& icon,
+                       const QString& contentMarkdown);
     std::unique_ptr<QSettings> windowGeometrySettings() const;
     std::unique_ptr<QSettings> uiStateSettings() const;
     std::unique_ptr<QSettings> syncSettings() const;
