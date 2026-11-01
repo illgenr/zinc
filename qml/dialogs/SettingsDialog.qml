@@ -1270,6 +1270,7 @@ Dialog {
             TextField {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Device name")
+                placeholderTextColor: ThemeManager.textMuted
                 text: deviceNameEditDialog.nameText
                 onTextChanged: deviceNameEditDialog.nameText = text
             }
@@ -1359,6 +1360,7 @@ Dialog {
             TextField {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Host (MagicDNS or Tailscale IP)")
+                placeholderTextColor: ThemeManager.textMuted
                 text: endpointEditDialog.hostText
                 onTextChanged: endpointEditDialog.hostText = text
             }
@@ -1366,6 +1368,7 @@ Dialog {
             TextField {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Port (optional)")
+                placeholderTextColor: ThemeManager.textMuted
                 inputMethodHints: Qt.ImhDigitsOnly
                 text: endpointEditDialog.portText
                 onTextChanged: endpointEditDialog.portText = text
@@ -1516,6 +1519,7 @@ Dialog {
                 objectName: "pairByAddressHostField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Hostname or IP address")
+                placeholderTextColor: ThemeManager.textMuted
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
                 text: pairByAddressDialog.hostText
                 onTextChanged: {
@@ -1530,6 +1534,7 @@ Dialog {
                 Layout.fillWidth: true
                 //: %1 is the default sync port number
                 placeholderText: qsTr("Port (optional, default %1)").arg(PairingLogic.defaultSyncPort)
+                placeholderTextColor: ThemeManager.textMuted
                 inputMethodHints: Qt.ImhDigitsOnly
                 text: pairByAddressDialog.portText
                 onTextChanged: {

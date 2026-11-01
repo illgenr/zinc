@@ -75,3 +75,12 @@ TEST_CASE("QML: Devices settings pairs by network address", "[qml][settings][dev
     REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairingHostResolved(host, port, deviceId, deviceName)")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("DataStore.setPairedDevicePreferredEndpoint(deviceId, pending.host, pending.port)")));
 }
+
+TEST_CASE("QML: Settings dialog text field placeholders follow the theme", "[qml][settings][devices]") {
+    const auto settingsDialogQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/SettingsDialog.qml"));
+    REQUIRE(!settingsDialogQml.isEmpty());
+
+    const auto placeholders = settingsDialogQml.count(QStringLiteral("placeholderText: qsTr("));
+    REQUIRE(placeholders > 0);
+    REQUIRE(settingsDialogQml.count(QStringLiteral("placeholderTextColor: ThemeManager.textMuted")) == placeholders);
+}
