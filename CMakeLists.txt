@@ -761,18 +761,46 @@ if(IOS)
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS YES
         XCODE_ATTRIBUTE_INFOPLIST_KEY_UILaunchStoryboardName LaunchScreen
+        # Qt's default template plus NSLocalNetworkUsageDescription for the local network prompt.
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in"
     )
+    # UDP device discovery needs Apple's multicast entitlement. Signing fails until Apple approves
+    # it for the App ID, so it is opt-in.
+    option(ZINC_IOS_MULTICAST_ENTITLEMENT
+        "Sign the iOS app with com.apple.developer.networking.multicast (needs Apple approval)" OFF)
+    if(ZINC_IOS_MULTICAST_ENTITLEMENT)
+        set_target_properties(appzinc PROPERTIES
+            XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS
+                "${CMAKE_CURRENT_SOURCE_DIR}/ios/zinc-multicast.entitlements"
+        )
+    else()
+        message(STATUS "iOS multicast entitlement off: device discovery will not work on iOS devices. "
+            "Re-configure with -DZINC_IOS_MULTICAST_ENTITLEMENT=ON once Apple approves it.")
+    endif()
 endif()
 
 if(APPLE)
+    # Shared by iOS and macOS, and matches the Android package. Entitlements are enabled per
+    # App ID, and the App Store treats a new bundle ID as a different app, so keep this fixed.
+    set(ZINC_APPLE_BUNDLE_ID com.zincnotes.zinc CACHE STRING "iOS and macOS bundle identifier (App ID)")
+    set_target_properties(appzinc PROPERTIES
+        MACOSX_BUNDLE_GUI_IDENTIFIER "${ZINC_APPLE_BUNDLE_ID}"
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${ZINC_APPLE_BUNDLE_ID}"
+    )
     # One <lang>.lproj per UI language, so iOS and macOS list the app's languages in per-app
     # language settings; Resources/ is the bundle root on iOS (L5.4).
     set(ZINC_APPLE_LANGUAGES ${QT_I18N_SOURCE_LANGUAGE} ${QT_I18N_TRANSLATED_LANGUAGES})
     foreach(_zinc_lang IN LISTS ZINC_APPLE_LANGUAGES)
         set(_zinc_strings "${CMAKE_CURRENT_SOURCE_DIR}/install/apple/${_zinc_lang}.lproj/InfoPlist.strings")
         target_sources(appzinc PRIVATE "${_zinc_strings}")
+        # Xcode keeps a resource's <lang>.lproj folder itself; adding it here nests it twice.
+        if(CMAKE_GENERATOR STREQUAL "Xcode")
+            set(_zinc_strings_location "Resources")
+        else()
+            set(_zinc_strings_location "Resources/${_zinc_lang}.lproj")
+        endif()
         set_source_files_properties("${_zinc_strings}"
-            PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/${_zinc_lang}.lproj")
+            PROPERTIES MACOSX_PACKAGE_LOCATION "${_zinc_strings_location}")
     endforeach()
     add_custom_command(TARGET appzinc POST_BUILD
         COMMAND ${CMAKE_COMMAND}
@@ -905,6 +933,14 @@ add_custom_target(zinc_android_locales_check
 add_custom_target(zinc_ios_launchscreen_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_ios_launchscreen.cmake
     COMMENT "Checking iOS launch screen icon wiring"
+    VERBATIM
+)
+
+add_custom_target(zinc_ios_local_network_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+        "-DZINC_LANGUAGES=${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}"
+        -P ${CMAKE_SOURCE_DIR}/cmake/check_ios_local_network.cmake
+    COMMENT "Checking iOS local network permission wiring"
     VERBATIM
 )
 

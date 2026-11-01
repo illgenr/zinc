@@ -1,3 +1,5 @@
 /* Bundle names shown by iOS and macOS. Zinc is the product name in every language. */
 CFBundleDisplayName = "Zinc";
 CFBundleName = "Zinc";
+/* Shown in the iOS local network permission prompt. */
+NSLocalNetworkUsageDescription = "Zincは、ペアリングとノートの同期のために、ローカルネットワーク上のほかのデバイスを探します。";
