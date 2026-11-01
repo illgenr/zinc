@@ -3,12 +3,18 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-if [[ $# -ne 1 ]]; then
-  echo "Usage: $0 X.Y.Z" >&2
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+  echo "Usage: $0 X.Y.Z [YYYY-MM-DD]" >&2
   exit 1
 fi
 
 version="$1"
+release_date="${2:-$(date +%Y-%m-%d)}"
+
+if [[ ! "${release_date}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+  echo "Release date must match YYYY-MM-DD" >&2
+  exit 1
+fi
 
 if [[ ! "${version}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
   echo "Version must match X.Y.Z" >&2
@@ -30,7 +36,9 @@ replace_in_file() {
     exit 1
   fi
 
-  sed -E -i "s|${pattern}|${replacement}|g" "${path}"
+  # -i.bak works with both GNU and BSD (macOS) sed.
+  sed -E -i.bak "s|${pattern}|${replacement}|g" "${path}"
+  rm -f "${path}.bak"
 }
 
 replace_in_file \
@@ -58,4 +66,9 @@ replace_in_file \
   '<Version>[0-9]+\.[0-9]+\.[0-9]+</Version>' \
   "<Version>${version}</Version>"
 
-echo "Updated app version to ${version} (Android versionCode ${version_code})"
+replace_in_file \
+  "${repo_root}/install/wininstaller/packages/Zinc/meta/package.xml" \
+  '<ReleaseDate>[0-9]{4}-[0-9]{2}-[0-9]{2}</ReleaseDate>' \
+  "<ReleaseDate>${release_date}</ReleaseDate>"
+
+echo "Updated app version to ${version} (Android versionCode ${version_code}, release date ${release_date})"
