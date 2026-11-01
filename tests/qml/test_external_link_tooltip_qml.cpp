@@ -17,6 +17,12 @@
 
 namespace {
 
+#ifdef Q_OS_APPLE
+const QString kEditLinkHint = QStringLiteral("Cmd+click to edit");
+#else
+const QString kEditLinkHint = QStringLiteral("Ctrl+click to edit");
+#endif
+
 QString readAllText(const QString& path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -232,7 +238,7 @@ TEST_CASE("QML: rendered link hover shows pointing hand and delayed ctrl+click h
     REQUIRE(host.window->cursor().shape() == Qt::PointingHandCursor);
     REQUIRE_FALSE(tip->property("visible").toBool());
     QTRY_VERIFY_WITH_TIMEOUT(tip->property("visible").toBool(), 3000);
-    REQUIRE(tip->property("text").toString() == QStringLiteral("Ctrl+click to edit"));
+    REQUIRE(tip->property("text").toString() == kEditLinkHint);
 
     QTest::mouseMove(host.window, charPointInWindow(host.rendered, 0));
     QTest::qWait(20);
@@ -311,7 +317,7 @@ TEST_CASE("QML: links inside the full BlockEditor get hand cursor, delayed help 
     hoverTo(window, charPointInWindow(rendered, kLinkCharIndex));
     REQUIRE(window->cursor().shape() == Qt::PointingHandCursor);
     QTRY_VERIFY_WITH_TIMEOUT(tip->property("visible").toBool(), 3000);
-    REQUIRE(tip->property("text").toString() == QStringLiteral("Ctrl+click to edit"));
+    REQUIRE(tip->property("text").toString() == kEditLinkHint);
 
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, charPointInWindow(rendered, kLinkCharIndex));
     REQUIRE(root->property("followed").toString() == QStringLiteral("https://example.com"));

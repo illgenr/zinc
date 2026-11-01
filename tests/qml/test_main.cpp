@@ -21,6 +21,10 @@ int main(int argc, char** argv) {
     QCoreApplication::setOrganizationName("zinc");
     QCoreApplication::setOrganizationDomain("zinc.app");
     QCoreApplication::setApplicationName("zinc_qml_tests");
+    // Workspaces store canonical paths, and macOS's temp dir sits under /var, a symlink to
+    // /private/var, so tests compare them against QTemporaryDir paths from a canonical temp dir.
+    const auto tempPath = QDir(QDir::tempPath()).canonicalPath();
+    if (!tempPath.isEmpty()) qputenv("TMPDIR", tempPath.toUtf8());
     // A fresh home per run keeps persisted settings (database path, page-tree expansion) from leaking between runs.
     // Child test processes inherit ZINC_QML_TESTS_HOME so they share their parent's state.
     std::optional<QTemporaryDir> ownedHome;

@@ -10038,6 +10038,20 @@ QString legacy_migration_root() {
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
 }
 
+// iOS gives the app a new data container (its HOME) when it is reinstalled or updated and moves
+// its files there, so a path saved inside the previous container is rebased onto the current one.
+QString relocated_app_container_path(const QString& path) {
+    static const QRegularExpression container(
+        QStringLiteral("^(?:/private)?/var/mobile/Containers/Data/Application/[^/]+(/.*)?$"));
+    const auto match = container.match(path);
+    return match.hasMatch() ? QDir::homePath() + match.captured(1) : path;
+}
+
+bool same_existing_path(const QString& a, const QString& b) {
+    const auto canonical = QFileInfo(a).canonicalFilePath();
+    return a == b || (!canonical.isEmpty() && canonical == QFileInfo(b).canonicalFilePath());
+}
+
 QString legacy_migration_journal() {
     return QDir(legacy_migration_root()).filePath("legacy-workspace-migration.json");
 }
@@ -10161,7 +10175,8 @@ bool DataStore::migrateLegacyWorkspace() {
 
     auto record = read_legacy_migration();
     if (QFileInfo::exists(legacy_migration_journal()) || QFileInfo(legacy_migration_journal()).isSymLink()) {
-        if (record.value("formatVersion").toInt() != 1 || record.value("source").toString() != source)
+        if (record.value("formatVersion").toInt() != 1
+            || !same_existing_path(relocated_app_container_path(record.value("source").toString()), source))
             return fail(tr("the migration journal is invalid or belongs to another legacy database."));
     } else {
         for (const auto& path : {destination, stage}) {
@@ -10294,14 +10309,23 @@ bool DataStore::restoreWorkspaceSelection() {
     const auto selection = saved.toMap();
     m_workspaceClosed = true;
     if (selection.value(QStringLiteral("closed")).toBool()) return true;
-    const auto path = selection.value(QStringLiteral("path")).toString();
-    if (path.isEmpty() || !QFileInfo(QDir(path).filePath(QStringLiteral(".zinc/workspace.json"))).isFile()) {
-        emit error(tr("Saved workspace is unavailable: %1").arg(path));
+    const auto isWorkspace = [](const QString& root) {
+        return !root.isEmpty() && QFileInfo(QDir(root).filePath(QStringLiteral(".zinc/workspace.json"))).isFile();
+    };
+    const auto saved_path = selection.value(QStringLiteral("path")).toString();
+    const auto relocated = relocated_app_container_path(saved_path);
+    const auto path = isWorkspace(saved_path) || !isWorkspace(relocated) ? saved_path : relocated;
+    if (!isWorkspace(path)) {
+        emit error(tr("Saved workspace is unavailable: %1").arg(saved_path));
         return false;
     }
     if (!openWorkspaceDirectory(QUrl::fromLocalFile(path))) return false;
+    if (path != saved_path) {
+        qInfo() << "DataStore: Saved workspace moved with the app container to" << path;
+        rememberWorkspaceSelection();
+    }
     const auto migration = read_legacy_migration();
-    if (path == QDir(legacy_migration_root()).filePath("Legacy Workspace") // i18n-ignore: folder name
+    if (same_existing_path(path, QDir(legacy_migration_root()).filePath("Legacy Workspace")) // i18n-ignore: folder name
         && migration.value("ready").toBool() && !finish_legacy_migration(migration))
         emit error(tr("Legacy workspace opened, but obsolete UI settings cleanup will retry at startup."));
     return true;

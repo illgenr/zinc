@@ -2693,6 +2693,7 @@ FocusScope {
         interactive: !(root.selectionDragging || root.reorderDragging)
         
         ScrollBar.vertical: ScrollBar {
+            objectName: "blockEditorScrollBar"
             policy: ScrollBar.AsNeeded
         }
 
@@ -3276,9 +3277,10 @@ FocusScope {
         z: flickable.z + 1
         visible: mobileKeyboardDismissEnabled && width > 0
 
-        // A TapHandler, unlike a MouseArea, lets swipes that start in the margin reach the Flickable below.
+        // A TapHandler, unlike a MouseArea, lets swipes that start in the margin reach the Flickable and
+        // scroll bar below. Dismissing on press, not on tap, also hides the keyboard when they scroll.
         TapHandler {
-            onTapped: root.dismissMobileKeyboardPreservingCursor()
+            onPressedChanged: if (pressed) root.dismissMobileKeyboardPreservingCursor()
         }
     }
 

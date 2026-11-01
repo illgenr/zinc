@@ -5983,6 +5983,39 @@ TEST_CASE("Startup workspace errors remain visible until the user recovers", "[w
     REQUIRE(selection.value("Application/workspaceSelection").toMap().value("path").toString() == recovery.path());
 }
 
+// iOS gives the app a new container (and HOME) when it is reinstalled or updated and moves its data there.
+TEST_CASE("Saved workspace inside a previous iOS app container reopens from the current one", "[workspace][startup][ios-container]") {
+    LocalStateEnvironment stateEnvironment;
+    WorkspaceEnvironment environment;
+    QTemporaryDir home;
+    const QByteArray previousHome = qgetenv("HOME");
+    qputenv("HOME", home.path().toUtf8());
+    const auto restoreHome = qScopeGuard([&] { qputenv("HOME", previousHome); });
+    const auto workspace = home.filePath("Library/Application Support/Zinc/Zinc/Legacy Workspace");
+    REQUIRE(QDir().mkpath(workspace));
+    QString page;
+    {
+        zinc::ui::DataStore store;
+        REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(workspace)));
+        page = store.createPage("Moved with the container", "", "", 0, 0);
+    }
+    const auto oldContainer = QStringLiteral("/private/var/mobile/Containers/Data/Application/2E650B11-72F2-4D3B-94E0-A23A9BA5B718");
+    QSettings selection(stateEnvironment.statePath(), QSettings::IniFormat);
+    selection.setValue("Application/workspaceSelection", QVariantMap{
+        {"closed", false}, {"path", oldContainer + "/Library/Application Support/Zinc/Zinc/Legacy Workspace"}});
+    selection.sync();
+    REQUIRE(selection.status() == QSettings::NoError);
+
+    zinc::ui::DataStore store;
+    REQUIRE(store.restoreWorkspaceSelection());
+    REQUIRE(store.isReady());
+    const auto current = QFileInfo(workspace).canonicalFilePath();
+    REQUIRE(store.workspaceFolder().toLocalFile() == current);
+    REQUIRE(store.getPage(page).value("title").toString() == "Moved with the container");
+    selection.sync();
+    REQUIRE(selection.value("Application/workspaceSelection").toMap().value("path").toString() == current);
+}
+
 TEST_CASE("Saved workspace selection and explicit close survive datastore restart", "[workspace][startup]") {
     LocalStateEnvironment stateEnvironment;
     WorkspaceEnvironment environment;
@@ -6513,6 +6546,8 @@ TEST_CASE("Published legacy migration survives failure to remember its selection
 TEST_CASE("Legacy UI cleanup failure retains source keys and retries after selection commits", "[workspace][legacy-migration][startup]") {
 #ifdef Q_OS_WIN
     SKIP("Requires POSIX directory write permissions");
+#elif defined(Q_OS_APPLE)
+    SKIP("Default QSettings are written by cfprefsd, so file permissions cannot block them");
 #endif
     LocalStateEnvironment stateEnvironment;
     WorkspaceEnvironment environment;

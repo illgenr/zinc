@@ -268,3 +268,49 @@ TEST_CASE("QML: Mobile touch swipes in the side gutters scroll the page", "[qml]
         CHECK_FALSE(editor->property("reorderDragging").toBool());
     }
 }
+
+TEST_CASE("QML: Mobile scrolling from the side dismisses the keyboard", "[qml][blockeditor][mobile][touch]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    auto root = createLongMobilePageHost(engine);
+    REQUIRE(root);
+    auto* window = requireWindow(root.get());
+    window->show();
+    QTest::qWait(200);
+
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+    auto* flickable = root->findChild<QQuickItem*>(QStringLiteral("blockEditorFlickable"));
+    REQUIRE(flickable);
+    auto* scrollBar = root->findChild<QQuickItem*>(QStringLiteral("blockEditorScrollBar"));
+    REQUIRE(scrollBar);
+    auto* column = root->findChild<QQuickItem*>(QStringLiteral("blockEditorContentColumn"));
+    REQUIRE(column);
+
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, 2), Q_ARG(QVariant, 3)));
+    QTest::qWait(50);
+    auto* textControl = requireObjectProperty(blockItemAt(editor, 2), "textControl");
+    REQUIRE(textControl->property("activeFocus").toBool());
+
+    const auto contentY = [&]() { return flickable->property("contentY").toReal(); };
+    QPoint start;
+
+    SECTION("scroll bar drag") {
+        const auto handleTop = scrollBar->mapToScene(QPointF(scrollBar->width() * 0.5, 0));
+        start = QPoint(qRound(handleTop.x()), qRound(handleTop.y() + 20));
+    }
+    SECTION("right gutter swipe") {
+        const auto columnRight = column->mapToScene(QPointF(column->width(), 0)).x();
+        const auto scrollBarLeft = scrollBar->mapToScene(QPointF(0, 0)).x();
+        start = QPoint(qRound((columnRight + scrollBarLeft) * 0.5),
+                       qRound(flickable->mapToScene(QPointF(0, flickable->height() * 0.7)).y()));
+    }
+
+    const QPoint delta = scrollBar->mapToScene(QPointF(0, 0)).x() <= start.x() ? QPoint(0, 240) : QPoint(0, -240);
+    touchSwipe(window, start, delta);
+
+    CHECK(waitUntil([&]() { return contentY() > 50.0; }, 1000));
+    CHECK_FALSE(textControl->property("activeFocus").toBool());
+    CHECK(textControl->property("cursorPosition").toInt() == 3);
+}

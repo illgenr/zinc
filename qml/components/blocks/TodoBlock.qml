@@ -5,6 +5,7 @@ import zinc
 import "BlockRenderStyle.js" as BlockRenderStyle
 import "LinkInteraction.js" as LinkInteraction
 import "ImeGuard.js" as ImeGuard
+import "../TextPosition.js" as TextPosition
 
 Item {
     id: root
@@ -363,7 +364,7 @@ Item {
                         return
                     }
                     if (root.activateLink({ href: href })) return
-                    root.ensureTextControl().forceActiveFocus()
+                    TextPosition.focusAtPoint(root.ensureTextControl(), rendered, mouse.x, mouse.y)
                 }
 
                 pressAndHoldInterval: 900
