@@ -788,6 +788,10 @@
         <translation>ペアリング</translation>
     </message>
     <message>
+        <source>Pair by Address…</source>
+        <translation>アドレスでペアリング…</translation>
+    </message>
+    <message>
         <source>Paired Devices</source>
         <translation>ペアリング済みのデバイス</translation>
     </message>
@@ -4494,6 +4498,35 @@ This will delete all your notes.</source>
     <message>
         <source>Device is not paired yet. Pair first, then connect.</source>
         <translation>デバイスはまだペアリングされていません。先にペアリングしてから接続してください。</translation>
+    </message>
+    <message>
+        <source>Pair by Address</source>
+        <translation>アドレスでペアリング</translation>
+    </message>
+    <message>
+        <source>Turn on sync before pairing a device.</source>
+        <translation>デバイスをペアリングする前に同期をオンにしてください。</translation>
+    </message>
+    <message>
+        <source>Enter the network address of the other device, not its device name. Use a hostname this device can reach, such as a Tailscale name (laptop.tail1234.ts.net), a local name (laptop.local), or an IP address.</source>
+        <translation>デバイス名ではなく、相手のデバイスのネットワークアドレスを入力してください。Tailscale 名（laptop.tail1234.ts.net）、ローカル名（laptop.local）、IP アドレスなど、このデバイスから到達できるホスト名を使用します。</translation>
+    </message>
+    <message>
+        <source>Hostname or IP address</source>
+        <translation>ホスト名または IP アドレス</translation>
+    </message>
+    <message>
+        <source>Port (optional, default %1)</source>
+        <extracomment>%1 is the default sync port number</extracomment>
+        <translation>ポート（省略可、既定値 %1）</translation>
+    </message>
+    <message>
+        <source>The other device must have sync turned on. It will ask to accept the pairing.</source>
+        <translation>相手のデバイスで同期がオンになっている必要があります。相手のデバイスでペアリングの承認を求められます。</translation>
+    </message>
+    <message>
+        <source>Pair</source>
+        <translation>ペアリング</translation>
     </message>
 </context>
 <context>

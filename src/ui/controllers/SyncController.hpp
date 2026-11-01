@@ -99,6 +99,9 @@ public:
     Q_INVOKABLE bool requestDevicePairing(const QString& deviceId,
                                           const QString& host,
                                           int port);
+    // Pair with a device known only by a network name (hostname, Tailscale MagicDNS name or IP).
+    // Its ID comes from the Hello; pairingHostResolved reports it before the request is sent.
+    Q_INVOKABLE bool requestDevicePairingByHost(const QString& host, int port);
     Q_INVOKABLE void sendPairingResponse(const QString& deviceId,
                                          bool accepted,
                                          const QString& reason,
@@ -206,6 +209,10 @@ signals:
                                  bool accepted,
                                  const QString& reason,
                                  const QString& workspaceId);
+    void pairingHostResolved(const QString& host,
+                             int port,
+                             const QString& deviceId,
+                             const QString& deviceName);
     void directShareRequestReceived(const QString& deviceId,
                                     const QString& deviceName,
                                     const QString& userName,
@@ -353,6 +360,9 @@ private:
         bool sent = false;
         QString host;
         int port = 0;
+        // Requested by network name: device_id is a placeholder until the Hello names the
+        // device, and the name is saved as the preferred endpoint.
+        bool by_host = false;
     };
     void rememberAcceptedPairing(const PendingDevicePairingRequest& request);
     std::optional<PendingDevicePairingRequest> pending_device_pairing_request_;

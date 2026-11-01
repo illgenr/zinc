@@ -99,3 +99,46 @@ TEST_CASE("QML: PairingLogic finds a discovered device's user name", "[qml][sync
     REQUIRE(root->property("missing").toString().isEmpty());
     REQUIRE(root->property("noList").toString().isEmpty());
 }
+
+TEST_CASE("QML: PairingLogic parses an optional sync port", "[qml][sync][pairing]") {
+    QQmlEngine engine;
+    auto root = createLogicHost(engine,
+        "  property int empty: Pairing.parsePort(\"  \")\n"
+        "  property int given: Pairing.parsePort(\" 50000 \")\n"
+        "  property int zero: Pairing.parsePort(\"0\")\n"
+        "  property int tooLarge: Pairing.parsePort(\"65536\")\n"
+        "  property int text: Pairing.parsePort(\"12ab\")\n"
+        "  property int defaultPort: Pairing.defaultSyncPort\n");
+
+    REQUIRE(root->property("defaultPort").toInt() == 47888);
+    REQUIRE(root->property("empty").toInt() == 47888);
+    REQUIRE(root->property("given").toInt() == 50000);
+    REQUIRE(root->property("zero").toInt() == -1);
+    REQUIRE(root->property("tooLarge").toInt() == -1);
+    REQUIRE(root->property("text").toInt() == -1);
+}
+
+TEST_CASE("QML: PairingLogic labels and resolves a pairing started by network address", "[qml][sync][pairing]") {
+    QQmlEngine engine;
+    auto root = createLogicHost(engine,
+        "  property var byHost: ({ deviceId: \"\", deviceName: \"\", host: \"laptop.tail1.ts.net\", port: 47888, byHost: true })\n"
+        "  property string hostLabel: Pairing.probeLabel(byHost)\n"
+        "  property string nameLabel: Pairing.probeLabel({ deviceId: \"id-1\", deviceName: \"Laptop\", host: \"h\" })\n"
+        "  property string idLabel: Pairing.probeLabel({ deviceId: \"id-1\", deviceName: \"\", host: \"h\" })\n"
+        "  property bool matches: Pairing.probeAwaitsHost(byHost, \"laptop.tail1.ts.net\", 47888)\n"
+        "  property bool otherHost: Pairing.probeAwaitsHost(byHost, \"phone.tail1.ts.net\", 47888)\n"
+        "  property bool otherPort: Pairing.probeAwaitsHost(byHost, \"laptop.tail1.ts.net\", 1)\n"
+        "  property bool resolved: Pairing.probeAwaitsHost({ deviceId: \"id-1\", host: \"h\", port: 1, byHost: true }, \"h\", 1)\n"
+        "  property bool discovered: Pairing.probeAwaitsHost({ deviceId: \"\", host: \"h\", port: 1 }, \"h\", 1)\n"
+        "  property bool none: Pairing.probeAwaitsHost(null, \"h\", 1)\n");
+
+    REQUIRE(root->property("hostLabel").toString() == QStringLiteral("laptop.tail1.ts.net"));
+    REQUIRE(root->property("nameLabel").toString() == QStringLiteral("Laptop"));
+    REQUIRE(root->property("idLabel").toString() == QStringLiteral("id-1"));
+    REQUIRE(root->property("matches").toBool());
+    REQUIRE_FALSE(root->property("otherHost").toBool());
+    REQUIRE_FALSE(root->property("otherPort").toBool());
+    REQUIRE_FALSE(root->property("resolved").toBool());
+    REQUIRE_FALSE(root->property("discovered").toBool());
+    REQUIRE_FALSE(root->property("none").toBool());
+}

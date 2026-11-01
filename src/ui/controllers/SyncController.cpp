@@ -555,6 +555,22 @@ SyncController::SyncController(QObject* parent)
                     peer.host.toString(),
                     static_cast<int>(peer.port));
             });
+    connect(sync_manager_.get(), &network::SyncManager::peerRekeyed,
+            this, [this](const Uuid& placeholder_id, const Uuid& device_id) {
+                if (!pending_device_pairing_request_ || !pending_device_pairing_request_->by_host ||
+                    pending_device_pairing_request_->device_id != placeholder_id) {
+                    return;
+                }
+                pending_device_pairing_request_->device_id = device_id;
+                const auto request = *pending_device_pairing_request_;
+                const auto generation = snapshot_session_generation_;
+                emit pairingHostResolved(request.host,
+                                         request.port,
+                                         QString::fromStdString(device_id.to_string()),
+                                         sync_manager_->peerDeviceName(device_id));
+                if (snapshot_session_generation_ != generation) return;
+                sendPendingDevicePairingRequest(device_id);
+            });
     connect(sync_manager_.get(), &network::SyncManager::peerHelloReceived,
             this, [this, upsertDiscoveredPeer](const Uuid& device_id,
                          const QString& device_name,
@@ -1771,6 +1787,24 @@ bool SyncController::requestDevicePairing(const QString& deviceId,
     return true;
 }
 
+bool SyncController::requestDevicePairingByHost(const QString& host, int port) {
+    const auto trimmedHost = host.trimmed();
+    if (trimmedHost.isEmpty() || port <= 0 || port > 65535) {
+        emit error(tr("Invalid device endpoint"));
+        return false;
+    }
+    if (!sync_manager_->isSyncing() || workspace_name_.isEmpty()) {
+        emit error(tr("Sync must be configured before pairing a device"));
+        return false;
+    }
+
+    const auto placeholder = Uuid::generate();
+    pending_device_pairing_request_ = PendingDevicePairingRequest{placeholder, false, trimmedHost, port, true};
+    sync_manager_->connectToEndpoint(
+        placeholder, trimmedHost, static_cast<uint16_t>(port), true, true);
+    return true;
+}
+
 void SyncController::sendPendingDevicePairingRequest(const Uuid& deviceId) {
     if (!pending_device_pairing_request_ ||
         pending_device_pairing_request_->device_id != deviceId ||
@@ -1795,7 +1829,12 @@ void SyncController::rememberAcceptedPairing(const PendingDevicePairingRequest& 
     const auto session = store->attachmentSessionId();
     store->savePairedDevice(deviceId, name, workspace_name_);
     if (store->attachmentSessionId() != session || request.host.isEmpty() || request.port <= 0) return;
-    store->updatePairedDeviceEndpoint(deviceId, request.host, request.port);
+    // A typed network name stays preferred over the addresses later Hellos report.
+    if (request.by_host) {
+        store->setPairedDevicePreferredEndpoint(deviceId, request.host, request.port);
+    } else {
+        store->updatePairedDeviceEndpoint(deviceId, request.host, request.port);
+    }
 }
 
 void SyncController::sendPairingResponse(const QString& deviceId,

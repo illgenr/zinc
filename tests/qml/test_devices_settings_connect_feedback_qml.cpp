@@ -59,3 +59,19 @@ TEST_CASE("QML: Devices settings identifies shared user devices", "[qml][setting
     REQUIRE(devicesPageQml.contains(QStringLiteral("glyphItem.color: ThemeManager.accent")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("DataStore.removeSharedContact(modelData.contactId)")));
 }
+
+TEST_CASE("QML: Devices settings pairs by network address", "[qml][settings][devices]") {
+    const auto settingsDialogQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/SettingsDialog.qml"));
+    const auto devicesPageQml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
+    REQUIRE(!settingsDialogQml.isEmpty());
+    REQUIRE(!devicesPageQml.isEmpty());
+
+    REQUIRE(devicesPageQml.contains(QStringLiteral("objectName: \"pairByAddressButton\"")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("page.openPairByAddressDialog()")));
+    REQUIRE(settingsDialogQml.count(QStringLiteral("openPairByAddressDialog: root.openPairByAddressDialog")) == 2);
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("id: pairByAddressDialog")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("root.startConnectProbe(\"\", \"\", host, port, \"pair\")")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("syncController.requestDevicePairingByHost(host, port)")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairingHostResolved(host, port, deviceId, deviceName)")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("DataStore.setPairedDevicePreferredEndpoint(deviceId, pending.host, pending.port)")));
+}

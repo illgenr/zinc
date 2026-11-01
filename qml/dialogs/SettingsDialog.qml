@@ -44,7 +44,7 @@ Dialog {
         connectProbeTimer.stop()
         const pending = connectProbePending
         connectProbePending = null
-        const label = (pending.deviceName && pending.deviceName !== "") ? pending.deviceName : pending.deviceId
+        const label = PairingLogic.probeLabel(pending)
         connectResultDialog.standardButtons = Dialog.Ok
         connectResultDialog.title = reachable
                 ? (pending.mode === "pair" ? qsTr("Device Paired") : qsTr("Device Reachable"))
@@ -59,6 +59,21 @@ Dialog {
                     : qsTr("%1 did not respond at %2:%3.").arg(label).arg(pending.host).arg(pending.port))
         connectResultDialog.detailText = detail ? detail : ""
         connectResultDialog.open()
+    }
+
+    function showConnectProbeProgress() {
+        const pending = connectProbePending
+        const label = PairingLogic.probeLabel(pending)
+        connectResultDialog.resultText = pending.mode === "pair"
+                ? qsTr("Trying to pair with %1 at %2:%3…").arg(label).arg(pending.host).arg(pending.port)
+                : qsTr("Trying %1 at %2:%3…").arg(label).arg(pending.host).arg(pending.port)
+    }
+
+    function openPairByAddressDialog() {
+        pairByAddressDialog.hostText = ""
+        pairByAddressDialog.portText = ""
+        pairByAddressDialog.statusText = ""
+        pairByAddressDialog.open()
     }
 
     function startConnectProbe(deviceId, deviceName, host, port, mode) {
@@ -82,11 +97,8 @@ Dialog {
             mode: connectMode
         }
         logConnectProbe("start", connectProbePending)
-        const label = (deviceName && deviceName !== "") ? deviceName : deviceId
         connectResultDialog.title = qsTr("Checking Device")
-        connectResultDialog.resultText = connectMode === "pair"
-                ? qsTr("Trying to pair with %1 at %2:%3…").arg(label).arg(host).arg(port)
-                : qsTr("Trying %1 at %2:%3…").arg(label).arg(host).arg(port)
+        showConnectProbeProgress()
         connectResultDialog.detailText = ""
         connectResultDialog.standardButtons = Dialog.NoButton
         connectResultDialog.open()
@@ -502,6 +514,17 @@ Dialog {
             resolveConnectProbe(true, qsTr("Sync data was received from a connected peer."))
         }
 
+        // A pairing started by network address learns which device it reached from the Hello.
+        function onPairingHostResolved(host, port, deviceId, deviceName) {
+            logConnectProbe("signal-pairingHostResolved", {
+                                host: host, port: port, deviceId: deviceId, deviceName: deviceName
+                            })
+            if (!PairingLogic.probeAwaitsHost(connectProbePending, host, port)) return
+            connectProbePending.deviceId = deviceId
+            if (deviceName && deviceName !== "") connectProbePending.deviceName = deviceName
+            showConnectProbeProgress()
+        }
+
         function onPairingResponseReceived(deviceId, accepted, reason, workspaceId) {
             if (!connectProbePending || connectProbePending.mode !== "pair") return
             logConnectProbe("signal-pairingResponseReceived", {
@@ -519,8 +542,12 @@ Dialog {
                         pending.deviceName && pending.deviceName !== ""
                             ? pending.deviceName : "Paired device", // stored device name; not translated
                         syncController.workspaceId)
-                    DataStore.updatePairedDeviceEndpoint(
-                        deviceId, pending.host, pending.port)
+                    // A typed network name stays preferred over the addresses later Hellos report.
+                    if (pending.byHost) {
+                        DataStore.setPairedDevicePreferredEndpoint(deviceId, pending.host, pending.port)
+                    } else {
+                        DataStore.updatePairedDeviceEndpoint(deviceId, pending.host, pending.port)
+                    }
                 }
                 resolveConnectProbe(true, qsTr("Pairing accepted."))
                 return
@@ -913,6 +940,7 @@ Dialog {
                         deviceNameEditDialog.statusText = ""
                         deviceNameEditDialog.open()
                     }
+                    openPairByAddressDialog: root.openPairByAddressDialog
                     onPairDevice: { root.pairDeviceRequested(); root.close() }
                 }
                 SettingsPages.DataSettingsPage {
@@ -1045,6 +1073,7 @@ Dialog {
                         deviceNameEditDialog.statusText = ""
                         deviceNameEditDialog.open()
                     }
+                    openPairByAddressDialog: root.openPairByAddressDialog
                     onPairDevice: { root.pairDeviceRequested(); root.close() }
                 }
                 SettingsPages.DataSettingsPage {
@@ -1428,6 +1457,126 @@ Dialog {
                 }
             }
         }
+    }
+
+    Dialog {
+        id: pairByAddressDialog
+        objectName: "pairByAddressDialog"
+        title: qsTr("Pair by Address")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(420, root.width - 40)
+        standardButtons: Dialog.NoButton
+
+        property string hostText: ""
+        property string portText: ""
+        property string statusText: ""
+        readonly property string host: hostText.trim()
+        readonly property int port: PairingLogic.parsePort(portText)
+
+        function submit() {
+            if (pairByAddressDialog.host === "") return
+            if (pairByAddressDialog.port <= 0) {
+                pairByAddressDialog.statusText = qsTr("Invalid port")
+                return
+            }
+            if (!syncController || !syncController.syncing) {
+                pairByAddressDialog.statusText = qsTr("Turn on sync before pairing a device.")
+                return
+            }
+            const host = pairByAddressDialog.host
+            const port = pairByAddressDialog.port
+            pairByAddressDialog.close()
+            root.startConnectProbe("", "", host, port, "pair")
+            if (connectProbePending) connectProbePending.byHost = true
+            syncController.requestDevicePairingByHost(host, port)
+        }
+
+        background: Rectangle {
+            color: ThemeManager.surface
+            border.width: 1
+            border.color: (parent && parent.visualFocus) ? ThemeManager.accent : ThemeManager.border
+            radius: ThemeManager.radiusMedium
+        }
+
+        contentItem: ColumnLayout {
+            spacing: ThemeManager.spacingMedium
+            anchors.margins: ThemeManager.spacingMedium
+
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("Enter the network address of the other device, not its device name. Use a hostname this device can reach, such as a Tailscale name (laptop.tail1234.ts.net), a local name (laptop.local), or an IP address.")
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            TextField {
+                id: pairByAddressHostField
+                objectName: "pairByAddressHostField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Hostname or IP address")
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
+                text: pairByAddressDialog.hostText
+                onTextChanged: {
+                    pairByAddressDialog.hostText = text
+                    pairByAddressDialog.statusText = ""
+                }
+                onAccepted: pairByAddressDialog.submit()
+            }
+
+            TextField {
+                objectName: "pairByAddressPortField"
+                Layout.fillWidth: true
+                //: %1 is the default sync port number
+                placeholderText: qsTr("Port (optional, default %1)").arg(PairingLogic.defaultSyncPort)
+                inputMethodHints: Qt.ImhDigitsOnly
+                text: pairByAddressDialog.portText
+                onTextChanged: {
+                    pairByAddressDialog.portText = text
+                    pairByAddressDialog.statusText = ""
+                }
+                onAccepted: pairByAddressDialog.submit()
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("The other device must have sync turned on. It will ask to accept the pairing.")
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: pairByAddressDialog.statusText
+                visible: pairByAddressDialog.statusText !== ""
+                color: ThemeManager.danger
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: ThemeManager.spacingSmall
+
+                SettingsPages.SettingsButton {
+                    Layout.fillWidth: true
+                    text: qsTr("Cancel")
+                    onClicked: pairByAddressDialog.close()
+                }
+
+                SettingsPages.SettingsButton {
+                    objectName: "pairByAddressPairButton"
+                    Layout.fillWidth: true
+                    text: qsTr("Pair")
+                    enabled: pairByAddressDialog.host !== ""
+                    onClicked: pairByAddressDialog.submit()
+                }
+            }
+        }
+
+        onOpened: pairByAddressHostField.forceActiveFocus()
     }
 
 }

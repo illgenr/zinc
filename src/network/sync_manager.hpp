@@ -221,6 +221,9 @@ signals:
     void peerConnected(const Uuid& device_id);
     void peerDisconnected(const Uuid& device_id);
     void peerDiscovered(const PeerInfo& peer);
+    // A connection opened under a placeholder ID (manual hostname connect) now belongs to the
+    // device it reached. Emitted (queued) before that device's peerHelloReceived.
+    void peerRekeyed(const Uuid& placeholder_id, const Uuid& device_id);
     void peerHelloReceived(const Uuid& device_id,
                            const QString& device_name,
                            const QString& workspace_name,

@@ -45,3 +45,25 @@ function badgeHue(key) {
     for (let i = 0; i < text.length; ++i) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
     return (hash >>> 0) % 360 / 360
 }
+
+// Zinc listens on this port unless it was taken (matches SyncController's preferred port).
+var defaultSyncPort = 47888
+
+// An empty field means the default port; anything else must be a whole number in range, or -1.
+function parsePort(text) {
+    const trimmed = text === undefined || text === null ? "" : String(text).trim()
+    if (trimmed === "") return defaultSyncPort
+    if (!/^\d+$/.test(trimmed)) return -1
+    const port = Number(trimmed)
+    return port > 0 && port <= 65535 ? port : -1
+}
+
+// A pairing started by network address has no device name or ID until the device answers.
+function probeLabel(probe) {
+    if (!probe) return ""
+    return probe.deviceName || probe.deviceId || probe.host || ""
+}
+
+function probeAwaitsHost(probe, host, port) {
+    return !!probe && !!probe.byHost && !probe.deviceId && probe.host === host && probe.port === port
+}

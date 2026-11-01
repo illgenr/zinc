@@ -1399,6 +1399,13 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         }
     }
 
+    if (currentKey != remoteId) {
+        QMetaObject::invokeMethod(this, [this, generation = session_generation_, currentKey, remoteId]() {
+            if (session_generation_ != generation) return;
+            emit peerRekeyed(currentKey, remoteId);
+        }, Qt::QueuedConnection);
+    }
+
     // If we already have an entry for this remoteId, dedupe.
     auto existingIt = peers_.find(remoteId);
     if (existingIt != peers_.end() && existingIt->second && existingIt->first != currentKey) {

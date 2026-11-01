@@ -17,6 +17,7 @@ SettingsPage {
     property var refreshAvailableDevices: null
     property var openEndpointEditor: null
     property var openRenameDeviceDialog: null
+    property var openPairByAddressDialog: null
     property var connectToPeer: null
     property string pendingDeviceName: ""
     property string statusMessage: ""
@@ -293,6 +294,15 @@ SettingsPage {
                 touchSized: true
                 text: qsTr("Pair from Available Devices")
                 onClicked: page.pairDevice()
+            }
+
+            DeviceActionButton {
+                objectName: "pairByAddressButton"
+                Layout.fillWidth: true
+                touchSized: true
+                text: qsTr("Pair by Address…")
+                enabled: page.syncController && page.syncController.syncing
+                onClicked: if (page.openPairByAddressDialog) page.openPairByAddressDialog()
             }
 
             DeviceActionButton {
