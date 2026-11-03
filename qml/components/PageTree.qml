@@ -3541,13 +3541,14 @@ Item {
     }
     
     function ensureInitialPage(preferredPageId) {
-        // Select preferred page when present, else first page.
+        // Select preferred page when present, else the first page of the user's own (never the
+        // built-in template variable reference, so a workspace without notes opens on no page).
         if (preferredPageId && preferredPageId !== "" && selectPage(preferredPageId)) {
             return
         }
         for (let i = 0; i < pageModel.count; i++) {
             const row = pageModel.get(i)
-            if (row && row.kind === "page") {
+            if (row && row.kind === "page" && !(DataStore && DataStore.isBuiltInPage(row.pageId))) {
                 root.selectedPageId = row.pageId
                 setSingleSelectionAtIndex(i)
                 pageSelected(row.pageId, row.title)

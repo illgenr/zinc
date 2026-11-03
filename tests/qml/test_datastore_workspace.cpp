@@ -119,6 +119,19 @@ void execute(const QString& sql) {
     QSqlQuery query(QSqlDatabase::database("zinc_datastore"));
     REQUIRE(query.exec(sql));
 }
+// Pages other than the built-in template variable reference every workspace ships with.
+QVariantList ownPages(zinc::ui::DataStore& store) {
+    QVariantList out;
+    for (const auto& page : store.getAllPages()) {
+        if (!store.isBuiltInPage(page.toMap().value("pageId").toString())) out.append(page);
+    }
+    return out;
+}
+QVariantMap ownPageTitles(zinc::ui::DataStore& store) {
+    auto titles = store.pageTitles();
+    titles.remove("default-template-variables");
+    return titles;
+}
 
 TEST_CASE("Legacy database transitions flush editors before replacing storage", "[workspace][workspace-legacy]") {
     zinc::ui::registerQmlTypes();
@@ -239,7 +252,7 @@ TEST_CASE("Settings reset retains failed edits and clears the workspace session 
     REQUIRE(window->property("workspaceUiGeneration").toInt() == generation);
     execute("DROP TRIGGER fail_reset_save");
     REQUIRE(QMetaObject::invokeMethod(reset, "clicked"));
-    REQUIRE(store->getAllPages().isEmpty());
+    REQUIRE(ownPages(*store).isEmpty());
     REQUIRE(store->workspaceStorageId() == storageId);
     REQUIRE(window->property("workspaceUiGeneration").toInt() == generation + 1);
     REQUIRE(window->property("currentPage").isNull());
@@ -335,7 +348,7 @@ TEST_CASE("Main shell switches and closes workspaces without retaining old tabs"
     REQUIRE_FALSE(open(a.filePath("missing/child")));
     REQUIRE(store->databasePath() == a.filePath(".zinc/zinc.db"));
     REQUIRE(open(b.path()));
-    REQUIRE(store->getAllPages().isEmpty());
+    REQUIRE(ownPages(*store).isEmpty());
     REQUIRE(window->property("currentPage").isNull());
     REQUIRE(window->property("editorTabs").value<QJSValue>().property("length").toInt() == 0);
     REQUIRE(open(a.path()));
@@ -1369,7 +1382,7 @@ TEST_CASE("Copied and linked Markdown files edit as pages and their tree placeme
     QVariantMap treeRow{{"pageId", pageId}, {"notebookId", notebook}, {"parentId", QString()}, {"sortOrder", 2}};
     store.updatePageTreePlacements({treeRow});
     REQUIRE(placedIds() == QStringList{pageId});
-    const auto noteId = store.getAllPages().first().toMap().value("pageId").toString();
+    const auto noteId = ownPages(store).first().toMap().value("pageId").toString();
     store.updatePageTreePlacements({QVariantMap{{"pageId", noteId}, {"notebookId", notebook}, {"parentId", pageId}, {"sortOrder", 0}}});
     REQUIRE(store.getPage(noteId).value("parentId").toString().isEmpty());
     REQUIRE(store.transferTreeNode("page", pageId, "notebook", notebook, false) == pageId);
@@ -2841,7 +2854,7 @@ TEST_CASE("Detached editors retain failed saves and release across workspace tra
     REQUIRE_FALSE(hidden);
     REQUIRE_FALSE(active);
     REQUIRE(root.property("poppedEditorTabs").property("length").toInt() == 0);
-    REQUIRE(store->getAllPages().isEmpty());
+    REQUIRE(ownPages(*store).isEmpty());
     REQUIRE(QMetaObject::invokeMethod(window.get(), "openWorkspace", Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, QUrl::fromLocalFile(a.path()))));
     REQUIRE(result.toBool());
     REQUIRE(store->getPage(first).value("title").toString() == "Pending detached title");
@@ -3122,7 +3135,7 @@ TEST_CASE("Detached drops retain tabs and both windows across workspace transiti
     REQUIRE_FALSE(other);
     REQUIRE_FALSE(otherEditor);
     REQUIRE(root.property("poppedEditorTabs").property("length").toInt() == 0);
-    REQUIRE(store->getAllPages().isEmpty());
+    REQUIRE(ownPages(*store).isEmpty());
     REQUIRE(QMetaObject::invokeMethod(window.get(), "openWorkspace", Q_RETURN_ARG(QVariant, result),
         Q_ARG(QVariant, QUrl::fromLocalFile(workspace.path()))));
     REQUIRE(result.toBool());
@@ -3419,7 +3432,7 @@ TEST_CASE("Loopback sync callbacks cannot continue into a replacement Main works
         REQUIRE(controller->dataStore() == nullptr);
     } else {
         REQUIRE(store->databasePath() == b.filePath(".zinc/zinc.db"));
-        REQUIRE(store->getAllPages().isEmpty());
+        REQUIRE(ownPages(*store).isEmpty());
         REQUIRE(controller->dataStore() == store);
     }
     controller->shutdownWorkspaceSession();
@@ -4898,7 +4911,7 @@ TEST_CASE("Workspace preview opens switches and closes at desktop and mobile wid
     REQUIRE(QMetaObject::invokeMethod(editor, "cursorMoved", Q_ARG(int, 0), Q_ARG(int, 4)));
     REQUIRE(store->lastViewedCursor().value("cursorPos").toInt() == 4);
     REQUIRE(open(b.path()));
-    REQUIRE(store->getAllPages().isEmpty());
+    REQUIRE(ownPages(*store).isEmpty());
     REQUIRE(window->property("currentPageId").toString().isEmpty());
     REQUIRE(open(a.path()));
     REQUIRE(store->getPageContentMarkdown(page).contains("A content"));
@@ -4961,7 +4974,7 @@ TEST_CASE("Workspace datastore isolates notes history attachments and pairing ac
     QTemporaryDir a, b;
     zinc::ui::DataStore store;
     REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
-    REQUIRE(store.getAllPages().isEmpty());
+    REQUIRE(ownPages(store).isEmpty());
     REQUIRE(store.databasePath() == a.filePath(".zinc/zinc.db"));
     REQUIRE(store.attachmentsPath() == a.filePath(".zinc/attachments"));
     const auto id = store.workspaceStorageId();
@@ -4975,8 +4988,8 @@ TEST_CASE("Workspace datastore isolates notes history attachments and pairing ac
 
     REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(b.path())));
     REQUIRE(store.workspaceStorageId() != id);
-    REQUIRE(store.getAllPages().isEmpty());
-    REQUIRE(store.pageTitles().isEmpty());
+    REQUIRE(ownPages(store).isEmpty());
+    REQUIRE(ownPageTitles(store).isEmpty());
     REQUIRE(store.getPairedDevices().isEmpty());
     REQUIRE(store.getAttachmentsForSync().isEmpty());
     const auto other = store.createPage("B", "", "", 0, 0);
@@ -6742,7 +6755,7 @@ TEST_CASE("Page tree startup preserves empty and explicitly closed workspaces", 
     INFO(component.errorString().toStdString());
     std::unique_ptr<QObject> tree(component.create());
     REQUIRE(tree);
-    REQUIRE(store->getAllPages().isEmpty());
+    REQUIRE(ownPages(*store).isEmpty());
     REQUIRE(store->isReady() == !closed);
     if (closed) {
         REQUIRE_FALSE(store->initialize());

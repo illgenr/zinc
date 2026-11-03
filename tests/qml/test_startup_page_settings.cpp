@@ -90,4 +90,14 @@ TEST_CASE("Startup page settings: resolves page id from pages list", "[qml][sett
         store.setLastViewedPageId(QStringLiteral("also-missing"));
         REQUIRE(store.resolveStartupPageId(pages) == QStringLiteral("a"));
     }
+
+    SECTION("The fallback skips the built-in template variable reference") {
+        store.setStartupPageMode(0);
+        store.setLastViewedPageId(QStringLiteral("missing"));
+        const auto reference = QStringLiteral("default-template-variables");
+        REQUIRE(store.resolveStartupPageId(make_pages({reference, QStringLiteral("a")})) == QStringLiteral("a"));
+        REQUIRE(store.resolveStartupPageId(make_pages({reference})).isEmpty());
+        store.setLastViewedPageId(reference);
+        REQUIRE(store.resolveStartupPageId(make_pages({reference, QStringLiteral("a")})) == reference);
+    }
 }

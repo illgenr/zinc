@@ -1213,10 +1213,13 @@ QString page_id_from_variant_map(const QVariantMap& page) {
     return page.value(QStringLiteral("id")).toString();
 }
 
+// The user's first page: startup never lands on the built-in reference unless it was last viewed,
+// so a workspace without notes still opens on no page.
 QString first_page_id(const QVariantList& pages) {
-    if (pages.isEmpty()) return {};
-    const auto page = pages.first().toMap();
-    return page_id_from_variant_map(page);
+    const auto own = std::find_if(pages.cbegin(), pages.cend(), [](const QVariant& page) {
+        return !is_built_in_page(page_id_from_variant_map(page.toMap()));
+    });
+    return own != pages.cend() ? page_id_from_variant_map(own->toMap()) : QString();
 }
 
 QSet<QString> page_ids_set(const QVariantList& pages) {
@@ -9665,12 +9668,19 @@ QUrl DataStore::createFolder(const QUrl& parentFolder, const QString& name) {
     return QUrl::fromLocalFile(QDir(full).absolutePath());
 }
 
-// Keeps a built-in page that still exists in step with this app version and UI language. Only the
-// local copy changes (updated_at is kept), so devices never sync it back and forth.
+// Keeps the built-in page in step with this app version and UI language. Only the local copy
+// changes (updated_at is kept), so devices never sync it back and forth. Databases and workspace
+// folders made before it existed (or never seeded) gain it with its Templates notebook, unless the
+// user deleted it along with that notebook.
 void DataStore::refreshBuiltInPages() {
     const auto content = read_utf8_text_file_or_empty(default_pages_folder_for_ui_language()
                                                       + QString::fromLatin1(kTemplateVariablesFile));
     if (content.isEmpty()) return;
+    if (addMissingBuiltInPage(tr("Template Variables"), content)) {
+        emit notebooksChanged();
+        emit pagesChanged();
+        return;
+    }
     QSqlQuery update(m_db);
     update.prepare(R"SQL(
         UPDATE pages SET title = ?, content_markdown = ?, last_synced_title = ?, last_synced_content_markdown = ?
@@ -9681,6 +9691,32 @@ void DataStore::refreshBuiltInPages() {
         update.addBindValue(value);
     }
     if (update.exec() && update.numRowsAffected() > 0) emit pagesChanged();
+}
+
+bool DataStore::addMissingBuiltInPage(const QString& title, const QString& content) {
+    const auto id = QString::fromLatin1(kTemplateVariablesPageId);
+    QSqlQuery present(m_db);
+    present.prepare(QStringLiteral("SELECT 1 FROM pages WHERE id = ? UNION ALL SELECT 1 FROM deleted_pages WHERE page_id = ?"));
+    present.addBindValue(id);
+    present.addBindValue(id);
+    if (!present.exec() || present.next()) return false;
+    present.finish();
+
+    m_db.transaction();
+    QSqlQuery insert(m_db);
+    insert.prepare(R"SQL(
+        INSERT INTO pages (id, notebook_id, title, parent_id, content_markdown, depth, sort_order, created_at, updated_at)
+        VALUES (?, ?, ?, '', ?, 0, 0, ?, ?)
+        ON CONFLICT(id) DO NOTHING;
+    )SQL");
+    const auto seedTs = QString::fromLatin1(kDefaultPagesSeedTimestamp);
+    for (const auto& value : {id, ensureTemplatesNotebook(), title, content, seedTs, seedTs}) {
+        insert.addBindValue(value);
+    }
+    const bool inserted = insert.exec() && insert.numRowsAffected() > 0;
+    if (!inserted) qWarning() << "DataStore: adding the template variable reference failed:" << insert.lastError().text();
+    m_db.commit();
+    return inserted;
 }
 
 // The notebook PageTree lists templates from, found by name so an existing one is reused.

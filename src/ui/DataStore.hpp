@@ -546,6 +546,8 @@ private:
     QString ensureTemplatesNotebook();
     // Rewrites built-in pages (the template variable reference) from the app resources.
     void refreshBuiltInPages();
+    // Inserts the template variable reference when it is missing and was not deleted on purpose.
+    bool addMissingBuiltInPage(const QString& title, const QString& content);
     
     std::unique_ptr<WorkspaceDirectory> m_workspace;
     bool m_workspaceClosed = false;

@@ -1,10 +1,16 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QString>
+#include <QTemporaryDir>
+#include <QUrl>
+#include <QUuid>
 
 #include "ui/DataStore.hpp"
 #include "ui/LocaleManager.hpp"
@@ -232,5 +238,102 @@ TEST_CASE("DataStore: the template variable reference documents every macro", "[
             INFO(name.toStdString());
             CHECK(body.contains(QStringLiteral("`%") + name + QLatin1Char('`')));
         }
+    }
+}
+
+namespace {
+
+// Opens workspaces without touching the test run's own database or remembered workspace.
+struct IsolatedWorkspaceEnvironment {
+    QString previousName = QCoreApplication::applicationName();
+    QByteArray database = qgetenv("ZINC_DB_PATH");
+    QByteArray attachments = qgetenv("ZINC_ATTACHMENTS_DIR");
+    bool databaseSet = qEnvironmentVariableIsSet("ZINC_DB_PATH");
+    bool attachmentsSet = qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR");
+    IsolatedWorkspaceEnvironment() {
+        QCoreApplication::setApplicationName("zinc_qml_tests-state-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        qunsetenv("ZINC_DB_PATH");
+        qunsetenv("ZINC_ATTACHMENTS_DIR");
+    }
+    ~IsolatedWorkspaceEnvironment() {
+        if (databaseSet) qputenv("ZINC_DB_PATH", database); else qunsetenv("ZINC_DB_PATH");
+        if (attachmentsSet) qputenv("ZINC_ATTACHMENTS_DIR", attachments); else qunsetenv("ZINC_ATTACHMENTS_DIR");
+        QCoreApplication::setApplicationName(previousName);
+    }
+};
+
+void executeSql(const QString& sql) {
+    QSqlQuery query(QSqlDatabase::database(QStringLiteral("zinc_datastore")));
+    REQUIRE(query.exec(sql));
+}
+
+} // namespace
+
+TEST_CASE("DataStore: existing workspaces gain the Templates notebook and template variable reference",
+          "[qml][datastore][template][template-backfill]") {
+    IsolatedWorkspaceEnvironment environment;
+    QTemporaryDir a, b;
+    REQUIRE(a.isValid());
+    REQUIRE(b.isValid());
+    zinc::ui::DataStore store;
+    const auto id = QString::fromLatin1(kTemplateVariablesId);
+    const auto reopenA = [&] {
+        REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(b.path())));
+        REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
+    };
+
+    SECTION("a workspace folder gets the reference but not the sample pages") {
+        REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
+        const auto templatesId = notebookIdNamed(store, QStringLiteral("Templates"));
+        REQUIRE_FALSE(templatesId.isEmpty());
+        const auto page = store.getPage(id);
+        CHECK(page.value(QStringLiteral("notebookId")).toString() == templatesId);
+        CHECK(page.value(QStringLiteral("isBuiltIn")).toBool());
+        CHECK(page.value(QStringLiteral("contentMarkdown")).toString() ==
+              readResourceText(QStringLiteral(":/zinc/default_pages/Templates/Template_Variables.md")));
+        CHECK(store.getPage(QString::fromLatin1(kDefaultGettingStartedId)).isEmpty());
+    }
+
+    SECTION("a database from before the Templates notebook gets both on its next open") {
+        REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
+        const auto userPage = store.createPage(QStringLiteral("Mine"), QString(), QString(), 0, 0);
+        executeSql(QStringLiteral("DELETE FROM pages WHERE id = '%1'").arg(id));
+        executeSql(QStringLiteral("DELETE FROM notebooks WHERE name = 'Templates'"));
+        REQUIRE(store.getPage(id).isEmpty());
+
+        reopenA();
+        const auto templatesId = notebookIdNamed(store, QStringLiteral("Templates"));
+        REQUIRE_FALSE(templatesId.isEmpty());
+        CHECK(store.getPage(id).value(QStringLiteral("notebookId")).toString() == templatesId);
+        CHECK_FALSE(store.getPage(userPage).isEmpty());
+        // Seed-dated, so it never wins a sync conflict or sorts ahead of the user's notebooks.
+        CHECK(store.getPage(id).value(QStringLiteral("updatedAt")).toString().startsWith(QStringLiteral("1900")));
+    }
+
+    SECTION("a Templates notebook the user already made is reused") {
+        REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
+        executeSql(QStringLiteral("DELETE FROM pages WHERE id = '%1'").arg(id));
+        executeSql(QStringLiteral("DELETE FROM notebooks WHERE name = 'Templates'"));
+        const auto ownId = store.createNotebook(QStringLiteral("Templates"));
+        const auto ownTemplate = store.createPage(QStringLiteral("Weekly"), QString(), ownId, 0, 0);
+
+        reopenA();
+        CHECK(store.getPage(id).value(QStringLiteral("notebookId")).toString() == ownId);
+        CHECK(store.getPage(ownTemplate).value(QStringLiteral("notebookId")).toString() == ownId);
+        int templatesNotebooks = 0;
+        for (const auto& entry : store.getAllNotebooks()) {
+            templatesNotebooks += entry.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Templates");
+        }
+        CHECK(templatesNotebooks == 1);
+    }
+
+    SECTION("deleting the Templates notebook with its pages is respected") {
+        REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
+        store.deleteNotebook(notebookIdNamed(store, QStringLiteral("Templates")), true);
+        REQUIRE(store.getPage(id).isEmpty());
+
+        reopenA();
+        CHECK(store.getPage(id).isEmpty());
+        CHECK(notebookIdNamed(store, QStringLiteral("Templates")).isEmpty());
     }
 }
