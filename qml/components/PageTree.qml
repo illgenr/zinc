@@ -220,7 +220,7 @@ Item {
     }
 
     function beginRenamePage(pageId, title) {
-        if (!pageId || pageId === "" || isFilePageId(pageId)) return
+        if (!pageId || pageId === "" || isFilePageId(pageId) || isBuiltInPageId(pageId)) return
         root._inlineMode = "rename"
         root._inlineKind = "page"
         root._inlinePageId = pageId
@@ -625,6 +625,11 @@ Item {
         return !!DataStore && !!pageId && DataStore.isFilePageId(pageId)
     }
 
+    // Pages that ship with the app (the template variable reference): read-only and fixed in place.
+    function isBuiltInPageId(pageId) {
+        return !!DataStore && !!pageId && !!DataStore.isBuiltInPage && DataStore.isBuiltInPage(pageId)
+    }
+
     function filePageIdForEntry(entry) {
         return DataStore && entry && entry.available ? DataStore.filePageIdForEntry(entry) : ""
     }
@@ -709,6 +714,7 @@ Item {
     }
 
     function movePageTo(parentKind, targetPageId, targetNotebookId, draggedPageId) {
+        if (isBuiltInPageId(draggedPageId) || (parentKind === "page" && isBuiltInPageId(targetPageId))) return
         root.uiDebugPageTree("drag:movePageTo:start", {
             parentKind: parentKind,
             targetPageId: targetPageId || "",
@@ -983,7 +989,8 @@ Item {
 
     function gapDropTargetForRow(row, fallbackIndex) {
         // Workspace file, trash and shared-section rows are not page containers.
-        if (!row || isWorkspaceFileKind(row.kind) || isSharedSectionKind(row.kind) || row.isIncomingSharedPage) {
+        if (!row || isWorkspaceFileKind(row.kind) || isSharedSectionKind(row.kind) || row.isIncomingSharedPage
+                || isBuiltInPageId(row.pageId)) {
             return {
                 valid: false,
                 index: fallbackIndex,
@@ -1063,7 +1070,8 @@ Item {
 
         const row = pageModel.get(gapIndex)
         return {
-            valid: !!row && !isWorkspaceFileKind(row.kind) && !isSharedSectionKind(row.kind) && !row.isIncomingSharedPage,
+            valid: !!row && !isWorkspaceFileKind(row.kind) && !isSharedSectionKind(row.kind) && !row.isIncomingSharedPage
+                && (insideGap || !isBuiltInPageId(row.pageId)),
             index: gapIndex,
             kind: insideGap ? "root" : (row ? (row.kind || "page") : "root"),
             pageId: insideGap ? "" : (row ? (row.pageId || "") : ""),
@@ -1436,7 +1444,7 @@ Item {
         const selectedPages = {}
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i] || {}
-            if (row.kind !== "page" || !row.pageId || isFilePageId(row.pageId)) continue
+            if (row.kind !== "page" || !row.pageId || isFilePageId(row.pageId) || isBuiltInPageId(row.pageId)) continue
             if (row.notebookId && selectedNotebooks[row.notebookId]) continue
             selectedPages[row.pageId] = row
         }
@@ -2065,6 +2073,7 @@ Item {
     }
     
     function createPage(parentId, options) {
+        if (isBuiltInPageId(parentId)) return ""
         return createPageWithNotebook(parentId, "", options)
     }
 
@@ -2098,7 +2107,7 @@ Item {
     function templatePages() {
         const notebookId = findNotebookIdByName(root.templatesNotebookName)
         if (!notebookId || notebookId === "" || !DataStore || !DataStore.getPagesForNotebook) return []
-        return DataStore.getPagesForNotebook(notebookId) || []
+        return (DataStore.getPagesForNotebook(notebookId) || []).filter(page => !page.isBuiltIn)
     }
 
     function createPageFromTemplate(parentId, notebookId, templatePageId, options) {
@@ -2477,6 +2486,7 @@ Item {
     }
 
     function deletePageWithOptions(pageId, options) {
+        if (isBuiltInPageId(pageId)) return
         const preserveViewport = !(options && ("preserveViewport" in options)) || !!options.preserveViewport
         const viewportSnapshot = preserveViewport
             ? ((options && options.viewportSnapshot && options.viewportSnapshot.valid)
@@ -3411,6 +3421,11 @@ Item {
         return !!node && Object.keys(node).length > 0 && !node.isIncomingSharedPage
     }
 
+    // Moving a node, or pasting into one, changes the tree; a built-in page allows neither.
+    function canChangeTreeNode(kind, id) {
+        return canTransferTreeNode(kind, id) && !(kind === "page" && isBuiltInPageId(id))
+    }
+
     function copyTreeNode(kind, id) {
         if (!canTransferTreeNode(kind, id) || isFilePageId(id)) return false
         root._copiedTreeNode = { kind: kind, id: id }
@@ -4152,6 +4167,7 @@ Item {
                     DragHandler {
                         id: desktopDragHandler
                         enabled: !root._isMobile && model.kind === "page" && !model.isIncomingSharedPage
+                                 && !root.isBuiltInPageId(model.pageId)
                         target: null
                         grabPermissions: PointerHandler.CanTakeOverFromAnything
 
@@ -4748,6 +4764,8 @@ Item {
             property bool canExpandAll: false
             // Markdown files placed in the tree: no note-only actions (rename, delete, share, templates, children).
             readonly property bool targetIsFile: targetKind === "page" && root.isFilePageId(targetPageId)
+            // The built-in template variable reference: it can be opened and copied, nothing else.
+            readonly property bool targetIsBuiltIn: targetKind === "page" && root.isBuiltInPageId(targetPageId)
 
             function refreshExpansionActions() {
                 canCollapseAll = root.hasAnyExpandableRowsWithState(true)
@@ -4797,7 +4815,7 @@ Item {
                 text: qsTr("Paste")
                 visible: !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
-                enabled: !!root._copiedTreeNode && root.canTransferTreeNode(pageContextMenu.targetKind,
+                enabled: !!root._copiedTreeNode && root.canChangeTreeNode(pageContextMenu.targetKind,
                     pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
                 onTriggered: root.pasteTreeNode(pageContextMenu.targetKind,
                     pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
@@ -4808,7 +4826,7 @@ Item {
                 palette.text: enabled ? ThemeManager.text : ThemeManager.textMuted
                 palette.windowText: enabled ? ThemeManager.text : ThemeManager.textMuted
                 text: pageContextMenu.targetKind === "notebook" ? qsTr("Move notebook to…") : qsTr("Move page to…")
-                enabled: root.canTransferTreeNode(pageContextMenu.targetKind,
+                enabled: root.canChangeTreeNode(pageContextMenu.targetKind,
                     pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
                 onTriggered: root.beginMoveTreeNode(pageContextMenu.targetKind,
                     pageContextMenu.targetKind === "page" ? pageContextMenu.targetPageId : pageContextMenu.targetNotebookId)
@@ -4844,7 +4862,7 @@ Item {
             MenuItem {
                 objectName: "pageTreeSharePageMenuItem"
                 text: qsTr("Share Page")
-                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
+                visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile && !pageContextMenu.targetIsBuiltIn
                 height: visible ? implicitHeight : 0
                 enabled: pageContextMenu.targetPageId !== ""
                 onTriggered: root.sharePageRequested(pageContextMenu.targetPageId, pageContextMenu.targetTitle)
@@ -4885,6 +4903,7 @@ Item {
                 text: pageContextMenu.targetKind === "notebook" ? qsTr("New page in notebook") : qsTr("Add sub-page")
                 visible: !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
+                enabled: !pageContextMenu.targetIsBuiltIn
                 onTriggered: {
                     if (pageContextMenu.targetKind === "notebook") {
                         root.createPageWithNotebook("", pageContextMenu.targetNotebookId)
@@ -4906,7 +4925,7 @@ Item {
                 text: qsTr("Create a Subpage from Template")
                 visible: pageContextMenu.targetKind === "page" && !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
-                enabled: pageContextMenu.targetPageId !== ""
+                enabled: pageContextMenu.targetPageId !== "" && !pageContextMenu.targetIsBuiltIn
                 onTriggered: root.beginCreateSubpageFromTemplate(pageContextMenu.targetPageId)
             }
 
@@ -4919,6 +4938,7 @@ Item {
                 text: qsTr("Rename")
                 visible: !pageContextMenu.targetIsFile
                 height: visible ? implicitHeight : 0
+                enabled: !pageContextMenu.targetIsBuiltIn
                 onTriggered: {
                     if (pageContextMenu.targetKind === "notebook") {
                         root.beginRenameNotebook(pageContextMenu.targetNotebookId, pageContextMenu.targetTitle)
@@ -4933,6 +4953,7 @@ Item {
             MenuItem {
                 visible: !pageContextMenu.targetIsFile || (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
                 height: visible ? implicitHeight : 0
+                enabled: !pageContextMenu.targetIsBuiltIn || (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
                 text: (root.selectedNodeCount() > 1 && root.hasDeletableSelectedItems())
                     ? qsTr("Delete selected items")
                     : (pageContextMenu.targetKind === "notebook" ? qsTr("Delete notebook") : qsTr("Delete"))

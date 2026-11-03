@@ -23,7 +23,9 @@ TEST_CASE("CLI: list tree shows notebooks and page hierarchy", "[qml][cli][list]
         "  - Getting Started\n"
         "  - Projects\n"
         "    - Work Project\n"
-        "  - Personal\n");
+        "  - Personal\n"
+        "Templates\n"
+        "  - Template Variables\n");
 
     REQUIRE(output == expected);
 }
@@ -44,7 +46,11 @@ TEST_CASE("CLI: list tree can output JSON", "[qml][cli][list][json]") {
     const auto root = parsed.object();
     REQUIRE(root.contains(QStringLiteral("notebooks")));
     const auto notebooks = root.value(QStringLiteral("notebooks")).toArray();
-    REQUIRE(notebooks.size() == 1);
+    // My Notebook, then the Templates notebook with the template variable reference.
+    REQUIRE(notebooks.size() == 2);
+    const auto templates = notebooks.at(1).toObject();
+    REQUIRE(templates.value(QStringLiteral("name")).toString() == QStringLiteral("Templates"));
+    REQUIRE(templates.value(QStringLiteral("pages")).toArray().size() == 1);
 
     const auto nb = notebooks.at(0).toObject();
     REQUIRE(nb.value(QStringLiteral("name")).toString() == QStringLiteral("My Notebook"));

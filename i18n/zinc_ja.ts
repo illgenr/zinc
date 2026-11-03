@@ -5738,6 +5738,11 @@ This will delete all your notes.</source>
         <translation>ウィンドウの位置とサイズを保存できませんでした</translation>
     </message>
     <message>
+        <source>Template Variables</source>
+        <extracomment>Title of the built-in, read-only page in the Templates notebook that lists the %variables</extracomment>
+        <translation>テンプレート変数</translation>
+    </message>
+    <message>
         <source>Failed to create notebook: %1</source>
         <translation>ノートブックを作成できませんでした: %1</translation>
     </message>

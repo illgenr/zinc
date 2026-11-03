@@ -340,11 +340,13 @@ set(ZINC_DEFAULT_PAGE_FILES
     src/assets/default_pages/My_Notebook/Projects.md
     src/assets/default_pages/My_Notebook/Work_Project.md
     src/assets/default_pages/My_Notebook/Personal.md
+    src/assets/default_pages/Templates/Template_Variables.md
     # One folder per language with the same file names (L5.1).
     src/assets/default_pages/ja/My_Notebook/Getting_Started.md
     src/assets/default_pages/ja/My_Notebook/Projects.md
     src/assets/default_pages/ja/My_Notebook/Work_Project.md
     src/assets/default_pages/ja/My_Notebook/Personal.md
+    src/assets/default_pages/ja/Templates/Template_Variables.md
 )
 
 qt_add_resources(zinc_ui zinc_default_pages

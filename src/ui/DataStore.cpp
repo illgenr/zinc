@@ -29,6 +29,7 @@
 #include <QTextStream>
 #include <QUuid>
 #include <algorithm>
+#include <iterator>
 #include <array>
 #include <numeric>
 #include <tuple>
@@ -111,26 +112,50 @@ QString normalize_page_icon(const QVariant& value) {
     return icon.isEmpty() ? kDefaultPageIcon : icon.left(16);
 }
 constexpr auto kDefaultNotebookId = "00000000-0000-0000-0000-000000000001";
+// Seeded with the default pages. The name stays English in every language because PageTree finds
+// templates by it (templatesNotebookName).
+constexpr auto kTemplatesNotebookId = "00000000-0000-0000-0000-000000000002";
+constexpr auto kTemplatesNotebookName = "Templates"; // i18n-ignore: notebook looked up by name
+// Built-in pages ship with the app: they cannot be edited, renamed, moved or deleted on their own,
+// and their content is refreshed from the resources at startup.
+constexpr auto kTemplateVariablesPageId = "default-template-variables";
+constexpr auto kTemplateVariablesFile = "Templates/Template_Variables.md"; // i18n-ignore: resource path
+
+bool is_built_in_page(const QString& pageId) {
+    return pageId == QLatin1String(kTemplateVariablesPageId);
+}
+
+// Tree saves rewrite every row they are given and delete the rest; built-in pages take part in neither.
+QVariantList without_built_in_pages(const QVariantList& pages) {
+    QVariantList out;
+    out.reserve(pages.size());
+    std::copy_if(pages.cbegin(), pages.cend(), std::back_inserter(out), [](const QVariant& page) {
+        return !is_built_in_page(page.toMap().value(QStringLiteral("pageId")).toString());
+    });
+    return out;
+}
 // Seed text in the UI language (decision 31): the user's to rename afterwards.
 QString default_notebook_name() {
     //: Name of the notebook created on first run, which holds the default pages.
     return DataStore::tr("My Notebook");
 }
 
-// The resource folder with the default pages for `language`: `default_pages/<language>/My_Notebook/`
-// when `languageFolders` has one, else the English `default_pages/My_Notebook/` (L5.1).
+// The resource folder with the default pages for `language`: `default_pages/<language>/` when
+// `languageFolders` has one, else the English `default_pages/` (L5.1). Each holds `My_Notebook/`
+// and `Templates/` with the same file names.
 QString default_pages_folder(const QString& language, const QStringList& languageFolders) {
     QStringList available{QStringLiteral("en")};
     available += languageFolders;
     const auto match = resolveLanguage(language, {}, available);
     return match == QStringLiteral("en")
-        ? QStringLiteral(":/zinc/default_pages/My_Notebook/")
-        : QStringLiteral(":/zinc/default_pages/%1/My_Notebook/").arg(match);
+        ? QStringLiteral(":/zinc/default_pages/")
+        : QStringLiteral(":/zinc/default_pages/%1/").arg(match);
 }
 
 QString default_pages_folder_for_ui_language() {
     auto folders = QDir(QStringLiteral(":/zinc/default_pages")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     folders.removeAll(QStringLiteral("My_Notebook"));
+    folders.removeAll(QStringLiteral("Templates"));
     return default_pages_folder(LocaleManager::instance().language(), folders);
 }
 
@@ -201,8 +226,10 @@ bool page_authors_are_shared(const QString& createdBy,
     return false;
 }
 
-bool incoming_page_is_read_only(const QSqlDatabase& database, const QString& pageId) {
+// View-only incoming shares and built-in pages refuse local edits.
+bool page_is_read_only(const QSqlDatabase& database, const QString& pageId) {
     if (pageId.isEmpty()) return false;
+    if (is_built_in_page(pageId)) return true;
     QSqlQuery query(database);
     query.prepare(R"SQL(
         SELECT 1
@@ -1566,6 +1593,7 @@ bool DataStore::initialize() {
     if (!m_workspace && is_fresh_database_for_default_seeding(m_db)) {
         seedDefaultPages();
     }
+    refreshBuiltInPages();
     ensureDefaultNotebook();
     QDir().mkpath(attachmentsPath());
     if (m_workspace && !recoverDocumentImports()) {
@@ -2060,6 +2088,7 @@ QVariantList DataStore::getPagesForSync() {
     query.exec("SELECT id, notebook_id, title, icon, parent_id, content_markdown, depth, sort_order, created_by, last_updated_by, updated_at, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
+        if (is_built_in_page(query.value(0).toString())) continue; // each device ships its own copy
         QVariantMap page;
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
@@ -2119,6 +2148,7 @@ QVariantList DataStore::getPagesForSyncSince(const QString& updatedAtCursor,
     }
 
     while (query.next()) {
+        if (is_built_in_page(query.value(0).toString())) continue; // each device ships its own copy
         QVariantMap page;
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
@@ -2168,6 +2198,7 @@ QVariantList DataStore::getPendingPagesForSync() {
     }
 
     while (query.next()) {
+        if (is_built_in_page(query.value(0).toString())) continue; // each device ships its own copy
         QVariantMap page;
         page["pageId"] = query.value(0).toString();
         page["notebookId"] = query.value(1).toString();
@@ -2345,6 +2376,7 @@ QVariantList DataStore::getPageManifest() const {
     query.exec("SELECT id, updated_at, title, icon, content_markdown, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
+        if (is_built_in_page(query.value(0).toString())) continue; // each device ships its own copy
         QVariantMap entry;
         entry["pageId"]      = query.value(0).toString();
         entry["updatedAt"]   = query.value(1).toString();
@@ -2384,6 +2416,7 @@ QVariantList DataStore::getPagesForSyncFiltered(const QVariantList& peerManifest
                "created_by, last_updated_by, updated_at, full_width FROM pages ORDER BY sort_order, created_at");
 
     while (query.next()) {
+        if (is_built_in_page(query.value(0).toString())) continue; // each device ships its own copy
         const QString id      = query.value(0).toString();
         const QString title   = query.value(2).toString();
         const QString icon    = normalize_page_icon(query.value(3));
@@ -3109,12 +3142,15 @@ QString DataStore::createPage(const QString& title,
                               int depth,
                               int sortOrder) {
     // File pages are leaves: notes cannot be nested under a file another device may lack.
-    if (!m_ready || isFilePageId(parentId)) return {};
+    // Built-in pages hold no subpages either.
+    if (!m_ready || isFilePageId(parentId) || is_built_in_page(parentId)) return {};
 
+    // A subpage lives in its parent's notebook. Resolving it here (not leaving it empty) also
+    // lets the sibling title check below see the parent's existing children.
     const auto resolvedNotebookId =
-        notebookId.isEmpty()
-            ? (parentId.isEmpty() ? ensureDefaultNotebook() : QStringLiteral(""))
-            : notebookId;
+        !notebookId.isEmpty() ? notebookId
+        : parentId.isEmpty()  ? ensureDefaultNotebook()
+                              : getPage(parentId).value(QStringLiteral("notebookId")).toString();
     const auto resolvedTitle = unique_sibling_page_title(m_db, title, parentId, resolvedNotebookId);
     const auto pageId = insertPage(QUuid::createUuid().toString(QUuid::WithoutBraces), resolvedTitle,
                                    parentId, resolvedNotebookId, depth, sortOrder, kDefaultPageIcon, {});
@@ -3245,6 +3281,8 @@ QString DataStore::transferTreeNode(const QString& sourceKind,
     if (sourceKind != "page" && sourceKind != "notebook") return {};
     if (targetKind != "page" && targetKind != "notebook") return {};
     if (targetKind == "page" && isFilePageId(targetId)) return {};
+    // A built-in page can be copied but not moved, and holds no subpages.
+    if ((!copy && is_built_in_page(sourceId)) || (targetKind == "page" && is_built_in_page(targetId))) return {};
     if (sourceKind == "page" && isFilePageId(sourceId)) {
         // A copied Markdown file moves (never copies) by changing its synced placement.
         if (copy) return {};
@@ -3352,7 +3390,7 @@ QString DataStore::transferTreeNode(const QString& sourceKind,
 bool DataStore::renamePage(const QString& pageId, const QString& title) {
     if (!m_ready) return false;
     if (pageId.isEmpty() || isFilePageId(pageId)) return false;
-    if (incoming_page_is_read_only(m_db, pageId)) return false;
+    if (page_is_read_only(m_db, pageId)) return false;
 
     ensurePageHistoryBaseline(pageId);
 
@@ -3390,7 +3428,7 @@ bool DataStore::renamePage(const QString& pageId, const QString& title) {
 void DataStore::setPageIcon(const QString& pageId, const QString& icon) {
     if (!m_ready) return;
     if (pageId.isEmpty() || isFilePageId(pageId)) return;
-    if (incoming_page_is_read_only(m_db, pageId)) return;
+    if (page_is_read_only(m_db, pageId)) return;
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -3425,7 +3463,7 @@ void DataStore::setPageIcon(const QString& pageId, const QString& icon) {
 void DataStore::setPageFullWidth(const QString& pageId, bool fullWidth) {
     if (!m_ready) return;
     if (pageId.isEmpty() || isFilePageId(pageId)) return;
-    if (incoming_page_is_read_only(m_db, pageId)) return;
+    if (page_is_read_only(m_db, pageId)) return;
 
     QString oldUpdatedAt;
     QString oldMarkdown;
@@ -3470,7 +3508,7 @@ void DataStore::savePage(const QVariantMap& page) {
     
     const QString pageId = page.value(QStringLiteral("pageId")).toString();
     if (pageId.isEmpty() || isFilePageId(pageId)) return;
-    if (incoming_page_is_read_only(m_db, pageId)) return;
+    if (page_is_read_only(m_db, pageId)) return;
 
     ensurePageHistoryBaseline(pageId);
 
@@ -3551,7 +3589,7 @@ void DataStore::savePage(const QVariantMap& page) {
 }
 
 void DataStore::deletePage(const QString& pageId) {
-    if (!m_ready || isFilePageId(pageId)) return;
+    if (!m_ready || isFilePageId(pageId) || is_built_in_page(pageId)) return;
     
     const QString deletedAt = now_timestamp_utc();
 
@@ -3576,15 +3614,15 @@ void DataStore::deletePage(const QString& pageId) {
 
 void DataStore::saveAllPages(const QVariantList& treePages) {
     if (!m_ready) return;
-    const auto pages = placeFilePages(treePages);
+    const auto pages = placeFilePages(without_built_in_pages(treePages));
     
     m_db.transaction();
     const QString updatedAt = now_timestamp_utc();
     const QString deletedAt = updatedAt;
     
     // Delete pages not present anymore (if any)
-    QStringList ids;
-    ids.reserve(pages.size());
+    QStringList ids{QString::fromLatin1(kTemplateVariablesPageId)};
+    ids.reserve(pages.size() + 1);
     for (int i = 0; i < pages.size(); ++i) {
         const auto page = pages[i].toMap();
         const auto id = page.value("pageId").toString();
@@ -3761,7 +3799,7 @@ void DataStore::saveAllPages(const QVariantList& treePages) {
 
 void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantList& treePages) {
     if (!m_ready) return;
-    const auto pages = placeFilePages(treePages);
+    const auto pages = placeFilePages(without_built_in_pages(treePages));
 
     // Empty notebookId means "loose notes" (no notebook).
     const auto resolvedNotebookId = notebookId;
@@ -3770,8 +3808,8 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
     const QString updatedAt = now_timestamp_utc();
     const QString deletedAt = updatedAt;
 
-    QStringList ids;
-    ids.reserve(pages.size());
+    QStringList ids{QString::fromLatin1(kTemplateVariablesPageId)};
+    ids.reserve(pages.size() + 1);
     for (int i = 0; i < pages.size(); ++i) {
         const auto page = pages[i].toMap();
         const auto id = page.value("pageId").toString();
@@ -4014,8 +4052,10 @@ void DataStore::updatePageTreePlacements(const QVariantList& treePages) {
     }
 }
 
-void DataStore::applyPageUpdates(const QVariantList& pages) {
+void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
     if (!m_ready) return;
+    // Every device ships its own copy of the built-in pages.
+    const auto pages = without_built_in_pages(incomingPages);
     if (sync_profile_enabled()) {
         qDebug() << "DataStore: applyPageUpdates incoming count=" << pages.size();
     }
@@ -4751,7 +4791,7 @@ bool DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
         return false;
     }
     if (isFilePageId(pageId)) return saveFilePage(pageId, markdown);
-    if (incoming_page_is_read_only(m_db, pageId)) return false;
+    if (page_is_read_only(m_db, pageId)) return false;
 
     ensurePageHistoryBaseline(pageId);
 
@@ -5476,7 +5516,7 @@ QVariantList DataStore::getBlocksForPage(const QString& pageId) {
 
 void DataStore::saveBlocksForPage(const QString& pageId, const QVariantList& blocks) {
     if (!m_ready || isFilePageId(pageId)) return;
-    if (incoming_page_is_read_only(m_db, pageId)) return;
+    if (page_is_read_only(m_db, pageId)) return;
     
     m_db.transaction();
     const QString updatedAt = now_timestamp_utc();
@@ -5519,7 +5559,7 @@ void DataStore::saveBlocksForPage(const QString& pageId, const QVariantList& blo
 
 void DataStore::deleteBlocksForPage(const QString& pageId) {
     if (!m_ready || isFilePageId(pageId)) return;
-    if (incoming_page_is_read_only(m_db, pageId)) return;
+    if (page_is_read_only(m_db, pageId)) return;
     
     QSqlQuery query(m_db);
     query.prepare("DELETE FROM blocks WHERE page_id = ?");
@@ -6525,8 +6565,11 @@ void DataStore::applyIncomingSharedPages(const QString& contactId,
 
 QVariantMap DataStore::pageShareState(const QString& pageId) const {
     QVariantMap state;
+    // Built-in pages are reported here too, so every page row and getPage() carry isReadOnly.
+    const bool builtIn = is_built_in_page(pageId);
+    state["isBuiltIn"] = builtIn;
     state["isIncomingSharedPage"] = false;
-    state["isReadOnly"] = false;
+    state["isReadOnly"] = builtIn;
     state["shareState"] = QStringLiteral("local");
     state["shareAccessMode"] = QString();
     state["shareOwnerContactId"] = QString();
@@ -6551,7 +6594,7 @@ QVariantMap DataStore::pageShareState(const QString& pageId) const {
     const auto accessMode = query.value(6).toString();
     const auto shareState = query.value(7).toString();
     state["isIncomingSharedPage"] = true;
-    state["isReadOnly"] = shareState == QStringLiteral("revoked")
+    state["isReadOnly"] = builtIn || shareState == QStringLiteral("revoked")
         || (shareState == QStringLiteral("active") && accessMode == QStringLiteral("view"));
     state["shareState"] = shareState;
     state["shareAccessMode"] = accessMode;
@@ -6894,9 +6937,14 @@ void DataStore::removeUnpairedDevice(const QString& deviceId) {
     }
 }
 
+bool DataStore::isBuiltInPage(const QString& pageId) const {
+    return is_built_in_page(pageId);
+}
+
 bool DataStore::seedDefaultPages() {
     if (!m_ready) return false;
 
+    enum class Notebook { Default, Templates };
     struct DefaultPage {
         const char* id;
         const char* title;
@@ -6904,13 +6952,16 @@ bool DataStore::seedDefaultPages() {
         const char* fileName;
         int depth;
         int sortOrder;
+        Notebook notebook;
     };
 
     static constexpr DefaultPage defaults[] = {
-        {"default-getting-started", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Getting Started"), "", "Getting_Started.md", 0, 0},
-        {"default-projects", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Projects"), "", "Projects.md", 0, 1},
-        {"default-work-project", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Work Project"), "default-projects", "Work_Project.md", 1, 2},
-        {"default-personal", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Personal"), "", "Personal.md", 0, 3},
+        {"default-getting-started", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Getting Started"), "", "My_Notebook/Getting_Started.md", 0, 0, Notebook::Default},
+        {"default-projects", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Projects"), "", "My_Notebook/Projects.md", 0, 1, Notebook::Default},
+        {"default-work-project", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Work Project"), "default-projects", "My_Notebook/Work_Project.md", 1, 2, Notebook::Default},
+        {"default-personal", QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Personal"), "", "My_Notebook/Personal.md", 0, 3, Notebook::Default},
+        //: Title of the built-in, read-only page in the Templates notebook that lists the %variables
+        {kTemplateVariablesPageId, QT_TRANSLATE_NOOP("zinc::ui::DataStore", "Template Variables"), "", kTemplateVariablesFile, 0, 0, Notebook::Templates},
     };
     // Titles and content are seed text in the UI language (decision 31).
     const auto folder = default_pages_folder_for_ui_language();
@@ -6926,11 +6977,12 @@ bool DataStore::seedDefaultPages() {
     )SQL");
 
     const auto notebookId = ensureDefaultNotebook();
+    const auto templatesNotebookId = ensureTemplatesNotebook();
     const auto seedTs = QString::fromLatin1(kDefaultPagesSeedTimestamp);
     for (const auto& page : defaults) {
         const auto content = read_utf8_text_file_or_empty(folder + QString::fromLatin1(page.fileName));
         insert.bindValue(0, QString::fromLatin1(page.id));
-        insert.bindValue(1, notebookId);
+        insert.bindValue(1, page.notebook == Notebook::Templates ? templatesNotebookId : notebookId);
         insert.bindValue(2, tr(page.title));
         insert.bindValue(3, QString::fromLatin1(page.parent));
         insert.bindValue(4, content);
@@ -9611,6 +9663,48 @@ QUrl DataStore::createFolder(const QUrl& parentFolder, const QString& name) {
         return {};
     }
     return QUrl::fromLocalFile(QDir(full).absolutePath());
+}
+
+// Keeps a built-in page that still exists in step with this app version and UI language. Only the
+// local copy changes (updated_at is kept), so devices never sync it back and forth.
+void DataStore::refreshBuiltInPages() {
+    const auto content = read_utf8_text_file_or_empty(default_pages_folder_for_ui_language()
+                                                      + QString::fromLatin1(kTemplateVariablesFile));
+    if (content.isEmpty()) return;
+    QSqlQuery update(m_db);
+    update.prepare(R"SQL(
+        UPDATE pages SET title = ?, content_markdown = ?, last_synced_title = ?, last_synced_content_markdown = ?
+        WHERE id = ? AND (title <> ? OR content_markdown <> ?)
+    )SQL");
+    const auto title = tr("Template Variables");
+    for (const auto& value : {title, content, title, content, QString::fromLatin1(kTemplateVariablesPageId), title, content}) {
+        update.addBindValue(value);
+    }
+    if (update.exec() && update.numRowsAffected() > 0) emit pagesChanged();
+}
+
+// The notebook PageTree lists templates from, found by name so an existing one is reused.
+QString DataStore::ensureTemplatesNotebook() {
+    const auto name = QString::fromLatin1(kTemplatesNotebookName);
+    QSqlQuery existing(m_db);
+    existing.prepare(QStringLiteral("SELECT id FROM notebooks WHERE name = ? ORDER BY sort_order, created_at LIMIT 1"));
+    existing.addBindValue(name);
+    if (existing.exec() && existing.next()) return existing.value(0).toString();
+
+    QSqlQuery insert(m_db);
+    insert.prepare(R"SQL(
+        INSERT INTO notebooks (id, name, sort_order, created_at, updated_at)
+        VALUES (?, ?, 1, ?, ?)
+        ON CONFLICT(id) DO NOTHING;
+    )SQL");
+    // Seed data, dated like the default pages so it never sorts ahead of the user's own notebooks.
+    const auto seedTs = QString::fromLatin1(kDefaultPagesSeedTimestamp);
+    insert.addBindValue(QString::fromLatin1(kTemplatesNotebookId));
+    insert.addBindValue(name);
+    insert.addBindValue(seedTs);
+    insert.addBindValue(seedTs);
+    insert.exec();
+    return QString::fromLatin1(kTemplatesNotebookId);
 }
 
 QString DataStore::ensureDefaultNotebook() {

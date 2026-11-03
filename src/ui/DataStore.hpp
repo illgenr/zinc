@@ -303,6 +303,8 @@ public:
     // Seed the initial "Getting Started" style pages using a sentinel old timestamp so
     // they never win sync conflicts against real user edits from other clients.
     Q_INVOKABLE bool seedDefaultPages();
+    // True for pages that ship with the app (the template variable reference): they are read-only.
+    Q_INVOKABLE bool isBuiltInPage(const QString& pageId) const;
 
     // Notebooks
     Q_INVOKABLE QString defaultNotebookId() const;
@@ -541,6 +543,9 @@ private:
     void createTables();
     QString getDatabasePath();
     QString ensureDefaultNotebook();
+    QString ensureTemplatesNotebook();
+    // Rewrites built-in pages (the template variable reference) from the app resources.
+    void refreshBuiltInPages();
     
     std::unique_ptr<WorkspaceDirectory> m_workspace;
     bool m_workspaceClosed = false;

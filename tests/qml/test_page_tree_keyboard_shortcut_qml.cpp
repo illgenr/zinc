@@ -26,6 +26,7 @@ constexpr auto kDefaultGettingStartedId = "default-getting-started";
 constexpr auto kDefaultProjectsId = "default-projects";
 constexpr auto kDefaultWorkProjectId = "default-work-project";
 constexpr auto kDefaultPersonalId = "default-personal";
+constexpr auto kTemplateVariablesId = "default-template-variables";
 
 // The tree list shows only visible rows (VisibleRowsProxyModel); these map between its
 // view indices and PageTreeModel rows.
@@ -437,7 +438,8 @@ TEST_CASE("QML: PageTree PageUp/PageDown/Home/End navigate visible rows", "[qml]
     REQUIRE(pageSelected.isValid());
 
     const int first = requirePageIndex(pageTree, QString::fromLatin1(kDefaultGettingStartedId));
-    const int last = requirePageIndex(pageTree, QString::fromLatin1(kDefaultWorkProjectId));
+    // The Templates notebook, with the template variable reference, follows My Notebook.
+    const int last = requirePageIndex(pageTree, QString::fromLatin1(kTemplateVariablesId));
     for (auto key : {Qt::Key_End, Qt::Key_Home, Qt::Key_PageDown, Qt::Key_PageUp}) {
         QTest::keyClick(window, key);
         QTest::qWait(30);
@@ -1920,4 +1922,72 @@ TEST_CASE("QML: tree copy paste shortcuts and move picker transfer subtrees", "[
     REQUIRE(QMetaObject::invokeMethod(pasteItem, "triggered"));
     REQUIRE(QMetaObject::invokeMethod(root.get(), "refreshCount"));
     REQUIRE(root->property("targetCount").toInt() == 8);
+}
+
+TEST_CASE("QML: PageTree keeps the built-in template variable reference fixed", "[qml][pagetree][template]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    PageTree {\n"
+        "        id: pageTree\n"
+        "        objectName: \"pageTree\"\n"
+        "        anchors.fill: parent\n"
+        "        Component.onCompleted: {\n"
+        "            if (DataStore) DataStore.resetDatabase()\n"
+        "            resetToDefaults()\n"
+        "        }\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/PageTreeBuiltInHost.qml")));
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    requireWindow(root.get())->show();
+    auto* pageTree = findOrNull(root.get(), "pageTree");
+    REQUIRE(pageTree);
+    const auto builtInId = QString::fromLatin1(kTemplateVariablesId);
+    REQUIRE(waitUntil([&]() {
+        QVariant index;
+        QMetaObject::invokeMethod(pageTree, "indexOfPageId", Q_RETURN_ARG(QVariant, index), Q_ARG(QVariant, builtInId));
+        return index.toInt() >= 0;
+    }));
+
+    const auto call = [&](const char* method, std::initializer_list<QVariant> args) {
+        QVariant out;
+        const auto list = std::vector<QVariant>(args);
+        if (list.size() == 1) {
+            REQUIRE(QMetaObject::invokeMethod(pageTree, method, Q_RETURN_ARG(QVariant, out), Q_ARG(QVariant, list[0])));
+        } else if (list.size() == 2) {
+            REQUIRE(QMetaObject::invokeMethod(pageTree, method, Q_RETURN_ARG(QVariant, out),
+                                              Q_ARG(QVariant, list[0]), Q_ARG(QVariant, list[1])));
+        } else {
+            REQUIRE(QMetaObject::invokeMethod(pageTree, method, Q_RETURN_ARG(QVariant, out)));
+        }
+        return out;
+    };
+
+    // Not offered as a template, but still copyable as a starting point.
+    for (const auto& page : call("templatePages", {}).toList()) {
+        CHECK(page.toMap().value("pageId").toString() != builtInId);
+    }
+    CHECK(call("canTransferTreeNode", {QStringLiteral("page"), builtInId}).toBool());
+    CHECK_FALSE(call("canChangeTreeNode", {QStringLiteral("page"), builtInId}).toBool());
+    CHECK(call("canChangeTreeNode", {QStringLiteral("page"), QString::fromLatin1(kDefaultPersonalId)}).toBool());
+
+    call("beginRenamePage", {builtInId, QStringLiteral("Template Variables")});
+    CHECK(pageTree->property("_inlineMode").toString().isEmpty());
+    CHECK(call("createPage", {builtInId, QVariant()}).toString().isEmpty());
+    call("deletePage", {builtInId});
+    QVariant index;
+    QMetaObject::invokeMethod(pageTree, "indexOfPageId", Q_RETURN_ARG(QVariant, index), Q_ARG(QVariant, builtInId));
+    CHECK(index.toInt() >= 0);
 }

@@ -367,7 +367,7 @@ TEST_CASE("DataStore: createPageFromTemplate clones markdown and blocks", "[qml]
     const auto clonedPage = store.getPage(clonedId);
     REQUIRE(clonedPage.value(QStringLiteral("title")).toString() == QStringLiteral("Meeting Copy"));
     REQUIRE(clonedPage.value(QStringLiteral("parentId")).toString() == templateId);
-    REQUIRE(clonedPage.value(QStringLiteral("notebookId")).toString().isEmpty());
+    REQUIRE(clonedPage.value(QStringLiteral("notebookId")).toString() == notebookId);
     REQUIRE(clonedPage.value(QStringLiteral("icon")).toString() == QStringLiteral("🧭"));
     REQUIRE(clonedPage.value(QStringLiteral("depth")).toInt() == 1);
     REQUIRE(clonedPage.value(QStringLiteral("contentMarkdown")).toString() == QStringLiteral("# Heading\n\nTemplate body"));
@@ -576,4 +576,29 @@ TEST_CASE("DataStore: re-applying the same deleted notebooks is a no-op", "[qml]
     store.applyDeletedNotebookUpdates(deletedNotebooks);
     REQUIRE(repeatNotebooks.count() == 0);
     REQUIRE(repeatPages.count() == 0);
+}
+
+TEST_CASE("DataStore: a subpage created without a notebook joins its parent's notebook and gets a unique title",
+          "[qml][datastore][notebooks][template]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto notebookId = store.createNotebook(QStringLiteral("My Notebook"));
+    const auto templatesId = store.createNotebook(QStringLiteral("Templates"));
+    const auto year = store.createPage(QStringLiteral("2026"), QString(), notebookId, 0, 0);
+    REQUIRE_FALSE(store.createPage(QStringLiteral("2026 Week 44"), year, notebookId, 1, 0).isEmpty());
+
+    SECTION("plain subpage") {
+        const auto id = store.createPage(QStringLiteral("2026 Week 44"), year, QString(), 1, 1);
+        const auto page = store.getPage(id);
+        REQUIRE(page.value(QStringLiteral("notebookId")).toString() == notebookId);
+        REQUIRE(page.value(QStringLiteral("title")).toString() == QStringLiteral("2026 Week 44 (1)"));
+    }
+    SECTION("subpage from a template") {
+        const auto templateId = store.createPage(QStringLiteral("%yyyy Week 44"), QString(), templatesId, 0, 0);
+        const auto id = store.createPageFromTemplate(templateId, QString(), year, QString(), 1, 1, true);
+        const auto page = store.getPage(id);
+        REQUIRE(page.value(QStringLiteral("notebookId")).toString() == notebookId);
+        REQUIRE(page.value(QStringLiteral("title")).toString().endsWith(QStringLiteral("Week 44 (1)")));
+    }
 }

@@ -8,6 +8,7 @@
 
 #include "ui/DataStore.hpp"
 #include "ui/LocaleManager.hpp"
+#include "ui/TemplateMacros.hpp"
 
 namespace {
 
@@ -108,6 +109,10 @@ TEST_CASE("DataStore: default pages are seeded in the UI language", "[qml][datas
         CHECK(readResourceText(QStringLiteral(":/zinc/default_pages/ja/My_Notebook/Getting_Started.md"))
                   .contains(QString::fromUtf8("ようこそ")));
         CHECK(notebookName(store, store.defaultNotebookId()) == QString::fromUtf8("マイノートブック"));
+        const auto reference = store.getPage(QStringLiteral("default-template-variables"));
+        CHECK(reference.value("title").toString() == QString::fromUtf8("テンプレート変数"));
+        CHECK(reference.value("contentMarkdown").toString() ==
+              readResourceText(QStringLiteral(":/zinc/default_pages/ja/Templates/Template_Variables.md")));
     }
 
     manager.setLanguage(QStringLiteral("en"));
@@ -137,5 +142,95 @@ TEST_CASE("DataStore: every default page set has the English page files", "[qml]
         INFO(language.toStdString());
         CHECK(QDir(QStringLiteral(":/zinc/default_pages/%1/My_Notebook").arg(language)).entryList(QDir::Files, QDir::Name)
               == english);
+        CHECK(QDir(QStringLiteral(":/zinc/default_pages/%1/Templates").arg(language)).entryList(QDir::Files, QDir::Name)
+              == QDir(QStringLiteral(":/zinc/default_pages/Templates")).entryList(QDir::Files, QDir::Name));
+    }
+}
+
+namespace {
+
+constexpr auto kTemplateVariablesId = "default-template-variables";
+
+QString notebookIdNamed(zinc::ui::DataStore& store, const QString& name) {
+    for (const auto& entry : store.getAllNotebooks()) {
+        const auto notebook = entry.toMap();
+        if (notebook.value(QStringLiteral("name")).toString() == name) {
+            return notebook.value(QStringLiteral("notebookId")).toString();
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("DataStore: a new workspace has a Templates notebook with the template variable reference",
+          "[qml][datastore][template]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    // PageTree finds templates by this (untranslated) notebook name.
+    const auto templatesId = notebookIdNamed(store, QStringLiteral("Templates"));
+    REQUIRE_FALSE(templatesId.isEmpty());
+
+    const auto page = store.getPage(QString::fromLatin1(kTemplateVariablesId));
+    REQUIRE(page.value(QStringLiteral("notebookId")).toString() == templatesId);
+    REQUIRE(page.value(QStringLiteral("parentId")).toString().isEmpty());
+    CHECK(page.value(QStringLiteral("title")).toString() == QStringLiteral("Template Variables"));
+    CHECK(page.value(QStringLiteral("isReadOnly")).toBool());
+    CHECK(page.value(QStringLiteral("isBuiltIn")).toBool());
+    CHECK(page.value(QStringLiteral("contentMarkdown")).toString() ==
+          readResourceText(QStringLiteral(":/zinc/default_pages/Templates/Template_Variables.md")));
+
+    bool listedAsBuiltIn = false;
+    for (const auto& entry : store.getPagesForNotebook(templatesId)) {
+        const auto row = entry.toMap();
+        if (row.value(QStringLiteral("pageId")).toString() == QString::fromLatin1(kTemplateVariablesId)) {
+            listedAsBuiltIn = row.value(QStringLiteral("isBuiltIn")).toBool();
+        }
+    }
+    CHECK(listedAsBuiltIn);
+}
+
+TEST_CASE("DataStore: the template variable reference cannot be modified", "[qml][datastore][template]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto id = QString::fromLatin1(kTemplateVariablesId);
+    const auto before = store.getPage(id);
+    REQUIRE_FALSE(before.isEmpty());
+
+    CHECK_FALSE(store.savePageContentMarkdown(id, QStringLiteral("changed")));
+    CHECK_FALSE(store.renamePage(id, QStringLiteral("Renamed")));
+    store.setPageIcon(id, QStringLiteral("🧭"));
+    store.saveBlocksForPage(id, QVariantList{QVariantMap{{"blockId", "b"}, {"blockType", "paragraph"}, {"content", "x"}}});
+    store.deletePage(id);
+
+    // A tree save that leaves the page out (or moves and renames it) must not touch it either.
+    auto moved = before;
+    moved.insert(QStringLiteral("title"), QStringLiteral("Moved"));
+    moved.insert(QStringLiteral("parentId"), QStringLiteral("default-projects"));
+    store.saveAllPages(QVariantList{moved});
+    store.saveAllPages(QVariantList{});
+
+    const auto after = store.getPage(id);
+    CHECK(after.value(QStringLiteral("title")).toString() == before.value(QStringLiteral("title")).toString());
+    CHECK(after.value(QStringLiteral("icon")).toString() == before.value(QStringLiteral("icon")).toString());
+    CHECK(after.value(QStringLiteral("parentId")).toString().isEmpty());
+    CHECK(after.value(QStringLiteral("contentMarkdown")).toString() ==
+          before.value(QStringLiteral("contentMarkdown")).toString());
+    CHECK(store.getBlocksForPage(id).isEmpty());
+}
+
+TEST_CASE("DataStore: the template variable reference documents every macro", "[qml][datastore][template][i18n]") {
+    for (const auto& folder : {QStringLiteral(":/zinc/default_pages/Templates/"),
+                               QStringLiteral(":/zinc/default_pages/ja/Templates/")}) {
+        const auto body = readResourceText(folder + QStringLiteral("Template_Variables.md"));
+        INFO(folder.toStdString());
+        REQUIRE_FALSE(body.isEmpty());
+        for (const auto& name : zinc::ui::templateMacroNames()) {
+            INFO(name.toStdString());
+            CHECK(body.contains(QStringLiteral("`%") + name + QLatin1Char('`')));
+        }
     }
 }
