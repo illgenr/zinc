@@ -410,7 +410,7 @@ bash scripts/build_macos_release.sh
 - Create a notary profile once with `xcrun notarytool store-credentials <profile> --apple-id <email> --team-id <TEAMID>` (needs an app-specific password).
 - Other overrides: `QT_ROOT`, `MACDEPLOYQT`, `ZINC_MACOS_BUILD_DIR`, `ZINC_MACOS_OUTPUT_DIR`, `ZINC_MACOS_DMG_PATH`, `ZINC_MACOS_DMG_VOLUME_NAME`.
 - Notarization failures save Apple's log to `./build/macos/zinc-notarization-log.json` (app) or `zinc-dmg-notarization-log.json` (DMG). An HTTP 403 "required agreement is missing or has expired" means the updated agreement must be accepted at developer.apple.com/account.
-- The version comes from `project(zinc VERSION ...)` in `CMakeLists.txt`; change it on every platform with `scripts/update_version.sh X.Y.Z [YYYY-MM-DD]`, which also sets the Windows installer `<ReleaseDate>` (default: today).
+- The version comes from `project(zinc VERSION ...)` in `CMakeLists.txt`; change it on every platform with `scripts/update_version.sh X.Y.Z [YYYY-MM-DD]`, which also sets the release date (default: today) in the Windows installer `<ReleaseDate>` and the Linux metainfo `<release>` entry.
 - Check the script wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`
 
 ### Android

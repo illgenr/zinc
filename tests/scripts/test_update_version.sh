@@ -22,6 +22,7 @@ trap 'rm -rf "${tmp_dir}"' EXIT
 mkdir -p \
   "${tmp_dir}/scripts" \
   "${tmp_dir}/android" \
+  "${tmp_dir}/install/linux" \
   "${tmp_dir}/install/wininstaller/config" \
   "${tmp_dir}/install/wininstaller/packages/Zinc/meta"
 
@@ -49,16 +50,27 @@ EOF
 cat <<'EOF' > "${tmp_dir}/install/wininstaller/packages/Zinc/meta/package.xml"
 <Package>
     <Version>0.6.0</Version>
+    <ReleaseDate>2020-01-01</ReleaseDate>
 </Package>
 EOF
 
-"${tmp_dir}/scripts/update_version.sh" 1.2.3
+cat <<'EOF' > "${tmp_dir}/install/linux/zinc.metainfo.xml.in"
+<component>
+  <releases>
+    <release version="@PROJECT_VERSION@" date="2020-01-01"/>
+  </releases>
+</component>
+EOF
+
+"${tmp_dir}/scripts/update_version.sh" 1.2.3 2026-11-03
 
 assert_contains "${tmp_dir}/CMakeLists.txt" "project(zinc VERSION 1.2.3 LANGUAGES C CXX)"
 assert_contains "${tmp_dir}/android/AndroidManifest.xml" 'android:versionCode="10203"'
 assert_contains "${tmp_dir}/android/AndroidManifest.xml" 'android:versionName="1.2.3"'
 assert_contains "${tmp_dir}/install/wininstaller/config/config.xml" "<Version>1.2.3</Version>"
 assert_contains "${tmp_dir}/install/wininstaller/packages/Zinc/meta/package.xml" "<Version>1.2.3</Version>"
+assert_contains "${tmp_dir}/install/wininstaller/packages/Zinc/meta/package.xml" "<ReleaseDate>2026-11-03</ReleaseDate>"
+assert_contains "${tmp_dir}/install/linux/zinc.metainfo.xml.in" '<release version="@PROJECT_VERSION@" date="2026-11-03"/>'
 
 if "${tmp_dir}/scripts/update_version.sh" 1.2 >/dev/null 2>&1; then
   echo "Expected invalid version format to fail" >&2

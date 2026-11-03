@@ -71,4 +71,10 @@ replace_in_file \
   '<ReleaseDate>[0-9]{4}-[0-9]{2}-[0-9]{2}</ReleaseDate>' \
   "<ReleaseDate>${release_date}</ReleaseDate>"
 
+# The AppStream release entry takes its version from CMake; only the date is stored here.
+replace_in_file \
+  "${repo_root}/install/linux/zinc.metainfo.xml.in" \
+  '(<release version="@PROJECT_VERSION@" date=")[0-9]{4}-[0-9]{2}-[0-9]{2}(")' \
+  "\\1${release_date}\\2"
+
 echo "Updated app version to ${version} (Android versionCode ${version_code}, release date ${release_date})"
