@@ -352,6 +352,22 @@ Build
 cmake --build ./build/build-ios-device --config Debug --parallel
 ```
 
+Release (App Store Connect)
+
+The device build dir uses the Xcode generator, so Release is a build config of the same dir. Archive, then export a signed `.ipa` with `ios/ExportOptions-AppStore.plist` (method `app-store-connect`, automatic signing, team `H3Z44NY47C`):
+```bash
+xcodebuild archive -project ./build/build-ios-device/zinc.xcodeproj -scheme appzinc \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath ./build/ios/zinc.xcarchive -allowProvisioningUpdates
+xcodebuild -exportArchive -archivePath ./build/ios/zinc.xcarchive \
+  -exportPath ./build/ios/export -exportOptionsPlist ios/ExportOptions-AppStore.plist \
+  -allowProvisioningUpdates
+```
+- Output: `./build/ios/export/zinc.ipa`. A Release `.app` alone (`cmake --build ./build/build-ios-device --config Release`) is development-signed and cannot be uploaded.
+- No local Apple Distribution certificate is needed: with `-allowProvisioningUpdates`, Xcode uses cloud-managed distribution signing from the Apple account signed in under Xcode → Settings → Accounts.
+- Check the export: the app's entitlements should show `get-task-allow` false and `com.apple.developer.networking.multicast` true (`codesign -d --entitlements - --xml <unzipped Payload/zinc.app>`).
+- Upload with Transporter, or `xcrun altool --upload-app -f ./build/ios/export/zinc.ipa -t ios --apiKey <KEY_ID> --apiIssuer <ISSUER_ID>`. The key must be a Team key (App Manager or Developer role; Individual keys fail with a 401), saved as `~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8`, the name `altool` looks for. App Store Connect rejects a build number it has already seen, so bump the version with `scripts/update_version.sh` before re-uploading.
+
 The iOS and macOS bundle ID is `com.zincnotes.zinc` (`ZINC_APPLE_BUNDLE_ID` in `CMakeLists.txt`, matching the Android package). The first build after a bundle ID change needs Xcode to register the App ID and create a profile: `cmake --build ./build/build-ios-device --config Debug --parallel -- -allowProvisioningUpdates`.
 
 Device discovery (pairing/sync) on iOS:
