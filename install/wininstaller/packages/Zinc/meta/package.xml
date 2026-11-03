@@ -4,7 +4,7 @@
     <Description>Zinc Notes</Description>
     <!-- <Description xml:lang="de_de">Qt GUI Bibliotheken</Description>-->
     <Version>2.1.0</Version>
-    <ReleaseDate>2026-11-01</ReleaseDate>
+    <ReleaseDate>2026-11-03</ReleaseDate>
     <Name>Zinc</Name>
     <Licenses>
         <License name="GNU General Public License v3.0" file="GPL-3.0.txt" />
