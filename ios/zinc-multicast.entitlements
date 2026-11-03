@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- UDP device discovery (multicast and broadcast on the local network) needs this entitlement on
-     iOS 14+. Apple must approve it for the App ID first; enable with -DZINC_IOS_MULTICAST_ENTITLEMENT=ON. -->
+     iOS 14+. Used unless -DZINC_IOS_MULTICAST_ENTITLEMENT=OFF. -->
 <plist version="1.0">
 <dict>
     <key>com.apple.developer.networking.multicast</key>

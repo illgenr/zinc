@@ -356,8 +356,8 @@ The iOS and macOS bundle ID is `com.zincnotes.zinc` (`ZINC_APPLE_BUNDLE_ID` in `
 
 Device discovery (pairing/sync) on iOS:
 - Discovery uses UDP multicast/broadcast, which iOS 14+ blocks unless the app has the `com.apple.developer.networking.multicast` entitlement. Without it, the device never appears in the pairing list on either side.
-- Apple must approve the entitlement for the App ID first: request it at https://developer.apple.com/contact/request/networking-multicast, then enable it on the App ID (Certificates, Identifiers & Profiles → Identifiers → the app → Additional Capabilities) and refresh the provisioning profile.
-- After approval, add `-DZINC_IOS_MULTICAST_ENTITLEMENT=ON` to the configure command above. It signs with `ios/zinc-multicast.entitlements`. Leave it `OFF` (the default) until then, because signing fails while the profile lacks the entitlement.
+- Apple has approved the entitlement for the `com.zincnotes.zinc` App ID, and it is enabled there (Certificates, Identifiers & Profiles → Identifiers → the app → Additional Capabilities → Multicast Networking). Another team or App ID must request it at https://developer.apple.com/contact/request/networking-multicast and enable it the same way.
+- `-DZINC_IOS_MULTICAST_ENTITLEMENT=ON` (the default) signs with `ios/zinc-multicast.entitlements`. Pass `OFF` when signing with a team or App ID that lacks the entitlement, since signing fails otherwise. An existing build dir keeps its cached value, so pass `-DZINC_IOS_MULTICAST_ENTITLEMENT=ON` once when re-configuring one made before the default changed. The first build after the profile gains the entitlement needs `-- -allowProvisioningUpdates`.
 - `ios/Info.plist.in` (Qt's default template plus `NSLocalNetworkUsageDescription`) is the app's Info.plist. The prompt text is translated in `install/apple/<lang>.lproj/InfoPlist.strings`. Check the wiring with `ninja -C ./build/build-debug zinc_ios_local_network_check`.
 - On the device, the first launch asks "Find devices on local networks"; allow it. If it was denied, re-enable it in Settings → Privacy & Security → Local Network → Zinc.
 

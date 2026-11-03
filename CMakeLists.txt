@@ -764,10 +764,10 @@ if(IOS)
         # Qt's default template plus NSLocalNetworkUsageDescription for the local network prompt.
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in"
     )
-    # UDP device discovery needs Apple's multicast entitlement. Signing fails until Apple approves
-    # it for the App ID, so it is opt-in.
+    # UDP device discovery needs Apple's multicast entitlement, which Apple has approved for the
+    # com.zincnotes.zinc App ID. Turn it off to sign with a team or App ID that lacks it.
     option(ZINC_IOS_MULTICAST_ENTITLEMENT
-        "Sign the iOS app with com.apple.developer.networking.multicast (needs Apple approval)" OFF)
+        "Sign the iOS app with com.apple.developer.networking.multicast (needs Apple approval)" ON)
     if(ZINC_IOS_MULTICAST_ENTITLEMENT)
         set_target_properties(appzinc PROPERTIES
             XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS
@@ -775,7 +775,7 @@ if(IOS)
         )
     else()
         message(STATUS "iOS multicast entitlement off: device discovery will not work on iOS devices. "
-            "Re-configure with -DZINC_IOS_MULTICAST_ENTITLEMENT=ON once Apple approves it.")
+            "Re-configure with -DZINC_IOS_MULTICAST_ENTITLEMENT=ON to enable it.")
     endif()
 endif()
 
