@@ -145,7 +145,19 @@ bool SyncManager::start(uint16_t port) {
                 << "workspace_name=" << workspace_name_;
     }
 
-    if (sync_discovery_disabled() || normalize_workspace_name(workspace_name_).isEmpty()) {
+    if (sync_discovery_disabled()) {
+        started_ = true;
+        syncing_ = true;
+        emit syncingChanged();
+        return true;
+    }
+
+    // Not in a workspace yet: list other devices so this one can ask to join theirs, but do not
+    // advertise. A discovery failure leaves the pairing listener running.
+    if (normalize_workspace_name(workspace_name_).isEmpty()) {
+        if (!discovery_->startBrowsing()) {
+            qWarning() << "SYNC: browsing for devices failed; pairing by address still works";
+        }
         started_ = true;
         syncing_ = true;
         emit syncingChanged();
@@ -395,6 +407,8 @@ void SyncManager::sendPairingRequest(const Uuid& device_id,
     obj["workspaceId"] = workspace_name.trimmed();
     obj["workspaceProposal"] = workspace_name.trimmed();
     obj["workspaceDecisionLocked"] = false;
+    // A device without a workspace asks to join the receiver's workspace instead of proposing one.
+    if (workspace_name.trimmed().isEmpty()) obj["joinWorkspace"] = true;
     obj["deviceName"] = device_name_;
     if (!user_name_.isEmpty()) obj["userName"] = user_name_;
     obj["full"] = false;
@@ -1006,12 +1020,24 @@ void SyncManager::onMessageReceived(MessageType type,
                     emit directSharePayloadReceived(peer_id, shareChannelId, data);
                     break;
                 }
-                const auto workspaceProposal = obj.value("workspaceProposal").toString().trimmed();
                 const auto workspaceDecisionLocked = obj.value("workspaceDecisionLocked").toBool(false);
                 const auto pairingRejected = obj.value("pairingRejected").toBool(false);
                 const auto pairingRejectReason = obj.value("pairingRejectReason").toString();
                 const auto pagesArr = obj.value("pages");
                 const bool metadataOnly = !pagesArr.isArray() || pagesArr.toArray().isEmpty();
+                const bool joinRequest = obj.value("joinWorkspace").toBool(false) && metadataOnly &&
+                                         !workspaceDecisionLocked && !pairingRejected;
+                if (joinRequest && normalize_workspace_name(workspace_name_).isEmpty()) {
+                    // Neither device has a workspace to join.
+                    sendPairingResponse(peer_id, false,
+                                        QStringLiteral("This device has not set up sync yet"), // i18n-ignore: sent to the peer
+                                        QString{});
+                    break;
+                }
+                // A join request is handled as a request to pair in this device's workspace.
+                const auto workspaceProposal = joinRequest
+                    ? workspace_name_
+                    : obj.value("workspaceProposal").toString().trimmed();
                 if (!workspaceProposal.isEmpty() && metadataOnly && !workspaceDecisionLocked && !pairingRejected) {
                     const auto requestedWorkspaceKey = normalize_workspace_name(workspaceProposal);
                     const auto localWorkspaceKey = normalize_workspace_name(workspace_name_);
@@ -1200,7 +1226,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     const auto remotePairingOnly = obj.value("pairingOnly").toBool(false);
 
     const auto remoteIdParsed = Uuid::parse(idStr.toStdString());
-    if (!remoteIdParsed || remoteWorkspaceName.isEmpty()) {
+    // An empty workspace is a device that has not set up sync yet; it may only pair (see below).
+    if (!remoteIdParsed) {
         if (sync_debug_enabled()) {
             qInfo() << "SYNC: Hello invalid id/ws id=" << idStr << "ws=" << remoteWorkspaceName;
         }
@@ -1460,8 +1487,10 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
         emit peerHelloReceived(remoteId, name, workspaceName, hostStr, peerPort);
     }, Qt::QueuedConnection);
 
-    // If we're not yet in the same workspace, treat this connection as pairing-only.
-    if (normalize_workspace_name(remoteWorkspaceName) != normalize_workspace_name(workspace_name_)) {
+    // If we're not yet in the same workspace, or either side has none, treat this connection as
+    // pairing-only.
+    if (normalize_workspace_name(remoteWorkspaceName) != normalize_workspace_name(workspace_name_) ||
+        normalize_workspace_name(workspace_name_).isEmpty()) {
         updatedPeer.approved = false;
         return;
     }

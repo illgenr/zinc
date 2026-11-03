@@ -364,7 +364,8 @@ private:
         // device, and the name is saved as the preferred endpoint.
         bool by_host = false;
     };
-    void rememberAcceptedPairing(const PendingDevicePairingRequest& request);
+    void rememberAcceptedPairing(const PendingDevicePairingRequest& request, const QString& workspaceName);
+    void joinWorkspaceLater(const QString& workspaceName);
     std::optional<PendingDevicePairingRequest> pending_device_pairing_request_;
     struct PendingDirectShareRequest {
         Uuid device_id;

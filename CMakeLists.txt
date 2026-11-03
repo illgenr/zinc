@@ -212,6 +212,8 @@ add_library(zinc_network STATIC
     src/network/discovery.cpp
     src/network/discovery_datagram.hpp
     src/network/discovery_datagram.cpp
+    src/network/discovery_interfaces.hpp
+    src/network/discovery_interfaces.cpp
     src/network/udp_discovery_backend.hpp
     src/network/udp_discovery_backend.cpp
     src/network/transport.hpp
@@ -1168,6 +1170,7 @@ if(ZINC_BUILD_TESTS)
                 tests/qml/test_sync_inbound_coordinator.cpp
                 tests/qml/test_sync_outbound_coordinator.cpp
                 tests/qml/test_loopback_sync_transport.cpp
+                tests/qml/test_discovery_interfaces.cpp
                 tests/qml/test_discovery_lifecycle.cpp
                 tests/qml/test_sync_settings_page_qml.cpp
                 tests/qml/test_sync_incoming_approval.cpp

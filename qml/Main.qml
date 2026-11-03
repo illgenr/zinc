@@ -4570,7 +4570,8 @@ ApplicationWindow {
                 }
 
                 if (DataStore.attachmentSessionId !== session) return
-                if (appSyncController && ws !== "") {
+                // A device joining this workspace needs no restart; trust follows the saved pairing.
+                if (appSyncController && ws !== "" && ws !== appSyncController.workspaceId) {
                     const currentDeviceName = appSyncController.deviceName
                     scheduleLater(function() {
                         if (appSyncController.stopSync) appSyncController.stopSync()

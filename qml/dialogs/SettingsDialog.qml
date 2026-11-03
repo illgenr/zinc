@@ -541,7 +541,8 @@ Dialog {
                         deviceId,
                         pending.deviceName && pending.deviceName !== ""
                             ? pending.deviceName : "Paired device", // stored device name; not translated
-                        syncController.workspaceId)
+                        // A device without a workspace joins the one the peer accepted it into.
+                        syncController.workspaceId !== "" ? syncController.workspaceId : workspaceId)
                     // A typed network name stays preferred over the addresses later Hellos report.
                     if (pending.byHost) {
                         DataStore.setPairedDevicePreferredEndpoint(deviceId, pending.host, pending.port)

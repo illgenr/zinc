@@ -70,7 +70,8 @@ Dialog {
             return
         }
 
-        const workspace = syncController ? syncController.workspaceId : workspaceId
+        // A device without a workspace joins the one the peer accepted it into.
+        const workspace = syncController && syncController.workspaceId !== "" ? syncController.workspaceId : workspaceId
         DataStore.savePairedDevice(
             deviceId,
             pendingDeviceName !== "" ? pendingDeviceName : "Paired device", // stored device name; not translated

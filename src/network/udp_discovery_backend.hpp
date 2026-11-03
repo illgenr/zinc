@@ -1,10 +1,12 @@
 #pragma once
 
 #include "network/discovery.hpp"
+#include "network/discovery_interfaces.hpp"
 #include <QObject>
 #include <QHostAddress>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 class QUdpSocket;
 class QTimer;
@@ -43,6 +45,7 @@ private:
 
     Result<void, Error> ensureSockets();
     void closeSockets();
+    void joinMulticastGroups();
     void announceOnce();
 
     std::unique_ptr<QUdpSocket> socket_;
@@ -52,6 +55,8 @@ private:
     bool advertising_ = false;
     bool browsing_ = false;
     ServiceInfo advertised_{};
+    std::vector<DiscoveryInterface> joined_interfaces_;
+    bool send_failure_logged_ = false;
 
     std::unordered_map<Uuid, PeerEntry> peers_;
 };

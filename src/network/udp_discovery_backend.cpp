@@ -2,8 +2,11 @@
 #include "network/hello_policy.hpp"
 
 #include "network/discovery_datagram.hpp"
+#include "network/discovery_interfaces.hpp"
 
 #include <QByteArray>
+#include <QDebug>
+#include <QNetworkInterface>
 #include <QUdpSocket>
 #include <QTimer>
 #include <QVariant>
@@ -53,7 +56,7 @@ Result<void, Error> UdpDiscoveryBackend::ensureSockets() {
         return Result<void, Error>::err(Error{msg});
     }
 
-    socket_->joinMulticastGroup(kMulticastGroup);
+    joinMulticastGroups();
     connect(socket_.get(), &QUdpSocket::readyRead, this, &UdpDiscoveryBackend::onReadyRead);
 
     return Result<void, Error>::ok();
@@ -62,7 +65,13 @@ Result<void, Error> UdpDiscoveryBackend::ensureSockets() {
 void UdpDiscoveryBackend::closeSockets() {
     if (!socket_) return;
     auto* socket = socket_.release();
-    socket->leaveMulticastGroup(kMulticastGroup);
+    for (const auto& iface : joined_interfaces_) {
+        socket->leaveMulticastGroup(kMulticastGroup, QNetworkInterface::interfaceFromIndex(iface.index));
+    }
+    if (joined_interfaces_.empty()) {
+        socket->leaveMulticastGroup(kMulticastGroup);
+    }
+    joined_interfaces_.clear();
     QObject::disconnect(socket, nullptr, this, nullptr);
     socket->setParent(nullptr);
     socket->close();
@@ -168,16 +177,60 @@ void UdpDiscoveryBackend::onReadyRead() {
     }
 }
 
+void UdpDiscoveryBackend::joinMulticastGroups() {
+    // Join per interface: the default interface can be cellular on iOS, which never sees peers.
+    joined_interfaces_.clear();
+    for (const auto& iface : select_discovery_interfaces(current_discovery_interfaces())) {
+        if (!iface.can_multicast) continue;
+        if (socket_->joinMulticastGroup(kMulticastGroup, QNetworkInterface::interfaceFromIndex(iface.index))) {
+            joined_interfaces_.push_back(iface);
+        } else {
+            qWarning() << "DISCOVERY: join multicast failed on" << iface.name << socket_->errorString();
+        }
+    }
+    if (joined_interfaces_.empty() && !socket_->joinMulticastGroup(kMulticastGroup)) {
+        qWarning() << "DISCOVERY: join multicast failed" << socket_->errorString();
+    }
+    QStringList names;
+    for (const auto& iface : joined_interfaces_) names << iface.name;
+    qInfo() << "DISCOVERY: listening on port" << kDiscoveryPort << "interfaces" << names;
+}
+
 void UdpDiscoveryBackend::announceOnce() {
     if (!socket_ || !advertising_) return;
 
     const auto bytes = encode_discovery_datagram(advertised_);
+    bool any_failed = false;
+    const auto send = [&](const QHostAddress& target, const QString& via) {
+        if (socket_->writeDatagram(bytes, target, kDiscoveryPort) >= 0) return true;
+        any_failed = true;
+        if (!send_failure_logged_) {
+            qWarning() << "DISCOVERY: send to" << target.toString() << "via" << via
+                       << "failed:" << socket_->errorString();
+        }
+        return false;
+    };
 
-    // Multicast (preferred)
-    socket_->writeDatagram(bytes, kMulticastGroup, kDiscoveryPort);
+    bool any_sent = false;
+    for (const auto& iface : select_discovery_interfaces(current_discovery_interfaces())) {
+        // Multicast (preferred), sent out of each LAN interface rather than the default route.
+        if (iface.can_multicast) {
+            socket_->setMulticastInterface(QNetworkInterface::interfaceFromIndex(iface.index));
+            any_sent = send(kMulticastGroup, iface.name) || any_sent;
+        }
+        // Directed broadcast (helps on networks without multicast; 255.255.255.255 follows the
+        // default route on iOS).
+        for (const auto& broadcast : iface.broadcasts) {
+            any_sent = send(broadcast, iface.name) || any_sent;
+        }
+    }
 
-    // Broadcast (helps on networks without multicast)
-    socket_->writeDatagram(bytes, QHostAddress::Broadcast, kDiscoveryPort);
+    if (!any_sent) {
+        send(kMulticastGroup, QStringLiteral("default"));
+        send(QHostAddress::Broadcast, QStringLiteral("default"));
+    }
+    // Log send failures once until a round sends cleanly, not every tick.
+    send_failure_logged_ = any_failed;
 }
 
 void UdpDiscoveryBackend::onAdvertiseTick() {

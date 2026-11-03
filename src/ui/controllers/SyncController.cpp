@@ -700,8 +700,11 @@ SyncController::SyncController(QObject* parent)
                     pending_device_pairing_request_->device_id == device_id) {
                     const auto request = *std::exchange(pending_device_pairing_request_, std::nullopt);
                     const auto generation = snapshot_session_generation_;
-                    if (accepted) rememberAcceptedPairing(request);
+                    const bool joining = accepted && workspace_name_.isEmpty() &&
+                                         !workspace_name.trimmed().isEmpty();
+                    if (accepted) rememberAcceptedPairing(request, joining ? workspace_name.trimmed() : workspace_name_);
                     if (snapshot_session_generation_ != generation) return;
+                    if (joining) joinWorkspaceLater(workspace_name.trimmed());
                 }
                 emit pairingResponseReceived(
                     QString::fromStdString(device_id.to_string()),
@@ -1769,7 +1772,8 @@ bool SyncController::requestDevicePairing(const QString& deviceId,
         emit error(tr("Invalid device endpoint"));
         return false;
     }
-    if (!sync_manager_->isSyncing() || workspace_name_.isEmpty()) {
+    // Without a workspace (the pairing listener), the request asks to join the peer's workspace.
+    if (!sync_manager_->isSyncing()) {
         emit error(tr("Sync must be configured before pairing a device"));
         return false;
     }
@@ -1793,7 +1797,7 @@ bool SyncController::requestDevicePairingByHost(const QString& host, int port) {
         emit error(tr("Invalid device endpoint"));
         return false;
     }
-    if (!sync_manager_->isSyncing() || workspace_name_.isEmpty()) {
+    if (!sync_manager_->isSyncing()) {
         emit error(tr("Sync must be configured before pairing a device"));
         return false;
     }
@@ -1818,16 +1822,17 @@ void SyncController::sendPendingDevicePairingRequest(const Uuid& deviceId) {
 
 // The device this side asked to pair with is trusted as soon as it accepts, so its next
 // connection syncs at once instead of waiting on an approval prompt (and dropping its manifest).
-void SyncController::rememberAcceptedPairing(const PendingDevicePairingRequest& request) {
+void SyncController::rememberAcceptedPairing(const PendingDevicePairingRequest& request,
+                                             const QString& workspaceName) {
     auto* store = qobject_cast<DataStore*>(data_store_.data());
-    if (!store || workspace_name_.isEmpty()) return;
+    if (!store || workspaceName.isEmpty()) return;
     const auto deviceId = QString::fromStdString(request.device_id.to_string());
     const auto announcedName = sync_manager_->peerDeviceName(request.device_id);
     const auto name = announcedName.isEmpty()
         ? QStringLiteral("Paired device") // i18n-ignore: stored device name, matches the QML fallback
         : announcedName;
     const auto session = store->attachmentSessionId();
-    store->savePairedDevice(deviceId, name, workspace_name_);
+    store->savePairedDevice(deviceId, name, workspaceName);
     if (store->attachmentSessionId() != session || request.host.isEmpty() || request.port <= 0) return;
     // A typed network name stays preferred over the addresses later Hellos report.
     if (request.by_host) {
@@ -1835,6 +1840,18 @@ void SyncController::rememberAcceptedPairing(const PendingDevicePairingRequest& 
     } else {
         store->updatePairedDeviceEndpoint(deviceId, request.host, request.port);
     }
+}
+
+// A device without a workspace joins the one the peer accepted it into. Queued, because the
+// response arrives inside a connection callback that restarting sync would destroy.
+void SyncController::joinWorkspaceLater(const QString& workspaceName) {
+    const auto generation = snapshot_session_generation_;
+    QMetaObject::invokeMethod(this, [this, generation, workspaceName]() {
+        if (snapshot_session_generation_ != generation || !workspace_name_.isEmpty()) return;
+        const auto deviceName = device_name_;
+        stopSync();
+        if (configure(workspaceName, deviceName)) startSync();
+    }, Qt::QueuedConnection);
 }
 
 void SyncController::sendPairingResponse(const QString& deviceId,
