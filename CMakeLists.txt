@@ -1291,6 +1291,10 @@ if(ZINC_BUILD_TESTS)
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_check_untranslated_cpp.sh
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
+        add_test(NAME zinc_upload_release_selftest
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_upload_release.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
         add_test(NAME zinc_i18n_pseudo_selftest
             COMMAND ${CMAKE_COMMAND} -E env LRELEASE=$<TARGET_FILE:Qt6::lrelease>
                 ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_pseudo_translate.sh

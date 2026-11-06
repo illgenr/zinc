@@ -429,6 +429,37 @@ bash scripts/build_macos_release.sh
 - The version comes from `project(zinc VERSION ...)` in `CMakeLists.txt`; change it on every platform with `scripts/update_version.sh X.Y.Z [YYYY-MM-DD]`, which also sets the release date (default: today) in the Windows installer `<ReleaseDate>` and the Linux metainfo `<release>` entry.
 - Check the script wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`
 
+### Uploading releases
+`scripts/upload_release.sh` (Linux/macOS, `scp`; the server needs no rsync) and `scripts/upload_release.ps1` (Windows, the built-in OpenSSH `scp`) upload the built artifacts to `<dir>/v<version>/` on a download server. Each artifact's checksum is merged into that directory's `SHA256SUMS` (`sha256sum -c` format), replacing an older line for the same file name and keeping the other platforms' lines. Server details never go in the repo. Set them once per build machine:
+
+```
+# ~/.ssh/config
+Host zinc-release
+    HostName <server>
+    User <user>
+    IdentityFile ~/.ssh/<key>
+
+# ~/.config/Zinc/release-upload.env (Windows: %USERPROFILE%\.config\Zinc\release-upload.env)
+ZINC_UPLOAD_HOST=zinc-release
+ZINC_UPLOAD_DIR=/path/to/downloads/zinc
+```
+
+Environment variables with the same names override the file, and `ZINC_UPLOAD_CONFIG` points to a different file.
+
+```bash
+bash scripts/upload_release.sh --dry-run          # print the commands only
+bash scripts/upload_release.sh                    # linux: build/appimage/Zinc-<version>-x86_64.AppImage; macos: build/macos/Zinc-<version>.dmg
+bash scripts/upload_release.sh --latest linux     # also point <dir>/latest at <dir>/v<version>
+bash scripts/upload_release.sh path/to/other.zip  # any file
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1            # installer + portable zip (build/windows/Zinc-<version>-windows-x64.zip)
+powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1 -Zip -Latest -DryRun
+```
+
+The version comes from `CMakeLists.txt`, so run `scripts/update_version.sh` and build before uploading. Script test (stub scp/ssh, no network; also runs the generated `SHA256SUMS` merge command against a local directory): ctest `zinc_upload_release_selftest`, or `bash tests/scripts/test_upload_release.sh`.
+
 ### Android
 Create a release AAB bundle in its own build directory, `./build-android-release/`. Do not reuse `./build-android/`: switching it to Release leaves the debug APK at `./build-android/android-build/build/outputs/apk/debug/` stale, and `adb install` then installs an old version.
 
