@@ -19,6 +19,8 @@
     <AllowNonAsciiCharacters>true</AllowNonAsciiCharacters>
 	<AllowSpaceInPath>true</AllowSpaceInPath>
     <!-- <Background>background.png</Background> -->
+    <!-- Fixed light colors so text stays readable when Windows is in dark mode. -->
+    <StyleSheet>style.qss</StyleSheet>
 
     <TargetDir>@ApplicationsDir@/Zinc</TargetDir>
     <AdminTargetDir>@ApplicationsDir@/Zinc</AdminTargetDir>

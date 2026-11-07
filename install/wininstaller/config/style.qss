@@ -1,0 +1,46 @@
+/*
+ * Fixed light colors for the installer wizard.
+ *
+ * On Windows in dark mode, Qt 6 gives the widgets a dark palette (light text),
+ * but the Aero wizard style still paints the pages white, so checkbox, radio
+ * button and label text (e.g. "I accept the license") is white on white.
+ * Pin text and backgrounds so the wizard reads the same in light and dark mode.
+ */
+
+QWizard,
+QWizardPage {
+    background-color: #ffffff;
+    color: #1a1a1a;
+}
+
+QLabel,
+QCheckBox,
+QRadioButton,
+QGroupBox {
+    color: #1a1a1a;
+    background-color: transparent;
+}
+
+QCheckBox:disabled,
+QRadioButton:disabled,
+QLabel:disabled {
+    color: #8a8a8a;
+}
+
+QTextBrowser,
+QTextEdit,
+QPlainTextEdit,
+QLineEdit,
+QTreeView,
+QListView,
+QComboBox {
+    background-color: #ffffff;
+    color: #1a1a1a;
+    selection-background-color: #0078d4;
+    selection-color: #ffffff;
+}
+
+QLineEdit:disabled,
+QComboBox:disabled {
+    color: #8a8a8a;
+}
