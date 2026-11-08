@@ -3,6 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "ImeGuard.js" as ImeGuard
+import "ToggleContent.js" as ToggleContent
+import "../../llm/ChatReasoning.js" as Reasoning
 
 Item {
     id: root
@@ -13,15 +15,29 @@ Item {
     property string prompt: ""
     property string response: ""
     property string responseBlockId: ""
+    // The toggle block above the reply that holds the model's reasoning; empty when none.
+    property string reasoningBlockId: ""
+    // Raw text of the reply being received: reasoning sent in its own field, and the answer
+    // text, which may still contain inline <think> tags (see ChatReasoning.splitThinking).
+    property string _serverReasoning: ""
+    property string _rawAnswer: ""
     property string status: ""
     property string requestId: ""
+    // The saved LLM API this block sends to; empty or removed means the default.
+    property string routeId: ""
+    readonly property var activeRoute: LlmPreferences.routeFor(routeId)
+    readonly property bool routePickerAvailable: LlmPreferences.routes.length > 1
     property alias textControl: promptText
+    // Saved when the server ends the reply with finish_reason "length".
+    readonly property string tokenLimitStatus: "Stopped at the token limit." // i18n-ignore: saved status, translated in displayStatus
 
     signal contentEdited(string newContent)
     signal blockFocused()
     signal backspaceOnEmpty()
 
     readonly property bool controlsActive: promptText.activeFocus || sendButton.activeFocus || sendButton.hovered
+                                           || routeSelector.activeFocus || routeSelector.hovered
+                                           || routeSelector.popup.visible
     readonly property bool promptChromeVisible: controlsActive || promptText.text.length > 0
     readonly property bool narrowLayout: width < 420 || Qt.platform.os === "android" || Qt.platform.os === "ios"
 
@@ -30,6 +46,7 @@ Item {
             prompt = ""
             response = ""
             status = ""
+            routeId = ""
             return
         }
         try {
@@ -37,27 +54,42 @@ Item {
             prompt = obj.prompt || ""
             response = obj.response || ""
             responseBlockId = obj.responseBlockId || ""
+            reasoningBlockId = obj.reasoningBlockId || ""
             status = obj.status || ""
+            routeId = obj.routeId || ""
         } catch (e) {
             prompt = content
             response = ""
             responseBlockId = ""
+            reasoningBlockId = ""
             status = ""
+            routeId = ""
         }
     }
 
     function serialized(nextStatus) {
-        return JSON.stringify({
+        const data = {
             prompt: promptText.text,
             responseBlockId: responseBlockId,
             status: nextStatus === undefined ? status : nextStatus
-        })
+        }
+        if (routeId !== "") data.routeId = routeId
+        if (reasoningBlockId !== "") data.reasoningBlockId = reasoningBlockId
+        return JSON.stringify(data)
+    }
+
+    function selectRoute(index) {
+        const route = LlmPreferences.routes[index]
+        if (!route || route.id === routeId) return
+        routeId = route.id
+        save()
     }
 
     // status is saved in the block, so the two progress values stay English and are translated here.
     function displayStatus(value) {
         if (value === "Sending...") return qsTr("Sending...")
         if (value === "Streaming...") return qsTr("Streaming...")
+        if (value === root.tokenLimitStatus) return qsTr("Stopped at the token limit. Raise Max tokens for this API in Settings.")
         // LlmController failures are saved in English; untranslated text comes back unchanged.
         return qsTranslate("LlmController", value)
     }
@@ -73,15 +105,80 @@ Item {
         if (status === "Sending..." || status === "Streaming...") return
 
         prompt = promptText.text
+        prepareResponseBlocks()
+        save("Sending...")
+
+        const context = editor && editor.currentPageMarkdown ? editor.currentPageMarkdown() : ""
+        const route = activeRoute
+        requestId = llm.sendChat(route ? route.apiUrl : "", route ? route.model : "", context, prompt,
+                                 LlmPreferences.routeMaxTokens(route))
+    }
+
+    // Empties the reply block (creating it if needed) before a new request.
+    function prepareResponseBlocks() {
         response = ""
+        _serverReasoning = ""
+        _rawAnswer = ""
         if (editor && editor.chatOutputBlockId) {
             responseBlockId = editor.chatOutputBlockId(blockIndex, responseBlockId)
             editor.updateChatOutputBlock(responseBlockId, "")
         }
-        save("Sending...")
+    }
 
-        const context = editor && editor.currentPageMarkdown ? editor.currentPageMarkdown() : ""
-        requestId = llm.sendChat(LlmPreferences.apiUrl, LlmPreferences.model, context, prompt)
+    function currentReply() {
+        const inline = Reasoning.splitThinking(_rawAnswer)
+        const reasoning = [_serverReasoning.trim(), inline.reasoning].filter(function(part) { return part !== "" }).join("\n\n")
+        return { reasoning: reasoning, answer: inline.answer }
+    }
+
+    function flushReply(streaming) {
+        const reply = currentReply()
+        response = reply.answer
+        if (reply.reasoning !== "" && editor && editor.chatReasoningBlockId) {
+            reasoningBlockId = editor.chatReasoningBlockId(blockIndex, responseBlockId, reasoningBlockId,
+                                                           LlmPreferences.thinkingTrace !== "expanded")
+            //: Summary of the toggle block holding a chat reply's reasoning, while it streams
+            const label = streaming ? qsTr("Thinking…") : qsTr("Thinking")
+            editor.updateChatReasoningBlock(reasoningBlockId, ToggleContent.compose(label, reply.reasoning))
+        }
+        flushResponseToBlock()
+    }
+
+    // Drops the reasoning toggle when the reply had none or traces are not saved.
+    function settleReasoning() {
+        flushReply(false)
+        if (reasoningBlockId === "") return
+        if (currentReply().reasoning === "" || LlmPreferences.thinkingTrace === "discard") {
+            if (editor && editor.removeChatOutputBlock) editor.removeChatOutputBlock(reasoningBlockId)
+            reasoningBlockId = ""
+        }
+    }
+
+    function receiveReasoning(text) {
+        _serverReasoning += text
+        status = "Streaming..."
+        flushReply(true)
+    }
+
+    function receiveAnswer(text) {
+        _rawAnswer += text
+        status = "Streaming..."
+        flushReply(true)
+    }
+
+    function completeRequest(finishReason) {
+        settleReasoning()
+        finishResponseBlock()
+        save(finishReason === "length" ? tokenLimitStatus : "")
+        if (LlmPreferences.autoCreateInputAfterCompletion && editor && editor.createChatInputBlockAfter) {
+            editor.createChatInputBlockAfter(responseBlockId)
+        }
+    }
+
+    function failRequest(error) {
+        settleReasoning()
+        finishResponseBlock()
+        save(error)
     }
 
     function flushResponseToBlock() {
@@ -105,25 +202,19 @@ Item {
         id: llm
 
         onChunkReceived: function(id, text) {
-            if (id !== root.requestId) return
-            root.response += text
-            root.status = "Streaming..."
-            root.flushResponseToBlock()
+            if (id === root.requestId) root.receiveAnswer(text)
         }
 
-        onRequestFinished: function(id) {
-            if (id !== root.requestId) return
-            root.finishResponseBlock()
-            root.save("")
-            if (LlmPreferences.autoCreateInputAfterCompletion && editor && editor.createChatInputBlockAfter) {
-                editor.createChatInputBlockAfter(responseBlockId)
-            }
+        onReasoningReceived: function(id, text) {
+            if (id === root.requestId) root.receiveReasoning(text)
+        }
+
+        onRequestFinished: function(id, finishReason) {
+            if (id === root.requestId) root.completeRequest(finishReason)
         }
 
         onRequestFailed: function(id, error) {
-            if (id !== root.requestId) return
-            root.finishResponseBlock()
-            root.save(error)
+            if (id === root.requestId) root.failRequest(error)
         }
     }
 
@@ -141,6 +232,23 @@ Item {
             anchors.fill: parent
             anchors.margins: ThemeManager.spacingMedium
             spacing: ThemeManager.spacingSmall
+
+            SettingsComboBox {
+                id: routeSelector
+                objectName: "chatRouteSelector"
+                visible: root.routePickerAvailable && root.promptChromeVisible
+                Layout.maximumWidth: layout.width
+                Layout.preferredWidth: Math.min(layout.width, Math.max(160, implicitWidth))
+                Accessible.name: qsTr("LLM API")
+                model: LlmPreferences.routes.map(function(route) { return LlmPreferences.routeLabel(route) })
+                // ComboBox resets currentIndex when the model is replaced, so it is set here, not bound.
+                readonly property int routeIndex: LlmPreferences.routeIndex(root.activeRoute ? root.activeRoute.id : "")
+                function syncIndex() { if (currentIndex !== routeIndex) currentIndex = routeIndex }
+                onRouteIndexChanged: syncIndex()
+                onModelChanged: syncIndex()
+                Component.onCompleted: syncIndex()
+                onActivated: function(index) { root.selectRoute(index) }
+            }
 
             Flow {
                 id: promptRow

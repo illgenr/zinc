@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 import "ImeGuard.js" as ImeGuard
+import "ToggleContent.js" as ToggleContent
 
 Item {
     id: root
@@ -25,10 +26,21 @@ Item {
     property string _lastAppliedMarkup: ""
     property string _lastPlainText: ""
     property bool _syncingFromModel: false
+    // The plain-text body after the summary line (see ToggleContent.js); shown when expanded.
+    property string _body: ""
+    readonly property bool _bodyVisible: !root.isCollapsed
+                                         && (root._body !== "" || textEdit.activeFocus || bodyEdit.activeFocus)
 
     function _syncFromMarkup() {
         if (root._syncingFromModel) return
-        const markup = root.content || ""
+        const body = ToggleContent.bodyOf(root.content)
+        if (body !== root._body) {
+            root._syncingFromModel = true
+            root._body = body
+            if (bodyEdit.text !== body) bodyEdit.text = body
+            root._syncingFromModel = false
+        }
+        const markup = ToggleContent.summaryOf(root.content)
         if (markup === root._lastAppliedMarkup) return
         root._syncingFromModel = true
         const parsed = InlineRichText.parse(markup, DataStore.pageTitles)
@@ -61,13 +73,21 @@ Item {
         }
     }
     
-    implicitHeight: Math.max(rowLayout.height + ThemeManager.spacingSmall * 2, 32)
-    
+    HoverHandler { id: hoverHandler }
+
+    implicitHeight: Math.max(columnLayout.implicitHeight + ThemeManager.spacingSmall * 2, 32)
+
+    ColumnLayout {
+        id: columnLayout
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: ThemeManager.spacingSmall
+        spacing: ThemeManager.spacingTiny
+
     RowLayout {
         id: rowLayout
-        
-        anchors.fill: parent
-        anchors.margins: ThemeManager.spacingSmall
+        Layout.fillWidth: true
         spacing: ThemeManager.spacingSmall
         
         // Toggle arrow
@@ -147,7 +167,7 @@ Item {
 	                    root._lastPlainText = after
 	                    const markup = InlineRichText.serialize(after, root.inlineRuns || [])
 	                    root._lastAppliedMarkup = markup
-	                    root.contentEdited(markup)
+	                    root.contentEdited(ToggleContent.compose(markup, root._body))
 	                }
 	            }
             
@@ -194,6 +214,74 @@ Item {
                 }
             }
         }
+
+        // Deletes a toggle that has a body, such as a chat reply's reasoning. Shown on hover,
+        // or while the toggle has focus on touch screens.
+        ToolButton {
+            id: deleteButton
+            objectName: "toggleDeleteButton"
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: 22
+            Layout.preferredHeight: 22
+            padding: 0
+            visible: root._body.trim() !== ""
+            opacity: hoverHandler.hovered || hovered || textEdit.activeFocus || bodyEdit.activeFocus ? 1 : 0
+            enabled: opacity > 0
+            focusPolicy: Qt.NoFocus
+            text: "×" // i18n-ignore: icon glyph
+            Accessible.name: qsTr("Delete toggle")
+            ToolTip.visible: hovered && !root._mobilePlatform
+            ToolTip.delay: 500
+            ToolTip.text: qsTr("Delete toggle")
+            onClicked: if (root.editor && root.editor.deleteToggleBlockAt) root.editor.deleteToggleBlockAt(root.blockIndex)
+
+            contentItem: Text {
+                text: deleteButton.text
+                color: deleteButton.hovered ? ThemeManager.danger : ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeNormal + 2
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            background: Rectangle {
+                radius: ThemeManager.radiusSmall
+                color: deleteButton.hovered ? ThemeManager.surfaceHover : "transparent"
+            }
+        }
+    }
+
+    TextEdit {
+        id: bodyEdit
+        objectName: "toggleBody"
+        Layout.fillWidth: true
+        // Lines up with the summary text, past the arrow.
+        Layout.leftMargin: 10 + ThemeManager.spacingSmall
+        visible: root._bodyVisible
+        textFormat: TextEdit.PlainText
+        color: ThemeManager.textSecondary
+        font.family: ThemeManager.fontFamily
+        font.pixelSize: ThemeManager.fontSizeNormal
+        wrapMode: TextEdit.Wrap
+        selectByMouse: true
+
+        Text {
+            anchors.fill: parent
+            //: Placeholder for the hidden text inside an expanded toggle block
+            text: qsTr("Toggle content")
+            color: ThemeManager.textPlaceholder
+            font: parent.font
+            visible: parent.text.length === 0 && !parent.activeFocus
+        }
+
+        onActiveFocusChanged: if (activeFocus) root.blockFocused()
+        onTextChanged: {
+            if (root._syncingFromModel || text === root._body) return
+            root._body = text
+            root.contentEdited(ToggleContent.compose(root._lastAppliedMarkup, text))
+        }
+        Keys.onPressed: function(event) {
+            if (ImeGuard.ownsKey(inputMethodComposing, event.key)) event.accepted = true
+        }
+    }
     }
 
     Timer {

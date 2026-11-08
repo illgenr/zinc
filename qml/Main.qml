@@ -12,6 +12,7 @@ import "sync" as Sync
 import "sync/ConflictQueue.js" as ConflictQueue
 import "sync/PairingLogic.js" as PairingLogic
 import "components/Placeholders.js" as Placeholders
+import "components/MobileBack.js" as MobileBack
 
 ApplicationWindow {
     id: root
@@ -6743,6 +6744,23 @@ ApplicationWindow {
         }
     }
     
+    // On Android an unhandled back press closes the window, so a close here is the back button.
+    readonly property bool hardwareBackClosesApp: Qt.platform.os === "android"
+    // Set when the user confirms in closeAppConfirmDialog, so the close it starts goes through.
+    property bool mobileCloseConfirmed: false
+
+    CloseAppConfirmDialog {
+        id: closeAppConfirmDialog
+        objectName: "closeAppConfirmDialog"
+
+        onAnswered: function(closeApp, remember) {
+            GeneralPreferences.mobileBackAtPageTree = MobileBack.modeAfterAnswer(GeneralPreferences.mobileBackAtPageTree, closeApp, remember)
+            if (!closeApp) return
+            root.mobileCloseConfirmed = true
+            root.close()
+        }
+    }
+
     // Handle Android back button
     onClosing: function(close) {
         if (root.workspaceChanging || !root.flushWorkspaceEdits()) {
@@ -6754,6 +6772,14 @@ ApplicationWindow {
             close.accepted = false
             mobileStack.pop()
             return
+        }
+        if (root.hardwareBackClosesApp) {
+            const action = MobileBack.rootBackAction(GeneralPreferences.mobileBackAtPageTree, root.mobileCloseConfirmed)
+            if (action !== "close") {
+                close.accepted = false
+                if (action === "ask" && !closeAppConfirmDialog.visible) closeAppConfirmDialog.open()
+                return
+            }
         }
         root.persistShutdownUiState("closing")
     }

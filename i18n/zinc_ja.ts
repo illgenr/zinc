@@ -205,12 +205,52 @@
         <translation>受信中...</translation>
     </message>
     <message>
+        <source>Stopped at the token limit. Raise Max tokens for this API in Settings.</source>
+        <translation>トークン上限で停止しました。設定でこの API の最大トークン数を増やしてください。</translation>
+    </message>
+    <message>
+        <source>Thinking…</source>
+        <extracomment>Summary of the toggle block holding a chat reply&apos;s reasoning, while it streams</extracomment>
+        <translation>思考中…</translation>
+    </message>
+    <message>
+        <source>Thinking</source>
+        <translation>思考</translation>
+    </message>
+    <message>
+        <source>LLM API</source>
+        <translation>LLM API</translation>
+    </message>
+    <message>
         <source>Ask about this page...</source>
         <translation>このページについて質問...</translation>
     </message>
     <message>
         <source>Send</source>
         <translation>送信</translation>
+    </message>
+</context>
+<context>
+    <name>CloseAppConfirmDialog</name>
+    <message>
+        <source>Close Zinc?</source>
+        <translation>Zinc を閉じますか？</translation>
+    </message>
+    <message>
+        <source>Don&apos;t ask again</source>
+        <translation>次回から確認しない</translation>
+    </message>
+    <message>
+        <source>You can change this in Settings › General › Back button on page tree.</source>
+        <translation>設定 › 一般 › ページツリーでの戻るボタン で変更できます。</translation>
+    </message>
+    <message>
+        <source>Stay</source>
+        <translation>閉じない</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>閉じる</translation>
     </message>
 </context>
 <context>
@@ -1075,6 +1115,22 @@
         <translation>エディターのタブ配置を保存</translation>
     </message>
     <message>
+        <source>Back button on page tree</source>
+        <translation>ページツリーでの戻るボタン</translation>
+    </message>
+    <message>
+        <source>Ask before closing</source>
+        <translation>閉じる前に確認</translation>
+    </message>
+    <message>
+        <source>Close the app</source>
+        <translation>アプリを閉じる</translation>
+    </message>
+    <message>
+        <source>Do nothing</source>
+        <translation>何もしない</translation>
+    </message>
+    <message>
         <source>Breadcrumb alignment</source>
         <translation>パンくずリストの配置</translation>
     </message>
@@ -1448,6 +1504,14 @@
         <translation>LLM</translation>
     </message>
     <message>
+        <source>Save one or more OpenAI-compatible APIs. Chat blocks use the default unless you pick another in the block.</source>
+        <translation>OpenAI 互換の API を 1 つ以上保存できます。チャットブロックでは、別の API を選ばない限り既定の API を使います。</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>名前</translation>
+    </message>
+    <message>
         <source>API URL</source>
         <translation>API の URL</translation>
     </message>
@@ -1456,8 +1520,52 @@
         <translation>モデル</translation>
     </message>
     <message>
+        <source>Max tokens</source>
+        <translation>最大トークン数</translation>
+    </message>
+    <message>
+        <source>Server default</source>
+        <extracomment>Placeholder of the Max tokens field; empty uses the server&apos;s own limit</extracomment>
+        <translation>サーバーの既定値</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <extracomment>Marks the LLM API that chat blocks use unless they pick another</extracomment>
+        <translation>既定</translation>
+    </message>
+    <message>
+        <source>Make default</source>
+        <translation>既定にする</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>削除</translation>
+    </message>
+    <message>
+        <source>Add API</source>
+        <translation>API を追加</translation>
+    </message>
+    <message>
         <source>Create next input after completion</source>
         <translation>完了後に次の入力欄を作成</translation>
+    </message>
+    <message>
+        <source>Model reasoning</source>
+        <extracomment>How a chat reply&apos;s reasoning (&quot;thinking&quot;) is kept on the page</extracomment>
+        <translation>モデルの推論</translation>
+    </message>
+    <message>
+        <source>Save collapsed</source>
+        <translation>折りたたんで保存</translation>
+    </message>
+    <message>
+        <source>Save expanded</source>
+        <translation>展開して保存</translation>
+    </message>
+    <message>
+        <source>Don&apos;t save</source>
+        <extracomment>Reasoning is shown while the reply streams, then removed</extracomment>
+        <translation>保存しない</translation>
     </message>
 </context>
 <context>
@@ -5302,6 +5410,15 @@ This will delete all your notes.</source>
     <message>
         <source>Toggle</source>
         <translation>トグル</translation>
+    </message>
+    <message>
+        <source>Delete toggle</source>
+        <translation>トグルを削除</translation>
+    </message>
+    <message>
+        <source>Toggle content</source>
+        <extracomment>Placeholder for the hidden text inside an expanded toggle block</extracomment>
+        <translation>トグルの内容</translation>
     </message>
 </context>
 <context>

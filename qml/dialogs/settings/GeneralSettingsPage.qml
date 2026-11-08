@@ -5,6 +5,7 @@ import QtQuick.Dialogs
 import QtCore
 import zinc
 import "../../components/Placeholders.js" as Placeholders
+import "../../components/MobileBack.js" as MobileBack
 
 SettingsPage {
     id: page
@@ -212,6 +213,22 @@ SettingsPage {
                 id: saveEditorTabLayoutSwitch
                 checked: GeneralPreferences.saveEditorTabLayoutOnClose
                 onToggled: GeneralPreferences.saveEditorTabLayoutOnClose = checked
+            }
+        }
+
+        SettingsRow {
+            // Only Android has a back button that can close the app.
+            visible: Qt.platform.os === "android"
+            label: qsTr("Back button on page tree")
+
+            SettingsComboBox {
+                objectName: "mobileBackAtPageTreeCombo"
+                width: parent.width
+                // Same order as MobileBack.modes.
+                model: [qsTr("Ask before closing"), qsTr("Close the app"), qsTr("Do nothing")]
+                currentIndex: MobileBack.modes.indexOf(GeneralPreferences.mobileBackAtPageTree)
+
+                onActivated: GeneralPreferences.mobileBackAtPageTree = MobileBack.modes[currentIndex]
             }
         }
 

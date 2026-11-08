@@ -26,19 +26,16 @@ QString compactForLog(const QByteArray& bytes, qsizetype maxBytes = 4000) {
     return text.left(maxBytes) + QStringLiteral("...<truncated>");
 }
 
-QString contentFromChoice(const QJsonObject& choice) {
-    const auto delta = choice.value(QStringLiteral("delta")).toObject();
-    const auto deltaContent = delta.value(QStringLiteral("content")).toString();
-    if (!deltaContent.isEmpty()) return deltaContent;
-
-    const auto message = choice.value(QStringLiteral("message")).toObject();
-    return message.value(QStringLiteral("content")).toString();
+// Servers name the reasoning field differently: llama.cpp, vLLM and DeepSeek use
+// reasoning_content; MLX, Ollama and OpenRouter use reasoning.
+QString reasoningOf(const QJsonObject& part) {
+    const auto content = part.value(QStringLiteral("reasoning_content")).toString();
+    return content.isEmpty() ? part.value(QStringLiteral("reasoning")).toString() : content;
 }
 
-QString firstContentChunk(const QJsonObject& obj) {
-    const auto choices = obj.value(QStringLiteral("choices")).toArray();
-    if (choices.isEmpty()) return {};
-    return contentFromChoice(choices.first().toObject());
+// Streamed chunks carry `delta`; a whole (non-streamed) reply carries `message`.
+QString firstNonEmpty(const QString& a, const QString& b) {
+    return a.isEmpty() ? b : a;
 }
 
 } // namespace
@@ -52,14 +49,15 @@ LlmController::~LlmController() = default;
 
 QJsonObject LlmController::buildChatCompletionRequest(const QString& model,
                                                       const QString& pageContext,
-                                                      const QString& prompt) {
+                                                      const QString& prompt,
+                                                      int maxTokens) {
     // Sent to the model, not shown; stays English.
     const auto systemContent = QStringLiteral(
         "You are assisting with the current note page. Use the page context when it is relevant.\n\n" // i18n-ignore
         "Current page:\n%1") // i18n-ignore
                                    .arg(pageContext);
 
-    return QJsonObject{
+    QJsonObject request{
         {QStringLiteral("model"), model.trimmed()},
         {QStringLiteral("stream"), true},
         {QStringLiteral("messages"),
@@ -70,20 +68,31 @@ QJsonObject LlmController::buildChatCompletionRequest(const QString& model,
                          {QStringLiteral("content"), prompt}},
          }},
     };
+    if (maxTokens > 0) request.insert(QStringLiteral("max_tokens"), maxTokens);
+    return request;
+}
+
+LlmController::StreamDelta LlmController::parseStreamDelta(const QByteArray& payload) {
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(payload.trimmed(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return {};
+
+    const auto choices = doc.object().value(QStringLiteral("choices")).toArray();
+    if (choices.isEmpty()) return {};
+    const auto choice = choices.first().toObject();
+    const auto delta = choice.value(QStringLiteral("delta")).toObject();
+    const auto message = choice.value(QStringLiteral("message")).toObject();
+    return StreamDelta{
+        firstNonEmpty(delta.value(QStringLiteral("content")).toString(),
+                      message.value(QStringLiteral("content")).toString()),
+        firstNonEmpty(reasoningOf(delta), reasoningOf(message)),
+        choice.value(QStringLiteral("finish_reason")).toString(),
+    };
 }
 
 QStringList LlmController::extractContentChunks(const QByteArray& payload) {
-    QStringList chunks;
-    const auto trimmed = QString::fromUtf8(payload).trimmed();
-    if (trimmed.isEmpty() || trimmed == QStringLiteral("[DONE]")) return chunks;
-
-    QJsonParseError err{};
-    const auto doc = QJsonDocument::fromJson(payload.trimmed(), &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) return chunks;
-
-    const auto chunk = firstContentChunk(doc.object());
-    if (!chunk.isEmpty()) chunks << chunk;
-    return chunks;
+    const auto content = parseStreamDelta(payload).content;
+    return content.isEmpty() ? QStringList{} : QStringList{content};
 }
 
 QString LlmController::formatHttpError(int statusCode,
@@ -125,7 +134,8 @@ QString LlmController::normalizeChatCompletionsUrl(const QString& apiUrl) {
 QString LlmController::sendChat(const QString& apiUrl,
                                 const QString& model,
                                 const QString& pageContext,
-                                const QString& prompt) {
+                                const QString& prompt,
+                                int maxTokens) {
     const auto trimmedUrl = normalizeChatCompletionsUrl(apiUrl);
     const auto trimmedModel = model.trimmed();
     const auto trimmedPrompt = prompt.trimmed();
@@ -149,7 +159,7 @@ QString LlmController::sendChat(const QString& apiUrl,
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Accept", "text/event-stream, application/json");
 
-    const auto body = QJsonDocument(buildChatCompletionRequest(trimmedModel, pageContext, trimmedPrompt))
+    const auto body = QJsonDocument(buildChatCompletionRequest(trimmedModel, pageContext, trimmedPrompt, maxTokens))
                           .toJson(QJsonDocument::Compact);
     if (debugNetworkApiEnabled()) {
         qCInfo(networkApiLog).noquote()
@@ -213,7 +223,7 @@ void LlmController::consumeReadyRead(QNetworkReply* reply) {
             if (debugNetworkApiEnabled()) {
                 qCInfo(networkApiLog) << "LLM stream done" << "id=" << state.requestId;
             }
-            emit requestFinished(state.requestId);
+            emit requestFinished(state.requestId, state.finishReason);
             continue;
         }
 
@@ -223,7 +233,7 @@ void LlmController::consumeReadyRead(QNetworkReply* reply) {
                 << "id=" << state.requestId
                 << compactForLog(payload);
         }
-        emitPayloadChunks(state.requestId, payload, &state.emittedChunk);
+        emitPayloadChunks(&state, payload);
     }
 }
 
@@ -259,10 +269,10 @@ void LlmController::finishReply(QNetworkReply* reply) {
     if (!tail.isEmpty() && tail != "[DONE]") {
         QByteArray payload = tail;
         if (payload.startsWith("data:")) payload = payload.mid(5).trimmed();
-        emitPayloadChunks(state.requestId, payload, &state.emittedChunk);
+        emitPayloadChunks(&state, payload);
     }
     if (!state.emittedChunk) {
-        emitPayloadChunks(state.requestId, state.raw, &state.emittedChunk);
+        emitPayloadChunks(&state, state.raw);
     }
     if (debugNetworkApiEnabled()) {
         qCInfo(networkApiLog)
@@ -271,16 +281,19 @@ void LlmController::finishReply(QNetworkReply* reply) {
             << "status=" << statusCode
             << "emittedChunk=" << state.emittedChunk;
     }
-    emit requestFinished(state.requestId);
+    emit requestFinished(state.requestId, state.finishReason);
 }
 
-void LlmController::emitPayloadChunks(const QString& requestId,
-                                      const QByteArray& payload,
-                                      bool* emittedChunk) {
-    const auto chunks = extractContentChunks(payload);
-    for (const auto& chunk : chunks) {
-        *emittedChunk = true;
-        emit chunkReceived(requestId, chunk);
+void LlmController::emitPayloadChunks(StreamState* state, const QByteArray& payload) {
+    const auto delta = parseStreamDelta(payload);
+    if (!delta.finishReason.isEmpty()) state->finishReason = delta.finishReason;
+    if (!delta.reasoning.isEmpty()) {
+        state->emittedChunk = true;
+        emit reasoningReceived(state->requestId, delta.reasoning);
+    }
+    if (!delta.content.isEmpty()) {
+        state->emittedChunk = true;
+        emit chunkReceived(state->requestId, delta.content);
     }
 }
 

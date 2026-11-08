@@ -1,6 +1,8 @@
 pragma Singleton
 import QtQuick
 import QtCore
+import "LlmRoutes.js" as Routes
+import "ChatReasoning.js" as Reasoning
 
 Item {
     id: root
@@ -8,26 +10,74 @@ Item {
     readonly property bool settingsEnabled: Qt.application.name !== "zinc_qml_tests"
     property var settings: settingsLoader.item
 
-    property string apiUrl: "http://localhost:11434/v1"
-    property string model: "llama3.2"
+    // Saved API routes ({ id, name, apiUrl, model }); there is always at least one.
+    property var routes: Routes.parseRoutes("", "", "")
+    property string defaultRouteId: Routes.resolveDefaultId(routes, "")
+    readonly property var defaultRoute: Routes.resolveRoute(routes, defaultRouteId, "")
     property bool autoCreateInputAfterCompletion: true
+    // A reply's reasoning: "collapsed" or "expanded" toggle above the answer, or "discard".
+    property string thinkingTrace: "collapsed"
+
+    function newRouteId() {
+        return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+    }
+
+    function addRoute() {
+        const id = newRouteId()
+        routes = Routes.addRoute(routes, id)
+        return id
+    }
+
+    function updateRoute(id, field, value) {
+        routes = Routes.updateRoute(routes, id, field, value)
+    }
+
+    function removeRoute(id) {
+        routes = Routes.removeRoute(routes, id)
+        defaultRouteId = Routes.resolveDefaultId(routes, defaultRouteId)
+    }
+
+    function setDefaultRoute(id) {
+        defaultRouteId = Routes.resolveDefaultId(routes, id)
+    }
+
+    // The route a chat block should use for its stored routeId.
+    function routeFor(routeId) {
+        return Routes.resolveRoute(routes, defaultRouteId, routeId)
+    }
+
+    function routeIndex(id) {
+        return Routes.indexOfRoute(routes, id)
+    }
+
+    function routeMaxTokens(route) {
+        return Routes.routeMaxTokens(route)
+    }
+
+    function routeLabel(route) {
+        return Routes.routeLabel(route)
+    }
 
     Loader {
         id: settingsLoader
         active: settingsEnabled
         sourceComponent: Settings {
             category: "LLM"
-            property string apiUrl: "http://localhost:11434/v1"
-            property string model: "llama3.2"
+            // apiUrl and model are the single API stored before routes; read once to migrate.
+            property string apiUrl: ""
+            property string model: ""
+            property string routesJson: ""
+            property string defaultRouteId: ""
             property bool autoCreateInputAfterCompletion: true
+            property string thinkingTrace: "collapsed"
         }
 
         onLoaded: {
-            if (item) {
-                root.apiUrl = item.apiUrl || root.apiUrl
-                root.model = item.model || root.model
-                root.autoCreateInputAfterCompletion = item.autoCreateInputAfterCompletion
-            }
+            if (!item) return
+            root.routes = Routes.parseRoutes(item.routesJson, item.apiUrl, item.model)
+            root.defaultRouteId = Routes.resolveDefaultId(root.routes, item.defaultRouteId)
+            root.autoCreateInputAfterCompletion = item.autoCreateInputAfterCompletion
+            root.thinkingTrace = Reasoning.traceMode(item.thinkingTrace)
         }
     }
 
@@ -35,15 +85,15 @@ Item {
         target: settingsLoader.item
         enabled: settingsLoader.item
 
-        function onApiUrlChanged() {
-            if (root.apiUrl !== settingsLoader.item.apiUrl) {
-                root.apiUrl = settingsLoader.item.apiUrl
+        function onRoutesJsonChanged() {
+            if (Routes.serializeRoutes(root.routes) !== settingsLoader.item.routesJson) {
+                root.routes = Routes.parseRoutes(settingsLoader.item.routesJson, "", "")
             }
         }
 
-        function onModelChanged() {
-            if (root.model !== settingsLoader.item.model) {
-                root.model = settingsLoader.item.model
+        function onDefaultRouteIdChanged() {
+            if (root.defaultRouteId !== settingsLoader.item.defaultRouteId) {
+                root.defaultRouteId = Routes.resolveDefaultId(root.routes, settingsLoader.item.defaultRouteId)
             }
         }
 
@@ -52,21 +102,27 @@ Item {
                 root.autoCreateInputAfterCompletion = settingsLoader.item.autoCreateInputAfterCompletion
             }
         }
+
+        function onThinkingTraceChanged() {
+            const mode = Reasoning.traceMode(settingsLoader.item.thinkingTrace)
+            if (root.thinkingTrace !== mode) root.thinkingTrace = mode
+        }
     }
 
     Connections {
         target: root
         enabled: settingsLoader.item
 
-        function onApiUrlChanged() {
-            if (settingsLoader.item && settingsLoader.item.apiUrl !== root.apiUrl) {
-                settingsLoader.item.apiUrl = root.apiUrl
+        function onRoutesChanged() {
+            const json = Routes.serializeRoutes(root.routes)
+            if (settingsLoader.item && settingsLoader.item.routesJson !== json) {
+                settingsLoader.item.routesJson = json
             }
         }
 
-        function onModelChanged() {
-            if (settingsLoader.item && settingsLoader.item.model !== root.model) {
-                settingsLoader.item.model = root.model
+        function onDefaultRouteIdChanged() {
+            if (settingsLoader.item && settingsLoader.item.defaultRouteId !== root.defaultRouteId) {
+                settingsLoader.item.defaultRouteId = root.defaultRouteId
             }
         }
 
@@ -74,6 +130,12 @@ Item {
             if (settingsLoader.item
                     && settingsLoader.item.autoCreateInputAfterCompletion !== root.autoCreateInputAfterCompletion) {
                 settingsLoader.item.autoCreateInputAfterCompletion = root.autoCreateInputAfterCompletion
+            }
+        }
+
+        function onThinkingTraceChanged() {
+            if (settingsLoader.item && settingsLoader.item.thinkingTrace !== root.thinkingTrace) {
+                settingsLoader.item.thinkingTrace = root.thinkingTrace
             }
         }
     }

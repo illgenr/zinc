@@ -484,6 +484,8 @@ set(ZINC_QML_FILES
     qml/sync/ShareContactSync.qml
     qml/editor/EditorPreferences.qml
     qml/llm/LlmPreferences.qml
+    qml/llm/LlmRoutes.js
+    qml/llm/ChatReasoning.js
     qml/preferences/GeneralPreferences.qml
     qml/preferences/ShortcutPreferences.qml
     qml/components/SpellCheckHighlighter.qml
@@ -509,6 +511,7 @@ set(ZINC_QML_FILES
     qml/components/ScrollMath.js
     qml/components/PagePaths.js
     qml/components/Placeholders.js
+    qml/components/MobileBack.js
     qml/components/PageIconCatalog.js
 	    qml/components/Block.qml
 	    qml/components/SyncButtons.qml
@@ -519,6 +522,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/BlockRenderStyle.js
 	    qml/components/blocks/LinkInteraction.js
 	    qml/components/blocks/ImeGuard.js
+	    qml/components/blocks/ToggleContent.js
 	    qml/components/blocks/InputTriggers.js
 	    qml/components/TextPosition.js
 	    qml/components/blocks/LinkHoverToolTip.qml
@@ -574,6 +578,7 @@ set(ZINC_QML_FILES
     qml/dialogs/AboutDialog.qml
     qml/dialogs/ShortcutsDialog.qml
     qml/dialogs/SyncConflictDialog.qml
+    qml/dialogs/CloseAppConfirmDialog.qml
     qml/theme/Theme.qml
     qml/theme/ThemeManager.qml
 )
@@ -1155,6 +1160,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_datastore_journal.cpp
                     tests/qml/test_page_graph.cpp
 			        tests/qml/test_markdown_blocks.cpp
+			        tests/qml/test_toggle_block_body_qml.cpp
                     tests/qml/test_snapshot_builder.cpp
 			        tests/qml/test_inline_formatting.cpp
 			        tests/qml/test_inline_rich_text.cpp
@@ -1218,6 +1224,7 @@ if(ZINC_BUILD_TESTS)
 				        tests/qml/test_desktop_sidebar_actions_qml.cpp
 				        tests/qml/test_mobile_sidebar_actions_qml.cpp
                     tests/qml/test_mobile_navigation_controls_qml.cpp
+                    tests/qml/test_mobile_back_behavior_qml.cpp
 	                    tests/qml/test_editor_gutter_settings_qml.cpp
                     tests/qml/test_window_position_settings_qml.cpp
                     tests/qml/test_logging_settings.cpp

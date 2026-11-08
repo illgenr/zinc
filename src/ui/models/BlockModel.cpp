@@ -2,6 +2,9 @@
 
 #include "ui/MarkdownBlocks.hpp"
 
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
 #include <QUndoCommand>
 #include <QVariantList>
 #include <QUuid>
@@ -551,6 +554,31 @@ QString BlockModel::serializeContentToMarkdown() const {
         list.append(toVariantMap(row));
     }
     return codec.serializeContent(list);
+}
+
+namespace {
+
+QString chat_reasoning_block_id(const QString& chatContent) {
+    const auto doc = QJsonDocument::fromJson(chatContent.toUtf8());
+    return doc.isObject() ? doc.object().value(QStringLiteral("reasoningBlockId")).toString() : QString();
+}
+
+} // namespace
+
+QString BlockModel::serializeChatContextMarkdown() const {
+    QSet<QString> reasoningIds;
+    for (const auto& row : blocks_) {
+        if (row.block_type != QStringLiteral("chat")) continue;
+        const auto id = chat_reasoning_block_id(row.content);
+        if (!id.isEmpty()) reasoningIds.insert(id);
+    }
+    QVariantList list;
+    list.reserve(count());
+    for (const auto& row : blocks_) {
+        if (row.block_type == QStringLiteral("toggle") && reasoningIds.contains(row.block_id)) continue;
+        list.append(toVariantMap(row));
+    }
+    return MarkdownBlocks().serializeContent(list);
 }
 
 QString BlockModel::blockId(int index) const {

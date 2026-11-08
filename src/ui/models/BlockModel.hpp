@@ -85,6 +85,9 @@ public:
     Q_INVOKABLE bool replaceMarkdownContentIfBlockShapeUnchanged(const QString& markdown);
     Q_INVOKABLE bool replaceSingleParagraphMarkdownIfPossible(const QString& markdown);
     Q_INVOKABLE QString serializeContentToMarkdown() const;
+    // The page as sent to an LLM chat: leaves out the toggle blocks that hold earlier
+    // replies' reasoning (the reasoningBlockId of each chat block).
+    Q_INVOKABLE QString serializeChatContextMarkdown() const;
     
     // Get block at index
     Q_INVOKABLE QString blockId(int index) const;

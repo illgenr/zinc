@@ -1,7 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <QColor>
 #include <QCoreApplication>
 #include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlExpression>
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickItem>
@@ -173,4 +176,23 @@ TEST_CASE("QML: SettingsDialog sidebar can be widened and its tab labels wrap", 
         anyWrapped = anyWrapped || label->property("lineCount").toInt() > 1;
     }
     CHECK(anyWrapped);
+}
+
+TEST_CASE("QML: SettingsDialog tab icons use the theme text color", "[qml][settings][theme]") {
+    auto host = openHost();
+    // Dark mode: a text icon such as "AI" must not fall back to black.
+    QQmlExpression setMode(qmlContext(host->root.get()), host->root.get(), QStringLiteral("ThemeManager.setMode(ThemeManager.Mode.Dark)"));
+    setMode.evaluate();
+    REQUIRE_FALSE(setMode.hasError());
+    QQmlExpression expected(qmlContext(host->root.get()), host->root.get(), QStringLiteral("ThemeManager.text"));
+    const auto expectedColor = expected.evaluate().value<QColor>();
+    QCoreApplication::processEvents();
+
+    const auto icons = findVisualItems(host->window->contentItem(), QStringLiteral("settingsTabIcon"));
+    // Desktop sidebar and mobile menu list each have one icon per tab.
+    REQUIRE(icons.size() == 22);
+    for (auto* icon : icons) {
+        INFO(icon->property("text").toString().toStdString());
+        CHECK(icon->property("color").value<QColor>() == expectedColor);
+    }
 }

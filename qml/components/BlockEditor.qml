@@ -7,6 +7,7 @@ import "ScrollMath.js" as ScrollMath
 import "BlockEditorEnterLogic.js" as EnterLogic
 import "TextPosition.js" as TextPosition
 import "blocks/ImeGuard.js" as ImeGuard
+import "blocks/ToggleContent.js" as ToggleContent
 import "blocks/InputTriggers.js" as InputTriggers
 import "blocks/Calendar.js" as Calendar
 import "Placeholders.js" as Placeholders
@@ -202,8 +203,9 @@ FocusScope {
         return JSON.stringify({ prompt: "", responseBlockId: "", status: "" })
     }
 
+    // Page context for an LLM chat; earlier replies' reasoning toggles are left out.
     function currentPageMarkdown() {
-        return blockModel.serializeContentToMarkdown()
+        return blockModel.serializeChatContextMarkdown()
     }
 
     function blockIndexForId(blockId) {
@@ -241,6 +243,41 @@ FocusScope {
 
     function finishChatOutputBlock(blockId, content) {
         updateChatOutputBlock(blockId, content)
+        scheduleAutosave()
+    }
+
+    // The toggle block holding a chat reply's reasoning, inserted just above the reply.
+    function chatReasoningBlockId(chatBlockIndex, responseBlockId, existingBlockId, collapsed) {
+        const existingIndex = blockIndexForId(existingBlockId)
+        if (existingIndex >= 0) return existingBlockId
+
+        const responseIndex = blockIndexForId(responseBlockId)
+        const reasoningBlock = {
+            blockId: generateUuid(),
+            blockType: "toggle",
+            content: "",
+            depth: 0,
+            checked: false,
+            collapsed: !!collapsed,
+            language: "",
+            headingLevel: 0
+        }
+        const at = responseIndex >= 0 ? responseIndex : chatBlockIndex + 1
+        blockModel.insert(Math.max(0, Math.min(blockModel.count, at)), reasoningBlock)
+        return reasoningBlock.blockId
+    }
+
+    function updateChatReasoningBlock(blockId, content) {
+        const idx = blockIndexForId(blockId)
+        if (idx < 0) return
+        blockModel.setPropertyWithoutUndo(idx, "blockType", "toggle")
+        blockModel.setPropertyWithoutUndo(idx, "content", content || "")
+    }
+
+    function removeChatOutputBlock(blockId) {
+        const idx = blockIndexForId(blockId)
+        if (idx < 0) return
+        blockModel.remove(idx)
         scheduleAutosave()
     }
 
@@ -2258,6 +2295,10 @@ FocusScope {
             event.accepted = true
             return true
         }
+        if (event.key === Qt.Key_Backspace && mod === 0 && deleteToggleWithBodyAtStart()) {
+            event.accepted = true
+            return true
+        }
         if (event.key === Qt.Key_Backspace && mod === 0 && mergeFocusedBlockIntoPreviousAtStart()) {
             event.accepted = true
             return true
@@ -2314,12 +2355,55 @@ FocusScope {
         return convertTodoToParagraphAt(state.index, 0)
     }
 
+    // A toggle with a body (such as a chat reply's reasoning) can't merge, so Backspace at the
+    // start of its summary, or at the start of the block below it, deletes the toggle instead.
+    function deleteToggleWithBodyAtStart() {
+        const state = activeTextBlockCursorState()
+        if (state.index < 0 || state.cursorPosition !== 0) return false
+        if (state.selectionStart !== state.selectionEnd) return false
+        if (isToggleWithBodyAt(state.index)) {
+            deleteToggleBlockAt(state.index)
+            return true
+        }
+        // An empty block below is deleted itself (backspaceOnEmpty), as before.
+        const empty = !state.target || !("text" in state.target) || (state.target.text || "") === ""
+        if (!empty && state.index > 0 && isToggleWithBodyAt(state.index - 1)) {
+            deleteToggleBlockAt(state.index - 1, state.index - 1, 0)
+            return true
+        }
+        return false
+    }
+
+    function isToggleWithBodyAt(blockIndex) {
+        const row = blockModel.get(blockIndex)
+        return !!row && row.blockType === "toggle" && ToggleContent.hasBody(row.content)
+    }
+
+    // Deletes a toggle block (undoable). Focus goes to focusIndex/focusPos after the removal, or by
+    // default to the end of the block above (the start of the next block when it was first).
+    function deleteToggleBlockAt(blockIndex, focusIndex, focusPos) {
+        if (blockIndex < 0 || blockIndex >= blockModel.count) return
+        finalizeTypingMacro()
+        const defaultIndex = blockIndex > 0 ? blockIndex - 1 : 0
+        const targetIndex = focusIndex === undefined ? defaultIndex : focusIndex
+        const targetPos = focusPos === undefined ? (blockIndex > 0 ? -1 : 0) : focusPos
+        deleteBlockAt(blockIndex, false)
+        currentBlockIndex = Math.max(0, Math.min(targetIndex, blockModel.count - 1))
+        focusTimer.targetIndex = currentBlockIndex
+        focusTimer.targetCursorPos = targetPos
+        focusTimer.attemptsRemaining = 10
+        focusTimer.start()
+    }
+
     function mergeBlockIntoPrevious(blockIndex) {
         if (blockIndex <= 0 || blockIndex >= blockModel.count) return false
         const previous = blockModel.get(blockIndex - 1)
         const current = blockModel.get(blockIndex)
         if (!previous || !current) return false
         if (!isTextMergeableBlockType(previous.blockType) || !isTextMergeableBlockType(current.blockType)) return false
+        // Merging would run text into a toggle's hidden body.
+        if ((previous.blockType === "toggle" && ToggleContent.hasBody(previous.content))
+                || (current.blockType === "toggle" && ToggleContent.hasBody(current.content))) return false
 
         finalizeTypingMacro()
         const previousContent = previous.content || ""

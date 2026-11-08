@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import QtCore
 import zinc
+import "../components/MobileBack.js" as MobileBack
 
 Item {
     id: root
@@ -46,6 +47,8 @@ Item {
     property int developerConsoleLogTailLineCount: 500
     // Max number of page ids retained in each view-history stack.
     property int viewHistoryDepth: 50
+    // Android back button on the mobile page tree: "ask" (default), "close" or "ignore" (MobileBack.js).
+    property string mobileBackAtPageTree: "ask"
     property string logLocation: {
         const base = StandardPaths.writableLocation(StandardPaths.AppLocalDataLocation)
         return base === "" ? "" : base + "/logs/zinc.log"
@@ -74,6 +77,7 @@ Item {
             property bool developerConsoleReadWholeLogFile: false
             property int developerConsoleLogTailLineCount: 500
             property int viewHistoryDepth: 50
+            property string mobileBackAtPageTree: "ask"
         }
 
         onLoaded: {
@@ -96,6 +100,7 @@ Item {
                 root.developerConsoleReadWholeLogFile = item.developerConsoleReadWholeLogFile
                 root.developerConsoleLogTailLineCount = Math.max(1, item.developerConsoleLogTailLineCount || 500)
                 root.viewHistoryDepth = Math.max(1, item.viewHistoryDepth || 50)
+                root.mobileBackAtPageTree = MobileBack.normalizeMode(item.mobileBackAtPageTree)
             }
         }
     }
@@ -214,6 +219,13 @@ Item {
             const normalized = Math.max(1, settingsLoader.item.viewHistoryDepth || 50)
             if (root.viewHistoryDepth !== normalized) {
                 root.viewHistoryDepth = normalized
+            }
+        }
+
+        function onMobileBackAtPageTreeChanged() {
+            const normalized = MobileBack.normalizeMode(settingsLoader.item.mobileBackAtPageTree)
+            if (root.mobileBackAtPageTree !== normalized) {
+                root.mobileBackAtPageTree = normalized
             }
         }
     }
@@ -340,6 +352,14 @@ Item {
         function onViewHistoryDepthChanged() {
             if (settingsLoader.item && settingsLoader.item.viewHistoryDepth !== root.viewHistoryDepth) {
                 settingsLoader.item.viewHistoryDepth = Math.max(1, root.viewHistoryDepth || 50)
+            }
+        }
+
+        function onMobileBackAtPageTreeChanged() {
+            if (!settingsLoader.item) return
+            const normalized = MobileBack.normalizeMode(root.mobileBackAtPageTree)
+            if (settingsLoader.item.mobileBackAtPageTree !== normalized) {
+                settingsLoader.item.mobileBackAtPageTree = normalized
             }
         }
     }

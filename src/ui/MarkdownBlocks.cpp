@@ -40,6 +40,44 @@ QVariantMap make_block(const QString& type,
     return block;
 }
 
+// A toggle's content is its one-line summary, optionally followed by "\n" and a body.
+QString toggle_to_markdown(const QString& content, bool collapsed) {
+    const auto openAttr = collapsed ? QString() : QStringLiteral(" open");
+    const auto newline = content.indexOf('\n');
+    const auto summary = newline < 0 ? content : content.left(newline);
+    const auto body = newline < 0 ? QString() : trim_right_newlines(content.mid(newline + 1));
+    if (body.trimmed().isEmpty()) {
+        return QStringLiteral("<details%1><summary>%2</summary></details>").arg(openAttr, summary);
+    }
+    return QStringLiteral("<details%1><summary>%2</summary>\n\n%3\n\n</details>").arg(openAttr, summary, body);
+}
+
+// The opening line of a toggle with a body: `<details [open]><summary>S</summary>`.
+const QRegularExpression& details_open_re() {
+    static const QRegularExpression re(R"(^<details(\s+open)?>\s*<summary>(.*)</summary>\s*$)");
+    return re;
+}
+
+// Index of the `</details>` line closing a body that starts at `from`, or -1.
+template <typename Lines, typename Trimmed>
+int details_close_index(const Lines& lines, int from, Trimmed trimmedAt) {
+    for (int k = from; k < lines.size(); ++k) {
+        if (trimmedAt(k) == QStringLiteral("</details>")) return k;
+    }
+    return -1;
+}
+
+// Joins body lines, dropping the blank lines that pad the body inside <details>.
+QString details_body(QStringList bodyLines) {
+    while (!bodyLines.isEmpty() && bodyLines.first().trimmed().isEmpty()) bodyLines.removeFirst();
+    while (!bodyLines.isEmpty() && bodyLines.last().trimmed().isEmpty()) bodyLines.removeLast();
+    return bodyLines.join('\n');
+}
+
+QString toggle_content(const QString& summary, const QString& body) {
+    return body.isEmpty() ? summary : summary + QChar('\n') + body;
+}
+
 QString link_to_markdown(const QString& content) {
     const auto parts = content.split('|');
     const auto pageId = parts.value(0);
@@ -644,9 +682,7 @@ QString MarkdownBlocks::serialize(const QVariantList& blocks) const {
         } else if (type == "bulleted") {
             emit_block(trim_right_newlines(content));
         } else if (type == "toggle") {
-            const auto openAttr = collapsed ? QString() : QStringLiteral(" open");
-            emit_block(QStringLiteral("<details%1><summary>%2</summary></details>")
-                           .arg(openAttr, content));
+            emit_block(toggle_to_markdown(content, collapsed));
         } else if (type == "link") {
             emit_block(link_to_markdown(content));
         } else {
@@ -726,9 +762,7 @@ QString MarkdownBlocks::serializeContent(const QVariantList& blocks) const {
         } else if (type == "bulleted") {
             emit_block(trim_right_newlines(content));
         } else if (type == "toggle") {
-            const auto openAttr = collapsed ? QString() : QStringLiteral(" open");
-            emit_block(QStringLiteral("<details%1><summary>%2</summary></details>")
-                           .arg(openAttr, content));
+            emit_block(toggle_to_markdown(content, collapsed));
         } else if (type == "link") {
             emit_block(link_to_markdown(content));
         } else {
@@ -862,6 +896,17 @@ QVariantList MarkdownBlocks::parse(const QString& markdown) const {
 
         if (trimmed.startsWith("<details")) {
             emit_paragraph(paragraph);
+
+            if (const auto open = details_open_re().match(trimmed); open.hasMatch()) {
+                const int close = details_close_index(lines, i + 1, [&](int k) { return lines[k].trimmed(); });
+                if (close >= 0) {
+                    const auto body = details_body(lines.mid(i + 1, close - i - 1));
+                    blocks.append(make_block("toggle", toggle_content(open.captured(2), body), 0, false,
+                                             open.captured(1).isEmpty()));
+                    i = close;
+                    continue;
+                }
+            }
 
             static const QRegularExpression detailsRe(
                 R"(^<details(\s+open)?>\s*<summary>(.*)</summary>\s*</details>\s*$)");
@@ -1056,6 +1101,19 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
                      blockStartOffset, blockEndOffset);
             i = endLine + 1;
             continue;
+        }
+
+        if (const auto open = details_open_re().match(trimmed); open.hasMatch()) {
+            const int close = details_close_index(lines, i + 1, [&](int k) { return lines[k].trimmed; });
+            if (close >= 0) {
+                QStringList bodyLines;
+                for (int k = i + 1; k < close; ++k) bodyLines << lines[k].view;
+                addBlock(make_block("toggle", toggle_content(open.captured(2), details_body(bodyLines)), 0,
+                                    false, open.captured(1).isEmpty()),
+                         blockStartOffset, lines[close].end);
+                i = close + 1;
+                continue;
+            }
         }
 
         static const QRegularExpression detailsRe(

@@ -466,3 +466,44 @@ TEST_CASE("MarkdownBlocks: calendar parsing tolerates hand-edited tables", "[qml
     REQUIRE(QDate::fromString(bareObj.value("start").toString(), Qt::ISODate).isValid());
     REQUIRE(bareObj.value("days").toObject().isEmpty());
 }
+
+TEST_CASE("MarkdownBlocks: a toggle body round-trips as a multi-line details element", "[markdown][toggle]") {
+    zinc::ui::MarkdownBlocks codec;
+    QVariantList blocks;
+    blocks.append(block("toggle", "Thinking\nFirst thought.\n\nSecond paragraph.", 0, false, true));
+    blocks.append(block("toggle", "Open one\nBody", 0, false, false));
+    blocks.append(block("paragraph", "After"));
+
+    const auto markdown = codec.serialize(blocks);
+    CHECK(markdown.contains(QStringLiteral(
+        "<details><summary>Thinking</summary>\n\nFirst thought.\n\nSecond paragraph.\n\n</details>")));
+    CHECK(markdown.contains(QStringLiteral("<details open><summary>Open one</summary>\n\nBody\n\n</details>")));
+
+    const auto content = codec.serializeContent(blocks);
+    CHECK(content.contains(QStringLiteral("<summary>Thinking</summary>\n\nFirst thought.")));
+
+    for (const auto& parsed : {codec.parse(markdown), codec.parseWithSpans(markdown)}) {
+        REQUIRE(parsed.size() == 3);
+        CHECK(parsed[0].toMap().value("blockType").toString() == QStringLiteral("toggle"));
+        CHECK(parsed[0].toMap().value("content").toString()
+              == QStringLiteral("Thinking\nFirst thought.\n\nSecond paragraph."));
+        CHECK(parsed[0].toMap().value("collapsed").toBool());
+        CHECK(parsed[1].toMap().value("content").toString() == QStringLiteral("Open one\nBody"));
+        CHECK_FALSE(parsed[1].toMap().value("collapsed").toBool());
+        CHECK(parsed[2].toMap().value("content").toString() == QStringLiteral("After"));
+    }
+}
+
+TEST_CASE("MarkdownBlocks: a toggle without a body keeps the one-line form", "[markdown][toggle]") {
+    zinc::ui::MarkdownBlocks codec;
+    QVariantList blocks;
+    blocks.append(block("toggle", "Summary\n\n", 0, false, true));
+    CHECK(codec.serialize(blocks).contains(QStringLiteral("<details><summary>Summary</summary></details>")));
+}
+
+TEST_CASE("MarkdownBlocks: an unclosed details element is not swallowed", "[markdown][toggle]") {
+    zinc::ui::MarkdownBlocks codec;
+    const auto parsed = codec.parse(QStringLiteral("<details><summary>S</summary>\n\nloose text\n"));
+    REQUIRE(parsed.size() >= 2);
+    CHECK(parsed.last().toMap().value("content").toString().contains(QStringLiteral("loose text")));
+}

@@ -823,7 +823,9 @@ Dialog {
                                 spacing: ThemeManager.spacingSmall
                                 
                                 Text {
+                                    objectName: "settingsTabIcon"
                                     text: modelData.icon
+                                    color: ThemeManager.text
                                     font.pixelSize: 12
                                 }
                                 
@@ -985,7 +987,9 @@ Dialog {
                         spacing: ThemeManager.spacingMedium
                         
                         Text {
+                            objectName: "settingsTabIcon"
                             text: modelData.icon
+                            color: ThemeManager.text
                             font.pixelSize: 20
                         }
                         
