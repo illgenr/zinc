@@ -122,15 +122,25 @@ TEST_CASE("Update helper command passes the package, target and restart choice",
     const auto appImageCommand = applyHelperCommand(appImage, QStringLiteral("/c/apply_update.sh"),
                                          QStringLiteral("/c/Zinc-2.2.0-x86_64.AppImage"), 4242, true,
                                          QStringLiteral("/c/update.log"));
-    CHECK(appImageCommand.program == QStringLiteral("/bin/sh"));
-    CHECK(appImageCommand.arguments == QStringList({QStringLiteral("/c/apply_update.sh"), QStringLiteral("4242"),
-                                         QStringLiteral("appimage"), QStringLiteral("/c/Zinc-2.2.0-x86_64.AppImage"),
-                                         QStringLiteral("/home/u/Apps/Zinc.AppImage"), QStringLiteral("1"),
-                                         QStringLiteral("/c/update.log")}));
+    // The AppImage's variables are dropped by env(1), after the exec has left the image:
+    // appimage-builder's exec hook crashes the forked child when they are removed in-process.
+    CHECK(appImageCommand.program == QStringLiteral("/usr/bin/env"));
+    QStringList expectedAppImageArgs;
+    const auto removed = appImageEnvironmentToRemove();
+    for (const auto& name : removed) {
+        expectedAppImageArgs << QStringLiteral("-u") << name;
+    }
+    expectedAppImageArgs << QStringLiteral("/bin/sh") << QStringLiteral("/c/apply_update.sh")
+                         << QStringLiteral("4242") << QStringLiteral("appimage")
+                         << QStringLiteral("/c/Zinc-2.2.0-x86_64.AppImage")
+                         << QStringLiteral("/home/u/Apps/Zinc.AppImage") << QStringLiteral("1")
+                         << QStringLiteral("/c/update.log");
+    CHECK(appImageCommand.arguments == expectedAppImageArgs);
 
     const InstallTarget mac{InstallKind::MacBundle, QStringLiteral("/Applications/zinc.app"), false};
     const auto macCommand = applyHelperCommand(mac, QStringLiteral("/c/apply_update.sh"),
                                                QStringLiteral("/c/Zinc-2.2.0.dmg"), 7, false, QStringLiteral("/c/l"));
+    CHECK(macCommand.program == QStringLiteral("/bin/sh"));
     CHECK(macCommand.arguments.at(2) == QStringLiteral("macos"));
     CHECK(macCommand.arguments.at(5) == QStringLiteral("0"));
 

@@ -7,7 +7,6 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
-#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
@@ -538,14 +537,7 @@ void AutoUpdater::applyPendingUpdate() {
     helper.setProgram(command.program);
     helper.setArguments(command.arguments);
     helper.setWorkingDirectory(dir.absolutePath());
-    if (installTarget_.kind == update::InstallKind::AppImage) {
-        auto environment = QProcessEnvironment::systemEnvironment();
-        const auto names = update::appImageEnvironmentToRemove();
-        for (const auto& name : names) {
-            environment.remove(name);
-        }
-        helper.setProcessEnvironment(environment);
-    }
+    // The environment is inherited unchanged; see applyHelperCommand for the AppImage case.
 #ifdef Q_OS_WIN
     helper.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
         args->flags &= ~static_cast<DWORD>(CREATE_NEW_CONSOLE);

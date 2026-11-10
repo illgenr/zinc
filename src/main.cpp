@@ -1,4 +1,5 @@
 #include <QGuiApplication>
+#include <QSysInfo>
 #include <QCommandLineParser>
 #include <QIcon>
 #include <QJsonDocument>
@@ -376,6 +377,11 @@ int main(int argc, char *argv[])
     if (fileLoggingEnabled) {
         qInfo() << "Zinc: logging to" << zinc::ui::default_log_file_path()
                 << "(max bytes:" << zinc::ui::max_log_file_size_bytes() << ")";
+    }
+    qInfo().noquote() << "Zinc: version" << QCoreApplication::applicationVersion()
+                      << "on" << QSysInfo::prettyProductName() << QSysInfo::currentCpuArchitecture();
+    if (const auto appImage = qEnvironmentVariable("APPIMAGE"); !appImage.isEmpty()) {
+        qInfo().noquote() << "Zinc: running from AppImage" << appImage;
     }
     if (debugAttachments) {
         qInfo() << "Zinc: attachment debug enabled";

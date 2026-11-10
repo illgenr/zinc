@@ -124,12 +124,26 @@ HelperCommand applyHelperCommand(const InstallTarget& target,
                                  qint64 pid,
                                  bool relaunch,
                                  const QString& logPath) {
+    const QStringList shellArguments{scriptPath, QString::number(pid), kind_argument(target.kind),
+                                     QDir::toNativeSeparators(packagePath), target.targetPath,
+                                     flag(relaunch), logPath};
     switch (target.kind) {
-    case InstallKind::AppImage:
+    case InstallKind::AppImage: {
+        // Drop the image's variables with env(1) rather than in Zinc's own process: an
+        // appimage-builder AppImage preloads an exec hook that crashes (strdup(NULL)) when
+        // it sees a variable it tracks removed from the new environment, so the helper
+        // never starts. env runs outside the image, where the hook has already restored
+        // the session's original values.
+        QStringList arguments;
+        const auto names = appImageEnvironmentToRemove();
+        for (const auto& name : names) {
+            arguments << QStringLiteral("-u") << name;
+        }
+        arguments << QStringLiteral("/bin/sh") << shellArguments;
+        return {QStringLiteral("/usr/bin/env"), arguments};
+    }
     case InstallKind::MacBundle:
-        return {QStringLiteral("/bin/sh"),
-                {scriptPath, QString::number(pid), kind_argument(target.kind),
-                 QDir::toNativeSeparators(packagePath), target.targetPath, flag(relaunch), logPath}};
+        return {QStringLiteral("/bin/sh"), shellArguments};
     case InstallKind::WindowsInstaller:
         return {QStringLiteral("powershell.exe"),
                 {QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"),
