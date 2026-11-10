@@ -658,3 +658,69 @@ TEST_CASE("SyncManager: a join request to a device without a workspace is reject
     REQUIRE_FALSE(*accepted);
     REQUIRE_FALSE(requestSeen);
 }
+
+// Pairing runs over a pairing-only connection that never carries sync data. Once the devices
+// trust each other, a sync connect must replace it; otherwise the open pairing connection makes
+// every connect a no-op and the devices only sync after one of them restarts.
+TEST_CASE("SyncManager: a sync connect after pairing replaces the pairing-only connection", "[qml][sync][unpair]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+    a.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Phone"), deviceA);
+    b.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Mac"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    // The pairing request goes out over a pairing-only connection.
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort(), false, true);
+    REQUIRE(spinUntil([&]() {
+        return a.isPeerReadyForPairing(deviceB) && b.isPeerReadyForPairing(deviceA);
+    }, 5000));
+    REQUIRE_FALSE(a.isPeerConnected(deviceB));
+
+    // While the request is pending, a sync connect to the (already trusted) device keeps the
+    // pairing connection open.
+    a.setTrustedPeerIds({deviceB});
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    REQUIRE(a.isPeerReadyForPairing(deviceB));
+    REQUIRE_FALSE(a.isPeerConnected(deviceB));
+
+    // The pairing is accepted: both sides save it, and the accepting side approves the peer.
+    bool responseSeen = false;
+    QObject::connect(&a, &zinc::network::SyncManager::pairingResponseReceived,
+                     &a, [&](const zinc::Uuid& peerId, bool accepted, const QString&, const QString&) {
+                         if (peerId == deviceB && accepted) responseSeen = true;
+                     });
+    b.sendPairingResponse(deviceA, true, QString{}, workspaceName);
+    b.setTrustedPeerIds({deviceA});
+    b.approvePeer(deviceA, true);
+    REQUIRE(spinUntil([&]() { return responseSeen; }, 5000));
+
+    bool connectedA = false;
+    bool connectedB = false;
+    QObject::connect(&a, &zinc::network::SyncManager::peerConnected,
+                     &a, [&](const zinc::Uuid& peerId) { if (peerId == deviceB) connectedA = true; });
+    QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
+                     &b, [&](const zinc::Uuid& peerId) { if (peerId == deviceA) connectedB = true; });
+    // Discovery is off here, so the inbound side asks; on a LAN the discovered peer needs no prompt.
+    QObject::connect(&b, &zinc::network::SyncManager::peerApprovalRequired,
+                     &b, [&b](const zinc::Uuid& peerId, const QString&, const QString&, uint16_t) {
+                         b.approvePeer(peerId, true);
+                     });
+
+    // Autoconnect asks for a sync connection to the now-paired device.
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+
+    REQUIRE(spinUntil([&]() { return connectedA && connectedB; }, 5000));
+    REQUIRE(a.isPeerConnected(deviceB));
+    REQUIRE(b.isPeerConnected(deviceA));
+}

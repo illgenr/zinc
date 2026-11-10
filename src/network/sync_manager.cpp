@@ -240,15 +240,8 @@ void SyncManager::connectToPeer(const Uuid& device_id) {
                 << "port=" << peer_info->port;
     }
     
-    // Check if already connected
-    auto it = peers_.find(device_id);
-    if (it != peers_.end() && it->second->connection) {
-        const auto state = it->second->connection->state();
-        if (state == Connection::State::Connected ||
-            state == Connection::State::Connecting ||
-            state == Connection::State::Handshaking) {
-            return;
-        }
+    if (hasUsableConnection(device_id, false)) {
+        return;
     }
     
     // Create new connection
@@ -283,15 +276,8 @@ void SyncManager::connectToEndpoint(const Uuid& device_id,
                 << "port=" << port;
     }
     
-    // Check if already connected
-    auto it = peers_.find(device_id);
-    if (it != peers_.end() && it->second->connection) {
-        const auto state = it->second->connection->state();
-        if (state == Connection::State::Connected ||
-            state == Connection::State::Connecting ||
-            state == Connection::State::Handshaking) {
-            return;
-        }
+    if (hasUsableConnection(device_id, pairing_only)) {
+        return;
     }
     
     auto peer = std::make_unique<PeerConnection>();
@@ -331,15 +317,8 @@ void SyncManager::connectToEndpoint(const Uuid& device_id,
                 << "port=" << port;
     }
 
-    // Check if already connected
-    auto it = peers_.find(device_id);
-    if (it != peers_.end() && it->second->connection) {
-        const auto state = it->second->connection->state();
-        if (state == Connection::State::Connected ||
-            state == Connection::State::Connecting ||
-            state == Connection::State::Handshaking) {
-            return;
-        }
+    if (hasUsableConnection(device_id, pairing_only)) {
+        return;
     }
 
     auto peer = std::make_unique<PeerConnection>();
@@ -461,6 +440,7 @@ void SyncManager::sendPairingResponse(const Uuid& device_id,
                 << "ws=" << workspace_name.trimmed()
                 << "reason=" << reason;
     }
+    if (accepted) it->second->pairing_accepted = true;
     it->second->connection->send(MessageType::PagesSnapshot, payload);
 }
 
@@ -1071,6 +1051,7 @@ void SyncManager::onMessageReceived(MessageType type,
                             << "accepted=" << accepted
                             << "ws=" << workspaceName
                             << "reason=" << reason;
+                    if (accepted && peer_ptr) peer_ptr->pairing_accepted = true;
                     emit pairingResponseReceived(peer_id, accepted, reason, workspaceName);
                 }
             }
@@ -1529,6 +1510,31 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     updatedPeer.approved = true;
     emit_peer_connected_later(this, remoteId);
     emit peersChanged();
+}
+
+bool SyncManager::hasUsableConnection(const Uuid& device_id, bool pairing_only) {
+    const auto is_open = [this](const Uuid& id) {
+        const auto it = peers_.find(id);
+        if (it == peers_.end() || !it->second || !it->second->connection) return false;
+        const auto state = it->second->connection->state();
+        return state == Connection::State::Connected ||
+               state == Connection::State::Connecting ||
+               state == Connection::State::Handshaking;
+    };
+    if (!is_open(device_id)) {
+        return false;
+    }
+    const auto& peer = *peers_.at(device_id);
+    if (pairing_only || !peer.pairing_only || !peer.pairing_accepted || !isTrustedPeer(device_id)) {
+        return true;
+    }
+    // The pairing that opened this connection has been accepted, but a pairing-only connection
+    // never carries sync data. Replace it, as a restart would.
+    qInfo() << "SYNC: replacing pairing-only connection with a sync connection device_id="
+            << QString::fromStdString(device_id.to_string());
+    disconnectFromPeer(device_id);
+    // A peerDisconnected handler may already have reconnected.
+    return is_open(device_id);
 }
 
 bool SyncManager::isTrustedPeer(const Uuid& device_id) const {

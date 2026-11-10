@@ -53,6 +53,8 @@ struct PeerConnection {
     bool allow_rekey_on_hello = false;
     // Pairing bootstrap connections must not become sync-approved until pairing is accepted.
     bool pairing_only = false;
+    // An accepted pairing response crossed this pairing-only connection, so it has done its job.
+    bool pairing_accepted = false;
     QString device_name;
     QString user_name;
     QHostAddress host;
@@ -342,6 +344,9 @@ private:
     void sendHello(Connection& conn) const;
     void handleHello(Connection& conn, const std::vector<uint8_t>& payload);
     [[nodiscard]] bool isTrustedPeer(const Uuid& device_id) const;
+    // True when an open connection already serves a connect request. A pairing-only connection
+    // whose pairing was accepted does not serve a sync connect, so it is closed instead.
+    bool hasUsableConnection(const Uuid& device_id, bool pairing_only);
     [[nodiscard]] bool isBlockedPeer(const Uuid& device_id) const;
 
 public:
