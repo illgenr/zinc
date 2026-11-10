@@ -15,6 +15,21 @@ if(APPLE AND NOT ICU_ROOT AND NOT DEFINED ENV{ICU_ROOT})
         endif()
     endif()
 endif()
+# MinGW: look for a MinGW ICU build on every drive (<D>:/code/icu-mingw64,
+# <D>:/icu-mingw64), after any directories listed in ZINC_ICU_SEARCH_PATHS.
+if(MINGW AND NOT ICU_ROOT AND NOT DEFINED ENV{ICU_ROOT})
+    include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/ZincFindMingwIcu.cmake")
+    set(ZINC_ICU_SEARCH_PATHS "" CACHE STRING
+        "Extra MinGW ICU install prefixes to try before the default locations")
+    zinc_mingw_icu_candidates(_zinc_icu_default_candidates
+        DRIVES C D E F G H I J K L M N O P Q R S T U V W X Y Z)
+    zinc_find_mingw_icu_root(_zinc_icu_found
+        CANDIDATES ${ZINC_ICU_SEARCH_PATHS} ${_zinc_icu_default_candidates})
+    if(_zinc_icu_found)
+        message(STATUS "Using MinGW ICU at ${_zinc_icu_found} (set ICU_ROOT to override)")
+        set(ICU_ROOT "${_zinc_icu_found}")
+    endif()
+endif()
 find_package(ICU 60 REQUIRED COMPONENTS uc data)
 add_library(zinc_nuspell STATIC
     src/nuspell/aff_data.cxx

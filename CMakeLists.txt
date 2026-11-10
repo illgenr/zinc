@@ -1335,6 +1335,20 @@ if(ZINC_BUILD_TESTS)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
     endif()
+    add_test(NAME zinc_find_mingw_icu_selftest
+        COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_find_mingw_icu.cmake
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
+    if(WIN32)
+        find_program(ZINC_POWERSHELL_EXECUTABLE NAMES powershell pwsh)
+        if(ZINC_POWERSHELL_EXECUTABLE)
+            add_test(NAME zinc_windows_toolchain_selftest
+                COMMAND ${ZINC_POWERSHELL_EXECUTABLE} -NoProfile -ExecutionPolicy Bypass
+                    -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_windows_toolchain.ps1
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            )
+        endif()
+    endif()
     add_test(NAME zinc_sync_scenario_realtime_two_client_typing
         COMMAND $<TARGET_FILE:zinc_sync_scenario_runner>
             --scenario ${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/realtime_two_client_typing.json

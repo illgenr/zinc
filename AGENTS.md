@@ -150,9 +150,18 @@ $env:Path = "C:\\Qt\\Tools\\mingw1310_64\\bin;" + $env:Path
   PYTHON= CC=gcc CXX=g++ ../icu/source/configure --host=x86_64-w64-mingw32 --build=x86_64-w64-mingw32 --prefix=/c/code/icu-mingw64 --enable-shared --disable-static --disable-tests --disable-samples --disable-extras --disable-icuio --disable-layoutex
   mingw32-make SHELL=C:/PROGRA~1/Git/usr/bin/sh.exe -j8 && mingw32-make SHELL=C:/PROGRA~1/Git/usr/bin/sh.exe install
   ```
-  (`SHELL` must be a path without spaces.) Then add `-DICU_ROOT=C:/code/icu-mingw64` to the configure command below. The build copies the matching `icuuc<N>.dll` and `icudt<N>.dll` from `<ICU_ROOT>/bin` beside `zinc.exe`.
+  (`SHELL` must be a path without spaces.) Any drive works for `--prefix` (e.g. `/f/code/icu-mingw64`). The build copies the matching `icuuc<N>.dll` and `icudt<N>.dll` from `<ICU_ROOT>/bin` beside `zinc.exe`.
 
-### Configure
+### Toolchain auto-detection
+- CMake (MinGW, no `ICU_ROOT` given or set in the environment) finds a MinGW ICU at `<drive>:/code/icu-mingw64` or `<drive>:/icu-mingw64` on any drive, after any prefixes listed in `-DZINC_ICU_SEARCH_PATHS=...`. An MSVC ICU build (no `lib/libicuuc.dll.a`) is skipped. `-DICU_ROOT=...` still overrides it. Logic: `cmake/ZincFindMingwIcu.cmake`.
+- `scripts/windows_toolchain.ps1` (used by the build scripts) finds the newest `<drive>:\Qt\6.*\mingw_64` kit, the newest `<QtRoot>\Tools\mingw*_64`, Qt's bundled CMake and Ninja (`<QtRoot>\Tools\CMake_64`, `<QtRoot>\Tools\Ninja`; an older `cmake` on PATH may predate `-S`/`-B`), the MinGW ICU above, and the newest Installer Framework.
+- Self-tests: ctest `zinc_find_mingw_icu_selftest` (`cmake -P tests/cmake/test_find_mingw_icu.cmake`, any host) and `zinc_windows_toolchain_selftest` (`powershell -ExecutionPolicy Bypass -File tests/scripts/test_windows_toolchain.ps1`).
+
+### Scripted build
+`powershell -ExecutionPolicy Bypass -File scripts/build_windows_debug.ps1` configures, builds and deploys `./build/build-debug/bin/zinc.exe` with the detected toolchain (optional `-Run`, `-QtDir`, `-MingwDir`, `-IcuRoot`, `-BuildDir`).
+
+### Configure (manual)
+Adjust the Qt version and paths to your install; use Qt's `C:\Qt\Tools\CMake_64\bin\cmake.exe` if the `cmake` on PATH is older than 3.16.
 ```bash
 cmake -S . -B ./build/build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\mingw_64\bin -DQt6_DIR=C:/Qt/6.10.1/mingw_64/lib/cmake/Qt6 -DZINC_BUILD_TESTS=OFF "-DQT_QMAKE_EXECUTABLE:FILEPATH=C:/Qt/6.10.1/mingw_64/bin/qmake.exe" "-DCMAKE_C_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/gcc.exe" "-DCMAKE_CXX_COMPILER:FILEPATH=C:/Qt/Tools/mingw1310_64/bin/g++.exe"
 ```
@@ -404,7 +413,7 @@ Appimage instruction
 
 ### Windows
 
-`scripts/build_windows_release.ps1` configures, builds, and deploys `./build/build-release/bin/` in one step (`powershell -ExecutionPolicy Bypass -File scripts/build_windows_release.ps1`, optional `-Run`, `-QtDir`, `-MingwDir`, `-IcuRoot`, `-IfwDir`, `-BuildDir`). Add `-Installer` to also run the installer steps below and write `install/wininstaller/Zinc-v<version>.exe` (version from `CMakeLists.txt`). Manually: after a release build, run `& C:\Qt\6.10.1\mingw_64\bin\windeployqt.exe --release --no-translations --qmldir=.\qml .\build\build-release\bin\zinc.exe`; the build-release/bin directory can then be zipped and deployed as a portable program. The build copies the ICU DLLs beside `zinc.exe`, and Qt's Japanese (and other UI language) translations are embedded in `zinc.exe`, so no `translations/` folder from `windeployqt` is required.
+`scripts/build_windows_release.ps1` configures, builds, and deploys `./build/build-release/bin/` in one step (`powershell -ExecutionPolicy Bypass -File scripts/build_windows_release.ps1`, optional `-Run`, `-QtDir`, `-MingwDir`, `-IcuRoot`, `-IfwDir`, `-BuildDir`; anything not passed is auto-detected as described under "Toolchain auto-detection"). Add `-Installer` to also run the installer steps below and write `install/wininstaller/Zinc-v<version>.exe` (version from `CMakeLists.txt`). Manually: after a release build, run `& C:\Qt\6.10.1\mingw_64\bin\windeployqt.exe --release --no-translations --qmldir=.\qml .\build\build-release\bin\zinc.exe`; the build-release/bin directory can then be zipped and deployed as a portable program. The build copies the ICU DLLs beside `zinc.exe`, and Qt's Japanese (and other UI language) translations are embedded in `zinc.exe`, so no `translations/` folder from `windeployqt` is required.
 
 The Windows installer uses the QT Installer Framework. Its component script (`install/wininstaller/packages/Zinc/meta/installscript.qs`) finds existing installs through the Windows Uninstall registry keys (`DisplayName` `Zinc`, `Publisher` `Zinc Notes`). After the user confirms, it purges an older or same-version install with `maintenancetool.exe purge -c` and reinstalls to the same location. If a newer version is installed, it stops and asks for a manual uninstall. The version it compares against is `<Version>` in `packages/Zinc/meta/package.xml`, which `scripts/update_version.sh` keeps in sync.
 cd .\install\wininstaller
