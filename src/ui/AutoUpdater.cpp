@@ -516,6 +516,7 @@ void AutoUpdater::failDownload(const QString& message) {
 }
 
 void AutoUpdater::applyPendingUpdate() {
+#if QT_CONFIG(process)
     if (helperStarted_ || !readyToInstall() || !QFileInfo::exists(packagePath_)) {
         return;
     }
@@ -548,6 +549,7 @@ void AutoUpdater::applyPendingUpdate() {
     if (!helperStarted_) {
         qWarning("AutoUpdater: could not start the update helper %s", qUtf8Printable(command.program));
     }
+#endif // QT_CONFIG(process): no QProcess on iOS, which updates through the App Store.
 }
 
 #ifdef Q_OS_ANDROID
