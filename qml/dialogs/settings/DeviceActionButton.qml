@@ -24,8 +24,18 @@ Button {
         return ThemeManager.text
     }
 
-    implicitHeight: root.touchSized ? ThemeManager.mobileControlHeight : ThemeManager.controlLineHeight + 12
-    implicitWidth: Math.max(implicitHeight * 2, label.implicitWidth + ThemeManager.spacingLarge * 2)
+    // Own the insets and padding: the platform style (Material on Android) otherwise adds
+    // 6px insets and ~14px padding sized for 48px buttons, which hides the label in this pill.
+    topInset: 0
+    bottomInset: 0
+    leftInset: 0
+    rightInset: 0
+    verticalPadding: 0
+    horizontalPadding: ThemeManager.spacingLarge
+
+    implicitHeight: Math.max(label.implicitHeight,
+                             root.touchSized ? ThemeManager.mobileControlHeight : ThemeManager.controlLineHeight + 12)
+    implicitWidth: Math.max(implicitHeight * 2, label.implicitWidth + root.leftPadding + root.rightPadding)
     hoverEnabled: true
     opacity: root.enabled ? 1 : 0.55
 

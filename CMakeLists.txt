@@ -1293,6 +1293,12 @@ if(ZINC_BUILD_TESTS)
         COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests.db $<TARGET_FILE:zinc_qml_tests>
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     )
+    # Android runs Qt's Material style, whose button insets and padding differ from the Basic
+    # style the suite uses; re-run the custom pairing/device controls under it.
+    add_test(NAME zinc_qml_tests_material_style
+        COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen QT_QUICK_CONTROLS_STYLE=Material ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests_material.db $<TARGET_FILE:zinc_qml_tests> "-#" "[#test_peer_request_dialog_qml]"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    )
     find_program(ZINC_BASH_EXECUTABLE bash)
     find_program(ZINC_PERL_EXECUTABLE perl)
     if(ZINC_BASH_EXECUTABLE AND ZINC_PERL_EXECUTABLE)

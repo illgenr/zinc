@@ -54,6 +54,7 @@ std::unique_ptr<QObject> createPrompt(QQmlEngine& engine, int width, const QByte
                     touchSized: prompt.compact; width: prompt.actionWidth(implicitWidth)
                 }
             }
+            function setLayoutPadding(padding) { ThemeManager.layoutPadding = padding }
             Component.onCompleted: prompt.open()
         }
     )QML", QUrl("qrc:/qt/qml/zinc/tests/PeerRequestDialogHost.qml"));
@@ -142,4 +143,31 @@ TEST_CASE("Peer request prompt falls back to the device name and stacks actions 
         CHECK(action->width() == actions.first()->width());
     }
     CHECK(rectInWindow(actions.at(1)).top() > rectInWindow(actions.at(0)).bottom());
+}
+
+TEST_CASE("Peer request actions keep their label inside the pill under any style and padding", "[qml][sync][pairing]") {
+    QQmlEngine engine;
+    auto root = createPrompt(engine, 360, "Raleigh");
+    // Compact layout padding gives the shortest buttons (seen on a phone set to Compact).
+    QMetaObject::invokeMethod(root.get(), "setLayoutPadding", Q_ARG(QVariant, 0));
+    QTest::qWait(200);
+    maybeSave(root.get(), "-peer-request-compact-padding");
+
+    const auto actions = named(root.get(), QStringLiteral("promptAction"));
+    REQUIRE(actions.size() == 3);
+    for (auto* action : actions) {
+        INFO(action->property("text").toString().toStdString());
+        // Styles such as Material add insets and padding sized for their own 48px buttons;
+        // the action must not inherit them, or a short pill clips its label.
+        CHECK(action->property("topInset").toReal() == 0);
+        CHECK(action->property("bottomInset").toReal() == 0);
+        auto* background = action->property("background").value<QQuickItem*>();
+        auto* label = action->property("contentItem").value<QQuickItem*>();
+        REQUIRE(background);
+        REQUIRE(label);
+        CHECK(background->height() == action->height());
+        CHECK(label->height() >= label->implicitHeight());
+    }
+
+    QMetaObject::invokeMethod(root.get(), "setLayoutPadding", Q_ARG(QVariant, 1));
 }
