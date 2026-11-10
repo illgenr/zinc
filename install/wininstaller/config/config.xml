@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0"?>
 <Installer>
     <Name>Zinc</Name>
-    <Version>2.3.0</Version>
+    <Version>2.3.1</Version>
     <Title>Zinc Setup</Title>
     <Publisher>Zinc Notes</Publisher>
     <ProductUrl>http://www.zincnotes.com</ProductUrl>
