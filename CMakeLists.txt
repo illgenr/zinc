@@ -1316,6 +1316,10 @@ if(ZINC_BUILD_TESTS)
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_upload_release.sh
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
+        add_test(NAME zinc_sign_android_bundle_selftest
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_sign_android_bundle.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
         add_test(NAME zinc_apply_update_selftest
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_apply_update.sh
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

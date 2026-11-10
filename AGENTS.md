@@ -495,18 +495,15 @@ cmake -S . -B ./build-android-release -G Ninja \
 cmake --build ./build-android-release --target aab --parallel
 ```
 
-Sign:
+Sign (signs the newest release `.aab`, or `android-build-release-unsigned.apk`, in `./build-android-release/` or `./build-android/` with `~/.android/upload.keystore`, alias `upload`, verifies the signature, and fails if the `versionName` differs from `CMakeLists.txt`):
 ```bash
-cp ./build-android-release/android-build/build/outputs/bundle/release/android-build-release.aab \
-   ./build-android-release/android-build/build/outputs/bundle/release/android-build-release-signed.aab
-
-jarsigner \
-  -keystore ~/.android/upload.keystore \
-  -sigalg SHA256withRSA \
-  -digestalg SHA-256 \
-  ./build-android-release/android-build/build/outputs/bundle/release/android-build-release-signed.aab \
-  upload
+bash scripts/sign_android_bundle.sh                 # newest release output
+bash scripts/sign_android_bundle.sh path/to/app.aab # or a given .aab / .apk
 ```
+- `.aab` → `…-signed.aab` with `jarsigner` (upload this to Play). `.apk` → `…-signed.apk`, zipaligned and signed with `apksigner` from the newest SDK build-tools (v2+ signatures, needed for installs on Android 11+; for sideloading, e.g. `adb install`).
+- The signing tool prompts for the keystore password. To skip the prompt, set `ZINC_ANDROID_KEYSTORE_PASS` (and `ZINC_ANDROID_KEY_PASS` if the key password differs); the script passes them by environment variable name, so they never appear on the command line.
+- Other overrides: `ZINC_ANDROID_KEYSTORE`, `ZINC_ANDROID_KEY_ALIAS`, `ZINC_ANDROID_BUILD_DIR`, `ZINC_ANDROID_BUILD_TOOLS`, `--dry-run`, `--skip-version-check`.
+- Script test (stub jarsigner/zipalign/apksigner): ctest `zinc_sign_android_bundle_selftest`, or `bash tests/scripts/test_sign_android_bundle.sh`.
 
 Before uploading, check that the bundle has the expected version (from `scripts/update_version.sh`):
 ```bash
