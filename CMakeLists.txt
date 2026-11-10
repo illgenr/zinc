@@ -563,6 +563,7 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/DeviceEmptyState.qml
     qml/dialogs/settings/SettingsComboBox.qml
     qml/dialogs/settings/SettingsSwitch.qml
+    qml/dialogs/settings/ThemedDialog.qml
     qml/dialogs/settings/GeneralSettingsPage.qml
     qml/dialogs/settings/PageTreeSettingsPage.qml
     qml/dialogs/settings/UserSettingsPage.qml
@@ -1127,6 +1128,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_path_pickings_qml.cpp
                     tests/qml/test_settings_dialog_endpoint_edit_qml.cpp
                     tests/qml/test_settings_dialog_geometry_qml.cpp
+                    tests/qml/test_settings_dialog_dark_theme_qml.cpp
                     tests/qml/test_settings_dialog_device_name_qml.cpp
                     tests/qml/test_user_settings_qml.cpp
                     tests/qml/test_share_menus_qml.cpp

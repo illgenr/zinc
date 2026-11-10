@@ -9,7 +9,7 @@ import "../components/Placeholders.js" as Placeholders
 import "../sync/PairingLogic.js" as PairingLogic
 import "SettingsGeometry.js" as SettingsGeometry
 
-Dialog {
+SettingsPages.ThemedDialog {
     id: root
     
 
@@ -561,6 +561,7 @@ Dialog {
     title: qsTr("Settings")
     modal: true
     standardButtons: Dialog.Close
+
     
     // Responsive sizing
     property bool isMobile: Qt.platform.os === "android" || parent.width < 600
@@ -891,6 +892,7 @@ Dialog {
             // Content area
             StackLayout {
                 id: settingsTabs
+                objectName: "settingsPageStack"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: 0
@@ -1110,7 +1112,7 @@ Dialog {
     }
     
     // Confirmation dialog for reset
-    Dialog {
+    SettingsPages.ThemedDialog {
         id: resetConfirmDialog
         property string workspaceSessionId: ""
         onAboutToShow: workspaceSessionId = DataStore.attachmentSessionId
@@ -1196,7 +1198,7 @@ Dialog {
             }
         }
     }
-    Dialog {
+    SettingsPages.ThemedDialog {
         id: connectResultDialog
         objectName: "connectResultDialog"
         modal: true
@@ -1236,7 +1238,7 @@ Dialog {
         }
     }
 
-    Dialog {
+    SettingsPages.ThemedDialog {
         id: deviceNameEditDialog
         objectName: "deviceNameEditDialog"
         title: qsTr("Rename Device")
@@ -1318,7 +1320,7 @@ Dialog {
         }
     }
 
-    Dialog {
+    SettingsPages.ThemedDialog {
         id: endpointEditDialog
         objectName: "endpointEditDialog"
         title: qsTr("Set Manual Endpoint")
@@ -1467,7 +1469,7 @@ Dialog {
         }
     }
 
-    Dialog {
+    SettingsPages.ThemedDialog {
         id: pairByAddressDialog
         objectName: "pairByAddressDialog"
         title: qsTr("Pair by Address")

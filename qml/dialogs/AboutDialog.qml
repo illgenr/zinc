@@ -12,6 +12,8 @@ Dialog {
     width: Math.min(720, parent ? parent.width * 0.95 : 720)
     height: Math.min(640, parent ? parent.height * 0.9 : 640)
 
+    // The title header and the Close button's footer are painted with palette.window.
+    palette.window: ThemeManager.surface
     palette.windowText: ThemeManager.text
     palette.text: ThemeManager.text
     palette.buttonText: ThemeManager.text

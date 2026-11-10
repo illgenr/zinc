@@ -606,7 +606,7 @@ SettingsPage {
         }
     }
 
-    property Dialog _exportDialog: Dialog {
+    property ThemedDialog _exportDialog: ThemedDialog {
         id: exportDialog
         title: qsTr("Export Notebooks")
         anchors.centerIn: parent
@@ -740,7 +740,7 @@ SettingsPage {
         }
     }
 
-    property Dialog _importDialog: Dialog {
+    property ThemedDialog _importDialog: ThemedDialog {
         id: importDialog
         title: qsTr("Import Notebooks")
         anchors.centerIn: parent
@@ -862,7 +862,7 @@ SettingsPage {
         }
     }
 
-    property Dialog _exportFolderPickerDialog: Dialog {
+    property ThemedDialog _exportFolderPickerDialog: ThemedDialog {
         id: exportFolderPickerDialog
         title: qsTr("Choose Export Folder")
         anchors.centerIn: parent
@@ -1048,7 +1048,7 @@ SettingsPage {
         }
     }
 
-    property Dialog _databaseFolderPickerDialog: Dialog {
+    property ThemedDialog _databaseFolderPickerDialog: ThemedDialog {
         id: databaseFolderPickerDialog
         title: qsTr("Choose Database Folder")
         anchors.centerIn: parent
@@ -1244,7 +1244,7 @@ SettingsPage {
         }
     }
 
-    property Dialog _newFolderDialog: Dialog {
+    property ThemedDialog _newFolderDialog: ThemedDialog {
         id: newFolderDialog
         title: qsTr("New Folder")
         anchors.centerIn: parent
@@ -1331,7 +1331,7 @@ SettingsPage {
         }
     }
 
-    property Dialog _createDatabaseDialog: Dialog {
+    property ThemedDialog _createDatabaseDialog: ThemedDialog {
         id: createDatabaseDialog
         title: qsTr("Create New Database")
         anchors.centerIn: parent
@@ -1431,7 +1431,7 @@ SettingsPage {
         }
     }
 
-    property Dialog _databaseFilePickerDialog: Dialog {
+    property ThemedDialog _databaseFilePickerDialog: ThemedDialog {
         id: databaseFilePickerDialog
         title: qsTr("Open Database")
         anchors.centerIn: parent
@@ -1632,7 +1632,7 @@ SettingsPage {
         }
     }
 
-    property Dialog _importFolderPickerDialog: Dialog {
+    property ThemedDialog _importFolderPickerDialog: ThemedDialog {
         id: importFolderPickerDialog
         title: qsTr("Choose Import Folder")
         anchors.centerIn: parent

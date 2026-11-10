@@ -285,7 +285,7 @@ SettingsPage {
         }
     }
 
-    property var shortcutCaptureDialogInstance: Dialog {
+    property var shortcutCaptureDialogInstance: ThemedDialog {
         id: shortcutCaptureDialog
         title: qsTr("Set Shortcut")
         modal: true
