@@ -3,7 +3,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QFile>
+#include <QScopeGuard>
+#include <QSettings>
+#include <QSignalSpy>
 #include <QString>
+#include <QTest>
 #include <QUrl>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -60,6 +64,17 @@ TEST_CASE("AutoUpdater selects Windows installer over archive", "[updates]") {
 
     REQUIRE(candidate.version == QStringLiteral("1.2.0"));
     REQUIRE(candidate.downloadUrl == QUrl(QStringLiteral("https://zincnotes.com/release/v1.2.0/Zinc-1.2.0.exe")));
+}
+
+TEST_CASE("AutoUpdater selects the macOS DMG named by the release script", "[updates]") {
+    const auto candidate = selectDesktopUpdateCandidate(
+        QStringLiteral(R"(<a href="/release/v2.2.0/Zinc-2.2.0.dmg">Mac</a>
+                          <a href="/release/v2.2.0/Zinc-2.2.0-x86_64.AppImage">Linux</a>)"),
+        QUrl(QStringLiteral("https://zincnotes.com/download/desktop/")),
+        QStringLiteral("macos"));
+
+    REQUIRE(candidate.version == QStringLiteral("2.2.0"));
+    REQUIRE(candidate.downloadUrl == QUrl(QStringLiteral("https://zincnotes.com/release/v2.2.0/Zinc-2.2.0.dmg")));
 }
 
 TEST_CASE("AutoUpdater suppresses only the ignored automatic update", "[updates]") {
@@ -132,4 +147,126 @@ TEST_CASE("QML: About Zinc displays bundled selectable licenses", "[qml][about]"
     REQUIRE(text->property("text").toString().contains(QStringLiteral("END OF TERMS AND CONDITIONS")));
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(main.contains(QStringLiteral("onTriggered: aboutDialog.open()")));
+}
+
+namespace {
+
+std::unique_ptr<QObject> createUpdateDialogHost(QQmlEngine& engine) {
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 480; height: 600; visible: true\n"
+        "    property alias prompt: promptDialog\n"
+        "    property alias restart: restartDialog\n"
+        "    AutoUpdatePromptDialog { id: promptDialog; currentVersion: \"2.1.0\"; latestVersion: \"2.2.0\" }\n"
+        "    UpdateRestartDialog { id: restartDialog; latestVersion: \"2.2.0\" }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/UpdateDialogHost.qml")));
+    INFO(component.errorString().toStdString());
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    return std::unique_ptr<QObject>(component.create());
+}
+
+} // namespace
+
+TEST_CASE("QML: Auto-update prompt reports Yes/No and don't ask again", "[qml][updates]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    auto host = createUpdateDialogHost(engine);
+    REQUIRE(host);
+    auto* dialog = qvariant_cast<QObject*>(host->property("prompt"));
+    REQUIRE(dialog);
+    QSignalSpy answered(dialog, SIGNAL(answered(bool,bool)));
+
+    const auto openDialog = [dialog]() {
+        QMetaObject::invokeMethod(dialog, "open");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+    };
+
+    SECTION("Yes with don't ask again") {
+        openDialog();
+        auto* checkBox = dialog->findChild<QObject*>(QStringLiteral("autoUpdateDontAskAgain"));
+        REQUIRE(checkBox);
+        CHECK_FALSE(checkBox->property("checked").toBool());
+        checkBox->setProperty("checked", true);
+        auto* yes = dialog->findChild<QObject*>(QStringLiteral("autoUpdateYesButton"));
+        REQUIRE(yes);
+        QMetaObject::invokeMethod(yes, "clicked");
+        REQUIRE(answered.count() == 1);
+        CHECK(answered.first().at(0).toBool());
+        CHECK(answered.first().at(1).toBool());
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
+
+    SECTION("No without don't ask again") {
+        openDialog();
+        auto* no = dialog->findChild<QObject*>(QStringLiteral("autoUpdateNoButton"));
+        REQUIRE(no);
+        QMetaObject::invokeMethod(no, "clicked");
+        REQUIRE(answered.count() == 1);
+        CHECK_FALSE(answered.first().at(0).toBool());
+        CHECK_FALSE(answered.first().at(1).toBool());
+    }
+
+    SECTION("Dismissing counts as No for this version") {
+        openDialog();
+        QMetaObject::invokeMethod(dialog, "reject");
+        REQUIRE(answered.count() == 1);
+        CHECK_FALSE(answered.first().at(0).toBool());
+        CHECK_FALSE(answered.first().at(1).toBool());
+    }
+}
+
+TEST_CASE("QML: Update restart notice restarts only on Restart now", "[qml][updates]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    auto host = createUpdateDialogHost(engine);
+    REQUIRE(host);
+    auto* dialog = qvariant_cast<QObject*>(host->property("restart"));
+    REQUIRE(dialog);
+    QSignalSpy restart(dialog, SIGNAL(restartChosen()));
+
+    QMetaObject::invokeMethod(dialog, "open");
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QMetaObject::invokeMethod(dialog->findChild<QObject*>(QStringLiteral("updateRestartLaterButton")), "clicked");
+    CHECK(restart.isEmpty());
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+
+    QMetaObject::invokeMethod(dialog, "open");
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QMetaObject::invokeMethod(dialog->findChild<QObject*>(QStringLiteral("updateRestartNowButton")), "clicked");
+    CHECK(restart.count() == 1);
+}
+
+TEST_CASE("QML: About settings edits the update install mode", "[qml][settings][updates]") {
+    zinc::ui::registerQmlTypes();
+    QSettings().remove(QStringLiteral("updates/install_mode"));
+    const auto cleanup = qScopeGuard([]() { QSettings().remove(QStringLiteral("updates/install_mode")); });
+    auto* updater = zinc::ui::AutoUpdater::create(nullptr, nullptr);
+
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
+    QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/zinc/qml/dialogs/settings/AboutSettingsPage.qml")));
+    std::unique_ptr<QObject> page(component.create());
+    INFO(component.errorString().toStdString());
+    REQUIRE(page);
+    auto* combo = page->findChild<QObject*>(QStringLiteral("updateInstallModeCombo"));
+    REQUIRE(combo);
+    CHECK(combo->property("currentValue").toString() == QStringLiteral("ask"));
+
+    combo->setProperty("currentIndex", 1);
+    QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 1));
+    CHECK(updater->installMode() == QStringLiteral("automatic"));
+
+    updater->setInstallMode(QStringLiteral("manual"));
+    CHECK(combo->property("currentValue").toString() == QStringLiteral("manual"));
+
+    auto* restartButton = page->findChild<QObject*>(QStringLiteral("updateRestartButton"));
+    REQUIRE(restartButton);
+    CHECK_FALSE(restartButton->property("visible").toBool());
 }

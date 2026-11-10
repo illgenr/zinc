@@ -460,6 +460,13 @@ powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1 -Zip -Latest
 
 The version comes from `CMakeLists.txt`, so run `scripts/update_version.sh` and build before uploading. Script test (stub scp/ssh, no network; also runs the generated `SHA256SUMS` merge command against a local directory): ctest `zinc_upload_release_selftest`, or `bash tests/scripts/test_upload_release.sh`.
 
+### Desktop auto-update
+`src/ui/AutoUpdater.cpp` (logic in `src/ui/UpdateInstall.cpp`) checks `https://zincnotes.com/download/desktop/` at startup for links of the form `.../release/v<version>/<file>` (`.AppImage` on Linux, `.exe` installer on Windows, `.dmg` on macOS). It then downloads `SHA256SUMS` from the same directory, downloads the file and discards it unless its SHA-256 matches, so every release must be uploaded with `scripts/upload_release.*` (which writes `SHA256SUMS`). A verified update is installed after Zinc exits by a detached helper extracted from `:/zinc/updater/` (`src/ui/updater/apply_update.sh` for the AppImage and macOS, `apply_update.ps1` for Windows), which relaunches Zinc after "Restart now". Its log is `update.log` in the cache `updates/` folder.
+- Self-install works for: the running AppImage (`$APPIMAGE`, replaced in place); a Windows install made by the installer (`maintenancetool.exe` beside `zinc.exe`; the installer runs unattended with `--auto-answer zinc.purge.existing=Yes`, with UAC when the folder is not writable); the macOS `.app` in a writable folder (the new app must pass `codesign --verify` and match the installed app's Team ID). Other copies (portable zip, dev builds, distro packages) open the download page instead.
+- Setting `updates/install_mode` (Settings › About › Install updates): `ask` (default; asks once per new version, Yes/No with "Don't ask again"), `automatic`, or `manual` (no startup check). Android uses Play in-app updates; iOS uses the App Store.
+- Try it against another page: `ZINC_UPDATE_PAGE_URL=https://staging.example/download/ ./zinc` (a `file://` URL works too).
+- Helper script test (stub `hdiutil`/`codesign`/`ditto`/`open`, runs on Linux): ctest `zinc_apply_update_selftest`, or `bash tests/scripts/test_apply_update.sh`. C++/QML tests: `zinc_qml_tests "[updates]"`.
+
 ### Android
 Create a release AAB bundle in its own build directory, `./build-android-release/`. Do not reuse `./build-android/`: switching it to Release leaves the debug APK at `./build-android/android-build/build/outputs/apk/debug/` stale, and `adb install` then installs an old version.
 

@@ -73,7 +73,9 @@ function abortInstaller(message)
     installer.setDefaultPageVisible(QInstaller.LicenseCheck, false);
     installer.setValue("RunProgram", "");
     installer.setValue("FinishedText", "<font color='red' size=3>" + message + "</font>");
-    gui.clickButton(buttons.NextButton);
+    // There is no gui when the in-app updater runs the installer unattended.
+    if (gui)
+        gui.clickButton(buttons.NextButton);
 }
 
 function purgeInstall(install)

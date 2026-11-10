@@ -4222,6 +4222,42 @@ ApplicationWindow {
         }
     }
 
+    AutoUpdatePromptDialog {
+        id: autoUpdatePromptDialog
+        objectName: "autoUpdatePromptDialog"
+        currentVersion: AutoUpdater.currentVersion
+        latestVersion: AutoUpdater.latestVersion
+        onAnswered: function(install, remember) {
+            AutoUpdater.answerAutoUpdatePrompt(install, remember)
+        }
+    }
+
+    UpdateRestartDialog {
+        id: updateRestartDialog
+        objectName: "updateRestartDialog"
+        latestVersion: AutoUpdater.latestVersion
+        onRestartChosen: AutoUpdater.restartNow()
+    }
+
+    Dialog {
+        id: updateFailedDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Update failed")
+        standardButtons: Dialog.Ok
+        width: Math.min(parent ? parent.width - ThemeManager.spacingLarge * 2 : 380, 380)
+        property string message: ""
+
+        Text {
+            width: parent.width
+            text: updateFailedDialog.message
+            color: ThemeManager.text
+            font.pixelSize: ThemeManager.fontSizeNormal
+            wrapMode: Text.Wrap
+        }
+    }
+
     Connections {
         target: AutoUpdater
 
@@ -4233,6 +4269,26 @@ ApplicationWindow {
             if (manual && !AutoUpdater.updateAvailable) {
                 noUpdateDialog.open()
             }
+        }
+
+        function onAutoUpdatePromptRequested() {
+            autoUpdatePromptDialog.open()
+        }
+
+        function onUpdateDownloaded() {
+            updateRestartDialog.open()
+        }
+
+        function onUpdateInstallFailed(message) {
+            updateFailedDialog.message = message
+            updateFailedDialog.open()
+        }
+
+        // Close through the normal path (flush edits, save UI state); the update is
+        // installed and Zinc relaunched once the process exits.
+        function onRestartRequested() {
+            root.close()
+            if (!root.visible) Qt.quit()
         }
     }
 

@@ -55,8 +55,63 @@
         <translation>アップデートを確認</translation>
     </message>
     <message>
+        <source>Install updates</source>
+        <translation>アップデートのインストール</translation>
+    </message>
+    <message>
+        <source>Ask me</source>
+        <translation>毎回確認する</translation>
+    </message>
+    <message>
+        <source>Automatically</source>
+        <translation>自動</translation>
+    </message>
+    <message>
+        <source>Only when I check</source>
+        <translation>手動で確認したときのみ</translation>
+    </message>
+    <message>
+        <source>This copy of Zinc cannot update itself, so updates open the download page. Self-updating needs the Windows installer, the Linux AppImage, or the macOS app in a folder you can write to.</source>
+        <translation>この Zinc は自動でアップデートできないため、アップデート時はダウンロードページを開きます。自動アップデートには、Windows インストーラー版、Linux の AppImage 版、または書き込み可能なフォルダーにある macOS アプリが必要です。</translation>
+    </message>
+    <message>
+        <source>Downloading Zinc %1… %2%</source>
+        <translation>Zinc %1 をダウンロード中… %2%</translation>
+    </message>
+    <message>
+        <source>Restart to update</source>
+        <translation>再起動してアップデート</translation>
+    </message>
+    <message>
         <source>Update checks are not available on this platform yet.</source>
         <translation>このプラットフォームでは、まだ更新の確認を利用できません。</translation>
+    </message>
+</context>
+<context>
+    <name>AutoUpdatePromptDialog</name>
+    <message>
+        <source>Update Zinc automatically?</source>
+        <translation>Zinc を自動でアップデートしますか?</translation>
+    </message>
+    <message>
+        <source>Zinc %1 is available (you have %2). Do you want Zinc to download and install updates automatically? Zinc restarts to finish an update, and it tells you before it does.</source>
+        <translation>Zinc %1 が利用可能です (現在のバージョン: %2)。アップデートを自動でダウンロードしてインストールしますか? アップデートを完了するために Zinc は再起動しますが、その前にお知らせします。</translation>
+    </message>
+    <message>
+        <source>Don&apos;t ask again</source>
+        <translation>次回から確認しない</translation>
+    </message>
+    <message>
+        <source>You can change this in Settings › About › Install updates.</source>
+        <translation>設定 › 情報 › アップデートのインストール で変更できます。</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>いいえ</translation>
+    </message>
+    <message>
+        <source>Yes</source>
+        <translation>はい</translation>
     </message>
 </context>
 <context>
@@ -1869,6 +1924,10 @@ Latest version: %2</source>
     <message>
         <source>Current version: %1</source>
         <translation>現在のバージョン: %1</translation>
+    </message>
+    <message>
+        <source>Update failed</source>
+        <translation>アップデートに失敗しました</translation>
     </message>
     <message>
         <source>Re-pair Required</source>
@@ -5422,6 +5481,29 @@ This will delete all your notes.</source>
     </message>
 </context>
 <context>
+    <name>UpdateRestartDialog</name>
+    <message>
+        <source>Update ready</source>
+        <translation>アップデートの準備ができました</translation>
+    </message>
+    <message>
+        <source>Zinc %1 has been downloaded. Zinc will close and restart to finish installing it. Your notes are saved first.</source>
+        <translation>Zinc %1 をダウンロードしました。インストールを完了するために Zinc を終了して再起動します。ノートは先に保存されます。</translation>
+    </message>
+    <message>
+        <source>If you choose Later, the update is installed the next time you close Zinc.</source>
+        <translation>「後で」を選ぶと、次に Zinc を終了したときにアップデートがインストールされます。</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>後で</translation>
+    </message>
+    <message>
+        <source>Restart now</source>
+        <translation>今すぐ再起動</translation>
+    </message>
+</context>
+<context>
     <name>UserSettingsPage</name>
     <message>
         <source>Choose profile picture</source>
@@ -5793,6 +5875,30 @@ This will delete all your notes.</source>
     <message>
         <source>No desktop download was found for this platform.</source>
         <translation>このプラットフォーム向けのデスクトップ版ダウンロードが見つかりませんでした。</translation>
+    </message>
+    <message>
+        <source>Could not download the update checksums: %1</source>
+        <translation>アップデートのチェックサムをダウンロードできませんでした: %1</translation>
+    </message>
+    <message>
+        <source>The update could not be verified because no checksum was published for %1.</source>
+        <translation>%1 のチェックサムが公開されていないため、アップデートを検証できませんでした。</translation>
+    </message>
+    <message>
+        <source>Could not create the update folder %1.</source>
+        <translation>アップデート用フォルダー %1 を作成できませんでした。</translation>
+    </message>
+    <message>
+        <source>Could not save the update: %1</source>
+        <translation>アップデートを保存できませんでした: %1</translation>
+    </message>
+    <message>
+        <source>Could not download the update: %1</source>
+        <translation>アップデートをダウンロードできませんでした: %1</translation>
+    </message>
+    <message>
+        <source>The downloaded update did not match its published checksum, so it was discarded.</source>
+        <translation>ダウンロードしたアップデートが公開されたチェックサムと一致しなかったため、破棄しました。</translation>
     </message>
 </context>
 <context>

@@ -2,11 +2,16 @@
 
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QStandardPaths>
 
 #include <algorithm>
 
@@ -15,6 +20,10 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QtCore/qnativeinterface.h>
+#endif
+
+#ifdef Q_OS_WIN
+#include <windows.h>
 #endif
 
 #ifndef ZINC_APP_VERSION
@@ -27,6 +36,7 @@ namespace {
 
 constexpr auto downloadPageUrl = "https://zincnotes.com/download/desktop/";
 constexpr auto ignoredVersionKey = "updates/ignored_version";
+constexpr auto installModeSettingsKey = "updates/install_mode";
 
 #ifdef Q_OS_ANDROID
 QPointer<AutoUpdater> androidAutoUpdater;
@@ -43,6 +53,12 @@ void invoke_android_callback(const char* method, const QString& error) {
                               Q_ARG(QString, error));
 }
 #endif
+
+// ZINC_UPDATE_PAGE_URL points the check at another download page (staging, tests).
+QUrl download_page_url() {
+    const QString overridden = qEnvironmentVariable("ZINC_UPDATE_PAGE_URL");
+    return QUrl(overridden.isEmpty() ? QString::fromLatin1(downloadPageUrl) : overridden);
+}
 
 QString normalized_version(QString version) {
     version = version.trimmed();
@@ -69,7 +85,9 @@ bool asset_matches_platform(const QString& fileName, const QString& platformKey)
         return lower.endsWith(QLatin1String(".appimage"));
     }
     if (platformKey == QLatin1String("macos")) {
-        return lower.contains(QLatin1String("-mac")) || lower.contains(QLatin1String("macos"));
+        return lower.endsWith(QLatin1String(".dmg"))
+            || lower.contains(QLatin1String("-mac"))
+            || lower.contains(QLatin1String("macos"));
     }
     if (platformKey == QLatin1String("windows")) {
         return lower.endsWith(QLatin1String(".exe")) || lower.endsWith(QLatin1String(".msi"));
@@ -139,6 +157,13 @@ AutoUpdater::AutoUpdater(QObject* parent)
     : QObject(parent) {
 #ifdef Q_OS_ANDROID
     androidAutoUpdater = this;
+#else
+    installTarget_ = update::detectInstallTarget(currentDesktopPlatformKey(),
+                                                 QCoreApplication::applicationFilePath(),
+                                                 qEnvironmentVariable("APPIMAGE"));
+    if (auto* app = QCoreApplication::instance()) {
+        connect(app, &QCoreApplication::aboutToQuit, this, &AutoUpdater::applyPendingUpdate);
+    }
 #endif
 }
 
@@ -187,8 +212,41 @@ bool AutoUpdater::supported() const {
 #endif
 }
 
+bool AutoUpdater::canInstall() const {
+    return installTarget_.kind != update::InstallKind::None;
+}
+
+QString AutoUpdater::installMode() const {
+    const auto stored = QSettings().value(QString::fromLatin1(installModeSettingsKey)).toString();
+    return update::installModeKey(update::parseInstallMode(stored));
+}
+
+void AutoUpdater::setInstallMode(const QString& mode) {
+    const QString normalized = update::installModeKey(update::parseInstallMode(mode));
+    if (normalized == installMode()) {
+        return;
+    }
+    QSettings().setValue(QString::fromLatin1(installModeSettingsKey), normalized);
+    emit installModeChanged();
+}
+
+bool AutoUpdater::downloading() const {
+    return downloading_;
+}
+
+double AutoUpdater::downloadProgress() const {
+    return downloadProgress_;
+}
+
+bool AutoUpdater::readyToInstall() const {
+    return !packagePath_.isEmpty();
+}
+
 void AutoUpdater::checkForUpdates(bool manual) {
     if (checking_) {
+        return;
+    }
+    if (!manual && update::parseInstallMode(installMode()) == update::InstallMode::Manual) {
         return;
     }
     if (!supported()) {
@@ -215,8 +273,9 @@ void AutoUpdater::checkForUpdates(bool manual) {
     return;
 #endif
 
-    auto* reply = network_.get(QNetworkRequest(QUrl(QString::fromLatin1(downloadPageUrl))));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, manual]() {
+    const QUrl pageUrl = download_page_url();
+    auto* reply = network_.get(QNetworkRequest(pageUrl));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, manual, pageUrl]() {
         const auto cleanup = qScopeGuard([reply]() { reply->deleteLater(); });
         if (reply->error() != QNetworkReply::NoError) {
             finishCheck(manual, {}, reply->errorString());
@@ -225,7 +284,7 @@ void AutoUpdater::checkForUpdates(bool manual) {
         const QString html = QString::fromUtf8(reply->readAll());
         const auto candidate = selectDesktopUpdateCandidate(
             html,
-            QUrl(QString::fromLatin1(downloadPageUrl)),
+            pageUrl,
             currentDesktopPlatformKey());
         finishCheck(manual, candidate, candidate.version.isEmpty()
             ? tr("No desktop download was found for this platform.")
@@ -246,7 +305,12 @@ void AutoUpdater::downloadAndInstall() {
         "(Landroid/app/Activity;)V",
         activity.object());
 #else
-    if (downloadUrl_.isValid()) {
+    if (!downloadUrl_.isValid()) {
+        return;
+    }
+    if (canInstall()) {
+        beginDownload(true);
+    } else {
         QDesktopServices::openUrl(downloadUrl_);
     }
 #endif
@@ -261,6 +325,28 @@ void AutoUpdater::ignoreLatestVersion() {
     }
 }
 
+void AutoUpdater::answerAutoUpdatePrompt(bool install, bool dontAskAgain) {
+    if (install) {
+        if (dontAskAgain) {
+            setInstallMode(update::installModeKey(update::InstallMode::Automatic));
+        }
+        beginDownload(true);
+        return;
+    }
+    ignoreLatestVersion();
+    if (dontAskAgain) {
+        setInstallMode(update::installModeKey(update::InstallMode::Manual));
+    }
+}
+
+void AutoUpdater::restartNow() {
+    if (!readyToInstall()) {
+        return;
+    }
+    relaunchAfterInstall_ = true;
+    emit restartRequested();
+}
+
 void AutoUpdater::finishCheck(bool manual, const UpdateCandidate& candidate, const QString& error) {
     latestVersion_ = candidate.version;
     updateIdentifier_ = latestVersion_;
@@ -271,8 +357,204 @@ void AutoUpdater::finishCheck(bool manual, const UpdateCandidate& candidate, con
     emit updateCheckCompleted(manual);
 
     const QString ignoredVersion = QSettings().value(QString::fromLatin1(ignoredVersionKey)).toString();
-    if (shouldOfferUpdate(updateAvailable(), updateIdentifier_, ignoredVersion, manual)) {
-        emit updateReady(manual);
+    if (manual) {
+        if (shouldOfferUpdate(updateAvailable(), updateIdentifier_, ignoredVersion, manual)) {
+            emit updateReady(manual);
+        }
+        return;
+    }
+    handleAutomaticAction(update::automaticAction(update::parseInstallMode(installMode()),
+                                                  updateAvailable(),
+                                                  canInstall(),
+                                                  updateIdentifier_ == ignoredVersion));
+}
+
+void AutoUpdater::handleAutomaticAction(update::AutomaticAction action) {
+    switch (action) {
+    case update::AutomaticAction::None:
+        break;
+    case update::AutomaticAction::Notify:
+        emit updateReady(false);
+        break;
+    case update::AutomaticAction::Prompt:
+        emit autoUpdatePromptRequested();
+        break;
+    case update::AutomaticAction::Install:
+        beginDownload(false);
+        break;
+    }
+}
+
+QString AutoUpdater::updatesDirectory() const {
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
+        .filePath(QStringLiteral("updates"));
+}
+
+// Fetches SHA256SUMS from the release directory first, so nothing unverifiable is downloaded.
+void AutoUpdater::beginDownload(bool interactive) {
+    if (!canInstall() || !downloadUrl_.isValid()) {
+        return;
+    }
+    if (readyToInstall() && packageVersion_ == latestVersion_) {
+        emit updateDownloaded();
+        return;
+    }
+    if (downloading_) {
+        interactiveDownload_ = interactiveDownload_ || interactive;
+        return;
+    }
+    packagePath_.clear();
+    packageVersion_.clear();
+    downloading_ = true;
+    interactiveDownload_ = interactive;
+    downloadProgress_ = 0.0;
+    errorString_.clear();
+    emit updateStateChanged();
+    emit downloadProgressChanged();
+
+    const QString fileName = downloadUrl_.fileName();
+    const QUrl sumsUrl = downloadUrl_.resolved(QUrl(QStringLiteral("SHA256SUMS"))); // i18n-ignore: release file name
+    auto* reply = network_.get(QNetworkRequest(sumsUrl));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, fileName]() {
+        const auto cleanup = qScopeGuard([reply]() { reply->deleteLater(); });
+        if (reply->error() != QNetworkReply::NoError) {
+            failDownload(tr("Could not download the update checksums: %1").arg(reply->errorString()));
+            return;
+        }
+        const QString expected = update::sha256ForFile(QString::fromUtf8(reply->readAll()), fileName);
+        if (fileName.isEmpty() || expected.isEmpty()) {
+            failDownload(tr("The update could not be verified because no checksum was published for %1.")
+                             .arg(fileName));
+            return;
+        }
+        downloadPackage(expected);
+    });
+}
+
+void AutoUpdater::downloadPackage(const QString& expectedSha256) {
+    const QDir dir(updatesDirectory());
+    if (!QDir().mkpath(dir.absolutePath())) {
+        failDownload(tr("Could not create the update folder %1.").arg(QDir::toNativeSeparators(dir.absolutePath())));
+        return;
+    }
+    // Drop packages left over from earlier downloads.
+    const auto leftovers = dir.entryList(QDir::Files);
+    for (const auto& name : leftovers) {
+        QFile::remove(dir.filePath(name));
+    }
+
+    const QString finalPath = dir.filePath(downloadUrl_.fileName());
+    downloadFile_ = std::make_unique<QFile>(finalPath + QStringLiteral(".part"));
+    if (!downloadFile_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        failDownload(tr("Could not save the update: %1").arg(downloadFile_->errorString()));
+        return;
+    }
+    downloadHash_.reset();
+
+    auto* reply = network_.get(QNetworkRequest(downloadUrl_));
+    downloadReply_ = reply;
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+        const QByteArray chunk = reply->readAll();
+        downloadHash_.addData(chunk);
+        if (!downloadFile_ || downloadFile_->write(chunk) != chunk.size()) {
+            reply->abort();
+        }
+    });
+    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
+        downloadProgress_ = total > 0 ? static_cast<double>(received) / static_cast<double>(total) : 0.0;
+        emit downloadProgressChanged();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, finalPath, expectedSha256]() {
+        const auto cleanup = qScopeGuard([reply]() { reply->deleteLater(); });
+        const QByteArray rest = reply->readAll();
+        downloadHash_.addData(rest);
+        const bool written = downloadFile_ && downloadFile_->write(rest) == rest.size() && downloadFile_->flush();
+        const QString writeError = downloadFile_ ? downloadFile_->errorString() : QString();
+        if (downloadFile_) {
+            downloadFile_->close();
+        }
+        if (reply->error() != QNetworkReply::NoError || !written) {
+            failDownload(reply->error() != QNetworkReply::NoError
+                             ? tr("Could not download the update: %1").arg(reply->errorString())
+                             : tr("Could not save the update: %1").arg(writeError));
+            return;
+        }
+        if (QString::fromLatin1(downloadHash_.result().toHex()) != expectedSha256) {
+            failDownload(tr("The downloaded update did not match its published checksum, so it was discarded."));
+            return;
+        }
+        QFile::remove(finalPath);
+        if (!downloadFile_->rename(finalPath)) {
+            failDownload(tr("Could not save the update: %1").arg(downloadFile_->errorString()));
+            return;
+        }
+        downloadFile_.reset();
+        packagePath_ = finalPath;
+        packageVersion_ = latestVersion_;
+        downloading_ = false;
+        downloadProgress_ = 1.0;
+        emit downloadProgressChanged();
+        emit updateStateChanged();
+        emit updateDownloaded();
+    });
+}
+
+void AutoUpdater::failDownload(const QString& message) {
+    if (downloadFile_) {
+        downloadFile_->close();
+        downloadFile_->remove();
+        downloadFile_.reset();
+    }
+    qWarning("AutoUpdater: %s", qUtf8Printable(message));
+    downloading_ = false;
+    downloadProgress_ = 0.0;
+    errorString_ = message;
+    emit downloadProgressChanged();
+    emit updateStateChanged();
+    if (interactiveDownload_) {
+        emit updateInstallFailed(message);
+    }
+}
+
+void AutoUpdater::applyPendingUpdate() {
+    if (helperStarted_ || !readyToInstall() || !QFileInfo::exists(packagePath_)) {
+        return;
+    }
+    const QDir dir(updatesDirectory());
+    const QString resource = update::helperScriptResource(installTarget_.kind);
+    const QString scriptPath = dir.filePath(QFileInfo(resource).fileName());
+    QFile::remove(scriptPath);
+    if (resource.isEmpty() || !QFile::copy(resource, scriptPath)) {
+        qWarning("AutoUpdater: could not extract the update helper to %s", qUtf8Printable(scriptPath));
+        return;
+    }
+    QFile::setPermissions(scriptPath, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+    const auto command = update::applyHelperCommand(installTarget_, scriptPath, packagePath_,
+                                                    QCoreApplication::applicationPid(),
+                                                    relaunchAfterInstall_,
+                                                    dir.filePath(QStringLiteral("update.log")));
+    QProcess helper;
+    helper.setProgram(command.program);
+    helper.setArguments(command.arguments);
+    helper.setWorkingDirectory(dir.absolutePath());
+    if (installTarget_.kind == update::InstallKind::AppImage) {
+        auto environment = QProcessEnvironment::systemEnvironment();
+        const auto names = update::appImageEnvironmentToRemove();
+        for (const auto& name : names) {
+            environment.remove(name);
+        }
+        helper.setProcessEnvironment(environment);
+    }
+#ifdef Q_OS_WIN
+    helper.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+        args->flags &= ~static_cast<DWORD>(CREATE_NEW_CONSOLE);
+        args->flags |= CREATE_NO_WINDOW;
+    });
+#endif
+    helperStarted_ = helper.startDetached();
+    if (!helperStarted_) {
+        qWarning("AutoUpdater: could not start the update helper %s", qUtf8Printable(command.program));
     }
 }
 

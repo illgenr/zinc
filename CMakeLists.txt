@@ -270,6 +270,8 @@ add_library(zinc_ui STATIC
     src/ui/TextAnalysis.cpp
     src/ui/AutoUpdater.hpp
     src/ui/AutoUpdater.cpp
+    src/ui/UpdateInstall.hpp
+    src/ui/UpdateInstall.cpp
     src/ui/process_signals.hpp
     src/ui/process_signals.cpp
     src/ui/cli/list_tree.hpp
@@ -356,6 +358,13 @@ qt_add_resources(zinc_ui zinc_default_pages
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/assets"
     FILES
         ${ZINC_DEFAULT_PAGE_FILES}
+)
+
+# Desktop self-update helpers, extracted and run after Zinc exits (src/ui/AutoUpdater.cpp).
+qt_add_resources(zinc_ui zinc_updater
+    PREFIX "/zinc/updater"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/updater"
+    FILES src/ui/updater/apply_update.sh src/ui/updater/apply_update.ps1
 )
 
 qt_add_resources(zinc_ui zinc_licenses
@@ -580,6 +589,8 @@ set(ZINC_QML_FILES
     qml/dialogs/ShortcutsDialog.qml
     qml/dialogs/SyncConflictDialog.qml
     qml/dialogs/CloseAppConfirmDialog.qml
+    qml/dialogs/AutoUpdatePromptDialog.qml
+    qml/dialogs/UpdateRestartDialog.qml
     qml/theme/Theme.qml
     qml/theme/ThemeManager.qml
 )
@@ -1238,6 +1249,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_database_close_clears_ui_qml.cpp
                     tests/qml/test_process_signals.cpp
                     tests/qml/test_auto_updater.cpp
+                    tests/qml/test_update_install.cpp
                     tests/qml/test_developer_console_controller.cpp
                     tests/qml/test_locale_manager.cpp
                     tests/qml/test_text_collation.cpp
@@ -1302,6 +1314,10 @@ if(ZINC_BUILD_TESTS)
         )
         add_test(NAME zinc_upload_release_selftest
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_upload_release.sh
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        add_test(NAME zinc_apply_update_selftest
+            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_apply_update.sh
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
         add_test(NAME zinc_i18n_pseudo_selftest
