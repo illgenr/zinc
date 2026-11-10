@@ -322,7 +322,6 @@ TEST_CASE("SyncManager: pairing-only bootstrap does not auto-connect until appro
                      &a, [&](const zinc::Uuid& peerId,
                              const QString&,
                              const QString&,
-                             const QString&,
                              uint16_t) {
                          if (peerId == deviceB) {
                              helloSeen = true;
@@ -478,7 +477,7 @@ TEST_CASE("SyncManager: stop defers live connection teardown during active snaps
     }
 }
 
-TEST_CASE("SyncManager: device pairing across workspaces requires remote confirmation", "[qml][sync]") {
+TEST_CASE("SyncManager: device pairing between different legacy names requires remote confirmation", "[qml][sync]") {
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
@@ -504,13 +503,11 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
     bool helloSeen = false;
     bool pairingRequestReceived = false;
     bool pairingResponseReceived = false;
-    QString requestedWorkspace;
     QString requestedDeviceName;
     QString requestedUserName;
 
     QObject::connect(&a, &zinc::network::SyncManager::peerHelloReceived,
                      &a, [&](const zinc::Uuid& peerId,
-                             const QString&,
                              const QString&,
                              const QString&,
                              uint16_t) {
@@ -524,11 +521,9 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
                              const QString& deviceName,
                              const QString&,
                              uint16_t,
-                             const QString& workspaceId,
                              const QString& userName) {
                          if (peerId == deviceA) {
                              pairingRequestReceived = true;
-                             requestedWorkspace = workspaceId;
                              requestedDeviceName = deviceName;
                              requestedUserName = userName;
                          }
@@ -537,7 +532,6 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
     QObject::connect(&a, &zinc::network::SyncManager::pairingResponseReceived,
                      &a, [&](const zinc::Uuid& peerId,
                              bool,
-                             const QString&,
                              const QString&) {
                          if (peerId == deviceB) {
                              pairingResponseReceived = true;
@@ -552,9 +546,8 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
 
     REQUIRE(spinUntil([&]() { return helloSeen; }, 5000));
 
-    a.sendPairingRequest(deviceB, workspaceName);
+    a.sendPairingRequest(deviceB);
     REQUIRE(spinUntil([&]() { return pairingRequestReceived; }, 5000));
-    REQUIRE(requestedWorkspace == workspaceName);
     REQUIRE(requestedDeviceName == QStringLiteral("Device A"));
     REQUIRE(requestedUserName == QStringLiteral("User A"));
 
@@ -565,8 +558,11 @@ TEST_CASE("SyncManager: device pairing across workspaces requires remote confirm
     }
     REQUIRE_FALSE(pairingResponseReceived);
 
-    b.sendPairingResponse(deviceA, true, {}, workspaceName);
+    b.sendPairingResponse(deviceA, true, {});
     REQUIRE(spinUntil([&]() { return pairingResponseReceived; }, 5000));
+    // Pairing never moves either device to another legacy workspace name.
+    REQUIRE(a.legacyWorkspaceName() == workspaceName);
+    REQUIRE(b.legacyWorkspaceName() == QStringLiteral("Other Workspace"));
 }
 
 TEST_CASE("SyncManager: direct share request crosses workspaces without workspace pairing", "[qml][sync][share]") {
@@ -601,7 +597,6 @@ TEST_CASE("SyncManager: direct share request crosses workspaces without workspac
 
     QObject::connect(&a, &zinc::network::SyncManager::peerHelloReceived,
                      &a, [&](const zinc::Uuid& peerId,
-                             const QString&,
                              const QString&,
                              const QString&,
                              uint16_t) {
@@ -714,8 +709,7 @@ TEST_CASE("SyncController: direct share response reconnects after the request co
     QObject::connect(
         &requester, &zinc::network::SyncManager::peerHelloReceived,
         &requester,
-        [&](const zinc::Uuid& peerId, const QString&, const QString&,
-            const QString&, uint16_t) {
+        [&](const zinc::Uuid& peerId, const QString&, const QString&, uint16_t) {
             responderId = peerId;
         });
 

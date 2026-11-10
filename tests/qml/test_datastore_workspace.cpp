@@ -3374,7 +3374,7 @@ TEST_CASE("Loopback sync callbacks cannot continue into a replacement Main works
     QMetaObject::Connection hook;
     if (discovery) {
         hook = QObject::connect(controller, &Controller::peerDiscovered, window.get(),
-            [&](const QString&, const QString&, const QString&, const QString&, int) { transition(QVariant{}); });
+            [&](const QString&, const QString&, const QString&, int) { transition(QVariant{}); });
     } else switch (scenario) {
         case 1: hook = QObject::connect(controller, &Controller::attachmentSnapshotReceivedAttachments, window.get(), transition); break;
         case 2: hook = QObject::connect(controller, &Controller::pageSnapshotReceivedPages, window.get(), transition); break;
@@ -3416,7 +3416,7 @@ TEST_CASE("Loopback sync callbacks cannot continue into a replacement Main works
         REQUIRE(QDir().rmdir(stateEnvironment.statePath()));
         REQUIRE(QFile::rename(backup.filePath("state.ini"), stateEnvironment.statePath()));
         REQUIRE(controller->tryAutoStart("Main"));
-        REQUIRE(controller->workspaceName() == "Channel A");
+        REQUIRE(controller->legacyWorkspaceName() == "Channel A");
         REQUIRE(controller->startSync());
         REQUIRE(transport.connectPeers(*device, peerId));
         if (discovery) {
@@ -3584,12 +3584,12 @@ TEST_CASE("Workspace selection restarts only the active isolated sync session", 
             REQUIRE_FALSE(store->isReady());
             REQUIRE_FALSE(controller->isSyncing());
             REQUIRE(controller->dataStore() == nullptr);
-            REQUIRE(controller->workspaceName().isEmpty());
+            REQUIRE(controller->legacyWorkspaceName().isEmpty());
         } else {
             REQUIRE(store->databasePath() == b.filePath(".zinc/zinc.db"));
             REQUIRE(controller->dataStore() == store);
             REQUIRE(controller->isSyncing());
-            REQUIRE(controller->workspaceName() == "Channel B");
+            REQUIRE(controller->legacyWorkspaceName() == "Channel B");
             const auto deviceB = zinc::Uuid::parse(QSettings().value(deviceBKey).toString().toStdString());
             REQUIRE(deviceB);
             REQUIRE(*deviceB != *device);
@@ -3618,7 +3618,7 @@ TEST_CASE("Workspace selection restarts only the active isolated sync session", 
     REQUIRE(controller->dataStore() == store);
     REQUIRE(controller->isSyncing());
     REQUIRE_FALSE(window->property("pairingFlowActive").toBool());
-    REQUIRE(controller->workspaceName() == "Channel A");
+    REQUIRE(controller->legacyWorkspaceName() == "Channel A");
     REQUIRE((controller->listeningPort() > 0) == realTcp);
     REQUIRE(QSettings().value(deviceKey).toString() == QString::fromStdString(device->to_string()));
     REQUIRE(controller->peerCount() == 0);
@@ -3637,7 +3637,7 @@ TEST_CASE("Workspace selection restarts only the active isolated sync session", 
         REQUIRE(QMetaObject::invokeMethod(window.get(), "openWorkspace", Q_RETURN_ARG(QVariant, result),
             Q_ARG(QVariant, QUrl::fromLocalFile(b.path()))));
         REQUIRE(result.toBool());
-        REQUIRE(controller->workspaceName() == "Channel B");
+        REQUIRE(controller->legacyWorkspaceName() == "Channel B");
         REQUIRE(store->getPage("b-page").value("title").toString() == "Fresh B session");
         REQUIRE(store->getPage("fresh-page").isEmpty());
     }
@@ -3655,7 +3655,7 @@ TEST_CASE("Separate image peer process", "[.workspace-image-peer]") {
     peer.initialize(zinc::crypto::generate_keypair(), "Images", "Peer", *peerId);
     peer.setCompatibilityInfo("workspace-test", qEnvironmentVariableIntValue("ZINC_IMAGE_PEER_SCHEMA"));
     QObject::connect(&peer, &zinc::network::SyncManager::peerHelloReceived, &peer,
-        [](const zinc::Uuid& id, const QString&, const QString&, const QString&, int) {
+        [](const zinc::Uuid& id, const QString&, const QString&, int) {
             std::printf("image-peer hello %s\n", id.to_string().c_str());
             std::fflush(stdout);
         });
@@ -4388,7 +4388,7 @@ TEST_CASE("Trust revocation and user renaming cannot disconnect replacement work
     controller->shutdownWorkspaceSession();
 }
 
-TEST_CASE("Hostname pairing acceptance cannot reconfigure a replacement workspace", "[workspace][workspace-shell][workspace-trust][workspace-hostname-pairing][sync]") {
+TEST_CASE("Hostname pairing acceptance cannot persist trust in a replacement workspace", "[workspace][workspace-shell][workspace-trust][workspace-hostname-pairing][sync]") {
     zinc::ui::registerQmlTypes();
     LocalStateEnvironment stateEnvironment;
     WorkspaceEnvironment environment;
@@ -4437,7 +4437,7 @@ TEST_CASE("Hostname pairing acceptance cannot reconfigure a replacement workspac
         if (needsApproval) {
             for (int elapsed = 0; elapsed < 5000 && hello.isEmpty(); elapsed += 10) QTest::qWait(10);
             REQUIRE_FALSE(hello.isEmpty());
-            peer.sendPairingRequest(*device, "Requested channel");
+            peer.sendPairingRequest(*device);
         }
         if (!needsApproval) {
             for (int elapsed = 0; elapsed < 5000 && controller->peerCount() != 1; elapsed += 10) QTest::qWait(10);
@@ -4468,23 +4468,19 @@ TEST_CASE("Hostname pairing acceptance cannot reconfigure a replacement workspac
             Q_ARG(QVariant, QUrl::fromLocalFile(b.path()))));
         REQUIRE(result.toBool());
     };
-    const int scenario = GENERATE(0, 1, 2, 3);
+    // Accepting no longer restarts sync, so there is no deferred restart to interrupt.
+    const int scenario = GENERATE(0, 1, 2);
     const bool pendingRequest = scenario == 1;
     auto* button = allowButton();
     if (pendingRequest) {
         replace();
         REQUIRE_FALSE(button->property("visible").toBool());
-    } else if (scenario == 3) {
-        const auto hook = QObject::connect(controller, &zinc::ui::SyncController::syncingChanged, window.get(), [&] {
-            if (!controller->isSyncing()) replace();
-        });
-        REQUIRE(QMetaObject::invokeMethod(button, "clicked"));
-        for (int elapsed = 0; elapsed < 5000 && !switched; elapsed += 10) QTest::qWait(10);
-        QObject::disconnect(hook);
     } else if (scenario == 2) {
         REQUIRE(QMetaObject::invokeMethod(button, "clicked"));
-        for (int elapsed = 0; elapsed < 5000 && controller->workspaceId() != "Requested channel"; elapsed += 10) QTest::qWait(10);
-        REQUIRE(controller->workspaceId() == "Requested channel");
+        // Accepting saves the pairing and keeps this device's legacy name.
+        for (int elapsed = 0; elapsed < 5000 && !store->isDevicePaired(peerText); elapsed += 10) QTest::qWait(10);
+        REQUIRE(store->isDevicePaired(peerText));
+        REQUIRE(controller->legacyWorkspaceName() == "Shared");
         replace();
     } else {
         const auto hook = QObject::connect(store, &zinc::ui::DataStore::pairedDevicesChanged, window.get(), replace);
@@ -4493,7 +4489,7 @@ TEST_CASE("Hostname pairing acceptance cannot reconfigure a replacement workspac
     }
     REQUIRE(switched);
     QTest::qWait(100);
-    REQUIRE(controller->workspaceId().isEmpty());
+    REQUIRE(controller->legacyWorkspaceName().isEmpty());
     REQUIRE(store->databasePath() == b.filePath(".zinc/zinc.db"));
     REQUIRE_FALSE(store->isDeviceUnpaired(peerText));
     const auto devices = store->getPairedDevices();
@@ -4711,7 +4707,7 @@ TEST_CASE("Handshake and approval notifications retain workspace ownership acros
         changed = result.toBool();
     });
     if (approval) manager->peerApprovalRequired(peerId, "Stale peer", "192.0.2.99", 42999);
-    else manager->peerHelloReceived(peerId, "Stale peer", "Channel A", "192.0.2.99", 42999);
+    else manager->peerHelloReceived(peerId, "Stale peer", "192.0.2.99", 42999);
     QObject::disconnect(hook);
     REQUIRE(attempted);
     REQUIRE(changed == (scenario != 2));
@@ -4738,7 +4734,7 @@ TEST_CASE("Handshake and approval notifications retain workspace ownership acros
         hello.clear();
         approvals.clear();
         if (approval) manager->peerApprovalRequired(peerId, "Fresh peer", "192.0.2.3", 42003);
-        else manager->peerHelloReceived(peerId, "Fresh peer", "Channel A", "192.0.2.3", 42003);
+        else manager->peerHelloReceived(peerId, "Fresh peer", "192.0.2.3", 42003);
         REQUIRE((approval ? approvals.size() : hello.size()) == 1);
         const auto device = store->getPairedDevices().first().toMap();
         REQUIRE(device.value("deviceName").toString() == (approval ? "A peer" : "Fresh peer"));
@@ -5206,7 +5202,7 @@ TEST_CASE("Settings workspace actions follow close and reopen while user prefere
     auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
     REQUIRE(store);
     REQUIRE(store->openAndRememberWorkspace(QUrl::fromLocalFile(directory.path())));
-    const auto type = QString::fromLatin1(GENERATE("DataSettingsPage", "DevicesSettingsPage", "SyncSettingsPage", "UserSettingsPage"));
+    const auto type = QString::fromLatin1(GENERATE("DataSettingsPage", "DevicesSettingsPage", "UserSettingsPage"));
     QQmlComponent component(&engine);
     component.setData(("import QtQuick\nimport zinc\n" + type + " { width: 480; height: 800 }").toUtf8(),
                       QUrl("qrc:/qt/qml/zinc/tests/WorkspaceSettings.qml"));
@@ -5222,9 +5218,6 @@ TEST_CASE("Settings workspace actions follow close and reopen while user prefere
     } else if (type == "DevicesSettingsPage") {
         actions = {"Pair from Available Devices", "Save Name"};
         settings->setProperty("pendingDeviceName", "Device");
-    } else if (type == "SyncSettingsPage") {
-        actions = {"Save Workspace"};
-        settings->setProperty("pendingWorkspaceName", "Workspace");
     } else {
         actions = {"Pair"};
         auto* username = settings->findChild<QObject*>("userNameField");
@@ -5431,7 +5424,9 @@ TEST_CASE("Workspace sync configuration reopens independently without portable d
     REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
     const auto aId = store.workspaceStorageId();
     controller.setDataStore(&store);
-    REQUIRE_FALSE(controller.tryAutoStart("Default"));
+    // A workspace without sync settings gets its own generated legacy name, never the global one.
+    REQUIRE(controller.tryAutoStart("Default"));
+    REQUIRE(controller.legacyWorkspaceName().startsWith("zinc-"));
     REQUIRE(controller.configure("Channel A", "Device A"));
     QSettings localA(a.filePath(".zinc/local/sync.ini"), QSettings::IniFormat);
     REQUIRE(localA.value("sync/workspace_name").toString() == "Channel A");
@@ -5444,25 +5439,25 @@ TEST_CASE("Workspace sync configuration reopens independently without portable d
     REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(b.path())));
     const auto bId = store.workspaceStorageId();
     controller.setDataStore(&store);
-    REQUIRE_FALSE(controller.tryAutoStart("Default"));
+    REQUIRE(controller.tryAutoStart("Default"));
+    REQUIRE(controller.legacyWorkspaceName().startsWith("zinc-"));
     REQUIRE(controller.configure("Channel B", "Device B"));
     const auto bDevice = global.value(deviceKey(bId)).toString();
     REQUIRE(zinc::Uuid::parse(bDevice.toStdString()));
     REQUIRE(aDevice != bDevice);
-    controller.setWorkspaceName("Renamed B");
     controller.setDeviceName("Renamed device B");
     controller.shutdownWorkspaceSession();
     REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
     controller.setDataStore(&store);
     REQUIRE(controller.tryAutoStart("Default"));
-    REQUIRE(controller.workspaceName() == "Channel A");
+    REQUIRE(controller.legacyWorkspaceName() == "Channel A");
     REQUIRE(controller.deviceName() == "Device A");
     REQUIRE(global.value(deviceKey(aId)).toString() == aDevice);
     controller.shutdownWorkspaceSession();
     REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(b.path())));
     controller.setDataStore(&store);
     REQUIRE(controller.tryAutoStart("Default"));
-    REQUIRE(controller.workspaceName() == "Renamed B");
+    REQUIRE(controller.legacyWorkspaceName() == "Channel B");
     REQUIRE(controller.deviceName() == "Renamed device B");
     REQUIRE(global.value(deviceKey(bId)).toString() == bDevice);
     REQUIRE(global.value("sync/workspace_name").toString() == "Legacy channel");
@@ -5477,7 +5472,7 @@ TEST_CASE("Workspace sync configuration reopens independently without portable d
     REQUIRE(store.workspaceStorageId() == aId);
     reopened.setDataStore(&store);
     REQUIRE(reopened.tryAutoStart("Default"));
-    REQUIRE(reopened.workspaceName() == "Channel A");
+    REQUIRE(reopened.legacyWorkspaceName() == "Channel A");
     REQUIRE(global.value(deviceKey(aId)).toString() == aDevice);
     reopened.shutdownWorkspaceSession();
 }
@@ -5494,13 +5489,12 @@ TEST_CASE("Workspace sync settings write failures preserve runtime configuration
     REQUIRE(controller.configureTransientEphemeral("Before", "Before device"));
     QSignalSpy errors(&controller, &zinc::ui::SyncController::error);
     REQUIRE_FALSE(controller.configure("After", "After device"));
-    REQUIRE(controller.workspaceName() == "Before");
+    REQUIRE(controller.legacyWorkspaceName() == "Before");
     REQUIRE(controller.deviceName() == "Before device");
-    controller.setWorkspaceName("After");
     controller.setDeviceName("After device");
-    REQUIRE(controller.workspaceName() == "Before");
+    REQUIRE(controller.legacyWorkspaceName() == "Before");
     REQUIRE(controller.deviceName() == "Before device");
-    REQUIRE(errors.count() == 3);
+    REQUIRE(errors.count() == 2);
     controller.shutdownWorkspaceSession();
 }
 

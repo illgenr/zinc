@@ -95,7 +95,7 @@ SettingsPage {
             statusMessage = qsTr("Sync controller unavailable")
             return
         }
-        if (!page.syncController.saveIdentity(page.syncController.workspaceName, pendingDeviceName)) {
+        if (!page.syncController.saveIdentity(pendingDeviceName)) {
             statusMessage = qsTr("Failed to save device name")
             return
         }
@@ -199,7 +199,6 @@ SettingsPage {
 
                 deviceId: model.deviceId
                 title: page.resolvedDeviceName(model.deviceId, deviceName, pairedDeviceName)
-                subtitle: workspaceName ? workspaceName : ""
                 detail: hasEndpoint ? (host + ":" + port) : qsTr("unknown")
                 status: blocked ? "blocked" : page.peerConnected(model.deviceId) ? "connected" : "available"
                 statusText: blocked ? qsTr("Blocked") : paired ? qsTr("Paired") : qsTr("New")
@@ -256,7 +255,6 @@ SettingsPage {
 
                 deviceId: model.deviceId
                 title: Placeholders.deviceName(deviceName)
-                subtitle: workspaceId
                 detail: endpoint
                 status: page.peerConnected(model.deviceId) ? "connected"
                       : page.isOnline(lastSeen) ? "available" : "offline"

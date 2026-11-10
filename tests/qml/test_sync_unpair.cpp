@@ -377,7 +377,7 @@ TEST_CASE("SyncController: an accepted pairing response saves the paired device"
     QString requesterUserName;
     QObject::connect(&peer, &zinc::network::SyncManager::pairingRequestReceived,
                      &peer, [&](const zinc::Uuid& id, const QString&, const QString&, uint16_t,
-                                const QString&, const QString& userName) {
+                                const QString& userName) {
                          requester = id;
                          requesterUserName = userName;
                      });
@@ -388,7 +388,7 @@ TEST_CASE("SyncController: an accepted pairing response saves the paired device"
 
     // Nothing in the UI is listening; the controller must still remember the device it asked to
     // pair with, or its next connection is treated as an unknown peer.
-    peer.sendPairingResponse(*requester, true, QString{}, QStringLiteral("Workspace1"));
+    peer.sendPairingResponse(*requester, true, QString{});
     REQUIRE(spinUntil([&]() { return store->isDevicePaired(peerText); }, 5000));
 
     QVariantMap saved;
@@ -439,7 +439,7 @@ TEST_CASE("SyncController: requestDevicePairingByHost pairs with a device known 
     std::optional<zinc::Uuid> requester;
     QObject::connect(&peer, &zinc::network::SyncManager::pairingRequestReceived,
                      &peer, [&](const zinc::Uuid& id, const QString&, const QString&, uint16_t,
-                                const QString&, const QString&) {
+                                const QString&) {
                          requester = id;
                      });
 
@@ -448,7 +448,7 @@ TEST_CASE("SyncController: requestDevicePairingByHost pairs with a device known 
     REQUIRE(spinUntil([&]() { return requester.has_value(); }, 5000));
     REQUIRE(resolved == QStringList{QStringLiteral("localhost:%1|%2|Phone").arg(peer.listeningPort()).arg(peerText)});
 
-    peer.sendPairingResponse(*requester, true, QString{}, QStringLiteral("Workspace1"));
+    peer.sendPairingResponse(*requester, true, QString{});
     REQUIRE(spinUntil([&]() { return store->isDevicePaired(peerText); }, 5000));
 
     // The typed name is kept as the preferred endpoint so reconnects survive address changes.
@@ -495,7 +495,7 @@ TEST_CASE("QML: Main repair dialog unpairs through the sync controller", "[qml][
     REQUIRE(!mainQml.isEmpty());
 
     const auto removePairingStart = mainQml.indexOf(QStringLiteral("text: qsTr(\"Remove Pairing\")"));
-    const auto removePairingEnd = mainQml.indexOf(QStringLiteral("text: qsTr(\"Use Peer Workspace\")"),
+    const auto removePairingEnd = mainQml.indexOf(QStringLiteral("text: qsTr(\"Close\")"),
                                                    removePairingStart);
     REQUIRE(removePairingStart >= 0);
     REQUIRE(removePairingEnd > removePairingStart);
@@ -547,23 +547,7 @@ TEST_CASE("SyncManager: setBlockedPeerIds disconnects an existing connection", "
     REQUIRE(spinUntil([&]() { return unpairedOnA; }, 5000));
 }
 
-TEST_CASE("SyncManager: an unconfigured device browses for devices without advertising", "[qml][sync][unconfigured-pairing]") {
-    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
-    qunsetenv("ZINC_SYNC_DISABLE_DISCOVERY");
-
-    zinc::network::SyncManager manager;
-    manager.initialize(zinc::crypto::generate_keypair(), QString{}, QStringLiteral("Phone"), zinc::Uuid::generate());
-    if (!manager.start(0) || manager.listeningPort() == 0) {
-        SKIP("TCP listen not permitted in this environment");
-    }
-
-    REQUIRE(manager.discovery()->isBrowsing());
-    REQUIRE_FALSE(manager.discovery()->isAdvertising());
-    manager.stop();
-    REQUIRE_FALSE(manager.discovery()->isBrowsing());
-}
-
-TEST_CASE("SyncController: an unconfigured device joins the workspace of the device it pairs with", "[qml][sync][unconfigured-pairing]") {
+TEST_CASE("SyncController: accepting a pairing request keeps this device's legacy name and stores the requester's", "[qml][sync][unpair]") {
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
@@ -572,91 +556,49 @@ TEST_CASE("SyncController: an unconfigured device joins the workspace of the dev
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());
     clearUnpairedDevices(*store);
-    const auto clearSyncSettings = [store]() {
-        auto settings = store->syncSettingsPath().isEmpty()
-            ? std::make_unique<QSettings>()
-            : std::make_unique<QSettings>(store->syncSettingsPath(), QSettings::IniFormat);
-        settings->remove(QStringLiteral("sync/workspace_name"));
-        settings->remove(QStringLiteral("sync/device_name"));
-    };
-    clearSyncSettings();
 
     const auto peerId = zinc::Uuid::generate();
     const auto peerText = QString::fromStdString(peerId.to_string());
     zinc::network::SyncManager peer;
-    peer.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Workspace1"),
-                    QStringLiteral("Laptop"), peerId);
+    peer.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Phone Notes"),
+                    QStringLiteral("Phone"), peerId);
     peer.setCompatibilityInfo(QString{}, zinc::ui::DataStore::kCurrentSchemaVersion);
 
     zinc::ui::SyncController controller;
-    if (!controller.startPairingListener(QStringLiteral("Phone")) || !peer.start(0) || peer.listeningPort() == 0) {
+    REQUIRE(controller.configureTransientEphemeral(QStringLiteral("zinc-aaaa1111"), QStringLiteral("Laptop")));
+    if (!controller.startSync() || !peer.start(0) || peer.listeningPort() == 0) {
         SKIP("TCP listen not permitted in this environment");
     }
-    REQUIRE(controller.workspaceId().isEmpty());
 
-    std::optional<zinc::Uuid> requester;
-    QString requestedWorkspace;
-    QObject::connect(&peer, &zinc::network::SyncManager::pairingRequestReceived,
-                     &peer, [&](const zinc::Uuid& id, const QString&, const QString&, uint16_t,
-                                const QString& workspace) {
-                         requester = id;
-                         requestedWorkspace = workspace;
+    QString requester;
+    QObject::connect(&controller, &zinc::ui::SyncController::pairingRequestReceived, &controller,
+                     [&](const QString& deviceId, const QString&, const QString&, int, const QString&) {
+                         requester = deviceId;
                      });
+    QObject::connect(&peer, &zinc::network::SyncManager::peerHelloReceived, &peer,
+                     [&](const zinc::Uuid& id, const QString&, const QString&, uint16_t) {
+                         peer.sendPairingRequest(id);
+                     });
+    peer.connectToEndpoint(zinc::Uuid::generate(), QStringLiteral("127.0.0.1"),
+                           static_cast<uint16_t>(controller.listeningPort()), true, true);
+    REQUIRE(spinUntil([&]() { return requester == peerText; }, 5000));
 
-    REQUIRE(controller.requestDevicePairing(peerText, QStringLiteral("127.0.0.1"), peer.listeningPort()));
-    REQUIRE(spinUntil([&]() { return requester.has_value(); }, 5000));
-    // The request asks to join the receiver's workspace rather than proposing an empty one.
-    REQUIRE(requestedWorkspace == QStringLiteral("Workspace1"));
-    // The receiver knows the requester by its real ID (from its Hello), so it pairs the right device.
-    REQUIRE(peer.isPeerReadyForPairing(*requester));
-
-    peer.sendPairingResponse(*requester, true, QString{}, QStringLiteral("Workspace1"));
+    // What the Accept button does: respond, then save the pairing. No workspace is chosen.
+    controller.sendPairingResponse(requester, true, QString{});
+    store->savePairedDevice(requester, QStringLiteral("Phone"));
     REQUIRE(spinUntil([&]() {
-        return controller.workspaceId() == QStringLiteral("Workspace1") && controller.isSyncing() &&
-               store->isDevicePaired(peerText);
+        for (const auto& entry : store->getPairedDevices()) {
+            const auto device = entry.toMap();
+            if (device.value(QStringLiteral("deviceId")).toString() == peerText) {
+                return device.value(QStringLiteral("workspaceId")).toString() == QStringLiteral("Phone Notes");
+            }
+        }
+        return false;
     }, 5000));
-
-    QVariantMap saved;
-    for (const auto& entry : store->getPairedDevices()) {
-        if (entry.toMap().value(QStringLiteral("deviceId")).toString() == peerText) saved = entry.toMap();
-    }
-    REQUIRE(saved.value(QStringLiteral("workspaceId")).toString() == QStringLiteral("Workspace1"));
+    REQUIRE(controller.legacyWorkspaceName() == QStringLiteral("zinc-aaaa1111"));
 
     controller.stopSync();
     store->removePairedDevice(peerText);
-    clearSyncSettings();
-}
-
-TEST_CASE("SyncManager: a join request to a device without a workspace is rejected", "[qml][sync][unconfigured-pairing]") {
-    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
-    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
-
-    const auto idA = zinc::Uuid::generate();
-    const auto idB = zinc::Uuid::generate();
-    zinc::network::SyncManager a;
-    zinc::network::SyncManager b;
-    a.initialize(zinc::crypto::generate_keypair(), QString{}, QStringLiteral("Phone"), idA);
-    b.initialize(zinc::crypto::generate_keypair(), QString{}, QStringLiteral("Tablet"), idB);
-    a.setCompatibilityInfo(QString{}, zinc::ui::DataStore::kCurrentSchemaVersion);
-    b.setCompatibilityInfo(QString{}, zinc::ui::DataStore::kCurrentSchemaVersion);
-    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
-        SKIP("TCP listen not permitted in this environment");
-    }
-
-    bool requestSeen = false;
-    std::optional<bool> accepted;
-    QObject::connect(&b, &zinc::network::SyncManager::pairingRequestReceived,
-                     &b, [&](const zinc::Uuid&) { requestSeen = true; });
-    QObject::connect(&a, &zinc::network::SyncManager::pairingResponseReceived,
-                     &a, [&](const zinc::Uuid&, bool ok) { accepted = ok; });
-
-    a.connectToEndpoint(idB, QStringLiteral("127.0.0.1"), b.listeningPort(), false, true);
-    REQUIRE(spinUntil([&]() { return a.isPeerReadyForPairing(idB); }, 5000));
-    a.sendPairingRequest(idB, QString{});
-
-    REQUIRE(spinUntil([&]() { return accepted.has_value(); }, 5000));
-    REQUIRE_FALSE(*accepted);
-    REQUIRE_FALSE(requestSeen);
 }
 
 // Pairing runs over a pairing-only connection that never carries sync data. Once the devices
@@ -697,10 +639,10 @@ TEST_CASE("SyncManager: a sync connect after pairing replaces the pairing-only c
     // The pairing is accepted: both sides save it, and the accepting side approves the peer.
     bool responseSeen = false;
     QObject::connect(&a, &zinc::network::SyncManager::pairingResponseReceived,
-                     &a, [&](const zinc::Uuid& peerId, bool accepted, const QString&, const QString&) {
+                     &a, [&](const zinc::Uuid& peerId, bool accepted, const QString&) {
                          if (peerId == deviceB && accepted) responseSeen = true;
                      });
-    b.sendPairingResponse(deviceA, true, QString{}, workspaceName);
+    b.sendPairingResponse(deviceA, true, QString{});
     b.setTrustedPeerIds({deviceA});
     b.approvePeer(deviceA, true);
     REQUIRE(spinUntil([&]() { return responseSeen; }, 5000));

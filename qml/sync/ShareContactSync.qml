@@ -91,13 +91,13 @@ Item {
         target: root.syncController
         enabled: root.syncController !== null
 
-        function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
+        function onPeerDiscovered(deviceId, deviceName, host, port) {
             if (deviceId === root.contactId) {
                 root.syncController.connectDirectSharePeer(deviceId, host, port)
             }
         }
 
-        function onPeerHelloReceived(deviceId, deviceName, workspaceId, host, port) {
+        function onPeerHelloReceived(deviceId, deviceName, host, port) {
             if (deviceId !== root.contactId) return
             root.sendPages()
             DataStore.saveSharedContact(

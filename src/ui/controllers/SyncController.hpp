@@ -42,8 +42,6 @@ class SyncController : public QObject {
     Q_PROPERTY(int peerCount READ peerCount NOTIFY peerCountChanged)
     Q_PROPERTY(QStringList peers READ peers NOTIFY peersChanged)
     Q_PROPERTY(bool configured READ isConfigured NOTIFY configuredChanged)
-    Q_PROPERTY(QString workspaceId READ workspaceId NOTIFY configuredChanged)
-    Q_PROPERTY(QString workspaceName READ workspaceName NOTIFY workspaceNameChanged)
     Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceNameChanged)
     Q_PROPERTY(QVariantList discoveredPeers READ discoveredPeers NOTIFY discoveredPeersChanged)
     Q_PROPERTY(bool remoteAutoSyncEnabled READ remoteAutoSyncEnabled NOTIFY remotePresenceChanged)
@@ -70,8 +68,9 @@ public:
     [[nodiscard]] int peerCount() const;
     [[nodiscard]] QStringList peers() const;
     [[nodiscard]] bool isConfigured() const;
-    [[nodiscard]] QString workspaceId() const;
-    [[nodiscard]] QString workspaceName() const;
+    // The legacy sync workspace name: sent on the wire for clients released before paired-device
+    // trust, never shown and never used to decide who may sync.
+    [[nodiscard]] QString legacyWorkspaceName() const;
     [[nodiscard]] QString deviceName() const;
     [[nodiscard]] QVariantList discoveredPeers() const;
     [[nodiscard]] bool remoteAutoSyncEnabled() const;
@@ -80,15 +79,16 @@ public:
     [[nodiscard]] int remoteCursorPos() const;
     [[nodiscard]] QVariantList remoteCursors() const;
     
-    Q_INVOKABLE bool configure(const QString& workspaceId, const QString& deviceName);
-    Q_INVOKABLE bool configureTransient(const QString& workspaceId, const QString& deviceName);
-    Q_INVOKABLE bool configureTransientEphemeral(const QString& workspaceId, const QString& deviceName);
-    Q_INVOKABLE bool saveIdentity(const QString& workspaceId, const QString& deviceName);
-    Q_INVOKABLE void setWorkspaceName(const QString& workspaceName);
+    // C++ only (tests and start-up): configure with an explicit legacy workspace name.
+    bool configure(const QString& legacyWorkspaceName, const QString& deviceName);
+    bool configureTransient(const QString& legacyWorkspaceName, const QString& deviceName);
+    bool configureTransientEphemeral(const QString& legacyWorkspaceName, const QString& deviceName);
+    Q_INVOKABLE bool saveIdentity(const QString& deviceName);
     Q_INVOKABLE void setDeviceName(const QString& deviceName);
+    // Configures with the stored legacy name, migrating or generating one when none is stored,
+    // and starts sync. Fails only when the settings cannot be written or sync cannot start.
     Q_INVOKABLE bool tryAutoStart(const QString& defaultDeviceName);
     Q_INVOKABLE bool startSync();
-    Q_INVOKABLE bool startPairingListener(const QString& defaultDeviceName);
     Q_INVOKABLE void stopSync();
     Q_INVOKABLE void shutdownWorkspaceSession();
     Q_INVOKABLE void connectToPeer(const QString& deviceId,
@@ -104,8 +104,7 @@ public:
     Q_INVOKABLE bool requestDevicePairingByHost(const QString& host, int port);
     Q_INVOKABLE void sendPairingResponse(const QString& deviceId,
                                          bool accepted,
-                                         const QString& reason,
-                                         const QString& workspaceId);
+                                         const QString& reason);
     Q_INVOKABLE QString requestDirectShare(const QString& deviceId,
                                            const QString& host,
                                            int port,
@@ -161,19 +160,16 @@ signals:
     void peerCountChanged();
     void peersChanged();
     void configuredChanged();
-    void workspaceNameChanged();
     void deviceNameChanged();
     void discoveredPeersChanged();
     void peerDiscovered(const QString& deviceId,
                         const QString& deviceName,
-                        const QString& workspaceId,
                         const QString& host,
                         int port);
     void peerConnected(const QString& deviceName);
     void peerDisconnected(const QString& deviceName);
     void peerHelloReceived(const QString& deviceId,
                            const QString& deviceName,
-                           const QString& workspaceName,
                            const QString& host,
                            int port);
     void peerIdentityMismatch(const QString& expectedDeviceId,
@@ -181,12 +177,6 @@ signals:
                               const QString& deviceName,
                               const QString& host,
                               int port);
-    void peerWorkspaceMismatch(const QString& deviceId,
-                               const QString& remoteWorkspaceId,
-                               const QString& localWorkspaceId,
-                               const QString& deviceName,
-                               const QString& host,
-                               int port);
     void peerSchemaMismatch(const QString& deviceId,
                             int remoteDbSchemaVersion,
                             int localDbSchemaVersion,
@@ -203,12 +193,10 @@ signals:
                                 const QString& deviceName,
                                 const QString& host,
                                 int port,
-                                const QString& workspaceId,
                                 const QString& userName);
     void pairingResponseReceived(const QString& deviceId,
                                  bool accepted,
-                                 const QString& reason,
-                                 const QString& workspaceId);
+                                 const QString& reason);
     void pairingHostResolved(const QString& host,
                              int port,
                              const QString& deviceId,
@@ -271,7 +259,7 @@ private slots:
                                     const QString& peerDeviceName);
 
 private:
-    bool configureInternal(const QString& workspaceId,
+    bool configureInternal(const QString& legacyWorkspaceName,
                            const QString& deviceName,
                            bool persist_settings,
                            bool use_persisted_device_id);
@@ -288,6 +276,10 @@ private:
     QString workspace_name_;
     QString device_name_;
     QVariantList discovered_peers_;
+    // Peer legacy names learned this session, written to paired_devices.workspace_id once the
+    // device is paired (a pairing response can arrive before the row is saved).
+    std::map<Uuid, QString> observed_legacy_names_;
+    void syncPeerLegacyNames();
     QHash<QString, int> discovered_peer_failure_counts_;
     std::map<Uuid, SyncPresence> remote_presences_;
     QPointer<QObject> data_store_;
@@ -364,8 +356,7 @@ private:
         // device, and the name is saved as the preferred endpoint.
         bool by_host = false;
     };
-    void rememberAcceptedPairing(const PendingDevicePairingRequest& request, const QString& workspaceName);
-    void joinWorkspaceLater(const QString& workspaceName);
+    void rememberAcceptedPairing(const PendingDevicePairingRequest& request);
     std::optional<PendingDevicePairingRequest> pending_device_pairing_request_;
     struct PendingDirectShareRequest {
         Uuid device_id;

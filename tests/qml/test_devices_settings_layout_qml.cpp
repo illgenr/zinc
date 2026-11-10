@@ -108,6 +108,8 @@ TEST_CASE("Devices settings cards keep names readable on a phone-width screen", 
         auto* actions = namedIn(card, QStringLiteral("deviceCardActions"));
         REQUIRE(title);
         REQUIRE(actions);
+        // The devices carry legacy workspace names, but cards never show one.
+        CHECK(namedIn(card, QStringLiteral("deviceCardSubtitle")) == nullptr);
         const auto titleRect = rectIn(title, card);
         INFO("title " << title->property("text").toString().toStdString());
         // Short names show in full; long names keep a readable width before eliding.

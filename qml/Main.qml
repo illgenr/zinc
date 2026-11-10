@@ -3609,17 +3609,6 @@ ApplicationWindow {
         return id !== "" && !!repairRejectedByDeviceId[id]
     }
 
-    function adoptPeerWorkspaceAndRepair(deviceId, workspaceName) {
-        if (!appSyncController) return
-        const id = deviceId || ""
-        const resolvedWorkspace = workspaceName ? workspaceName.trim() : ""
-        if (resolvedWorkspace === "") return
-        if (id !== "") clearRepairRejection(id)
-        if (appSyncController.stopSync) appSyncController.stopSync()
-        if (appSyncController.setWorkspaceName) appSyncController.setWorkspaceName(resolvedWorkspace)
-        if (appSyncController.startSync) appSyncController.startSync()
-    }
-
     function hasPendingConflict(pageId) {
         const activePageId = syncConflictDialog.visible ? syncConflictDialog.pageId : ""
         return ConflictQueue.isPending(activePageId, pendingSyncConflicts, pageId)
@@ -4303,14 +4292,12 @@ ApplicationWindow {
         property string titleText: qsTr("Re-pair Required")
         property string details: ""
         property bool canRemovePairing: false
-        property string suggestedWorkspaceName: ""
 
         onClosed: {
             pairedDeviceId = ""
             titleText = qsTr("Re-pair Required")
             details = ""
             canRemovePairing = false
-            suggestedWorkspaceName = ""
         }
 
         background: Rectangle {
@@ -4339,7 +4326,7 @@ ApplicationWindow {
                     Text {
                         width: repairDetailsScroll.availableWidth
                         text: repairRequiredDialog.details !== "" ? repairRequiredDialog.details
-                                                              : qsTr("This device and the peer are not in the same workspace or the peer was reset. Re-pairing is required.")
+                                                              : qsTr("The paired device was reset or reinstalled. Re-pairing is required.")
                         color: ThemeManager.text
                         font.pixelSize: ThemeManager.fontSizeNormal
                         wrapMode: Text.Wrap
@@ -4370,18 +4357,6 @@ ApplicationWindow {
                             if (repairRequiredDialog.pairedDeviceId !== "") {
                                 appSyncController.unpairDevice(repairRequiredDialog.pairedDeviceId)
                             }
-                            repairRequiredDialog.close()
-                        }
-                    }
-
-                    Button {
-                        text: qsTr("Use Peer Workspace")
-                        visible: repairRequiredDialog.suggestedWorkspaceName !== ""
-                        onClicked: {
-                            adoptPeerWorkspaceAndRepair(
-                                repairRequiredDialog.pairedDeviceId,
-                                repairRequiredDialog.suggestedWorkspaceName
-                            )
                             repairRequiredDialog.close()
                         }
                     }
@@ -4521,7 +4496,7 @@ ApplicationWindow {
         id: incomingPairDialog
         objectName: "incomingPairDialog"
         heading: qsTr("Allow Sync Connection?")
-        message: qsTr("This device wants to sync with your workspace. Allow it only if you recognize the person and device.")
+        message: qsTr("This device wants to sync with yours. Allow it only if you recognize the person and device.")
 
         onClosed: {
             deviceId = ""
@@ -4545,10 +4520,7 @@ ApplicationWindow {
                     const name = incomingPairDialog.deviceName && incomingPairDialog.deviceName !== ""
                         ? incomingPairDialog.deviceName
                         : "Paired device" // stored device name; not translated
-                    const ws = appSyncController ? appSyncController.workspaceId : ""
-                    if (ws && ws !== "") {
-                        DataStore.savePairedDevice(id, name, ws)
-                    }
+                    DataStore.savePairedDevice(id, name)
                     if (DataStore.attachmentSessionId !== session) return
                     if (host && host !== "" && port > 0) {
                         DataStore.updatePairedDeviceEndpoint(id, host, port)
@@ -4581,11 +4553,7 @@ ApplicationWindow {
         id: incomingHostnamePairDialog
         objectName: "incomingHostnamePairDialog"
         heading: qsTr("Device Pairing Request")
-        message: qsTr("Accepting joins this device to their workspace. Your notes stay here and are merged with theirs when sync starts.")
-        detailLabel: qsTr("Workspace")
-        detailValue: workspaceId
-
-        property string workspaceId: ""
+        message: qsTr("Accepting pairs the two devices. Your notes stay here and are merged with theirs when sync starts.")
 
         onClosed: {
             deviceId = ""
@@ -4593,7 +4561,6 @@ ApplicationWindow {
             userName = ""
             host = ""
             port = 0
-            workspaceId = ""
         }
 
         SettingsPages.DeviceActionButton {
@@ -4604,18 +4571,17 @@ ApplicationWindow {
             onClicked: {
                 const session = DataStore.attachmentSessionId
                 const id = incomingHostnamePairDialog.deviceId
-                const ws = incomingHostnamePairDialog.workspaceId
-                if (appSyncController && id !== "" && ws !== "" && appSyncController.sendPairingResponse) {
-                    appSyncController.sendPairingResponse(id, true, "", ws)
+                if (appSyncController && id !== "" && appSyncController.sendPairingResponse) {
+                    appSyncController.sendPairingResponse(id, true, "")
                 }
                 if (DataStore.attachmentSessionId !== session) return
 
-                // Persist pairing and switch to the new workspace.
-                if (DataStore && id !== "" && ws !== "") {
+                // Save the pairing; trust follows it, so sync needs no restart.
+                if (DataStore && id !== "") {
                     const name = incomingHostnamePairDialog.deviceName && incomingHostnamePairDialog.deviceName !== ""
                         ? incomingHostnamePairDialog.deviceName
                         : "Paired device" // stored device name; not translated
-                    DataStore.savePairedDevice(id, name, ws)
+                    DataStore.savePairedDevice(id, name)
                     if (DataStore.attachmentSessionId !== session) return
                     if (incomingHostnamePairDialog.host && incomingHostnamePairDialog.host !== "" && incomingHostnamePairDialog.port > 0) {
                         DataStore.updatePairedDeviceEndpoint(id, incomingHostnamePairDialog.host, incomingHostnamePairDialog.port)
@@ -4624,20 +4590,6 @@ ApplicationWindow {
                 if (DataStore.attachmentSessionId !== session) return
                 if (appSyncController && id !== "") {
                     appSyncController.approvePeer(id, true)
-                }
-
-                if (DataStore.attachmentSessionId !== session) return
-                // A device joining this workspace needs no restart; trust follows the saved pairing.
-                if (appSyncController && ws !== "" && ws !== appSyncController.workspaceId) {
-                    const currentDeviceName = appSyncController.deviceName
-                    scheduleLater(function() {
-                        if (appSyncController.stopSync) appSyncController.stopSync()
-                        if (DataStore.attachmentSessionId !== session) return
-                        if (appSyncController.configure) {
-                            appSyncController.configure(ws, currentDeviceName)
-                        }
-                        if (appSyncController.startSync) appSyncController.startSync()
-                    })
                 }
 
                 incomingHostnamePairDialog.close()
@@ -4651,11 +4603,9 @@ ApplicationWindow {
             width: incomingHostnamePairDialog.actionWidth(implicitWidth)
             onClicked: {
                 const id = incomingHostnamePairDialog.deviceId
-                const ws = incomingHostnamePairDialog.workspaceId
-                if (appSyncController && id !== "" && ws !== "" &&
-                        appSyncController.sendPairingResponse) {
+                if (appSyncController && id !== "" && appSyncController.sendPairingResponse) {
                     appSyncController.sendPairingResponse(
-                        id, false, "The request was not accepted", ws) // reason sent to the peer; not translated (L2.1)
+                        id, false, "The request was not accepted") // reason sent to the peer; not translated (L2.1)
                 }
                 incomingHostnamePairDialog.close()
             }
@@ -4668,11 +4618,9 @@ ApplicationWindow {
             width: incomingHostnamePairDialog.actionWidth(implicitWidth)
             onClicked: {
                 const id = incomingHostnamePairDialog.deviceId
-                const ws = incomingHostnamePairDialog.workspaceId
-                if (appSyncController && id !== "" && ws !== "" &&
-                        appSyncController.sendPairingResponse) {
+                if (appSyncController && id !== "" && appSyncController.sendPairingResponse) {
                     appSyncController.sendPairingResponse(
-                        id, false, "This device is blocked", ws) // reason sent to the peer; not translated (L2.1)
+                        id, false, "This device is blocked") // reason sent to the peer; not translated (L2.1)
                 }
                 if (DataStore && id !== "") {
                     DataStore.addUnpairedDevice(
@@ -6372,9 +6320,9 @@ ApplicationWindow {
     Connections {
         target: appSyncController
 
-        function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port) {
+        function onPeerDiscovered(deviceId, deviceName, host, port) {
             if (!DataStore) return
-            if (!deviceId || !workspaceId) return
+            if (!deviceId) return
             if (deviceName && deviceName !== "") {
                 DataStore.setPairedDeviceName(deviceId, deviceName)
             }
@@ -6383,15 +6331,15 @@ ApplicationWindow {
             }
         }
 
-        function onPairingRequestReceived(deviceId, deviceName, host, port, workspaceId, userName) {
-            console.log("SYNCUI: pairingRequestReceived", deviceId, deviceName, host, port, workspaceId, userName)
+        function onPairingRequestReceived(deviceId, deviceName, host, port, userName) {
+            console.log("SYNCUI: pairingRequestReceived", deviceId, deviceName, host, port, userName)
             if (pairingDialog && pairingDialog.visible) {
                 console.log("SYNCUI: pairingRequestReceived suppressed while pairing dialog is active")
                 return
             }
             if (isRepairRejected(deviceId)) {
-                if (appSyncController && deviceId && workspaceId && appSyncController.sendPairingResponse) {
-                    appSyncController.sendPairingResponse(deviceId, false, "Repair was rejected on this device", workspaceId) // reason sent to the peer; not translated (L2.1)
+                if (appSyncController && deviceId && appSyncController.sendPairingResponse) {
+                    appSyncController.sendPairingResponse(deviceId, false, "Repair was rejected on this device") // reason sent to the peer; not translated (L2.1)
                 }
                 return
             }
@@ -6400,7 +6348,6 @@ ApplicationWindow {
             incomingHostnamePairDialog.userName = root.peerUserName(deviceId, userName)
             incomingHostnamePairDialog.host = host || ""
             incomingHostnamePairDialog.port = port || 0
-            incomingHostnamePairDialog.workspaceId = workspaceId || ""
             incomingHostnamePairDialog.open()
         }
 
@@ -6424,8 +6371,8 @@ ApplicationWindow {
             incomingDirectShareDialog.open()
         }
 
-        function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
-            console.log("SYNCUI: peerHelloReceived", deviceId, deviceName, workspaceName, host, port)
+        function onPeerHelloReceived(deviceId, deviceName, host, port) {
+            console.log("SYNCUI: peerHelloReceived", deviceId, deviceName, host, port)
             if (DataStore && deviceId && deviceId !== "" && deviceName && deviceName !== "") {
                 DataStore.setPairedDeviceName(deviceId, deviceName)
             }
@@ -6449,7 +6396,6 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = expectedDeviceId
             repairRequiredDialog.titleText = qsTr("Re-pair Required")
             repairRequiredDialog.canRemovePairing = true
-            repairRequiredDialog.suggestedWorkspaceName = ""
             //: %1 and %2 are device IDs, %3:%4 the host and port
             repairRequiredDialog.details = qsTr("This paired device was reset/reinstalled.\n\n"
                                                 + "Expected deviceId: %1\n"
@@ -6458,36 +6404,6 @@ ApplicationWindow {
                                                 + "Remove the old pairing and pair again.")
                 .arg(expectedDeviceId).arg(actualDeviceId || root.unknownValueLabel())
                 .arg(host || root.unknownValueLabel()).arg(port || 0)
-            repairRequiredDialog.open()
-        }
-
-        function onPeerWorkspaceMismatch(deviceId, remoteWorkspaceId, localWorkspaceId, deviceName, host, port) {
-            console.log("SYNCUI: peerWorkspaceMismatch", deviceId, remoteWorkspaceId, localWorkspaceId, deviceName, host, port)
-            if (pairingDialog && pairingDialog.visible) {
-                console.log("SYNCUI: peerWorkspaceMismatch suppressed while pairing dialog is active")
-                return
-            }
-            if (!deviceId || deviceId === "") return
-            if (isRepairRejected(deviceId)) return
-            blockedReconnectUntilByDeviceId[deviceId] = Date.now() + 60000
-
-            const promptedUntil = repairPromptedUntilByDeviceId[deviceId]
-            if (promptedUntil && Date.now() < promptedUntil) return
-            repairPromptedUntilByDeviceId[deviceId] = Date.now() + 60000
-
-            repairRequiredDialog.pairedDeviceId = deviceId
-            repairRequiredDialog.titleText = qsTr("Re-pair Required")
-            repairRequiredDialog.canRemovePairing = true
-            repairRequiredDialog.suggestedWorkspaceName = remoteWorkspaceId || ""
-            //: %1 is the peer (device ID and name), %2 and %3 workspace IDs, %4:%5 the host and port
-            repairRequiredDialog.details = qsTr("This device is not in the same workspace as the peer.\n\n"
-                                                + "Peer: %1\n"
-                                                + "Peer workspace: %2\n"
-                                                + "This workspace: %3\n"
-                                                + "Endpoint: %4:%5\n\n"
-                                                + "Re-pair the devices to get back into the same workspace.")
-                .arg(root.peerLabel(deviceId, deviceName)).arg(remoteWorkspaceId || root.unknownValueLabel())
-                .arg(localWorkspaceId || root.unknownValueLabel()).arg(host || root.unknownValueLabel()).arg(port || 0)
             repairRequiredDialog.open()
         }
 
@@ -6503,7 +6419,6 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = deviceId
             repairRequiredDialog.titleText = qsTr("Sync Blocked")
             repairRequiredDialog.canRemovePairing = false
-            repairRequiredDialog.suggestedWorkspaceName = ""
             //: %1 is the peer (device ID and name), %2 and %3 schema version numbers, %4:%5 the host and port
             repairRequiredDialog.details = qsTr("Sync was blocked because the database schema versions do not match.\n\n"
                                                 + "Peer: %1\n"
@@ -6522,7 +6437,6 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = ""
             repairRequiredDialog.titleText = qsTr("Pairing Removed")
             repairRequiredDialog.canRemovePairing = false
-            repairRequiredDialog.suggestedWorkspaceName = ""
             //: %1 is the other device (ID and name)
             repairRequiredDialog.details = qsTr("%1 removed its pairing with this device, so sync with it has stopped.\n\n"
                                                 + "To sync again, remove this device from Blocked Devices in that device's "
@@ -6542,7 +6456,6 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = ""
             repairRequiredDialog.titleText = qsTr("Sync Warning")
             repairRequiredDialog.canRemovePairing = false
-            repairRequiredDialog.suggestedWorkspaceName = ""
             //: %1 is the peer (device ID and name), %2 and %3 app versions, %4:%5 the host and port
             repairRequiredDialog.details = qsTr("The connected devices are running different Zinc versions. Sync will continue, but behavior may differ.\n\n"
                                                 + "Peer: %1\n"
@@ -6719,38 +6632,9 @@ ApplicationWindow {
             return
         }
 
-        // Prefer persisted workspace name.
+        // Always configured: a device without saved sync settings gets them now.
         if (appSyncController.tryAutoStart("Zinc Device")) {
             console.log("SYNC: auto-started from settings")
-            return
-        }
-
-        // Fallback: recover from previously paired devices only when they all agree on one workspace.
-        if (DataStore) {
-            var devices = DataStore.getPairedDevices()
-            if (devices && devices.length > 0) {
-                var uniqueWorkspaceNames = []
-                for (var i = 0; i < devices.length; i++) {
-                    var candidate = devices[i] && devices[i].workspaceName ? devices[i].workspaceName : ""
-                    if (candidate === "") continue
-                    if (uniqueWorkspaceNames.indexOf(candidate) >= 0) continue
-                    uniqueWorkspaceNames.push(candidate)
-                }
-                if (uniqueWorkspaceNames.length === 1) {
-                    var wsName = uniqueWorkspaceNames[0]
-                    if (appSyncController.configure(wsName, "Zinc Device")) {
-                        appSyncController.startSync()
-                        console.log("SYNC: started from paired devices workspaceName", wsName)
-                    }
-                }
-            }
-        }
-
-        // Not configured yet: start a passive listener so other devices can pair via hostname.
-        if (appSyncController.startPairingListener) {
-            if (appSyncController.startPairingListener("Zinc Device")) {
-                console.log("SYNC: started pairing listener")
-            }
         }
     }
 
@@ -6777,7 +6661,6 @@ ApplicationWindow {
                 if (!d) continue
                 if (!d.deviceId || !d.host || !d.port) continue
                 if (d.port <= 0) continue
-                if (d.workspaceName && d.workspaceName !== "" && d.workspaceName !== appSyncController.workspaceId) continue
                 if (appSyncController.isPeerConnected && appSyncController.isPeerConnected(d.deviceId)) continue
                 var blockedUntil = blockedReconnectUntilByDeviceId[d.deviceId]
                 if (blockedUntil && Date.now() < blockedUntil) continue

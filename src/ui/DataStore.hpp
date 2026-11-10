@@ -221,9 +221,12 @@ public:
 
     // Paired device operations
     Q_INVOKABLE QVariantList getPairedDevices();
+    // legacyWorkspaceName is the peer's last seen legacy sync workspace name (column
+    // workspace_id); an empty one keeps the stored value. SyncController fills it in.
     Q_INVOKABLE void savePairedDevice(const QString& deviceId,
                                       const QString& deviceName,
-                                      const QString& workspaceId);
+                                      const QString& legacyWorkspaceName = QString());
+    void setPairedDeviceLegacyName(const QString& deviceId, const QString& legacyWorkspaceName);
     Q_INVOKABLE void setPairedDeviceName(const QString& deviceId,
                                          const QString& deviceName);
     Q_INVOKABLE void updatePairedDeviceEndpoint(const QString& deviceId,

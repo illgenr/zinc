@@ -21,7 +21,6 @@
 #include "ui/controllers/SyncController.hpp"
 #include "ui/controllers/LlmController.hpp"
 #include "ui/TextDiff.hpp"
-#include "ui/controllers/PairingController.hpp"
 #include "ui/controllers/DeveloperConsoleController.hpp"
 #include "ui/graph/PageGraphController.hpp"
 #include "platform/android/android_utils.hpp"
@@ -80,7 +79,6 @@ void registerQmlTypes() {
     qmlRegisterType<EditorController>("Zinc", 1, 0, "EditorController");
     qmlRegisterType<SyncController>("Zinc", 1, 0, "SyncController");
     qmlRegisterType<LlmController>("zinc", 1, 0, "LlmController");
-    qmlRegisterType<PairingController>("Zinc", 1, 0, "PairingController");
     qmlRegisterType<DeveloperConsoleController>("Zinc", 1, 0, "DeveloperConsoleController");
 }
 

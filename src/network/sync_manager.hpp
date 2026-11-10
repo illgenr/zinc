@@ -48,6 +48,14 @@ struct PeerConnection {
     bool document_offers_supported = false;
     bool document_tombstones_supported = false;
     bool approved = true;
+    // Our Hello went out. Inbound connections (and outbound ones by host) wait for the peer's
+    // Hello first, so they can echo a legacy peer's workspace name.
+    bool hello_sent = false;
+    // The legacy workspace name the peer's Hello carried, and whether it sent `pairedTrust`.
+    QString remote_workspace_name;
+    bool remote_paired_trust = false;
+    // Legacy workspace name to answer this peer's pairing request with.
+    QString pairing_request_workspace;
     // When true, the peers_ map key is a temporary placeholder and may be rekeyed
     // to the real remoteId after Hello (e.g. inbound connections or manual hostname connect).
     bool allow_rekey_on_hello = false;
@@ -83,10 +91,11 @@ public:
     ~SyncManager() override;
     
     /**
-     * Initialize with our identity and workspace.
+     * Initialize with our identity. legacy_workspace_name only fills the wire fields legacy
+     * clients compare (Hello `ws`, discovery `ws`); an empty one is replaced by a generated name.
      */
     void initialize(const crypto::KeyPair& identity,
-                   const QString& workspace_name,
+                   const QString& legacy_workspace_name,
                    const QString& device_name,
                    const Uuid& device_id,
                    const QString& user_name = {});
@@ -134,14 +143,12 @@ public:
     /**
      * Pairing protocol (explicit, over secure transport).
      */
-    void sendPairingRequest(const Uuid& device_id,
-                            const QString& workspace_name);
+    void sendPairingRequest(const Uuid& device_id);
     // Name the peer announced in its Hello; empty when unknown.
     [[nodiscard]] QString peerDeviceName(const Uuid& device_id) const;
     void sendPairingResponse(const Uuid& device_id,
                              bool accepted,
-                             const QString& reason,
-                             const QString& workspace_name);
+                             const QString& reason);
     bool sendDirectShareRequest(const Uuid& device_id,
                                 const QString& share_channel_id,
                                 const QString& user_name);
@@ -156,6 +163,18 @@ public:
                                 const std::vector<uint8_t>& payload);
 
     void setTrustedPeerIds(const std::set<Uuid>& device_ids);
+
+    /**
+     * Last seen legacy workspace name of each paired device, echoed in the Hello sent when
+     * dialing it so that a legacy client accepts the connection.
+     */
+    void setPeerLegacyNames(const std::map<Uuid, QString>& names);
+    [[nodiscard]] QString peerLegacyName(const Uuid& device_id) const;
+    [[nodiscard]] QString legacyWorkspaceName() const { return workspace_name_; }
+
+    // How long an inbound connection waits for the peer's Hello before sending its own.
+    static constexpr int HELLO_WAIT_MS = 3000;
+    void setHelloWaitMs(int ms) { hello_wait_ms_ = ms; }
 
     /**
      * Explicitly unpaired peers: their connections are dropped at Hello without
@@ -228,20 +247,16 @@ signals:
     void peerRekeyed(const Uuid& placeholder_id, const Uuid& device_id);
     void peerHelloReceived(const Uuid& device_id,
                            const QString& device_name,
-                           const QString& workspace_name,
                            const QString& host,
                            uint16_t port);
+    // A trusted peer's legacy workspace name, seen in its Hello, discovery record or pairing
+    // response. Emitted only when it differs from the known name.
+    void peerLegacyNameObserved(const Uuid& device_id, const QString& legacy_name);
     void peerIdentityMismatch(const Uuid& expected_device_id,
                               const Uuid& actual_device_id,
                               const QString& device_name,
                               const QString& host,
                               uint16_t port);
-    void peerWorkspaceMismatch(const Uuid& device_id,
-                               const QString& remote_workspace_name,
-                               const QString& local_workspace_name,
-                               const QString& device_name,
-                               const QString& host,
-                               uint16_t port);
     void peerSchemaMismatch(const Uuid& device_id,
                             int remote_db_schema_version,
                             int local_db_schema_version,
@@ -264,12 +279,10 @@ signals:
                                 const QString& device_name,
                                 const QString& host,
                                 uint16_t port,
-                                const QString& workspace_name,
                                 const QString& user_name = {});
     void pairingResponseReceived(const Uuid& device_id,
                                  bool accepted,
-                                 const QString& reason,
-                                 const QString& workspace_name);
+                                 const QString& reason);
     void directShareRequestReceived(const Uuid& device_id,
                                     const QString& device_name,
                                     const QString& user_name,
@@ -337,11 +350,14 @@ private:
     std::set<Uuid> autoconnect_attempted_;
     std::set<Uuid> trusted_peer_ids_;
     std::set<Uuid> blocked_peer_ids_;
+    std::map<Uuid, QString> peer_legacy_names_;
+    int hello_wait_ms_ = HELLO_WAIT_MS;
     class LoopbackSyncTransport* loopback_transport_ = nullptr;
     std::set<Uuid> loopback_connected_peer_ids_;
     
     void setupConnection(PeerConnection& peer);
-    void sendHello(Connection& conn) const;
+    void sendHello(Connection& conn, const QString& legacy_workspace_name);
+    void observePeerLegacyName(const Uuid& device_id, const QString& legacy_name);
     void handleHello(Connection& conn, const std::vector<uint8_t>& payload);
     [[nodiscard]] bool isTrustedPeer(const Uuid& device_id) const;
     // True when an open connection already serves a connect request. A pairing-only connection

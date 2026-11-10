@@ -7,28 +7,6 @@ SettingsPage {
     id: page
     enabled: DataStore && DataStore.schemaVersion >= 0
     property var syncController: null
-    property string pendingWorkspaceName: ""
-    property string statusMessage: ""
-
-    function syncFromController() {
-        pendingWorkspaceName = page.syncController ? page.syncController.workspaceName : ""
-    }
-
-    function saveIdentity() {
-        if (!page.syncController || !page.syncController.saveIdentity) {
-            statusMessage = qsTr("Sync controller unavailable")
-            return
-        }
-        if (!page.syncController.saveIdentity(pendingWorkspaceName, page.syncController.deviceName)) {
-            statusMessage = qsTr("Failed to save workspace")
-            return
-        }
-        page.syncFromController()
-        statusMessage = page.syncController.syncing
-                ? qsTr("Workspace saved and sync restarted.")
-                : qsTr("Workspace saved.")
-    }
-
     function focusFirstControl() {
         if (!syncEnabledSwitch || !syncEnabledSwitch.visible || !syncEnabledSwitch.enabled) {
             console.log("SyncSettingsPage focus: syncEnabledSwitch unavailable visible=",
@@ -41,14 +19,6 @@ SettingsPage {
         return true
     }
 
-    Component.onCompleted: syncFromController()
-    onVisibleChanged: {
-        if (visible) {
-            syncFromController()
-            statusMessage = ""
-        }
-    }
-
     SettingsSection {
         title: qsTr("Sync Settings")
 
@@ -57,38 +27,6 @@ SettingsPage {
             SettingsSwitch {
                 id: syncEnabledSwitch
                 checked: true
-            }
-        }
-
-        SettingsRow {
-            label: qsTr("Workspace name")
-
-            TextField {
-                id: workspaceNameField
-                Layout.fillWidth: true
-                text: page.pendingWorkspaceName
-                placeholderText: qsTr("Unnamed workspace")
-                onTextChanged: page.pendingWorkspaceName = text
-                onAccepted: page.saveIdentity()
-            }
-        }
-
-        Flow {
-            Layout.fillWidth: true
-            spacing: ThemeManager.spacingSmall
-
-            SettingsButton {
-                text: qsTr("Save Workspace")
-                enabled: page.pendingWorkspaceName.trim().length > 0
-                onClicked: page.saveIdentity()
-            }
-
-            Text {
-                visible: page.statusMessage !== ""
-                text: page.statusMessage
-                color: ThemeManager.textSecondary
-                font.pixelSize: ThemeManager.fontSizeSmall
-                verticalAlignment: Text.AlignVCenter
             }
         }
 

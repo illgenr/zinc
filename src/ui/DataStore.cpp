@@ -5613,7 +5613,7 @@ QVariantList DataStore::getPairedDevices() {
 
 void DataStore::savePairedDevice(const QString& deviceId,
                                  const QString& deviceName,
-                                 const QString& workspaceId) {
+                                 const QString& legacyWorkspaceName) {
     if (!m_ready) return;
     if (deviceId.isEmpty()) return;
 
@@ -5624,12 +5624,14 @@ void DataStore::savePairedDevice(const QString& deviceId,
         VALUES (?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(device_id) DO UPDATE SET
             device_name = excluded.device_name,
-            workspace_id = excluded.workspace_id,
+            workspace_id = COALESCE(NULLIF(excluded.workspace_id, ''), paired_devices.workspace_id),
             last_seen = excluded.last_seen;
     )SQL");
     query.addBindValue(deviceId);
     query.addBindValue(deviceName);
-    query.addBindValue(workspaceId);
+    // workspace_id is NOT NULL; an empty string means "keep the stored name".
+    const auto legacyName = legacyWorkspaceName.trimmed();
+    query.addBindValue(legacyName.isNull() ? QString::fromLatin1("") : legacyName);
 
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save paired device:" << query.lastError().text();
@@ -6710,6 +6712,30 @@ QString DataStore::duplicateIncomingSharedPage(const QString& pageId) {
     setPageFullWidth(copyId, source.value("fullWidth").toBool());
     savePageContentMarkdown(copyId, source.value("contentMarkdown").toString());
     return copyId;
+}
+
+void DataStore::setPairedDeviceLegacyName(const QString& deviceId,
+                                          const QString& legacyWorkspaceName) {
+    if (!m_ready) return;
+    const auto trimmedId = deviceId.trimmed();
+    const auto trimmedName = legacyWorkspaceName.trimmed();
+    if (trimmedId.isEmpty() || trimmedName.isEmpty()) return;
+
+    QSqlQuery query(m_db);
+    query.prepare(R"SQL(
+        UPDATE paired_devices SET workspace_id = ?
+        WHERE device_id = ? AND workspace_id IS NOT ?;
+    )SQL");
+    query.addBindValue(trimmedName);
+    query.addBindValue(trimmedId);
+    query.addBindValue(trimmedName);
+    if (!query.exec()) {
+        qWarning() << "DataStore: Failed to save paired device legacy name:" << query.lastError().text();
+        return;
+    }
+    if (query.numRowsAffected() > 0) {
+        emit pairedDevicesChanged();
+    }
 }
 
 void DataStore::setPairedDeviceName(const QString& deviceId,

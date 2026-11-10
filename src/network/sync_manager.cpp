@@ -10,6 +10,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QSettings>
+#include <QTimer>
 #include <algorithm>
 
 #ifndef ZINC_APP_VERSION
@@ -101,13 +102,16 @@ SyncManager::~SyncManager() {
 }
 
 void SyncManager::initialize(const crypto::KeyPair& identity,
-                             const QString& workspace_name,
+                             const QString& legacy_workspace_name,
                              const QString& device_name,
                              const Uuid& device_id,
                              const QString& user_name) {
     if (!device_id_.is_nil()) stop();
     identity_ = identity;
-    workspace_name_ = workspace_name.trimmed();
+    // Legacy peers ignore a Hello or discovery record with an empty name, so never send one.
+    workspace_name_ = is_valid_legacy_workspace_name(legacy_workspace_name)
+        ? legacy_workspace_name.trimmed()
+        : generate_legacy_workspace_name();
     device_name_ = device_name;
     user_name_ = user_name.trimmed();
     device_id_ = device_id.is_nil() ? Uuid::generate() : device_id;
@@ -152,19 +156,7 @@ bool SyncManager::start(uint16_t port) {
         return true;
     }
 
-    // Not in a workspace yet: list other devices so this one can ask to join theirs, but do not
-    // advertise. A discovery failure leaves the pairing listener running.
-    if (normalize_workspace_name(workspace_name_).isEmpty()) {
-        if (!discovery_->startBrowsing()) {
-            qWarning() << "SYNC: browsing for devices failed; pairing by address still works";
-        }
-        started_ = true;
-        syncing_ = true;
-        emit syncingChanged();
-        return true;
-    }
-    
-    // Start advertising our service
+    // Start advertising our service. The workspace name is only there for legacy clients.
     ServiceInfo info{
         .device_id = device_id_,
         .device_name = device_name_,
@@ -373,21 +365,22 @@ void SyncManager::approvePeer(const Uuid& device_id, bool approved) {
     disconnectFromPeer(device_id);
 }
 
-void SyncManager::sendPairingRequest(const Uuid& device_id,
-                                    const QString& workspace_name) {
+void SyncManager::sendPairingRequest(const Uuid& device_id) {
     auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second || !it->second->connection || !it->second->connection->isConnected()) {
         emit error(tr("Pairing failed: peer not connected"));
         return;
     }
 
+    // Propose the target's own legacy name (from its Hello): a legacy target then treats the
+    // request as one for the workspace it is already in, and keeps its name and other pairings.
+    const auto targetName = it->second->remote_workspace_name.trimmed();
+    const auto workspace_name = is_valid_legacy_workspace_name(targetName) ? targetName : workspace_name_;
     QJsonObject obj;
     obj["v"] = 3;
-    obj["workspaceId"] = workspace_name.trimmed();
-    obj["workspaceProposal"] = workspace_name.trimmed();
+    obj["workspaceId"] = workspace_name;
+    obj["workspaceProposal"] = workspace_name;
     obj["workspaceDecisionLocked"] = false;
-    // A device without a workspace asks to join the receiver's workspace instead of proposing one.
-    if (workspace_name.trimmed().isEmpty()) obj["joinWorkspace"] = true;
     obj["deviceName"] = device_name_;
     if (!user_name_.isEmpty()) obj["userName"] = user_name_;
     obj["full"] = false;
@@ -401,24 +394,28 @@ void SyncManager::sendPairingRequest(const Uuid& device_id,
     const std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: send pairing request (PagesSnapshot) to" << QString::fromStdString(device_id.to_string())
-                << "ws=" << workspace_name.trimmed();
+                << "ws=" << workspace_name;
     }
     it->second->connection->send(MessageType::PagesSnapshot, payload);
 }
 
 void SyncManager::sendPairingResponse(const Uuid& device_id,
                                      bool accepted,
-                                     const QString& reason,
-                                     const QString& workspace_name) {
+                                     const QString& reason) {
     auto it = peers_.find(device_id);
     if (it == peers_.end() || !it->second || !it->second->connection || !it->second->connection->isConnected()) {
         return;
     }
 
+    // Answer with the requester's proposal (a legacy requester keeps its own name), or with this
+    // device's name for a join request (a legacy requester without a name joins it). Accepting
+    // never changes this device's name.
+    const auto requested = it->second->pairing_request_workspace.trimmed();
+    const auto workspace_name = is_valid_legacy_workspace_name(requested) ? requested : workspace_name_;
     QJsonObject obj;
     obj["v"] = 3;
-    obj["workspaceId"] = workspace_name.trimmed();
-    obj["workspaceProposal"] = workspace_name.trimmed();
+    obj["workspaceId"] = workspace_name;
+    obj["workspaceProposal"] = workspace_name;
     obj["workspaceDecisionLocked"] = accepted;
     obj["deviceName"] = device_name_;
     obj["full"] = false;
@@ -437,10 +434,17 @@ void SyncManager::sendPairingResponse(const Uuid& device_id,
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: send pairing response (PagesSnapshot) to" << QString::fromStdString(device_id.to_string())
                 << "accepted=" << accepted
-                << "ws=" << workspace_name.trimmed()
+                << "ws=" << workspace_name
                 << "reason=" << reason;
     }
-    if (accepted) it->second->pairing_accepted = true;
+    if (accepted) {
+        it->second->pairing_accepted = true;
+        // The requester's own name: what its Hello carried, or this device's name when it had
+        // none and asked to join.
+        const auto requesterName = it->second->remote_workspace_name.trimmed();
+        observePeerLegacyName(device_id,
+                              is_valid_legacy_workspace_name(requesterName) ? requesterName : workspace_name_);
+    }
     it->second->connection->send(MessageType::PagesSnapshot, payload);
 }
 
@@ -609,6 +613,30 @@ void SyncManager::setTrustedPeerIds(const std::set<Uuid>& device_ids) {
     }
 }
 
+void SyncManager::setPeerLegacyNames(const std::map<Uuid, QString>& names) {
+    peer_legacy_names_.clear();
+    for (const auto& [id, name] : names) {
+        if (is_valid_legacy_workspace_name(name)) peer_legacy_names_[id] = name.trimmed();
+    }
+}
+
+QString SyncManager::peerLegacyName(const Uuid& device_id) const {
+    const auto it = peer_legacy_names_.find(device_id);
+    return it == peer_legacy_names_.end() ? QString{} : it->second;
+}
+
+void SyncManager::observePeerLegacyName(const Uuid& device_id, const QString& legacy_name) {
+    const auto name = legacy_name.trimmed();
+    if (device_id.is_nil() || !is_valid_legacy_workspace_name(name)) return;
+    auto& known = peer_legacy_names_[device_id];
+    if (known == name) return;
+    known = name;
+    QMetaObject::invokeMethod(this, [this, generation = session_generation_, device_id, name]() {
+        if (session_generation_ != generation) return;
+        emit peerLegacyNameObserved(device_id, name);
+    }, Qt::QueuedConnection);
+}
+
 int SyncManager::connectedPeerCount() const {
     if (loopback_transport_) {
         return static_cast<int>(loopback_connected_peer_ids_.size());
@@ -741,10 +769,10 @@ void SyncManager::onPeerDiscovered(const PeerInfo& peer) {
     if (peer.device_id == device_id_) {
         return;
     }
-    // Auto-connect only to peers we explicitly trust and that match our workspace.
-    if (isTrustedPeer(peer.device_id) &&
-        !isBlockedPeer(peer.device_id) &&
-        normalize_workspace_name(peer.workspace_name) == normalize_workspace_name(workspace_name_)) {
+    // Auto-connect to paired devices whatever legacy workspace name they advertise; remember
+    // that name so the Hello sent to a legacy device carries it.
+    if (isTrustedPeer(peer.device_id) && !isBlockedPeer(peer.device_id)) {
+        observePeerLegacyName(peer.device_id, peer.workspace_name);
         if (autoconnect_attempted_.insert(peer.device_id).second) {
             connectToPeer(peer.device_id);
         }
@@ -806,9 +834,28 @@ void SyncManager::onConnectionConnected() {
             peer->sync_state = SyncState::Streaming;
             const QString peerId = QString::fromStdString(id.to_string());
             const QString peerName = debug_peer_name(peer.get());
-            // A failed write can disconnect synchronously and erase this peer from peers_,
-            // so neither `peer` nor `id` may be used after sendHello. `conn` is deleted later.
-            sendHello(*conn);
+            // Dialing a known device: send now, echoing its last seen legacy name. Pairing-only
+            // connections send now too (any name is accepted for pairing). Otherwise the peer is
+            // unknown until its Hello arrives, so wait for it and reply to it (handleHello).
+            const bool sendNow = peer->initiated_by_us &&
+                                 (!peer->allow_rekey_on_hello || peer->pairing_only);
+            if (sendNow) {
+                // A failed write can disconnect synchronously and erase this peer from peers_,
+                // so neither `peer` nor `id` may be used after sendHello. `conn` is deleted later.
+                sendHello(*conn, hello_workspace_for_peer(workspace_name_, peerLegacyName(id), {},
+                                                          isTrustedPeer(id), false,
+                                                          HelloWorkspaceReason::OutboundToKnownPeer));
+            } else {
+                QTimer::singleShot(hello_wait_ms_, conn, [this, conn, generation = session_generation_]() {
+                    if (session_generation_ != generation || !conn->isConnected()) return;
+                    const auto it = std::find_if(peers_.cbegin(), peers_.cend(), [conn](const auto& entry) {
+                        return entry.second && entry.second->connection.get() == conn;
+                    });
+                    if (it == peers_.cend() || it->second->hello_sent) return;
+                    sendHello(*conn, hello_workspace_for_peer(workspace_name_, {}, {}, false, false,
+                                                              HelloWorkspaceReason::WaitTimedOut));
+                });
+            }
             qInfo() << "SYNC: connection established"
                     << "peer_id=" << peerId
                     << "peer_name=" << peerName
@@ -1005,54 +1052,48 @@ void SyncManager::onMessageReceived(MessageType type,
                 const auto pairingRejectReason = obj.value("pairingRejectReason").toString();
                 const auto pagesArr = obj.value("pages");
                 const bool metadataOnly = !pagesArr.isArray() || pagesArr.toArray().isEmpty();
-                const bool joinRequest = obj.value("joinWorkspace").toBool(false) && metadataOnly &&
-                                         !workspaceDecisionLocked && !pairingRejected;
-                if (joinRequest && normalize_workspace_name(workspace_name_).isEmpty()) {
-                    // Neither device has a workspace to join.
-                    sendPairingResponse(peer_id, false,
-                                        QStringLiteral("This device has not set up sync yet"), // i18n-ignore: sent to the peer
-                                        QString{});
-                    break;
-                }
-                // A join request is handled as a request to pair in this device's workspace.
-                const auto workspaceProposal = joinRequest
-                    ? workspace_name_
-                    : obj.value("workspaceProposal").toString().trimmed();
-                if (!workspaceProposal.isEmpty() && metadataOnly && !workspaceDecisionLocked && !pairingRejected) {
-                    const auto requestedWorkspaceKey = normalize_workspace_name(workspaceProposal);
-                    const auto localWorkspaceKey = normalize_workspace_name(workspace_name_);
-                    if (!localWorkspaceKey.isEmpty() && requestedWorkspaceKey == localWorkspaceKey &&
-                        isTrustedPeer(peer_id)) {
+                // A legacy requester without a name asks to join; one with a name proposes a
+                // workspace. Either way this is a plain pair request: nothing local changes.
+                const auto workspaceProposal = obj.value("workspaceProposal").toString().trimmed();
+                const bool joinRequest = obj.value("joinWorkspace").toBool(false);
+                const bool pairingRequest = metadataOnly && !workspaceDecisionLocked && !pairingRejected &&
+                                            (joinRequest || !workspaceProposal.isEmpty());
+                if (pairingRequest && peer_ptr) {
+                    peer_ptr->pairing_request_workspace = joinRequest ? QString{} : workspaceProposal;
+                    if (isTrustedPeer(peer_id)) {
+                        // Already paired with this device; confirm without asking again.
                         if (sync_debug_enabled()) {
-                            qInfo() << "SYNC: Pairing snapshot no-op (already in requested workspace)"
-                                    << "remote_id=" << QString::fromStdString(peer_id.to_string())
-                                    << "requested_ws=" << workspaceProposal;
+                            qInfo() << "SYNC: Pairing request from a paired device; accepting"
+                                    << "remote_id=" << QString::fromStdString(peer_id.to_string());
                         }
-                        sendPairingResponse(peer_id, true, QString{}, workspaceProposal);
+                        sendPairingResponse(peer_id, true, QString{});
                         break;
                     }
                     qInfo() << "SYNC: Pairing request received (PagesSnapshot)"
                             << "remote_id=" << QString::fromStdString(peer_id.to_string())
                             << "remote_name=" << deviceName
                             << "endpoint=" << peer_ptr->host.toString()
-                            << "port=" << peer_ptr->port
-                            << "requested_ws=" << workspaceProposal;
+                            << "port=" << peer_ptr->port;
                     emit pairingRequestReceived(peer_id, deviceName, peer_ptr->host.toString(), peer_ptr->port,
-                                                workspaceProposal,
                                                 userName.isEmpty() ? peer_ptr->user_name : userName);
                 } else if ((workspaceDecisionLocked || pairingRejected) && metadataOnly) {
-                    const auto workspaceName = workspaceProposal.isEmpty()
-                        ? obj.value("workspaceId").toString().trimmed()
-                        : workspaceProposal;
                     const auto accepted = !pairingRejected;
                     const auto reason = pairingRejected ? pairingRejectReason : QString{};
                     qInfo() << "SYNC: Pairing response received (PagesSnapshot)"
                             << "remote_id=" << QString::fromStdString(peer_id.to_string())
                             << "accepted=" << accepted
-                            << "ws=" << workspaceName
                             << "reason=" << reason;
-                    if (accepted && peer_ptr) peer_ptr->pairing_accepted = true;
-                    emit pairingResponseReceived(peer_id, accepted, reason, workspaceName);
+                    if (accepted && peer_ptr) {
+                        peer_ptr->pairing_accepted = true;
+                        // The workspace fields only tell us the responder's legacy name.
+                        const auto responseName = workspaceProposal.isEmpty()
+                            ? obj.value("workspaceId").toString().trimmed()
+                            : workspaceProposal;
+                        observePeerLegacyName(peer_id, is_valid_legacy_workspace_name(responseName)
+                                                           ? responseName
+                                                           : peer_ptr->remote_workspace_name);
+                    }
+                    emit pairingResponseReceived(peer_id, accepted, reason);
                 }
             }
 
@@ -1139,11 +1180,14 @@ void SyncManager::onMessageReceived(MessageType type,
     }
 }
 
-void SyncManager::sendHello(Connection& conn) const {
+void SyncManager::sendHello(Connection& conn, const QString& legacy_workspace_name) {
     QJsonObject obj;
     obj["id"] = QString::fromStdString(device_id_.to_string());
-    obj["ws"] = workspace_name_;
-    obj["wsName"] = workspace_name_;
+    // Legacy clients only accept their own workspace name here; updated ones ignore it.
+    obj["ws"] = legacy_workspace_name;
+    obj["wsName"] = legacy_workspace_name;
+    // Trust is per paired device: neither side compares workspace names when both send this.
+    obj["pairedTrust"] = 1;
     obj["name"] = device_name_;
     obj["user"] = user_name_;
     obj["port"] = static_cast<int>(listeningPort());
@@ -1165,6 +1209,7 @@ void SyncManager::sendHello(Connection& conn) const {
         });
     obj["pairingOnly"] =
         peerIt != peers_.cend() && peerIt->second && peerIt->second->pairing_only;
+    if (peerIt != peers_.cend() && peerIt->second) peerIt->second->hello_sent = true;
     const auto bytes = QJsonDocument(obj).toJson(QJsonDocument::Compact);
     const std::vector<uint8_t> payload(bytes.begin(), bytes.end());
     conn.send(MessageType::Hello, payload);
@@ -1195,10 +1240,10 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
 
     const auto obj = doc.object();
     const auto idStr = obj.value("id").toString();
-    const auto remoteWorkspaceName = obj.value("ws").toString().trimmed();
-    const auto workspaceName = obj.value("wsName").toString().trimmed().isEmpty()
-        ? remoteWorkspaceName
-        : obj.value("wsName").toString().trimmed();
+    const auto remoteWorkspaceName = obj.value("ws").toString().trimmed().isEmpty()
+        ? obj.value("wsName").toString().trimmed()
+        : obj.value("ws").toString().trimmed();
+    const auto remotePairedTrust = obj.value("pairedTrust").toInt(0) >= 1;
     const auto name = obj.value("name").toString();
     const auto userName = obj.value("user").toString().trimmed();
     const auto port = obj.value("port").toInt();
@@ -1207,7 +1252,6 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     const auto remotePairingOnly = obj.value("pairingOnly").toBool(false);
 
     const auto remoteIdParsed = Uuid::parse(idStr.toStdString());
-    // An empty workspace is a device that has not set up sync yet; it may only pair (see below).
     if (!remoteIdParsed) {
         if (sync_debug_enabled()) {
             qInfo() << "SYNC: Hello invalid id/ws id=" << idStr << "ws=" << remoteWorkspaceName;
@@ -1233,15 +1277,33 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     const auto pairingOnly = currentIt->second->pairing_only;
     const auto helloPeerPort = port > 0 && port <= 65535 ? static_cast<uint16_t>(port) : conn.peerPort();
     const auto helloHostStr = conn.peerAddress().toString();
+    const bool remoteTrusted = isTrustedPeer(remoteId) && !isBlockedPeer(remoteId);
+    currentIt->second->remote_workspace_name = remoteWorkspaceName;
+    currentIt->second->remote_paired_trust = remotePairedTrust;
+
+    // Reply before deciding anything, so the peer learns why it is refused (schema mismatch,
+    // Unpair) the same way it did when both sides sent their Hello at once. A blocked legacy
+    // peer gets its name echoed too: it ignores the Unpair that follows unless it accepted
+    // this Hello.
+    if (!currentIt->second->hello_sent) {
+        sendHello(conn, hello_workspace_for_peer(workspace_name_, peerLegacyName(remoteId), remoteWorkspaceName,
+                                                 remoteTrusted || isBlockedPeer(remoteId), remotePairedTrust,
+                                                 HelloWorkspaceReason::ReplyToHello));
+        // A failed write can disconnect synchronously and erase the peer.
+        if (std::none_of(peers_.cbegin(), peers_.cend(), [&conn](const auto& entry) {
+                return entry.second && entry.second->connection.get() == &conn;
+            })) {
+            return;
+        }
+    }
 
     const auto decision = decide_hello(device_id_,
-                                       workspace_name_,
                                        db_schema_version_,
                                        currentKey,
                                        allowRekey,
                                        remoteId,
-                                       remoteWorkspaceName,
                                        remoteDbSchemaVersion,
+                                       remoteTrusted,
                                        pairingOnly);
     switch (decision.kind) {
         case HelloDecisionKind::DisconnectSelf: {
@@ -1270,23 +1332,6 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             conn.disconnect();
             return;
         }
-        case HelloDecisionKind::DisconnectWorkspaceMismatch: {
-            qInfo() << "SYNC: Hello workspace mismatch; disconnecting"
-                    << "remote_id=" << QString::fromStdString(remoteId.to_string())
-                    << "remote_ws=" << remoteWorkspaceName
-                    << "local_ws=" << workspace_name_
-                    << "remote_name=" << name
-                    << "endpoint=" << helloHostStr
-                    << "port=" << helloPeerPort;
-            QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, remoteWorkspaceName, localWorkspaceName = workspace_name_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
-                if (session_generation_ != generation) return;
-                emit peerWorkspaceMismatch(remoteId, remoteWorkspaceName, localWorkspaceName, name, hostStr, peerPort);
-                emit error(tr("Peer workspace mismatch: device %1 is not in this workspace. Re-pair required.")
-                               .arg(QString::fromStdString(remoteId.to_string())));
-            }, Qt::QueuedConnection);
-            conn.disconnect();
-            return;
-        }
         case HelloDecisionKind::DisconnectSchemaMismatch: {
             qInfo() << "SYNC: Hello database schema mismatch; disconnecting"
                     << "remote_id=" << QString::fromStdString(remoteId.to_string())
@@ -1305,14 +1350,6 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             }, Qt::QueuedConnection);
             conn.disconnect();
             return;
-        }
-        case HelloDecisionKind::AcceptPairingBootstrap: {
-            qInfo() << "SYNC: Hello workspace mismatch (pairing bootstrap allowed)"
-                    << "remote_id=" << QString::fromStdString(remoteId.to_string())
-                    << "remote_ws=" << remoteWorkspaceName
-                    << "local_ws=" << workspace_name_
-                    << "remote_name=" << name;
-            break;
         }
         case HelloDecisionKind::Accept:
             break;
@@ -1463,25 +1500,21 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     const bool initiatedByUs = updatedPeer.initiated_by_us;
 
     // Use queued emission to avoid re-entrancy hazards (slots may trigger additional sync actions).
-    QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, name, workspaceName, hostStr, peerPort]() {
+    QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, name, hostStr, peerPort]() {
         if (session_generation_ != generation) return;
-        emit peerHelloReceived(remoteId, name, workspaceName, hostStr, peerPort);
+        emit peerHelloReceived(remoteId, name, hostStr, peerPort);
     }, Qt::QueuedConnection);
 
-    // If we're not yet in the same workspace, or either side has none, treat this connection as
-    // pairing-only.
-    if (normalize_workspace_name(remoteWorkspaceName) != normalize_workspace_name(workspace_name_) ||
-        normalize_workspace_name(workspace_name_).isEmpty()) {
+    if (remoteTrusted) {
+        observePeerLegacyName(remoteId, remoteWorkspaceName);
+    }
+
+    if (decision.access == HelloAccess::PairingOnly) {
         updatedPeer.approved = false;
         return;
     }
 
-    if (updatedPeer.pairing_only) {
-        updatedPeer.approved = false;
-        return;
-    }
-
-    if (!isTrustedPeer(remoteId)) {
+    if (decision.access == HelloAccess::NeedsApproval) {
         qInfo() << "SYNC: peer approval required (untrusted peer)"
                 << "remote_id=" << QString::fromStdString(remoteId.to_string())
                 << "remote_name=" << name

@@ -78,20 +78,40 @@ TEST_CASE("QML: Main refreshes paired device metadata from live peer announcemen
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("function onPeerDiscovered(deviceId, deviceName, workspaceId, host, port)")));
-    REQUIRE(main.contains(QStringLiteral("function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("function onPeerDiscovered(deviceId, deviceName, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("function onPeerHelloReceived(deviceId, deviceName, host, port)")));
     REQUIRE(main.contains(QStringLiteral("DataStore.setPairedDeviceName(deviceId, deviceName)")));
 }
 
-TEST_CASE("QML: Main adopts the requested workspace after device pairing acceptance", "[qml][sync][devices]") {
+TEST_CASE("QML: accepting a device pairing request only saves the pairing", "[qml][sync][devices]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
-    REQUIRE(main.contains(QStringLiteral("id: incomingHostnamePairDialog")));
-    REQUIRE(main.contains(QStringLiteral("appSyncController.sendPairingResponse(id, true, \"\", ws)")));
-    REQUIRE(main.contains(QStringLiteral("DataStore.savePairedDevice(id, name, ws)")));
-    REQUIRE(main.contains(QStringLiteral("appSyncController.approvePeer(id, true)")));
-    REQUIRE(main.contains(QStringLiteral("appSyncController.configure(ws, currentDeviceName)")));
+    const auto start = main.indexOf(QStringLiteral("id: incomingHostnamePairDialog"));
+    const auto end = main.indexOf(QStringLiteral("text: qsTr(\"Don't Accept\")"), start);
+    REQUIRE(start >= 0);
+    REQUIRE(end > start);
+    const auto dialog = main.mid(start, end - start);
+    REQUIRE(dialog.contains(QStringLiteral("appSyncController.sendPairingResponse(id, true, \"\")")));
+    REQUIRE(dialog.contains(QStringLiteral("DataStore.savePairedDevice(id, name)")));
+    REQUIRE(dialog.contains(QStringLiteral("appSyncController.approvePeer(id, true)")));
+    // No workspace detail, and no reconfigure or restart after pairing.
+    REQUIRE_FALSE(dialog.contains(QStringLiteral("detailLabel")));
+    REQUIRE_FALSE(dialog.contains(QStringLiteral("configure(")));
+    REQUIRE_FALSE(dialog.contains(QStringLiteral("stopSync")));
+    REQUIRE_FALSE(main.contains(QStringLiteral(".configure(")));
+}
+
+TEST_CASE("QML: Main has no workspace mismatch flow", "[qml][sync][devices]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE_FALSE(main.contains(QStringLiteral("peerWorkspaceMismatch")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("PeerWorkspaceMismatch")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("adoptPeerWorkspaceAndRepair")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("Use Peer Workspace")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("suggestedWorkspaceName")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("workspaceId")));
 }
 
 TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][sync][devices]") {
@@ -101,14 +121,11 @@ TEST_CASE("QML: Main can suppress repair prompts until manual retry", "[qml][syn
     REQUIRE(main.contains(QStringLiteral("property var repairRejectedByDeviceId: ({})")));
     REQUIRE(main.contains(QStringLiteral("function rejectRepairUntilManual(deviceId)")));
     REQUIRE(main.contains(QStringLiteral("function clearRepairRejection(deviceId)")));
-    REQUIRE(main.contains(QStringLiteral("function adoptPeerWorkspaceAndRepair(deviceId, workspaceName)")));
     REQUIRE(main.contains(QStringLiteral("if (isRepairRejected(deviceId))")));
     REQUIRE(main.contains(QStringLiteral("if (isRepairRejected(id)) {")));
     REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Close\")")));
-    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Use Peer Workspace\")")));
     REQUIRE(main.contains(QStringLiteral("id: repairDetailsScroll")));
     REQUIRE(main.contains(QStringLiteral("rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)")));
-    REQUIRE(main.contains(QStringLiteral("adoptPeerWorkspaceAndRepair(")));
 }
 
 TEST_CASE("QML: Main warns on sync compatibility mismatches", "[qml][sync][devices]") {

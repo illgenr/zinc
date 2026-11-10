@@ -46,39 +46,74 @@ TEST_CASE("SyncController: configure persists workspace and name", "[qml][sync]"
             QStringLiteral("Test Device"));
 }
 
-TEST_CASE("SyncController: workspace name updates in place", "[qml][sync]") {
+TEST_CASE("SyncController: tryAutoStart generates and persists a legacy name once", "[qml][sync]") {
     QSettings settings;
     settings.remove(QStringLiteral("sync/workspace_id"));
     settings.remove(QStringLiteral("sync/workspace_name"));
     settings.remove(QStringLiteral("sync/device_name"));
 
-    zinc::ui::SyncController controller;
-    REQUIRE(controller.configure(QStringLiteral("Shared Notes"),
-                                 QStringLiteral("Test Device")));
-
-    controller.setWorkspaceName(QStringLiteral("Team Notes"));
-
-    REQUIRE(controller.workspaceName() == QStringLiteral("Team Notes"));
-    REQUIRE(settings.value(QStringLiteral("sync/workspace_name")).toString() ==
-            QStringLiteral("Team Notes"));
+    zinc::network::LoopbackSyncTransport transport;
+    QString generated;
+    {
+        zinc::ui::SyncController controller;
+        controller.findChild<zinc::network::SyncManager*>()->attachLoopbackTransport(&transport);
+        // No stored name is no longer an unconfigured state: sync always starts.
+        REQUIRE(controller.tryAutoStart(QStringLiteral("Test Device")));
+        REQUIRE(controller.isConfigured());
+        generated = controller.legacyWorkspaceName();
+        REQUIRE(generated.startsWith(QStringLiteral("zinc-")));
+        REQUIRE(generated.size() == 13);
+        REQUIRE(settings.value(QStringLiteral("sync/workspace_name")).toString() == generated);
+    }
+    zinc::ui::SyncController reopened;
+    reopened.findChild<zinc::network::SyncManager*>()->attachLoopbackTransport(&transport);
+    REQUIRE(reopened.tryAutoStart(QStringLiteral("Test Device")));
+    REQUIRE(reopened.legacyWorkspaceName() == generated);
+    settings.remove(QStringLiteral("sync/workspace_name"));
+    settings.remove(QStringLiteral("sync/device_name"));
 }
 
-TEST_CASE("SyncController: saveIdentity persists workspace and device name together", "[qml][sync]") {
+TEST_CASE("SyncController: tryAutoStart keeps a stored legacy name", "[qml][sync]") {
+    QSettings settings;
+    settings.setValue(QStringLiteral("sync/workspace_name"), QStringLiteral("Shared Notes"));
+    settings.remove(QStringLiteral("sync/device_name"));
+
+    zinc::network::LoopbackSyncTransport transport;
+    zinc::ui::SyncController controller;
+    controller.findChild<zinc::network::SyncManager*>()->attachLoopbackTransport(&transport);
+    REQUIRE(controller.tryAutoStart(QStringLiteral("Test Device")));
+    REQUIRE(controller.legacyWorkspaceName() == QStringLiteral("Shared Notes"));
+    REQUIRE(settings.value(QStringLiteral("sync/workspace_name")).toString() == QStringLiteral("Shared Notes"));
+    settings.remove(QStringLiteral("sync/workspace_name"));
+}
+
+TEST_CASE("SyncController: saveIdentity changes the device name and keeps the legacy name", "[qml][sync]") {
     QSettings settings;
     settings.remove(QStringLiteral("sync/workspace_id"));
     settings.remove(QStringLiteral("sync/workspace_name"));
     settings.remove(QStringLiteral("sync/device_name"));
 
     zinc::ui::SyncController controller;
-    REQUIRE(controller.saveIdentity(QStringLiteral("Shared Notes"),
-                                    QStringLiteral("Tablet")));
-
-    REQUIRE(controller.workspaceName() == QStringLiteral("Shared Notes"));
+    REQUIRE(controller.saveIdentity(QStringLiteral("Tablet")));
+    const auto legacyName = controller.legacyWorkspaceName();
+    REQUIRE(legacyName.startsWith(QStringLiteral("zinc-")));
     REQUIRE(controller.deviceName() == QStringLiteral("Tablet"));
-    REQUIRE(settings.value(QStringLiteral("sync/workspace_name")).toString() ==
-            QStringLiteral("Shared Notes"));
-    REQUIRE(settings.value(QStringLiteral("sync/device_name")).toString() ==
-            QStringLiteral("Tablet"));
+    REQUIRE(settings.value(QStringLiteral("sync/workspace_name")).toString() == legacyName);
+    REQUIRE(settings.value(QStringLiteral("sync/device_name")).toString() == QStringLiteral("Tablet"));
+
+    REQUIRE(controller.saveIdentity(QStringLiteral("Phone")));
+    REQUIRE(controller.legacyWorkspaceName() == legacyName);
+    REQUIRE(settings.value(QStringLiteral("sync/device_name")).toString() == QStringLiteral("Phone"));
+}
+
+TEST_CASE("SyncController: no workspace name is exposed to QML", "[qml][sync]") {
+    const auto* meta = &zinc::ui::SyncController::staticMetaObject;
+    REQUIRE(meta->indexOfProperty("workspaceName") < 0);
+    REQUIRE(meta->indexOfProperty("workspaceId") < 0);
+    REQUIRE(meta->indexOfMethod("setWorkspaceName(QString)") < 0);
+    REQUIRE(meta->indexOfMethod("configure(QString,QString)") < 0);
+    REQUIRE(meta->indexOfMethod("startPairingListener(QString)") < 0);
+    REQUIRE(meta->indexOfMethod("saveIdentity(QString)") >= 0);
 }
 
 TEST_CASE("SyncController: configureTransient does not persist workspace or device name", "[qml][sync]") {
@@ -90,7 +125,7 @@ TEST_CASE("SyncController: configureTransient does not persist workspace or devi
     REQUIRE(controller.configureTransient(QStringLiteral("Pairing Workspace"),
                                           QStringLiteral("Runtime Device")));
 
-    REQUIRE(controller.workspaceName() == QStringLiteral("Pairing Workspace"));
+    REQUIRE(controller.legacyWorkspaceName() == QStringLiteral("Pairing Workspace"));
     REQUIRE(controller.deviceName() == QStringLiteral("Runtime Device"));
     REQUIRE(settings.value(QStringLiteral("sync/workspace_name")).toString() ==
             QStringLiteral("Saved Workspace"));
@@ -215,7 +250,7 @@ TEST_CASE("SyncController: datastore replacement disconnects old workspace subsc
     REQUIRE(configured.isEmpty());
     replacement.currentUserNameChanged();
     REQUIRE(configured.count() == 1);
-    REQUIRE(controller.workspaceName() == "Replacement");
+    REQUIRE(controller.legacyWorkspaceName() == "Replacement");
     std::thread([&] { replacement.currentUserNameChanged(); }).join();
     controller.setDataStore(nullptr);
     controller.setDataStore(&replacement);
@@ -243,7 +278,7 @@ TEST_CASE("SyncController: workspace shutdown clears runtime state and preserves
     const auto* store = controller.dataStore();
     controller.stopSync();
     REQUIRE(controller.isConfigured());
-    REQUIRE(controller.workspaceName() == "Old workspace");
+    REQUIRE(controller.legacyWorkspaceName() == "Old workspace");
     REQUIRE(controller.pairingFlowActive());
     REQUIRE(controller.dataStore() == store);
     REQUIRE(controller.startSync());
@@ -259,7 +294,7 @@ TEST_CASE("SyncController: workspace shutdown clears runtime state and preserves
     REQUIRE_FALSE(controller.isConfigured());
     REQUIRE_FALSE(controller.pairingFlowActive());
     REQUIRE_FALSE(controller.syncActivity());
-    REQUIRE(controller.workspaceName().isEmpty());
+    REQUIRE(controller.legacyWorkspaceName().isEmpty());
     REQUIRE(controller.deviceName().isEmpty());
     REQUIRE(controller.discoveredPeers().isEmpty());
     REQUIRE(controller.remoteCursors().isEmpty());

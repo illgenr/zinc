@@ -17,9 +17,6 @@ Dialog {
     property string userName: ""
     property string host: ""
     property int port: 0
-    // Shown as its own row when set, e.g. the workspace a pairing joins.
-    property string detailLabel: ""
-    property string detailValue: ""
     default property alias actions: actionRow.data
 
     readonly property string shownDeviceName: Placeholders.deviceName(deviceName)
@@ -134,35 +131,6 @@ Dialog {
                             font.pixelSize: ThemeManager.fontSizeSmall
                             elide: Text.ElideRight
                         }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    visible: root.detailValue !== ""
-                    implicitHeight: 1
-                    color: ThemeManager.borderLight
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: root.detailValue !== ""
-                    spacing: ThemeManager.spacingSmall
-
-                    Text {
-                        text: root.detailLabel
-                        color: ThemeManager.textMuted
-                        font.pixelSize: ThemeManager.fontSizeSmall
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.detailValue
-                        color: ThemeManager.text
-                        font.pixelSize: ThemeManager.fontSizeSmall
-                        font.weight: Font.Medium
-                        horizontalAlignment: Text.AlignRight
-                        elide: Text.ElideRight
                     }
                 }
             }

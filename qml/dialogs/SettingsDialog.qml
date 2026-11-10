@@ -342,18 +342,10 @@ SettingsPages.ThemedDialog {
         for (var i = 0; i < devices.length; i++) {
             var d = devices[i]
             if (!d) continue
-            // Filter out other workspaces if we know ours.
-            if (syncController.workspaceId && syncController.workspaceId !== "" &&
-                d.workspaceName && d.workspaceName !== "" &&
-                d.workspaceName !== syncController.workspaceId) {
-                continue
-            }
             availableDevicesModel.append({
                 deviceId: d.deviceId,
                 deviceName: d.deviceName,
                 pairedDeviceName: pairedNames[d.deviceId] ? pairedNames[d.deviceId] : "",
-                workspaceName: d.workspaceName ? d.workspaceName : d.workspaceId,
-                workspaceId: d.workspaceName ? d.workspaceName : d.workspaceId,
                 host: d.host,
                 port: d.port,
                 lastSeen: d.lastSeen
@@ -418,10 +410,10 @@ SettingsPages.ThemedDialog {
             }
         }
 
-        function onPeerHelloReceived(deviceId, deviceName, workspaceName, host, port) {
-            console.log("SettingsDialog: peerHelloReceived", deviceId, deviceName, workspaceName, host, port)
+        function onPeerHelloReceived(deviceId, deviceName, host, port) {
+            console.log("SettingsDialog: peerHelloReceived", deviceId, deviceName, host, port)
             logConnectProbe("signal-peerHelloReceived", {
-                                deviceId: deviceId, deviceName: deviceName, workspaceName: workspaceName, host: host, port: port
+                                deviceId: deviceId, deviceName: deviceName, host: host, port: port
                             })
             if (DataStore && deviceId && deviceId !== "" && host && host !== "" && port && port > 0) {
                 DataStore.updatePairedDeviceEndpoint(deviceId, host, port)
@@ -447,24 +439,6 @@ SettingsPages.ThemedDialog {
             }
             if (isCurrentConnectProbe(expectedDeviceId, host, port)) {
                 resolveConnectProbe(true, qsTr("Device responded, but identity mismatch means re-pairing is required."))
-            }
-        }
-
-        function onPeerWorkspaceMismatch(deviceId, remoteWorkspaceId, localWorkspaceId, deviceName, host, port) {
-            console.log("SettingsDialog: peerWorkspaceMismatch", deviceId, remoteWorkspaceId, localWorkspaceId, deviceName, host, port)
-            logConnectProbe("signal-peerWorkspaceMismatch", {
-                                deviceId: deviceId,
-                                remoteWorkspaceId: remoteWorkspaceId,
-                                localWorkspaceId: localWorkspaceId,
-                                deviceName: deviceName,
-                                host: host,
-                                port: port
-                            })
-            if (endpointEditDialog.visible) {
-                endpointEditDialog.statusText = qsTr("Device is not in this workspace. Re-pair is required.")
-            }
-            if (isCurrentConnectProbe(deviceId, host, port)) {
-                resolveConnectProbe(true, qsTr("Device responded, but it belongs to a different workspace."))
             }
         }
 
@@ -525,13 +499,12 @@ SettingsPages.ThemedDialog {
             showConnectProbeProgress()
         }
 
-        function onPairingResponseReceived(deviceId, accepted, reason, workspaceId) {
+        function onPairingResponseReceived(deviceId, accepted, reason) {
             if (!connectProbePending || connectProbePending.mode !== "pair") return
             logConnectProbe("signal-pairingResponseReceived", {
                                 deviceId: deviceId,
                                 accepted: accepted,
-                                reason: reason,
-                                workspaceId: workspaceId
+                                reason: reason
                             })
             if (!isCurrentConnectProbe(deviceId, "", 0)) return
             if (accepted) {
@@ -540,9 +513,7 @@ SettingsPages.ThemedDialog {
                     DataStore.savePairedDevice(
                         deviceId,
                         pending.deviceName && pending.deviceName !== ""
-                            ? pending.deviceName : "Paired device", // stored device name; not translated
-                        // A device without a workspace joins the one the peer accepted it into.
-                        syncController.workspaceId !== "" ? syncController.workspaceId : workspaceId)
+                            ? pending.deviceName : "Paired device") // stored device name; not translated
                     // A typed network name stays preferred over the addresses later Hellos report.
                     if (pending.byHost) {
                         DataStore.setPairedDevicePreferredEndpoint(deviceId, pending.host, pending.port)

@@ -22,7 +22,7 @@ QString tryStartSyncBlock(const QString& mainQml) {
 
 } // namespace
 
-TEST_CASE("QML: startup sync recovery only infers a workspace when paired devices agree", "[qml][sync]") {
+TEST_CASE("QML: startup sync always configures through tryAutoStart", "[qml][sync]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());
 
@@ -31,9 +31,19 @@ TEST_CASE("QML: startup sync recovery only infers a workspace when paired device
 
     REQUIRE(block.contains(QStringLiteral("if (root.pairingFlowActive)")));
     REQUIRE(block.contains(QStringLiteral("tryStartSync suppressed pairingFlowActive=true")));
-    REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceNames")));
-    REQUIRE(block.contains(QStringLiteral("uniqueWorkspaceNames.length === 1")));
-    REQUIRE_FALSE(block.contains(QStringLiteral("var wsId = devices[0].workspaceId")));
+    REQUIRE(block.contains(QStringLiteral("appSyncController.tryAutoStart(\"Zinc Device\")")));
+    // SyncController migrates the legacy name itself; no QML fallback and no unconfigured listener.
+    REQUIRE_FALSE(main.contains(QStringLiteral("uniqueWorkspaceNames")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("startPairingListener")));
+}
+
+TEST_CASE("QML: the reconnect timer dials every paired device", "[qml][sync]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    const auto start = main.indexOf(QStringLiteral("id: syncReconnectTimer"));
+    REQUIRE(start >= 0);
+    const auto timer = main.mid(start, 1600);
+    REQUIRE(timer.contains(QStringLiteral("appSyncController.connectToPeer(d.deviceId, d.host, d.port)")));
+    REQUIRE_FALSE(timer.contains(QStringLiteral("workspaceName")));
 }
 
 TEST_CASE("QML: Main opens discovery-based device pairing", "[qml][sync]") {

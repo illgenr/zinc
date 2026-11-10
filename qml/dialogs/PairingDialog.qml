@@ -60,7 +60,7 @@ Dialog {
         statusMessage = qsTr("Pairing request sent")
     }
 
-    function handleResponse(deviceId, accepted, reason, workspaceId) {
+    function handleResponse(deviceId, accepted, reason) {
         if (deviceId !== pendingDeviceId) return
         if (!accepted) {
             statusMessage = reason && reason !== ""
@@ -70,12 +70,9 @@ Dialog {
             return
         }
 
-        // A device without a workspace joins the one the peer accepted it into.
-        const workspace = syncController && syncController.workspaceId !== "" ? syncController.workspaceId : workspaceId
         DataStore.savePairedDevice(
             deviceId,
-            pendingDeviceName !== "" ? pendingDeviceName : "Paired device", // stored device name; not translated
-            workspace)
+            pendingDeviceName !== "" ? pendingDeviceName : "Paired device") // stored device name; not translated
         DataStore.updatePairedDeviceEndpoint(deviceId, pendingHost, pendingPort)
         statusMessage = qsTr("Device paired")
         pendingDeviceId = ""
@@ -105,8 +102,8 @@ Dialog {
             root.refreshDevices()
         }
 
-        function onPairingResponseReceived(deviceId, accepted, reason, workspaceId) {
-            root.handleResponse(deviceId, accepted, reason, workspaceId)
+        function onPairingResponseReceived(deviceId, accepted, reason) {
+            root.handleResponse(deviceId, accepted, reason)
         }
 
         function onBlockedByPeer(deviceId, deviceName) {

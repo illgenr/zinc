@@ -1934,8 +1934,12 @@ Latest version: %2</source>
         <translation>再ペアリングが必要です</translation>
     </message>
     <message>
-        <source>This device and the peer are not in the same workspace or the peer was reset. Re-pairing is required.</source>
-        <translation>このデバイスと相手のデバイスが同じワークスペースにないか、相手のデバイスがリセットされました。再ペアリングが必要です。</translation>
+        <source>The paired device was reset or reinstalled. Re-pairing is required.</source>
+        <translation>ペアリング済みのデバイスがリセットまたは再インストールされました。再ペアリングが必要です。</translation>
+    </message>
+    <message>
+        <source>Accepting pairs the two devices. Your notes stay here and are merged with theirs when sync starts.</source>
+        <translation>承認すると、両方のデバイスがペアリングされます。このデバイスのノートは残り、同期の開始時に相手のノートと統合されます。</translation>
     </message>
     <message>
         <source>Open Devices</source>
@@ -1944,10 +1948,6 @@ Latest version: %2</source>
     <message>
         <source>Remove Pairing</source>
         <translation>ペアリングを解除</translation>
-    </message>
-    <message>
-        <source>Use Peer Workspace</source>
-        <translation>相手のワークスペースを使う</translation>
     </message>
     <message>
         <source>Share Request</source>
@@ -1978,8 +1978,8 @@ Latest version: %2</source>
         <translation>同期接続を許可しますか?</translation>
     </message>
     <message>
-        <source>Accepting joins this device to their workspace. Your notes stay here and are merged with theirs when sync starts.</source>
-        <translation>承認すると、このデバイスは相手のワークスペースに参加します。このデバイスのノートは残り、同期の開始時に相手のノートと統合されます。</translation>
+        <source>This device wants to sync with yours. Allow it only if you recognize the person and device.</source>
+        <translation>このデバイスがあなたのデバイスとの同期を求めています。相手とデバイスに心当たりがある場合のみ許可してください。</translation>
     </message>
     <message>
         <source>Reject</source>
@@ -1988,10 +1988,6 @@ Latest version: %2</source>
     <message>
         <source>Allow</source>
         <translation>許可</translation>
-    </message>
-    <message>
-        <source>This device wants to sync with your workspace. Allow it only if you recognize the person and device.</source>
-        <translation>このデバイスがあなたのワークスペースとの同期を求めています。相手とデバイスに心当たりがある場合のみ許可してください。</translation>
     </message>
     <message>
         <source>Device Pairing Request</source>
@@ -2061,25 +2057,6 @@ Remove the old pairing and pair again.</source>
 接続先: %3:%4
 
 古いペアリングを解除して、もう一度ペアリングしてください。</translation>
-    </message>
-    <message>
-        <source>This device is not in the same workspace as the peer.
-
-Peer: %1
-Peer workspace: %2
-This workspace: %3
-Endpoint: %4:%5
-
-Re-pair the devices to get back into the same workspace.</source>
-        <extracomment>%1 is the peer (device ID and name), %2 and %3 workspace IDs, %4:%5 the host and port</extracomment>
-        <translation>このデバイスは相手のデバイスと同じワークスペースにありません。
-
-相手: %1
-相手のワークスペース: %2
-このワークスペース: %3
-接続先: %4:%5
-
-デバイスを再ペアリングして、同じワークスペースに戻してください。</translation>
     </message>
     <message>
         <source>Sync Blocked</source>
@@ -4518,14 +4495,6 @@ Use Open Workspace to choose an available folder.</source>
         <translation>デバイスは応答しましたが、ID が一致しないため再ペアリングが必要です。</translation>
     </message>
     <message>
-        <source>Device is not in this workspace. Re-pair is required.</source>
-        <translation>デバイスはこのワークスペースに含まれていません。再ペアリングが必要です。</translation>
-    </message>
-    <message>
-        <source>Device responded, but it belongs to a different workspace.</source>
-        <translation>デバイスは応答しましたが、別のワークスペースに属しています。</translation>
-    </message>
-    <message>
         <source>Pairing accepted and connection established.</source>
         <translation>ペアリングが承認され、接続が確立しました。</translation>
     </message>
@@ -5330,40 +5299,12 @@ This will delete all your notes.</source>
 <context>
     <name>SyncSettingsPage</name>
     <message>
-        <source>Sync controller unavailable</source>
-        <translation>同期コントローラーを利用できません</translation>
-    </message>
-    <message>
-        <source>Failed to save workspace</source>
-        <translation>ワークスペースを保存できませんでした</translation>
-    </message>
-    <message>
-        <source>Workspace saved and sync restarted.</source>
-        <translation>ワークスペースを保存し、同期を再起動しました。</translation>
-    </message>
-    <message>
-        <source>Workspace saved.</source>
-        <translation>ワークスペースを保存しました。</translation>
-    </message>
-    <message>
         <source>Sync Settings</source>
         <translation>同期の設定</translation>
     </message>
     <message>
         <source>Enable sync</source>
         <translation>同期を有効にする</translation>
-    </message>
-    <message>
-        <source>Workspace name</source>
-        <translation>ワークスペース名</translation>
-    </message>
-    <message>
-        <source>Unnamed workspace</source>
-        <translation>名前のないワークスペース</translation>
-    </message>
-    <message>
-        <source>Save Workspace</source>
-        <translation>ワークスペースを保存</translation>
     </message>
     <message>
         <source>Auto sync</source>
@@ -5838,10 +5779,6 @@ This will delete all your notes.</source>
     <message>
         <source>Peer identity mismatch: expected %1 but got %2 at %3:%4. Re-pair required.</source>
         <translation>相手のデバイスの ID が一致しません: %3:%4 で %1 を想定していましたが、%2 でした。再ペアリングが必要です。</translation>
-    </message>
-    <message>
-        <source>Peer workspace mismatch: device %1 is not in this workspace. Re-pair required.</source>
-        <translation>相手のワークスペースが一致しません: デバイス %1 はこのワークスペースに含まれていません。再ペアリングが必要です。</translation>
     </message>
     <message>
         <source>Sync blocked: database schema mismatch with %1. Local schema v%2, peer schema v%3. Update both devices before syncing.</source>
@@ -6776,17 +6713,6 @@ This will delete all your notes.</source>
     </message>
 </context>
 <context>
-    <name>zinc::ui::PairingController</name>
-    <message>
-        <source>Ready</source>
-        <translation>準備完了</translation>
-    </message>
-    <message>
-        <source>Waiting for peer...</source>
-        <translation>相手のデバイスを待っています...</translation>
-    </message>
-</context>
-<context>
     <name>zinc::ui::SpellChecker</name>
     <message>
         <source>Could not read both dictionary files.</source>
@@ -6874,16 +6800,8 @@ This will delete all your notes.</source>
         <translation>コピーは未確認です (デバイスが切断されました)</translation>
     </message>
     <message>
-        <source>Workspace name is required</source>
-        <translation>ワークスペース名は必須です</translation>
-    </message>
-    <message>
         <source>Failed to save sync configuration</source>
         <translation>同期の構成を保存できませんでした</translation>
-    </message>
-    <message>
-        <source>Failed to save sync workspace name</source>
-        <translation>同期用のワークスペース名を保存できませんでした</translation>
     </message>
     <message>
         <source>Failed to save sync device name</source>

@@ -31,7 +31,10 @@ TEST_CASE("QML: Devices settings connect action reports reachability", "[qml][se
     REQUIRE(settingsDialogQml.contains(QStringLiteral("const paired = (function() {")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("root.syncController.connectToPeer(deviceId, host, port)")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("connectProbePending.mode !== \"pair\"")));
-    REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairingResponseReceived(deviceId, accepted, reason, workspaceId)")));
+    REQUIRE(settingsDialogQml.contains(QStringLiteral("function onPairingResponseReceived(deviceId, accepted, reason)")));
+    // Every discovered device is listed, whatever legacy workspace name it advertises.
+    REQUIRE_FALSE(settingsDialogQml.contains(QStringLiteral("workspaceName")));
+    REQUIRE_FALSE(settingsDialogQml.contains(QStringLiteral("onPeerWorkspaceMismatch")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("root.syncController.requestDevicePairing(deviceId, host, port)")));
     REQUIRE(settingsDialogQml.contains(QStringLiteral("pending.mode === \"pair\" ? qsTr(\"Device Paired\") : qsTr(\"Device Reachable\")")));
 }

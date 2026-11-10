@@ -1674,6 +1674,36 @@ TEST_CASE("DataStore: paired device endpoint round-trip", "[qml][datastore]") {
     REQUIRE(device.value("port").toInt() == 4242);
 }
 
+TEST_CASE("DataStore: a paired device keeps its last seen legacy workspace name", "[qml][datastore][sync]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+
+    const auto deviceId = QStringLiteral("legacy-name-device");
+    // The pairing UI saves without a name; SyncController fills it in.
+    store.savePairedDevice(deviceId, "Phone");
+    REQUIRE(pairedDeviceById(store.getPairedDevices(), deviceId).value("workspaceId").toString().isEmpty());
+
+    QSignalSpy changed(&store, &zinc::ui::DataStore::pairedDevicesChanged);
+    store.setPairedDeviceLegacyName(deviceId, " Phone Notes ");
+    REQUIRE(changed.count() == 1);
+    REQUIRE(pairedDeviceById(store.getPairedDevices(), deviceId).value("workspaceId").toString() == "Phone Notes");
+
+    // Unchanged names, unknown devices and empty names write nothing.
+    store.setPairedDeviceLegacyName(deviceId, "Phone Notes");
+    store.setPairedDeviceLegacyName("unknown-device", "Other");
+    store.setPairedDeviceLegacyName(deviceId, "  ");
+    REQUIRE(changed.count() == 1);
+
+    // Saving the pairing again without a name keeps the stored one.
+    store.savePairedDevice(deviceId, "Renamed phone");
+    const auto device = pairedDeviceById(store.getPairedDevices(), deviceId);
+    REQUIRE(device.value("deviceName").toString() == "Renamed phone");
+    REQUIRE(device.value("workspaceId").toString() == "Phone Notes");
+    store.savePairedDevice(deviceId, "Renamed phone", "zinc-bbbb2222");
+    REQUIRE(pairedDeviceById(store.getPairedDevices(), deviceId).value("workspaceId").toString() == "zinc-bbbb2222");
+}
+
 TEST_CASE("DataStore: preferred device endpoint is stable across updates", "[qml][datastore]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());

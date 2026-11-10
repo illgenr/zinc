@@ -224,8 +224,6 @@ add_library(zinc_network STATIC
     src/network/loopback_sync_transport.cpp
     src/network/sync_manager.hpp
     src/network/sync_manager.cpp
-    src/network/pairing.hpp
-    src/network/pairing.cpp
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID AND AVAHI_FOUND)
@@ -333,8 +331,6 @@ add_library(zinc_ui STATIC
     src/ui/controllers/DeveloperConsoleController.cpp
     src/ui/controllers/LlmController.hpp
     src/ui/controllers/LlmController.cpp
-    src/ui/controllers/PairingController.hpp
-    src/ui/controllers/PairingController.cpp
     src/platform/android/android_utils.hpp
     src/platform/android/android_utils.cpp
 )
@@ -1202,6 +1198,7 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_sync_presence_parse.cpp
 		        tests/qml/test_sync_conflict_dialog_qml.cpp
 		        tests/qml/test_hello_policy.cpp
+		        tests/qml/test_sync_mixed_version.cpp
 		        tests/qml/test_startup_page_settings.cpp
 		        tests/qml/test_startup_cursor_settings.cpp
 		        tests/qml/test_editor_mode_settings.cpp

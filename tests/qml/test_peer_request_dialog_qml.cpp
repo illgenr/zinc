@@ -29,14 +29,12 @@ std::unique_ptr<QObject> createPrompt(QQmlEngine& engine, int width, const QByte
                 id: prompt
                 objectName: "prompt"
                 heading: "Device Pairing Request"
-                message: "Accepting joins this device to their workspace."
+                message: "Accepting pairs this device with it."
                 deviceId: "57f5301d-8a35-4902-a23b-dd5bb4d08085"
                 deviceName: "thirdStone"
                 userName: ")QML" + userName + R"QML("
                 host: "::ffff:192.168.1.15"
                 port: 47888
-                detailLabel: "Workspace"
-                detailValue: "Workspace1"
 
                 SettingsPages.DeviceActionButton {
                     objectName: "promptAction"

@@ -15,12 +15,14 @@ QString readAllText(const QString& path) {
 
 } // namespace
 
-TEST_CASE("QML: Sync settings expose explicit workspace save controls", "[qml][settings][sync]") {
+TEST_CASE("QML: Sync settings have no workspace name", "[qml][settings][sync]") {
     const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/SyncSettingsPage.qml"));
     REQUIRE(!qml.isEmpty());
-    REQUIRE(qml.contains(QStringLiteral("function saveIdentity()")));
-    REQUIRE(qml.contains(QStringLiteral("id: workspaceNameField")));
-    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Save Workspace\")")));
-    REQUIRE(qml.contains(QStringLiteral("statusMessage")));
-    REQUIRE(qml.contains(QStringLiteral("page.syncController.saveIdentity")));
+    // Devices sync with their paired devices; there is no workspace to name or save.
+    REQUIRE_FALSE(qml.contains(QStringLiteral("workspaceNameField")));
+    REQUIRE_FALSE(qml.contains(QStringLiteral("Save Workspace")));
+    REQUIRE_FALSE(qml.contains(QStringLiteral("Workspace name")));
+    REQUIRE_FALSE(qml.contains(QStringLiteral("saveIdentity")));
+    REQUIRE(qml.contains(QStringLiteral("label: qsTr(\"Auto sync\")")));
+    REQUIRE(qml.contains(QStringLiteral("label: qsTr(\"Deleted pages history\")")));
 }
