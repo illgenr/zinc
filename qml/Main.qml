@@ -82,11 +82,27 @@ ApplicationWindow {
     property var pendingShareTarget: null
     property bool sidebarCollapsed: false
 
-    function autoHideUnfocusedPageTree() {
-        if (root.isMobile || !GeneralPreferences.autoHidePageTree || pageTree.interactionPopupVisible) return
+    function focusInPageTree() {
         let item = root.activeFocusItem
         while (item && item !== sidebar) item = item.parent
-        if (!item) root.sidebarCollapsed = true
+        return !!item
+    }
+
+    function autoHideUnfocusedPageTree() {
+        if (root.isMobile || !GeneralPreferences.autoHidePageTree || pageTree.interactionPopupVisible) return
+        if (!root.focusInPageTree()) root.sidebarCollapsed = true
+    }
+
+    // Ctrl+E moves focus between the page tree and the editor. It only hides the tree when auto-hide is on;
+    // the toggle-sidebar shortcut hides it otherwise.
+    function togglePageTreeFocus() {
+        if (root.focusInPageTree()) {
+            if (GeneralPreferences.autoHidePageTree) root.sidebarCollapsed = true
+            root.focusActiveEditor()
+            return
+        }
+        root.sidebarCollapsed = false
+        pageTree.focusTree()
     }
 
     onActiveFocusItemChanged: root.scheduleLater(root.autoHideUnfocusedPageTree)
@@ -689,11 +705,7 @@ ApplicationWindow {
         enabled: !isMobile
         context: Qt.ApplicationShortcut
         sequences: [ShortcutPreferences.focusPageTreeShortcut, "Meta+E"]
-        onActivated: {
-            sidebarCollapsed = !sidebarCollapsed
-            if (sidebarCollapsed) root.focusActiveEditor()
-            else pageTree.focusTree()
-        }
+        onActivated: root.togglePageTreeFocus()
     }
 
     LazyPopup {

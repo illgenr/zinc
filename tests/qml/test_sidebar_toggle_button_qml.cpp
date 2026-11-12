@@ -42,12 +42,17 @@ TEST_CASE("QML: Page tree autohide follows sidebar focus", "[qml][sidebar][autoh
 
     const auto function = QRegularExpression(QStringLiteral(
         R"(function autoHideUnfocusedPageTree\(\) \{[\s\S]*?\n    \})")).match(main);
+    const auto focusHelper = QRegularExpression(QStringLiteral(
+        R"(function focusInPageTree\(\) \{[\s\S]*?\n    \})")).match(main);
     REQUIRE(function.hasMatch());
+    REQUIRE(focusHelper.hasMatch());
     QJSEngine engine;
     engine.evaluate(QStringLiteral(
         "var GeneralPreferences = { autoHidePageTree: false };"
         "var pageTree = { interactionPopupVisible: false }; var sidebar = {}; var child = { parent: sidebar };"
         "var root = { isMobile: false, sidebarCollapsed: false, activeFocusItem: child };"));
+    REQUIRE(!engine.evaluate(focusHelper.captured()).isError());
+    engine.evaluate(QStringLiteral("root.focusInPageTree = focusInPageTree;"));
     REQUIRE(!engine.evaluate(function.captured()).isError());
     const auto run = [&](const QString& setup) {
         engine.evaluate(setup);
@@ -60,6 +65,43 @@ TEST_CASE("QML: Page tree autohide follows sidebar focus", "[qml][sidebar][autoh
     REQUIRE(run(QStringLiteral("pageTree.interactionPopupVisible = false; root.activeFocusItem = {};")));
     REQUIRE_FALSE(run(QStringLiteral("root.sidebarCollapsed = false; root.isMobile = true;")));
     REQUIRE(run(QStringLiteral("root.isMobile = false; root.activeFocusItem = null;")));
+}
+
+TEST_CASE("QML: page tree shortcut moves focus between tree and editor", "[qml][sidebar]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(main.contains(QStringLiteral(
+        "sequences: [ShortcutPreferences.focusPageTreeShortcut, \"Meta+E\"]\n        onActivated: root.togglePageTreeFocus()")));
+    const auto toggle = QRegularExpression(QStringLiteral(
+        R"(function togglePageTreeFocus\(\) \{[\s\S]*?\n    \})")).match(main);
+    const auto focusHelper = QRegularExpression(QStringLiteral(
+        R"(function focusInPageTree\(\) \{[\s\S]*?\n    \})")).match(main);
+    REQUIRE(toggle.hasMatch());
+    REQUIRE(focusHelper.hasMatch());
+    QJSEngine engine;
+    engine.evaluate(QStringLiteral(
+        "var GeneralPreferences = { autoHidePageTree: true };"
+        "var sidebar = {}; var treeChild = { parent: sidebar }; var editor = {}; var last = '';"
+        "var pageTree = { focusTree: function() { last = 'tree' } };"
+        "var root = { sidebarCollapsed: false, activeFocusItem: editor,"
+        "  focusActiveEditor: function() { last = 'editor' } };"));
+    REQUIRE(!engine.evaluate(focusHelper.captured()).isError());
+    REQUIRE(!engine.evaluate(toggle.captured()).isError());
+    engine.evaluate(QStringLiteral("root.focusInPageTree = focusInPageTree;"));
+    const auto press = [&](const QString& setup) {
+        engine.evaluate(setup + QStringLiteral("; last = '';"));
+        REQUIRE(!engine.evaluate(QStringLiteral("togglePageTreeFocus()")).isError());
+        return engine.evaluate(QStringLiteral("(root.sidebarCollapsed ? 'hidden:' : 'shown:') + last")).toString();
+    };
+    // Auto-hide on: open unfocused tree (startup) -> focus it; focused tree -> hide and go to the editor.
+    REQUIRE(press(QStringLiteral("root.sidebarCollapsed = false; root.activeFocusItem = editor")) == QStringLiteral("shown:tree"));
+    REQUIRE(press(QStringLiteral("root.activeFocusItem = treeChild")) == QStringLiteral("hidden:editor"));
+    REQUIRE(press(QStringLiteral("root.activeFocusItem = editor")) == QStringLiteral("shown:tree"));
+    // Auto-hide off: focus moves between tree and editor; the tree stays open.
+    REQUIRE(press(QStringLiteral("GeneralPreferences.autoHidePageTree = false; root.sidebarCollapsed = false; root.activeFocusItem = editor"))
+            == QStringLiteral("shown:tree"));
+    REQUIRE(press(QStringLiteral("root.activeFocusItem = treeChild")) == QStringLiteral("shown:editor"));
+    // Auto-hide off, tree hidden with the toggle-sidebar shortcut -> show and focus it.
+    REQUIRE(press(QStringLiteral("root.sidebarCollapsed = true; root.activeFocusItem = editor")) == QStringLiteral("shown:tree"));
 }
 
 TEST_CASE("QML: Desktop sidebar toggle button collapses left panel", "[qml][sidebar]") {
