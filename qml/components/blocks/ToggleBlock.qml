@@ -233,7 +233,7 @@ Item {
             ToolTip.visible: hovered && !root._mobilePlatform
             ToolTip.delay: 500
             ToolTip.text: qsTr("Delete toggle")
-            onClicked: if (root.editor && root.editor.deleteToggleBlockAt) root.editor.deleteToggleBlockAt(root.blockIndex)
+            onClicked: if (root.editor && root.editor.deleteBlockAndFocusAt) root.editor.deleteBlockAndFocusAt(root.blockIndex)
 
             contentItem: Text {
                 text: deleteButton.text

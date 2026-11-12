@@ -248,6 +248,10 @@
         <source>Only notes under this page</source>
         <translation>このページ以下のノートのみ</translation>
     </message>
+    <message>
+        <source>Delete calendar</source>
+        <translation>カレンダーを削除</translation>
+    </message>
 </context>
 <context>
     <name>ChatBlock</name>

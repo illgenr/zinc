@@ -2295,7 +2295,7 @@ FocusScope {
             event.accepted = true
             return true
         }
-        if (event.key === Qt.Key_Backspace && mod === 0 && deleteToggleWithBodyAtStart()) {
+        if (event.key === Qt.Key_Backspace && mod === 0 && deleteUnmergeableBlockAtStart()) {
             event.accepted = true
             return true
         }
@@ -2357,21 +2357,27 @@ FocusScope {
 
     // A toggle with a body (such as a chat reply's reasoning) can't merge, so Backspace at the
     // start of its summary, or at the start of the block below it, deletes the toggle instead.
-    function deleteToggleWithBodyAtStart() {
+    // A calendar can't merge either, so Backspace at the start of the block below deletes it.
+    function deleteUnmergeableBlockAtStart() {
         const state = activeTextBlockCursorState()
         if (state.index < 0 || state.cursorPosition !== 0) return false
         if (state.selectionStart !== state.selectionEnd) return false
         if (isToggleWithBodyAt(state.index)) {
-            deleteToggleBlockAt(state.index)
+            deleteBlockAndFocusAt(state.index)
             return true
         }
         // An empty block below is deleted itself (backspaceOnEmpty), as before.
         const empty = !state.target || !("text" in state.target) || (state.target.text || "") === ""
-        if (!empty && state.index > 0 && isToggleWithBodyAt(state.index - 1)) {
-            deleteToggleBlockAt(state.index - 1, state.index - 1, 0)
+        if (!empty && state.index > 0 && isDeletedFromBlockBelow(state.index - 1)) {
+            deleteBlockAndFocusAt(state.index - 1, state.index - 1, 0)
             return true
         }
         return false
+    }
+
+    function isDeletedFromBlockBelow(blockIndex) {
+        const row = blockModel.get(blockIndex)
+        return isToggleWithBodyAt(blockIndex) || (!!row && row.blockType === "calendar")
     }
 
     function isToggleWithBodyAt(blockIndex) {
@@ -2379,9 +2385,9 @@ FocusScope {
         return !!row && row.blockType === "toggle" && ToggleContent.hasBody(row.content)
     }
 
-    // Deletes a toggle block (undoable). Focus goes to focusIndex/focusPos after the removal, or by
+    // Deletes a block (undoable). Focus goes to focusIndex/focusPos after the removal, or by
     // default to the end of the block above (the start of the next block when it was first).
-    function deleteToggleBlockAt(blockIndex, focusIndex, focusPos) {
+    function deleteBlockAndFocusAt(blockIndex, focusIndex, focusPos) {
         if (blockIndex < 0 || blockIndex >= blockModel.count) return
         finalizeTypingMacro()
         const defaultIndex = blockIndex > 0 ? blockIndex - 1 : 0

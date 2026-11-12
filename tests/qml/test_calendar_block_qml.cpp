@@ -13,6 +13,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QtTest/QTest>
+#include <functional>
 #include <memory>
 
 #include "ui/MarkdownBlocks.hpp"
@@ -473,4 +474,200 @@ TEST_CASE("QML: switching a CalendarBlock to the journal moves its items to day 
     REQUIRE(content.value("days").toObject().isEmpty());
     REQUIRE(requireItem(block, QStringLiteral("calendarJournalItem_2026-10-03_1"))->property("text").toString()
             == QStringLiteral("Gym"));
+}
+
+namespace {
+
+// A BlockEditor holding `blocks`, given as "type:content" (calendar blocks get kOctober).
+std::unique_ptr<QObject> createEditorHost(QQmlEngine& engine, const QStringList& blocks) {
+    QByteArray rows;
+    for (int i = 0; i < blocks.size(); ++i) {
+        const auto type = blocks.at(i).section(QLatin1Char(':'), 0, 0);
+        const auto text = blocks.at(i).section(QLatin1Char(':'), 1);
+        const QByteArray content = type == QStringLiteral("calendar") ? QByteArray(kOctober) : text.toUtf8();
+        rows += QByteArray("        editor.blocksModel.append({ blockId: \"b") + QByteArray::number(i)
+                + "\", blockType: \"" + type.toUtf8() + "\", content: '" + content
+                + "', depth: 0, checked: false, collapsed: false, language: \"\", headingLevel: 0 })\n";
+    }
+    QQmlComponent component(&engine);
+    component.setData(
+        QByteArray("import QtQuick\n"
+                   "import QtQuick.Controls\n"
+                   "import zinc\n"
+                   "ApplicationWindow {\n"
+                   "    width: 900; height: 900; visible: true\n"
+                   "    BlockEditor { id: editor; objectName: \"blockEditor\"; anchors.fill: parent }\n"
+                   "    Component.onCompleted: {\n"
+                   "        editor.blocksModel.clear()\n")
+            + rows + QByteArray("    }\n}\n"),
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/CalendarEditorHost.qml")));
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+    QTest::qWait(150);
+    return root;
+}
+
+QVariantMap rowAt(QObject* model, int index) {
+    QVariantMap row;
+    REQUIRE(QMetaObject::invokeMethod(model, "get", Q_RETURN_ARG(QVariantMap, row), Q_ARG(int, index)));
+    return row;
+}
+
+QStringList blockTypes(QObject* model) {
+    QStringList types;
+    const int count = model->property("count").toInt();
+    for (int i = 0; i < count; ++i) types.append(rowAt(model, i).value(QStringLiteral("blockType")).toString());
+    return types;
+}
+
+void focusEditorBlock(QObject* editor, int index, int pos) {
+    REQUIRE(QMetaObject::invokeMethod(editor, "focusBlockAt", Q_ARG(QVariant, index), Q_ARG(QVariant, pos)));
+    QTest::qWait(50);
+}
+
+} // namespace
+
+TEST_CASE("QML: inserting a calendar block can be undone with Ctrl+Z", "[qml][calendar][undo]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto root = createEditorHost(engine, {QStringLiteral("paragraph:")});
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    auto* model = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    auto* slashMenu = root->findChild<QObject*>(QStringLiteral("slashMenu"));
+    REQUIRE(editor);
+    REQUIRE(model);
+    REQUIRE(slashMenu);
+    focusEditorBlock(editor, 0, 0);
+    editor->setProperty("pendingSlashInline", false);
+    editor->setProperty("pendingSlashBlockIndex", 0);
+    slashMenu->setProperty("currentBlockIndex", 0);
+    const QVariantMap command{{QStringLiteral("type"), QStringLiteral("calendar")},
+                              {QStringLiteral("view"), QStringLiteral("month")},
+                              {QStringLiteral("label"), QStringLiteral("Calendar")}};
+    REQUIRE(QMetaObject::invokeMethod(slashMenu, "commandSelected", Q_ARG(QVariant, command)));
+    QTest::qWait(150);
+    REQUIRE(blockTypes(model) == QStringList{QStringLiteral("calendar")});
+
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QTest::qWait(100);
+    REQUIRE(blockTypes(model) == QStringList{QStringLiteral("paragraph")});
+
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::qWait(100);
+    REQUIRE(blockTypes(model) == QStringList{QStringLiteral("calendar")});
+}
+
+TEST_CASE("QML: Backspace at the start of the block below a calendar deletes the calendar", "[qml][calendar][backspace]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto root = createEditorHost(engine, {QStringLiteral("paragraph:Before"), QStringLiteral("calendar"),
+                                          QStringLiteral("paragraph:After")});
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    auto* model = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(editor);
+    REQUIRE(model);
+
+    SECTION("from a block with text") {
+        focusEditorBlock(editor, 2, 0);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::qWait(100);
+        REQUIRE(blockTypes(model) == QStringList({QStringLiteral("paragraph"), QStringLiteral("paragraph")}));
+        REQUIRE(rowAt(model, 1).value(QStringLiteral("content")).toString() == QStringLiteral("After"));
+        REQUIRE(rowAt(model, 0).value(QStringLiteral("content")).toString() == QStringLiteral("Before"));
+
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QTest::qWait(100);
+        REQUIRE(blockTypes(model)
+                == QStringList({QStringLiteral("paragraph"), QStringLiteral("calendar"), QStringLiteral("paragraph")}));
+    }
+
+    SECTION("from an empty block, which goes first, then the focused calendar") {
+        REQUIRE(QMetaObject::invokeMethod(model, "setProperty", Q_ARG(int, 2), Q_ARG(QString, QStringLiteral("content")),
+                                          Q_ARG(QVariant, QString())));
+        QTest::qWait(50);
+        focusEditorBlock(editor, 2, 0);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::qWait(150);
+        REQUIRE(blockTypes(model) == QStringList({QStringLiteral("paragraph"), QStringLiteral("calendar")}));
+        REQUIRE(editor->property("currentBlockIndex").toInt() == 1);
+
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::qWait(150);
+        REQUIRE(blockTypes(model) == QStringList{QStringLiteral("paragraph")});
+    }
+}
+
+TEST_CASE("QML: Shift+arrow selection moves past a calendar block", "[qml][calendar][selection]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto root = createEditorHost(engine, {QStringLiteral("paragraph:Before"), QStringLiteral("calendar"),
+                                          QStringLiteral("paragraph:After")});
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    auto* editor = root->findChild<QObject*>(QStringLiteral("blockEditor"));
+    REQUIRE(editor);
+
+    focusEditorBlock(editor, 0, 0);
+    for (int i = 0; i < 4; ++i) {
+        QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+        QTest::qWait(50);
+    }
+    REQUIRE(editor->property("selectionAnchorBlockIndex").toInt() == 0);
+    REQUIRE(editor->property("selectionFocusBlockIndex").toInt() == 2);
+
+    for (int i = 0; i < 2; ++i) {
+        QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+        QTest::qWait(50);
+    }
+    REQUIRE(editor->property("selectionFocusBlockIndex").toInt() == 0);
+
+    // Upwards from below the calendar too.
+    REQUIRE(QMetaObject::invokeMethod(editor, "clearCrossBlockSelection"));
+    focusEditorBlock(editor, 2, -1);
+    for (int i = 0; i < 4; ++i) {
+        QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+        QTest::qWait(50);
+    }
+    REQUIRE(editor->property("selectionAnchorBlockIndex").toInt() == 2);
+    REQUIRE(editor->property("selectionFocusBlockIndex").toInt() == 0);
+}
+
+TEST_CASE("QML: the calendar menu deletes the calendar block", "[qml][calendar]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+    auto root = createEditorHost(engine, {QStringLiteral("paragraph:Before"), QStringLiteral("calendar"),
+                                          QStringLiteral("paragraph:After")});
+    auto* model = root->findChild<QObject*>(QStringLiteral("blockModel"));
+    REQUIRE(model);
+    // Block delegates aren't QObject children of the editor, so walk the visual tree.
+    const std::function<QObject*(QQuickItem*)> findMenu = [&](QQuickItem* item) -> QObject* {
+        if (!item) return nullptr;
+        if (auto* found = item->findChild<QObject*>(QStringLiteral("calendarMenu"), Qt::FindDirectChildrenOnly)) return found;
+        for (auto* child : item->childItems()) {
+            if (auto* found = findMenu(child)) return found;
+        }
+        return nullptr;
+    };
+    auto* menu = findMenu(qobject_cast<QQuickWindow*>(root.get())->contentItem());
+    REQUIRE(menu);
+    QObject* deleteItem = nullptr;
+    for (int i = 0; i < menu->property("count").toInt() && !deleteItem; ++i) {
+        QQuickItem* item = nullptr;
+        REQUIRE(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i)));
+        if (item && item->objectName() == QStringLiteral("calendarDeleteItem")) deleteItem = item;
+    }
+    REQUIRE(deleteItem);
+    REQUIRE(QMetaObject::invokeMethod(deleteItem, "triggered"));
+    QTest::qWait(100);
+    REQUIRE(blockTypes(model) == QStringList({QStringLiteral("paragraph"), QStringLiteral("paragraph")}));
+
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QTest::qWait(100);
+    REQUIRE(blockTypes(model)
+            == QStringList({QStringLiteral("paragraph"), QStringLiteral("calendar"), QStringLiteral("paragraph")}));
 }

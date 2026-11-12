@@ -101,6 +101,12 @@ Item {
         else applyStep(Calendar.withFields(calendar, { [name]: !!value }))
     }
 
+    // Deletes the whole calendar block (undoable).
+    function deleteBlock() {
+        if (commitTimer.running) emitContent()
+        if (root.editor && ("deleteBlockAndFocusAt" in root.editor)) root.editor.deleteBlockAndFocusAt(root.blockIndex)
+    }
+
     function refreshJournal() {
         journalRefreshTimer.stop()
         if (!journalMode || typeof DataStore === "undefined" || !DataStore) {
@@ -747,8 +753,8 @@ Item {
         implicitHeight: body.implicitHeight + ThemeManager.spacingMedium * 2
         radius: ThemeManager.radiusLarge
         color: ThemeManager.surface
-        border.width: 1
-        border.color: ThemeManager.borderLight
+        border.width: keyCatcher.activeFocus ? 2 : 1
+        border.color: keyCatcher.activeFocus ? ThemeManager.accent : ThemeManager.borderLight
 
         ColumnLayout {
             id: body
@@ -825,6 +831,7 @@ Item {
     // Each option follows the calendar state, so a click never leaves `checked` out of sync.
     Menu {
         id: calendarMenu
+        objectName: "calendarMenu"
         MenuItem {
             objectName: "calendarCrossPastToggle"
             text: qsTr("Cross out past days")
@@ -880,12 +887,43 @@ Item {
                 checked = Qt.binding(function() { return root.calendar.scope === "page" })
             }
         }
+        MenuSeparator {}
+        MenuItem {
+            objectName: "calendarDeleteItem"
+            text: qsTr("Delete calendar")
+            onTriggered: root.deleteBlock()
+        }
     }
 
+    // Holds the focus when the calendar itself, not one of its days, is focused (arrowing onto it,
+    // Shift+arrow selection, just after inserting it), so editor keys keep working there.
     TextEdit {
         id: keyCatcher
         visible: false
+        readOnly: true
         text: ""
+
+        onActiveFocusChanged: if (activeFocus) root.blockFocused()
+
+        Keys.onPressed: function(event) {
+            if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                event.accepted = true
+                return
+            }
+            if (root.editor && ("handleEditorKeyEvent" in root.editor) && root.editor.handleEditorKeyEvent(event)) {
+                event.accepted = true
+                return
+            }
+            const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+            if (plain && (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete)) {
+                event.accepted = true
+                // Removing this delegate while its key event is dispatched could tear it down mid-event.
+                root.scheduleLater(root.deleteBlock)
+            } else if (plain && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                event.accepted = true
+                root.enterPressed()
+            }
+        }
     }
 
     property alias textControl: keyCatcher
