@@ -109,7 +109,10 @@ TEST_CASE("Page history retention inherits defaults, supports off and prunes exp
     retention(store, page, 7);
     store.savePageContentMarkdown(page, "Deleted with page");
     capture(store);
+    // A deleted page keeps its history in Trash; deleting it permanently removes the history.
     store.deletePage(page);
+    REQUIRE_FALSE(history(store, page).isEmpty());
+    REQUIRE(store.purgeTrashedPage(page));
     REQUIRE(history(store, page).isEmpty());
     REQUIRE(scalar("SELECT COUNT(*) FROM page_history_entries") == 0);
 }

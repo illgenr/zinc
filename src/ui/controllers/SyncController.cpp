@@ -1058,6 +1058,16 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
         if (snapshot_session_generation_ != generation) return;
     }
 
+    // Local only, never sent: names the device in "N pages moved to Trash by <device>".
+    QVariantList deletedPagesToApply = result.deleted_pages;
+    if (!result.remote_device_name.isEmpty()) {
+        for (auto& entry : deletedPagesToApply) {
+            auto deleted = entry.toMap();
+            deleted.insert(QStringLiteral("remoteDeviceName"), result.remote_device_name);
+            entry = deleted;
+        }
+    }
+
     if (apply_incoming_enabled_ && inbound_coordinator_) {
         network::write_sync_trace(QStringLiteral("inbound_enqueue"), {
             {QStringLiteral("pages"), pagesToApply.size()},
@@ -1066,7 +1076,7 @@ void SyncController::dispatchParsedPageSnapshot(ParsedPageSnapshot result) {
         });
         inbound_coordinator_->enqueueSnapshot(result.attachments,
                                              pagesToApply,
-                                             result.deleted_pages,
+                                             deletedPagesToApply,
                                              result.notebooks,
                                              result.deleted_notebooks,
                                              result.blocks);

@@ -24,5 +24,7 @@ TEST_CASE("QML: Sync settings have no workspace name", "[qml][settings][sync]") 
     REQUIRE_FALSE(qml.contains(QStringLiteral("Workspace name")));
     REQUIRE_FALSE(qml.contains(QStringLiteral("saveIdentity")));
     REQUIRE(qml.contains(QStringLiteral("label: qsTr(\"Auto sync\")")));
-    REQUIRE(qml.contains(QStringLiteral("label: qsTr(\"Deleted pages history\")")));
+    // Deletion records are kept forever (docs/page-trash-spec.md), so there is no limit to set.
+    REQUIRE_FALSE(qml.contains(QStringLiteral("Deleted pages history")));
+    REQUIRE_FALSE(qml.contains(QStringLiteral("deletedPagesRetention")));
 }

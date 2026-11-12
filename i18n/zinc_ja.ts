@@ -363,8 +363,8 @@
         <translation>日</translation>
     </message>
     <message>
-        <source>Deleted files and replaced file versions stay in this workspace&apos;s trash so they can be restored. Items older than the retention period are permanently deleted when Zinc opens.</source>
-        <translation>削除したファイルや置き換えられたファイルの版は、復元できるようにこのワークスペースのゴミ箱に残ります。保持期間を過ぎた項目は、Zinc の起動時に完全に削除されます。</translation>
+        <source>Deleted pages and files, and replaced file versions, stay in Trash so they can be restored. Items that have been in this device&apos;s Trash longer than the retention period are permanently deleted from this device when Zinc opens.</source>
+        <translation>削除したページやファイル、置き換えられたファイルの版は、復元できるようにゴミ箱に残ります。このデバイスのゴミ箱に保持期間より長く入っている項目は、Zinc の起動時にこのデバイスから完全に削除されます。</translation>
     </message>
     <message>
         <source>Database</source>
@@ -2040,6 +2040,18 @@ Latest version: %2</source>
     <message>
         <source>This linked page couldn&apos;t be found.</source>
         <translation>リンク先のページが見つかりませんでした。</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n page(s) moved to Trash by %1</source>
+        <translation>
+            <numerusform>%1 によって %n ページがゴミ箱に移動されました</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n page(s) moved to Trash by a paired device</source>
+        <translation>
+            <numerusform>ペアリングしたデバイスによって %n ページがゴミ箱に移動されました</numerusform>
+        </translation>
     </message>
     <message>
         <source>This paired device was reset/reinstalled.
@@ -3886,6 +3898,13 @@ Endpoint: %4:%5</source>
         <source>Up/Down: previous/next match</source>
         <translation>上/下: 前/次の候補</translation>
     </message>
+    <message numerus="yes">
+        <source>%1 (+%n page(s))</source>
+        <comment>trashed page with its child pages</comment>
+        <translation>
+            <numerusform>%1 (+%n ページ)</numerusform>
+        </translation>
+    </message>
     <message>
         <source>%1 (unavailable)</source>
         <translation>%1 (利用不可)</translation>
@@ -3979,6 +3998,10 @@ Endpoint: %4:%5</source>
         <translation>復元</translation>
     </message>
     <message>
+        <source>Delete permanently…</source>
+        <translation>完全に削除…</translation>
+    </message>
+    <message>
         <source>New notebook</source>
         <translation>新しいノートブック</translation>
     </message>
@@ -4067,6 +4090,24 @@ Endpoint: %4:%5</source>
         <translation>テンプレートが見つかりません</translation>
     </message>
     <message>
+        <source>Delete permanently?</source>
+        <translation>完全に削除しますか?</translation>
+    </message>
+    <message numerus="yes">
+        <source>&quot;%1&quot; and %n child page(s) will be deleted from this device with their history. This cannot be undone.</source>
+        <translation>
+            <numerusform>「%1」と %n 個の子ページを、履歴とともにこのデバイスから削除します。この操作は元に戻せません。</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>&quot;%1&quot; will be deleted from this device with its history. This cannot be undone.</source>
+        <translation>「%1」を履歴とともにこのデバイスから削除します。この操作は元に戻せません。</translation>
+    </message>
+    <message>
+        <source>Delete permanently</source>
+        <translation>完全に削除</translation>
+    </message>
+    <message>
         <source>Delete notebook?</source>
         <translation>ノートブックを削除しますか?</translation>
     </message>
@@ -4079,8 +4120,8 @@ Endpoint: %4:%5</source>
         <translation>このノートブックを削除しますか?</translation>
     </message>
     <message>
-        <source>Also delete pages in this notebook</source>
-        <translation>このノートブック内のページも削除する</translation>
+        <source>Also move this notebook&apos;s pages to Trash</source>
+        <translation>このノートブックのページもゴミ箱に移動する</translation>
     </message>
 </context>
 <context>
@@ -5309,10 +5350,6 @@ This will delete all your notes.</source>
     <message>
         <source>Auto sync</source>
         <translation>自動同期</translation>
-    </message>
-    <message>
-        <source>Deleted pages history</source>
-        <translation>削除したページの履歴</translation>
     </message>
 </context>
 <context>
@@ -6687,6 +6724,14 @@ This will delete all your notes.</source>
     <message>
         <source>Personal</source>
         <translation>個人</translation>
+    </message>
+    <message>
+        <source>Failed to restore the page from Trash</source>
+        <translation>ゴミ箱からページを復元できませんでした</translation>
+    </message>
+    <message>
+        <source>Failed to delete the page permanently</source>
+        <translation>ページを完全に削除できませんでした</translation>
     </message>
 </context>
 <context>

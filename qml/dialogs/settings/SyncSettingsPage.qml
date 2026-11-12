@@ -39,30 +39,5 @@ SettingsPage {
                 onToggled: SyncPreferences.autoSyncEnabled = checked
             }
         }
-
-        SettingsRow {
-            label: qsTr("Deleted pages history")
-
-            SpinBox {
-                id: deletedPagesRetentionSpin
-                from: 0
-                to: 10000
-                value: DataStore ? DataStore.deletedPagesRetentionLimit() : 100
-                editable: true
-
-                Connections {
-                    target: DataStore
-                    function onDatabasePathChanged() {
-                        deletedPagesRetentionSpin.value = DataStore.deletedPagesRetentionLimit()
-                    }
-                }
-
-                onValueModified: {
-                    if (DataStore) {
-                        DataStore.setDeletedPagesRetentionLimit(value)
-                    }
-                }
-            }
-        }
     }
 }

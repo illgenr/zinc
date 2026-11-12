@@ -736,6 +736,7 @@ PageTreeModel::TreeRow PageTreeModel::normalize(TreeRow row) {
         QStringLiteral("file"),
         QStringLiteral("trash-root"),
         QStringLiteral("trash-item"),
+        QStringLiteral("trash-page"),
     };
     if (!valid_kinds.contains(row.kind)) row.kind = QStringLiteral("page");
     if (row.kind == QStringLiteral("page") && row.icon.trimmed().isEmpty()) {

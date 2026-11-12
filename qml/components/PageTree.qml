@@ -606,7 +606,7 @@ Item {
 
     function isWorkspaceFileKind(kind) {
         return kind === "files-root" || kind === "file-folder" || kind === "file"
-            || kind === "trash-root" || kind === "trash-item"
+            || kind === "trash-root" || kind === "trash-item" || kind === "trash-page"
     }
 
     // Group and reference rows of the "Shared" section; none of them can receive a dropped page.
@@ -616,7 +616,13 @@ Item {
 
     function workspaceRowHasMenu(kind, entry) {
         const e = entry || {}
-        return kind === "file" || kind === "trash-item" || (kind === "file-folder" && !!e.documentId)
+        return kind === "file" || kind === "trash-item" || kind === "trash-page" || (kind === "file-folder" && !!e.documentId)
+    }
+
+    // A trashed page row stands for the page and its child pages, which went to Trash together.
+    function trashedPageTitle(item) {
+        const more = Math.max(0, (item.pageCount || 1) - 1)
+        return more > 0 ? qsTr("%1 (+%n page(s))", "trashed page with its child pages", more).arg(item.title) : item.title
     }
 
     // Copied files, local links and trashed documents as tree rows, grouped after pages and the Shared section.
@@ -640,11 +646,12 @@ Item {
     }
 
     function workspaceTreeRows() {
-        if (!DataStore || DataStore.schemaVersion < 0 || DataStore.workspaceFolder.toString().length === 0) return []
+        if (!DataStore || DataStore.schemaVersion < 0) return []
+        const hasFolder = DataStore.workspaceFolder.toString().length > 0
         let budget = root.workspaceFileRowLimit
         // Copied Markdown files placed in the page tree appear there instead of under Files.
         const placed = {}
-        DataStore.filePages().forEach(page => { placed[page.pageId] = true })
+        if (hasFolder) DataStore.filePages().forEach(page => { placed[page.pageId] = true })
         const fileRow = (entry, depth) => ({
             kind: entry.isDirectory && !entry.linkId ? "file-folder" : "file",
             notebookId: entry.linkId ? "link:" + entry.linkId : "file:" + entry.relativePath,
@@ -668,13 +675,23 @@ Item {
             depth: 1,
             entry: Object.assign({ trashed: true, available: true }, entry)
         })
+        const trashPageRow = item => ({
+            kind: "trash-page",
+            notebookId: "trash-page:" + item.pageId,
+            title: root.trashedPageTitle(item),
+            icon: item.icon || "📄",
+            depth: 1,
+            entry: Object.assign({ trashed: true, available: true }, item)
+        })
         const group = (kind, title, icon, rows) => rows.length === 0 ? [] : [{
             kind: kind, notebookId: kind, title: title, icon: icon, depth: 0,
             expanded: kind === "files-root", entry: {}
         }].concat(rows)
-        const roots = DataStore.workspaceFileEntries("").filter(entry => !placed["doc:" + entry.documentId])
-        return group("files-root", qsTr("Files"), "🗂", walk(roots.concat(DataStore.localLinks()), 1))
-            .concat(group("trash-root", qsTr("Trash"), "🗑", DataStore.trashedDocuments().map(trashRow)))
+        const roots = hasFolder ? DataStore.workspaceFileEntries("").filter(entry => !placed["doc:" + entry.documentId]) : []
+        const trashed = (DataStore.trashedPages ? DataStore.trashedPages().map(trashPageRow) : [])
+            .concat(hasFolder ? DataStore.trashedDocuments().map(trashRow) : [])
+        return (hasFolder ? group("files-root", qsTr("Files"), "🗂", walk(roots.concat(DataStore.localLinks()), 1)) : [])
+            .concat(group("trash-root", qsTr("Trash"), "🗑", trashed))
     }
 
     function workspaceRowEntry(kind, notebookId) {
@@ -683,8 +700,12 @@ Item {
     }
 
     // Markdown files open in Zinc; other files open with the platform handler; trashed documents
-    // only offer Restore from the menu.
+    // only offer Restore from the menu, and a trashed page opens its Restore / Delete menu.
     function activateWorkspaceRow(kind, notebookId) {
+        if (kind === "trash-page") {
+            openContextMenu(kind, "", notebookId, "")
+            return true
+        }
         if (kind !== "file") return false
         const entry = workspaceRowEntry(kind, notebookId)
         const filePageId = filePageIdForEntry(entry)
@@ -3485,6 +3506,11 @@ Item {
 
     function openContextMenu(kind, pageId, notebookId, title) {
         if (!root.enableContextMenu) return
+        if (kind === "trash-page") {
+            trashPageContextMenu.targetEntry = workspaceRowEntry(kind, notebookId)
+            if (trashPageContextMenu.targetEntry.pageId) trashPageContextMenu.popup()
+            return
+        }
         if (kind === "file" || kind === "file-folder" || kind === "trash-item") {
             if (!root.filesController) return
             fileContextMenu.targetKind = kind
@@ -4742,6 +4768,34 @@ Item {
 	        }
 	    }
 
+	    // Context menu for a trashed page (and the child pages trashed with it)
+	    Menu {
+	        id: trashPageContextMenu
+	        objectName: "pageTreeTrashPageContextMenu"
+	        property var targetEntry: ({})
+	        palette.window: ThemeManager.surface
+	        palette.base: ThemeManager.surface
+	        palette.windowText: ThemeManager.text
+	        palette.text: ThemeManager.text
+	        palette.buttonText: ThemeManager.text
+	        palette.highlight: ThemeManager.surfaceHover
+	        palette.highlightedText: ThemeManager.text
+
+	        MenuItem {
+	            objectName: "pageTreeTrashPageRestoreMenuItem"
+	            text: qsTr("Restore")
+	            onTriggered: DataStore.restoreTrashedPage(trashPageContextMenu.targetEntry.pageId || "")
+	        }
+	        MenuItem {
+	            objectName: "pageTreeTrashPageDeleteMenuItem"
+	            text: qsTr("Delete permanently…")
+	            onTriggered: {
+	                pageTrashDeleteConfirmation.targetEntry = trashPageContextMenu.targetEntry
+	                pageTrashDeleteConfirmation.open()
+	            }
+	        }
+	    }
+
 	    // Context menu for page actions
 	    Loader {
 	        id: pageContextMenuLoader
@@ -5028,6 +5082,61 @@ Item {
     } // End ColumnLayout
 
     ThemedDialog {
+        id: pageTrashDeleteConfirmation
+        objectName: "pageTrashDeleteConfirmation"
+        property var targetEntry: ({})
+        readonly property int childPages: Math.max(0, (targetEntry.pageCount || 1) - 1)
+        title: qsTr("Delete permanently?")
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(380, root.width - 40)
+        onAccepted: DataStore.purgeTrashedPage(targetEntry.pageId || "")
+
+        background: Rectangle {
+            color: ThemeManager.surface
+            border.width: 1
+            border.color: ThemeManager.border
+            radius: ThemeManager.radiusMedium
+        }
+
+        contentItem: ColumnLayout {
+            spacing: ThemeManager.spacingLarge
+
+            Text {
+                objectName: "pageTrashDeleteMessage"
+                Layout.fillWidth: true
+                text: pageTrashDeleteConfirmation.childPages > 0
+                    ? qsTr("\"%1\" and %n child page(s) will be deleted from this device with their history. This cannot be undone.", "",
+                           pageTrashDeleteConfirmation.childPages).arg(pageTrashDeleteConfirmation.targetEntry.title || "")
+                    : qsTr("\"%1\" will be deleted from this device with its history. This cannot be undone.")
+                          .arg(pageTrashDeleteConfirmation.targetEntry.title || "")
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                wrapMode: Text.Wrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: ThemeManager.spacingSmall
+
+                Button {
+                    objectName: "pageTrashDeleteCancelButton"
+                    Layout.fillWidth: true
+                    text: qsTr("Cancel")
+                    onClicked: pageTrashDeleteConfirmation.reject()
+                }
+
+                Button {
+                    objectName: "pageTrashDeleteConfirmButton"
+                    Layout.fillWidth: true
+                    text: qsTr("Delete permanently")
+                    onClicked: pageTrashDeleteConfirmation.accept()
+                }
+            }
+        }
+    }
+
+    ThemedDialog {
         id: deleteNotebookDialog
         objectName: "deleteNotebookDialog"
         title: qsTr("Delete notebook?")
@@ -5058,7 +5167,7 @@ Item {
             CheckBox {
                 id: deleteNotebookDeletePages
                 objectName: "deleteNotebookDeletePages"
-                text: qsTr("Also delete pages in this notebook")
+                text: qsTr("Also move this notebook's pages to Trash")
             }
 
             RowLayout {

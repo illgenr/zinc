@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
@@ -8,6 +9,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QHash>
+#include <QSet>
 #include <QJsonObject>
 #include <QSqlDatabase>
 #include <QTimer>
@@ -45,7 +47,7 @@ public:
     ~DataStore() override;
     
     static DataStore* create(QQmlEngine* engine, QJSEngine*);
-    static constexpr int kCurrentSchemaVersion = 28;
+    static constexpr int kCurrentSchemaVersion = 29;
     
     // Page operations
     Q_INVOKABLE QVariantList getAllPages();
@@ -132,10 +134,16 @@ public:
     Q_INVOKABLE void applyDeletedPageUpdates(const QVariantList& deletedPages);
     Q_INVOKABLE QVariantList searchPages(const QString& query, int limit = 50);
 
+    // Page trash (docs/page-trash-spec.md). Deleted pages move to trashed_pages with their child
+    // pages as one item, keyed by the item's root page. Restore, purge and retention are local.
+    Q_INVOKABLE QVariantList trashedPages() const;
+    Q_INVOKABLE bool restoreTrashedPage(const QString& pageId);
+    Q_INVOKABLE bool purgeTrashedPage(const QString& pageId);
+    // Purges items that entered this device's trash more than trashRetentionDays before nowUtc.
+    void purgeExpiredTrashedPages(const QDateTime& nowUtc);
+
     Q_INVOKABLE bool syncAutoSyncEnabled() const;
     Q_INVOKABLE bool setSyncAutoSyncEnabled(bool enabled);
-    Q_INVOKABLE int deletedPagesRetentionLimit() const;
-    Q_INVOKABLE void setDeletedPagesRetentionLimit(int limit);
 
     // UI startup behavior:
     // - mode=0: open last viewed page (default)
@@ -457,6 +465,8 @@ signals:
     void attachmentContextChanged();
     void schemaVersionChanged();
     void pagesChanged();
+    // A sync from deviceName moved count pages (an item's child pages included) to Trash.
+    void pagesMovedToTrashBySync(int count, const QString& deviceName);
     void pageContentChanged(const QString& pageId);
     void journalPathPatternChanged();
     void attachmentsChanged();
@@ -512,6 +522,15 @@ private:
     bool moveDocumentToTrash(const QString& documentId, const QString& head);
     QString trashRoot() const;
     void purgeExpiredTrash();
+    // Page trash internals (DataStoreTrash.cpp).
+    QStringList pageSubtreeIds(const QString& rootId) const;
+    QSet<QString> trashedPageIds() const;
+    // Returns the ids it moved (pages already gone are skipped).
+    QStringList movePagesToTrash(const QStringList& pageIds, const QString& trashedAt);
+    bool detachFromTrash(const QString& pageId);
+    bool saveTrashedPageContent(const QString& pageId, const QString& markdown);
+    void trashRemovedPages(const QStringList& pageIds, const QString& deletedAt);
+    void untrashListedPages(const QVariantList& pages);
     void recoverLocalLinks();
     struct DocumentCopy;
     // The local mirror page of an owner's shared page, or empty when none is active.

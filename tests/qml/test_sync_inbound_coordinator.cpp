@@ -46,6 +46,7 @@ class RecordingApplyStore final : public QObject {
 public:
     QStringList calls;
     QVariantList applied_pages;
+    QVariantList applied_deleted_pages;
     int page_apply_calls = 0;
     std::function<void()> after_attachments;
 
@@ -61,6 +62,7 @@ public:
     }
 
     Q_INVOKABLE void applyDeletedPageUpdates(const QVariantList& deletedPages) {
+        applied_deleted_pages.append(deletedPages);
         record(QStringLiteral("deletedPages"), deletedPages);
     }
 
@@ -107,6 +109,27 @@ bool invokeIncomingSnapshot(zinc::ui::SyncController& controller,
 }
 
 } // namespace
+
+TEST_CASE("SyncController: incoming deletion records carry the sending device's name", "[qml][sync][page-trash]") {
+    zinc::ui::SyncController controller;
+    RecordingApplyStore store;
+    controller.setDataStore(&store);
+    QSignalSpy appliedSpy(&controller, &zinc::ui::SyncController::incomingSnapshotsApplied);
+
+    const auto snapshot = makeSnapshot(QJsonArray{}, QJsonArray{},
+        QJsonArray{QJsonObject{{QStringLiteral("pageId"), QStringLiteral("gone")},
+                               {QStringLiteral("deletedAt"), QStringLiteral("2026-11-01 10:00:00.000")}}});
+    const auto peer = zinc::Uuid::generate();
+    REQUIRE(QMetaObject::invokeMethod(&controller, "handleIncomingPageSnapshot", Qt::DirectConnection,
+                                      Q_ARG(QByteArray, QByteArrayLiteral("{}")), Q_ARG(QJsonObject, snapshot),
+                                      Q_ARG(zinc::Uuid, peer), Q_ARG(QString, QStringLiteral(" Laptop "))));
+
+    REQUIRE(spinUntil([&appliedSpy]() { return appliedSpy.count() == 1; }, 1000));
+    REQUIRE(store.applied_deleted_pages.size() == 1);
+    const auto record = store.applied_deleted_pages.first().toMap();
+    CHECK(record.value(QStringLiteral("pageId")).toString() == QStringLiteral("gone"));
+    CHECK(record.value(QStringLiteral("remoteDeviceName")).toString() == QStringLiteral("Laptop"));
+}
 
 TEST_CASE("SyncController: inbound batches coalesce into one apply cycle", "[qml][sync]") {
     zinc::ui::SyncController controller;

@@ -6244,6 +6244,12 @@ ApplicationWindow {
     Connections {
         target: DataStore
 
+        function onPagesMovedToTrashBySync(count, deviceName) {
+            pageLinkNotice.show(deviceName
+                ? qsTr("%n page(s) moved to Trash by %1", "", count).arg(deviceName)
+                : qsTr("%n page(s) moved to Trash by a paired device", "", count))
+        }
+
         function onDatabasePathChanged() {
             root.resetSyncSessionState()
         }

@@ -26,6 +26,23 @@
     </message>
 </context>
 <context>
+    <name>Main</name>
+    <message numerus="yes">
+        <source>%n page(s) moved to Trash by %1</source>
+        <translation>
+            <numerusform>%n page moved to Trash by %1</numerusform>
+            <numerusform>%n pages moved to Trash by %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n page(s) moved to Trash by a paired device</source>
+        <translation>
+            <numerusform>%n page moved to Trash by a paired device</numerusform>
+            <numerusform>%n pages moved to Trash by a paired device</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>PageHistoryMenu</name>
     <message numerus="yes">
         <source>Retention: %Ln day(s)…</source>
@@ -55,11 +72,26 @@
 <context>
     <name>PageTree</name>
     <message numerus="yes">
+        <source>%1 (+%n page(s))</source>
+        <comment>trashed page with its child pages</comment>
+        <translation>
+            <numerusform>%1 (+%n page)</numerusform>
+            <numerusform>%1 (+%n pages)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source> (%Ln cursors)</source>
         <extracomment>Suffix after a page title when other users&apos; cursors are on the page</extracomment>
         <translation>
             <numerusform> (%Ln cursor)</numerusform>
             <numerusform> (%Ln cursors)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>&quot;%1&quot; and %n child page(s) will be deleted from this device with their history. This cannot be undone.</source>
+        <translation>
+            <numerusform>&quot;%1&quot; and %n child page will be deleted from this device with their history. This cannot be undone.</numerusform>
+            <numerusform>&quot;%1&quot; and %n child pages will be deleted from this device with their history. This cannot be undone.</numerusform>
         </translation>
     </message>
 </context>

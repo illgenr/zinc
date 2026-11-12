@@ -1635,14 +1635,14 @@ TEST_CASE("DataStore: migration populates contentMarkdown from legacy blocks", "
             QStringLiteral("Hello\n"));
 }
 
-TEST_CASE("DataStore: deleted pages retention limit is enforced", "[qml][datastore]") {
+TEST_CASE("DataStore: deletion records are never pruned", "[qml][datastore]") {
     QSettings settings;
-    settings.remove(QStringLiteral("sync/deleted_pages_retention"));
+    settings.setValue(QStringLiteral("sync/deleted_pages_retention"), 2); // the removed limit is ignored
+    const auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("sync/deleted_pages_retention")); });
 
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
     REQUIRE(store.resetDatabase());
-    store.setDeletedPagesRetentionLimit(2);
 
     QVariantList pages;
     pages.append(makePage("d1", QStringLiteral("P1")));
@@ -1654,7 +1654,10 @@ TEST_CASE("DataStore: deleted pages retention limit is enforced", "[qml][datasto
     store.deletePage(QStringLiteral("d2"));
     store.deletePage(QStringLiteral("d3"));
 
-    REQUIRE(store.getDeletedPagesForSync().size() == 2);
+    for (const auto* id : {"d1", "d2", "d3"}) {
+        INFO(id);
+        REQUIRE(deletedPagePresent(store, QString::fromLatin1(id)));
+    }
 }
 
 TEST_CASE("DataStore: paired device endpoint round-trip", "[qml][datastore]") {

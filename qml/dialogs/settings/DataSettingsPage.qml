@@ -320,7 +320,7 @@ SettingsPage {
         Text {
             objectName: "trashRetentionExplanation"
             Layout.fillWidth: true
-            text: qsTr("Deleted files and replaced file versions stay in this workspace's trash so they can be restored. Items older than the retention period are permanently deleted when Zinc opens.")
+            text: qsTr("Deleted pages and files, and replaced file versions, stay in Trash so they can be restored. Items that have been in this device's Trash longer than the retention period are permanently deleted from this device when Zinc opens.")
             color: ThemeManager.textMuted
             font.pixelSize: ThemeManager.fontSizeSmall
             wrapMode: Text.Wrap

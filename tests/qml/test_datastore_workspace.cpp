@@ -5529,38 +5529,12 @@ TEST_CASE("Workspace auto-sync preference follows the active datastore in QML", 
     REQUIRE_FALSE(preferences->property("autoSyncEnabled").toBool());
 }
 
-TEST_CASE("Workspace deleted-page retention is isolated and enforced after switching", "[workspace][datastore][workspace-preferences]") {
-    WorkspaceEnvironment environment;
-    QTemporaryDir a, b;
-    QSettings global;
-    global.setValue("sync/deleted_pages_retention", 2);
-    zinc::ui::DataStore store;
-    REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
-    REQUIRE(store.deletedPagesRetentionLimit() == 100);
-    store.setDeletedPagesRetentionLimit(1);
-    for (int i = 0; i < 3; ++i) store.deletePage(store.createPage("A", "", "", 0, 0));
-    REQUIRE(store.getDeletedPagesForSync().size() == 1);
-    REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(b.path())));
-    REQUIRE(store.deletedPagesRetentionLimit() == 100);
-    store.setDeletedPagesRetentionLimit(3);
-    for (int i = 0; i < 3; ++i) store.deletePage(store.createPage("B", "", "", 0, 0));
-    REQUIRE(store.getDeletedPagesForSync().size() == 3);
-    REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
-    REQUIRE(store.deletedPagesRetentionLimit() == 1);
-    REQUIRE(store.getDeletedPagesForSync().size() == 1);
-    REQUIRE(global.value("sync/deleted_pages_retention").toInt() == 2);
-    REQUIRE(store.closeDatabase());
-    store.setDeletedPagesRetentionLimit(7);
-    REQUIRE(global.value("sync/deleted_pages_retention").toInt() == 2);
-}
-
-
 TEST_CASE("Failed workspace preference writes do not prune deletion history", "[workspace][datastore][workspace-preferences]") {
     WorkspaceEnvironment environment;
     QTemporaryDir temporary;
     zinc::ui::DataStore store;
     REQUIRE(store.openWorkspaceDirectory(QUrl::fromLocalFile(temporary.path())));
-    store.setDeletedPagesRetentionLimit(3);
+    REQUIRE(store.setSyncAutoSyncEnabled(true)); // creates the workspace's sync.ini
     for (int i = 0; i < 3; ++i) store.deletePage(store.createPage("Keep deletion", "", "", 0, 0));
     REQUIRE(store.getDeletedPagesForSync().size() == 3);
     const auto path = temporary.filePath(".zinc/local/sync.ini");
@@ -5569,44 +5543,14 @@ TEST_CASE("Failed workspace preference writes do not prune deletion history", "[
     REQUIRE(QDir().mkdir(path));
     QSignalSpy errors(&store, &zinc::ui::DataStore::error);
     REQUIRE_FALSE(store.setSyncAutoSyncEnabled(false));
-    store.setDeletedPagesRetentionLimit(1);
-    REQUIRE(errors.count() == 2);
+    REQUIRE(errors.count() == 1);
     REQUIRE(store.getDeletedPagesForSync().size() == 3);
     REQUIRE(QDir().rmdir(path));
     REQUIRE(QFile::rename(backup, path));
-    REQUIRE(store.deletedPagesRetentionLimit() == 3);
     REQUIRE(store.syncAutoSyncEnabled());
     REQUIRE(store.getDeletedPagesForSync().size() == 3);
 }
 
-
-TEST_CASE("Open sync settings refresh retention when the workspace changes", "[workspace][qml][workspace-preferences]") {
-    WorkspaceEnvironment environment;
-    QTemporaryDir a, b;
-    zinc::ui::registerQmlTypes();
-    QQmlEngine engine;
-    auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
-    REQUIRE(store);
-    REQUIRE(store->openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
-    store->setDeletedPagesRetentionLimit(1);
-    QQmlComponent component(&engine);
-    component.setData("import QtQuick\nimport zinc\nSyncSettingsPage { width: 600; height: 800 }",
-                      QUrl("qrc:/qt/qml/zinc/tests/WorkspaceSyncSettings.qml"));
-    INFO(component.errorString().toStdString());
-    REQUIRE(component.isReady());
-    std::unique_ptr<QObject> page(component.create());
-    REQUIRE(page);
-    QQuickItem* retention = nullptr;
-    for (auto* child : page->findChildren<QQuickItem*>()) {
-        if (child->inherits("QQuickSpinBox") && child->property("to").toInt() == 10000) retention = child;
-    }
-    REQUIRE(retention);
-    REQUIRE(retention->property("value").toInt() == 1);
-    REQUIRE(store->openWorkspaceDirectory(QUrl::fromLocalFile(b.path())));
-    REQUIRE(retention->property("value").toInt() == 100);
-    REQUIRE(store->openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
-    REQUIRE(retention->property("value").toInt() == 1);
-}
 
 TEST_CASE("Workspace view state follows its identity across switches and moves", "[workspace][view-state]") {
     WorkspaceEnvironment environment;
@@ -6287,7 +6231,7 @@ TEST_CASE("Older legacy schema upgrades the adopted copy and retains the origina
         REQUIRE(database.open());
         QSqlQuery query(database);
         // Version 23 predates page history and managed-document metadata.
-        REQUIRE(query.exec("DROP TRIGGER delete_page_history"));
+        REQUIRE(query.exec("DROP TABLE trashed_pages"));
         REQUIRE(query.exec("DROP TABLE page_history_entries"));
         REQUIRE(query.exec("DROP TABLE page_history_state"));
         REQUIRE(query.exec("DROP TABLE page_history_settings"));

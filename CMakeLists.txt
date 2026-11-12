@@ -291,6 +291,7 @@ add_library(zinc_ui STATIC
     src/ui/DataStore.hpp
     src/ui/DataStore.cpp
     src/ui/DataStoreHistory.cpp
+    src/ui/DataStoreTrash.cpp
     src/ui/DataStoreJournal.cpp
     src/ui/DataStoreDocuments.cpp
     src/ui/SnapshotBuilder.hpp
@@ -1126,6 +1127,8 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_workspace_directory.cpp
                     tests/qml/test_datastore_lifetime.cpp
                     tests/qml/test_page_history.cpp
+                    tests/qml/test_page_trash.cpp
+                    tests/qml/test_page_tree_trash_qml.cpp
 			        tests/qml/test_datastore_notebooks.cpp
 			        tests/qml/test_datastore_default_pages_content.cpp
 			        tests/qml/test_datastore_export.cpp

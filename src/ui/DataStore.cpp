@@ -71,7 +71,6 @@ DataStore* DataStore::create(QQmlEngine* engine, QJSEngine*) {
 
 namespace {
 
-constexpr const char* kSettingsDeletedPagesRetention = "sync/deleted_pages_retention";
 constexpr const char* kSettingsStartupMode = "ui/startup_mode";
 constexpr const char* kSettingsStartupFixedPageId = "ui/startup_fixed_page_id";
 constexpr const char* kSettingsLastViewedPageId = "ui/last_viewed_page_id";
@@ -87,8 +86,6 @@ constexpr const char* kSettingsUserDisplayName = "user/display_name";
 constexpr const char* kSettingsUserDisplayNameAliases = "user/display_name_aliases";
 constexpr const char* kSettingsUserProfileColor = "user/profile_color";
 constexpr const char* kSettingsUserAvatar = "user/avatar";
-constexpr int kDefaultDeletedPagesRetention = 100;
-constexpr int kMaxDeletedPagesRetention = 10000;
 constexpr qint64 kDeleteConflictSkewToleranceMs = 1000;
 constexpr auto kDefaultPagesSeedTimestamp = "1900-01-01 00:00:00.000";
 const QString kDefaultPageIcon = QStringLiteral("📄");
@@ -248,12 +245,6 @@ int normalize_editor_mode(int mode) {
     return (mode == 1) ? 1 : 0;
 }
 
-int normalize_retention_limit(int limit) {
-    if (limit < 0) return 0;
-    if (limit > kMaxDeletedPagesRetention) return kMaxDeletedPagesRetention;
-    return limit;
-}
-
 QString normalize_export_format(const QString& format) {
     const auto f = format.trimmed().toLower();
     if (f == QStringLiteral("markdown") || f == QStringLiteral("md")) return QStringLiteral("markdown");
@@ -303,6 +294,10 @@ bool is_fresh_database_for_default_seeding(QSqlDatabase& db) {
     if (!q.exec("SELECT COUNT(*) FROM deleted_notebooks")) return false;
     if (!q.next()) return false;
     if (q.value(0).toInt() != 0) return false;
+    q.finish();
+
+    // Pages in Trash mean the user has used this database (missing before migration 29).
+    if (q.exec("SELECT COUNT(*) FROM trashed_pages") && q.next() && q.value(0).toInt() != 0) return false;
 
     return true;
 }
@@ -1254,27 +1249,6 @@ QString resolve_startup_page_id(int mode,
     return first_page_id(pages);
 }
 
-void prune_deleted_pages(QSqlDatabase& db, int keepLimit) {
-    if (keepLimit <= 0) {
-        QSqlQuery clear(db);
-        clear.exec("DELETE FROM deleted_pages");
-        return;
-    }
-
-    QSqlQuery prune(db);
-    prune.prepare(R"SQL(
-        DELETE FROM deleted_pages
-        WHERE page_id NOT IN (
-            SELECT page_id
-            FROM deleted_pages
-            ORDER BY deleted_at DESC, page_id DESC
-            LIMIT ?
-        )
-    )SQL");
-    prune.addBindValue(keepLimit);
-    prune.exec();
-}
-
 void upsert_deleted_page(QSqlDatabase& db,
                          const QString& pageId,
                          const QString& deletedAt) {
@@ -1608,6 +1582,7 @@ bool DataStore::initialize() {
         recoverLocalLinks();
         purgeExpiredTrash();
     }
+    purgeExpiredTrashedPages(QDateTime::currentDateTimeUtc());
     m_pageHistoryTimer->start();
     qDebug() << "DataStore: Database initialized successfully";
     m_attachmentSessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -2503,6 +2478,7 @@ QVariantList DataStore::getPageConflicts() {
                local_device_name, remote_device_name,
                local_updated_at, remote_updated_at, created_at
         FROM page_conflicts
+        WHERE page_id NOT IN (SELECT id FROM trashed_pages)
         ORDER BY created_at DESC, page_id ASC
     )SQL");
 
@@ -3512,6 +3488,7 @@ void DataStore::savePage(const QVariantMap& page) {
     const QString pageId = page.value(QStringLiteral("pageId")).toString();
     if (pageId.isEmpty() || isFilePageId(pageId)) return;
     if (page_is_read_only(m_db, pageId)) return;
+    if (trashedPageIds().contains(pageId)) return; // a stale editor must not re-create a trashed page
 
     ensurePageHistoryBaseline(pageId);
 
@@ -3595,24 +3572,39 @@ void DataStore::deletePage(const QString& pageId) {
     if (!m_ready || isFilePageId(pageId) || is_built_in_page(pageId)) return;
     
     const QString deletedAt = now_timestamp_utc();
+    // The page and its child pages move to Trash as one item; each gets a deletion record.
+    auto ids = pageSubtreeIds(pageId);
+    if (ids.isEmpty()) ids.append(pageId);
 
-    // Delete blocks for this page first
-    deleteBlocksForPage(pageId);
-    
-    QSqlQuery query(m_db);
-    query.prepare("DELETE FROM pages WHERE id = ?");
-    query.addBindValue(pageId);
-    
-    if (!query.exec()) {
-        qWarning() << "DataStore: Failed to delete page:" << query.lastError().text();
-        emit error(tr("Failed to delete page: %1").arg(query.lastError().text()));
+    m_db.transaction();
+    for (const auto& id : ids) deleteBlocksForPage(id);
+    movePagesToTrash(ids, deletedAt);
+    for (const auto& id : ids) {
+        delete_pending_page_sync(m_db, id);
+        upsert_deleted_page(m_db, id, deletedAt);
     }
-
-    delete_pending_page_sync(m_db, pageId);
-    upsert_deleted_page(m_db, pageId, deletedAt);
-    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
-    
+    if (!m_db.commit()) {
+        m_db.rollback();
+        emit error(tr("Failed to delete page: %1").arg(m_db.lastError().text()));
+        return;
+    }
     emit pagesChanged();
+}
+
+// Pages removed from a saved tree list go to Trash, grouped by subtree, with deletion records.
+void DataStore::trashRemovedPages(const QStringList& pageIds, const QString& deletedAt) {
+    for (const auto& id : pageIds) deleteBlocksForPage(id);
+    movePagesToTrash(pageIds, deletedAt);
+    for (const auto& id : pageIds) upsert_deleted_page(m_db, id, deletedAt);
+}
+
+void DataStore::untrashListedPages(const QVariantList& pages) {
+    const auto trashed = trashedPageIds();
+    if (trashed.isEmpty()) return;
+    for (const auto& entry : pages) {
+        const auto id = entry.toMap().value(QStringLiteral("pageId")).toString();
+        if (trashed.contains(id)) detachFromTrash(id);
+    }
 }
 
 void DataStore::saveAllPages(const QVariantList& treePages) {
@@ -3646,39 +3638,23 @@ void DataStore::saveAllPages(const QVariantList& treePages) {
         for (int i = 0; i < ids.size(); ++i) {
             removedQuery.addBindValue(ids[i]);
         }
+        QStringList removedIds;
         if (removedQuery.exec()) {
-            while (removedQuery.next()) {
-                const QString pageId = removedQuery.value(0).toString();
-                deleteBlocksForPage(pageId);
-                upsert_deleted_page(m_db, pageId, deletedAt);
-            }
+            while (removedQuery.next()) removedIds.append(removedQuery.value(0).toString());
         }
-
-        placeholders.clear();
-        placeholders.reserve(ids.size() * 2);
-        for (int i = 0; i < ids.size(); ++i) {
-            placeholders += (i == 0) ? "?" : ",?";
-        }
-        QSqlQuery deleteQuery(m_db);
-        deleteQuery.prepare("DELETE FROM pages WHERE id NOT IN (" + placeholders + ")");
-        for (int i = 0; i < ids.size(); ++i) {
-            deleteQuery.addBindValue(ids[i]);
-        }
-        deleteQuery.exec();
+        removedQuery.finish();
+        trashRemovedPages(removedIds, deletedAt);
     } else {
         // Incoming page list is empty: treat as delete-all.
         QSqlQuery allIds(m_db);
         allIds.exec("SELECT id FROM pages");
-        while (allIds.next()) {
-            const QString pageId = allIds.value(0).toString();
-            deleteBlocksForPage(pageId);
-            upsert_deleted_page(m_db, pageId, deletedAt);
-        }
-        QSqlQuery deleteAll(m_db);
-        deleteAll.exec("DELETE FROM pages");
+        QStringList removedIds;
+        while (allIds.next()) removedIds.append(allIds.value(0).toString());
+        allIds.finish();
+        trashRemovedPages(removedIds, deletedAt);
     }
-
-    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
+    // A page listed again (an undo, or a list read before a page was trashed) leaves Trash.
+    untrashListedPages(pages);
 
     QSqlQuery selectQuery(m_db);
     selectQuery.prepare("SELECT notebook_id, title, icon, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
@@ -3834,38 +3810,23 @@ void DataStore::savePagesForNotebook(const QString& notebookId, const QVariantLi
         for (int i = 0; i < ids.size(); ++i) {
             removedQuery.addBindValue(ids[i]);
         }
+        QStringList removedIds;
         if (removedQuery.exec()) {
-            while (removedQuery.next()) {
-                const QString pageId = removedQuery.value(0).toString();
-                deleteBlocksForPage(pageId);
-                upsert_deleted_page(m_db, pageId, deletedAt);
-            }
+            while (removedQuery.next()) removedIds.append(removedQuery.value(0).toString());
         }
-
-        QSqlQuery deleteQuery(m_db);
-        deleteQuery.prepare("DELETE FROM pages WHERE notebook_id = ? AND id NOT IN (" + placeholders + ")");
-        deleteQuery.addBindValue(resolvedNotebookId);
-        for (int i = 0; i < ids.size(); ++i) {
-            deleteQuery.addBindValue(ids[i]);
-        }
-        deleteQuery.exec();
+        removedQuery.finish();
+        trashRemovedPages(removedIds, deletedAt);
     } else {
         QSqlQuery allIds(m_db);
         allIds.prepare("SELECT id FROM pages WHERE notebook_id = ?");
         allIds.addBindValue(resolvedNotebookId);
         allIds.exec();
-        while (allIds.next()) {
-            const QString pageId = allIds.value(0).toString();
-            deleteBlocksForPage(pageId);
-            upsert_deleted_page(m_db, pageId, deletedAt);
-        }
-        QSqlQuery deleteAll(m_db);
-        deleteAll.prepare("DELETE FROM pages WHERE notebook_id = ?");
-        deleteAll.addBindValue(resolvedNotebookId);
-        deleteAll.exec();
+        QStringList removedIds;
+        while (allIds.next()) removedIds.append(allIds.value(0).toString());
+        allIds.finish();
+        trashRemovedPages(removedIds, deletedAt);
     }
-
-    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
+    untrashListedPages(pages);
 
     QSqlQuery selectQuery(m_db);
     selectQuery.prepare("SELECT title, icon, parent_id, depth, sort_order, updated_at, content_markdown FROM pages WHERE id = ?");
@@ -4144,6 +4105,29 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
     QSet<QString> resolvedConflictPageIds;
     QStringList rejectedPatchPageIds;
     QStringList autoMergedPageIds;
+
+    // A page in this device's trash comes back when a version newer than its deletion arrives
+    // (a restore on another device, or an edit the deletion did not see). It returns as it was
+    // trashed, so the update below applies to it like any other local page.
+    QHash<QString, QString> untrashedRemoteUpdated;
+    if (const auto trashed = trashedPageIds(); !trashed.isEmpty()) {
+        QSqlQuery tombstone(m_db);
+        tombstone.prepare(QStringLiteral("SELECT deleted_at FROM deleted_pages WHERE page_id = ?"));
+        for (const auto& entry : pages) {
+            const auto page = entry.toMap();
+            const auto id = page.value(QStringLiteral("pageId")).toString();
+            if (!trashed.contains(id)) continue;
+            tombstone.bindValue(0, id);
+            const auto deletedTime = tombstone.exec() && tombstone.next()
+                ? parse_timestamp(tombstone.value(0).toString()) : QDateTime();
+            tombstone.finish();
+            const auto remoteTime = parse_timestamp(normalize_timestamp(page.value(QStringLiteral("updatedAt"))));
+            if (deletedTime.isValid() && (!remoteTime.isValid() || deletedTime > remoteTime)) continue;
+            if (detachFromTrash(id)) {
+                untrashedRemoteUpdated.insert(id, normalize_timestamp(page.value(QStringLiteral("updatedAt"))));
+            }
+        }
+    }
 
     // Batch pre-fetch: collect page IDs and load pages, tombstones, conflicts in bulk.
     QStringList pageIds;
@@ -4723,7 +4707,23 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
         upsertQuery.finish();
     }
 
+    // A page that came out of Trash identical to the incoming version keeps its old updated_at
+    // above; it takes the incoming one, so the deletion records the restore beat cannot remove it again.
+    if (!untrashedRemoteUpdated.isEmpty()) {
+        QSqlQuery adopt(m_db);
+        adopt.prepare(QStringLiteral("UPDATE pages SET updated_at = ?, last_synced_at = ? WHERE id = ? AND updated_at < ?"));
+        for (auto it = untrashedRemoteUpdated.cbegin(); it != untrashedRemoteUpdated.cend(); ++it) {
+            if (conflictPageIds.contains(it.key()) || rejectedPatchPageIds.contains(it.key())) continue;
+            for (const auto& value : QVariantList{it.value(), it.value(), it.key(), it.value()}) adopt.addBindValue(value);
+            adopt.exec();
+            adopt.finish();
+        }
+    }
     m_db.commit();
+    if (!untrashedRemoteUpdated.isEmpty()) {
+        changed = true;
+        treeChanged = true;
+    }
 
     if (sync_profile_enabled()) {
         qInfo() << "[SYNC_PROFILE] DataStore::applyPageUpdates count=" << pages.size()
@@ -4795,6 +4795,9 @@ bool DataStore::savePageContentMarkdown(const QString& pageId, const QString& ma
     }
     if (isFilePageId(pageId)) return saveFilePage(pageId, markdown);
     if (page_is_read_only(m_db, pageId)) return false;
+    // An editor still open on a trashed page keeps its text in the trashed copy, which a restore
+    // brings back; the save never re-creates the page outside Trash.
+    if (trashedPageIds().contains(pageId)) return saveTrashedPageContent(pageId, markdown);
 
     ensurePageHistoryBaseline(pageId);
 
@@ -4897,7 +4900,8 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
         return ids;
     };
 
-    bool changed = false;
+    QStringList trashIds;
+    QHash<QString, QString> trashedBy; // page id -> the sending device's name
     m_db.transaction();
 
     QSqlQuery tombstoneSelect(m_db);
@@ -4912,9 +4916,6 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
 
     QSqlQuery conflictSelect(m_db);
     conflictSelect.prepare("SELECT 1 FROM page_conflicts WHERE page_id = ? LIMIT 1");
-
-    QSqlQuery pageDelete(m_db);
-    pageDelete.prepare("DELETE FROM pages WHERE id = ?");
 
     QSqlQuery pageExists(m_db);
     pageExists.prepare("SELECT 1 FROM pages WHERE id = ? LIMIT 1");
@@ -5001,21 +5002,27 @@ void DataStore::applyDeletedPageUpdates(const QVariantList& deletedPages) {
             continue;
         }
 
+        const auto deviceName = deleted.value(QStringLiteral("remoteDeviceName")).toString().trimmed();
         for (const auto& id : ids) {
-            deleteBlocksForPage(id);
-            pageDelete.bindValue(0, id);
-            if (pageDelete.exec() && pageDelete.numRowsAffected() > 0) {
-                changed = true;
+            if (!trashedBy.contains(id)) {
+                trashIds.append(id);
+                trashedBy.insert(id, deviceName);
             }
-            pageDelete.finish();
             upsert_deleted_page(m_db, id, remoteDeletedAt);
         }
     }
 
-    prune_deleted_pages(m_db, deletedPagesRetentionLimit());
+    // Trashed pages start their retention period now, whenever the deletion was made.
+    for (const auto& id : trashIds) deleteBlocksForPage(id);
+    const auto moved = movePagesToTrash(trashIds, now_timestamp_utc());
     m_db.commit();
-    if (changed) {
+    if (!moved.isEmpty()) {
         emit pagesChanged();
+        QMap<QString, int> countByDevice;
+        for (const auto& id : moved) countByDevice[trashedBy.value(id)] += 1;
+        for (auto it = countByDevice.cbegin(); it != countByDevice.cend(); ++it) {
+            emit pagesMovedToTrashBySync(it.value(), it.key());
+        }
     }
 }
 
@@ -5076,21 +5083,6 @@ bool DataStore::setSyncAutoSyncEnabled(bool enabled) {
     if (!writeSyncSetting(QStringLiteral("Sync/autoSyncEnabled"), enabled)) return false;
     emit syncAutoSyncEnabledChanged();
     return true;
-}
-
-int DataStore::deletedPagesRetentionLimit() const {
-    auto settings = syncSettings();
-    return settings ? normalize_retention_limit(settings->value(
-        QString::fromLatin1(kSettingsDeletedPagesRetention), kDefaultDeletedPagesRetention).toInt())
-        : kDefaultDeletedPagesRetention;
-}
-
-void DataStore::setDeletedPagesRetentionLimit(int limit) {
-    if (!writeSyncSetting(QString::fromLatin1(kSettingsDeletedPagesRetention),
-                          normalize_retention_limit(limit))) return;
-    if (m_ready) {
-        prune_deleted_pages(m_db, deletedPagesRetentionLimit());
-    }
 }
 
 int DataStore::startupPageMode() const {
@@ -6471,6 +6463,8 @@ void DataStore::applyIncomingSharedPages(const QString& contactId,
             localPageId = mapping.value(0).toString();
             state = mapping.value(1).toString();
             if (state == QStringLiteral("frozen")) continue;
+            // A mirror the user moved to Trash stays there; restoring it resumes updates.
+            if (trashedPageIds().contains(localPageId)) continue;
             const auto reactivating = state == QStringLiteral("revoked");
             incomingMirror = true;
             existingMirror = true;
@@ -7155,19 +7149,22 @@ void DataStore::deleteNotebook(const QString& notebookId, bool deletePages) {
             }
         }
 
+        // The built-in reference page is erased (it is rebuilt at startup and never synced);
+        // every other page goes to Trash.
+        QStringList trashIds;
         for (const auto& pageId : pageIds) {
-            deleteBlocksForPage(pageId);
+            if (!is_built_in_page(pageId)) trashIds.append(pageId);
         }
+        trashRemovedPages(trashIds, deletedAt);
 
         QSqlQuery delPages(m_db);
         delPages.prepare("DELETE FROM pages WHERE notebook_id = ?");
         delPages.addBindValue(notebookId);
         delPages.exec();
-
+        // Its deletion record keeps refreshBuiltInPages from adding it back.
         for (const auto& pageId : pageIds) {
-            upsert_deleted_page(m_db, pageId, deletedAt);
+            if (is_built_in_page(pageId)) upsert_deleted_page(m_db, pageId, deletedAt);
         }
-        prune_deleted_pages(m_db, deletedPagesRetentionLimit());
     } else {
         // Preserve pages as "Loose notes" (empty notebookId).
         QSqlQuery move(m_db);
@@ -8638,6 +8635,47 @@ bool DataStore::runMigrations() {
         }
         if (!m_db.commit()) { m_db.rollback(); return false; }
         currentVersion = 28;
+    }
+
+    // Migration 29: page trash. Deleted pages move here (with their child pages, as one item keyed
+    // by trash_root_id) instead of being erased, and keep their history until purged.
+    if (currentVersion < 29) {
+        if (!m_db.transaction()) return false;
+        QSqlQuery migration(m_db);
+        const QStringList statements{
+            QStringLiteral(R"SQL(CREATE TABLE trashed_pages (
+                id TEXT PRIMARY KEY,
+                notebook_id TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL DEFAULT 'Untitled',
+                icon TEXT NOT NULL DEFAULT '📄',
+                parent_id TEXT,
+                content_markdown TEXT NOT NULL DEFAULT '',
+                full_width INTEGER NOT NULL DEFAULT 0,
+                depth INTEGER DEFAULT 0,
+                sort_order INTEGER DEFAULT 0,
+                last_synced_at TEXT DEFAULT '',
+                last_synced_title TEXT DEFAULT '',
+                last_synced_content_markdown TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL DEFAULT '',
+                last_updated_by TEXT NOT NULL DEFAULT '',
+                created_at TEXT,
+                updated_at TEXT,
+                trash_root_id TEXT NOT NULL,
+                trashed_at TEXT NOT NULL))SQL"),
+            QStringLiteral("CREATE INDEX idx_trashed_pages_root ON trashed_pages(trash_root_id)"),
+            // History now follows the page into trash and is removed when the page is purged.
+            QStringLiteral("DROP TRIGGER IF EXISTS delete_page_history"),
+            QStringLiteral("PRAGMA user_version = 29")
+        };
+        for (const auto& statement : statements) {
+            if (!migration.exec(statement)) {
+                qWarning() << "DataStore: migration 29 failed:" << migration.lastError().text();
+                m_db.rollback();
+                return false;
+            }
+        }
+        if (!m_db.commit()) { m_db.rollback(); return false; }
+        currentVersion = 29;
     }
 
     qDebug() << "DataStore: Migrations complete. Schema version:" << currentVersion;
