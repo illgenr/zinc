@@ -1,23 +1,34 @@
 #!/usr/bin/env bash
-# Uploads release artifacts to a download server with scp over SSH (the server
-# needs only sshd and a POSIX shell with awk; no rsync).
+# Uploads release artifacts to the download server with scp over SSH (the
+# server needs only sshd and a POSIX shell with awk; no rsync).
 #
 # Server details are never stored in the repo. They come from environment
 # variables, or from ${ZINC_UPLOAD_CONFIG:-~/.config/Zinc/release-upload.env}
 # (KEY=VALUE lines; environment variables win):
 #   ZINC_UPLOAD_HOST   SSH destination, ideally a Host alias from ~/.ssh/config
-#   ZINC_UPLOAD_DIR    Remote base directory; files go to <dir>/v<version>/
+#   ZINC_UPLOAD_DIR    The site's releases directory (not the generated _site/);
+#                      files go to <dir>/v<version>/
 #
-# Each uploaded file's checksum is merged into <dir>/v<version>/SHA256SUMS
-# (`sha256sum -c` format), replacing any older line for the same file name.
+# Files are uploaded into the hidden staging folder <dir>/.v<version>.partial/,
+# which the site neither serves nor scans, and moved into <dir>/v<version>/ once
+# all of them are there (the whole folder is renamed when it is new; otherwise
+# each file replaces its namesake by rename, so no published file is modified in
+# place). Everything is written with umask 002: files 664, folders 2775, so the
+# site maintainer (group of the releases folder) can overwrite them. Each file's
+# checksum is merged into v<version>/SHA256SUMS (`sha256sum -c` format); the site
+# regenerates that file anyway.
 #
-# Usage: scripts/upload_release.sh [--latest] [--dry-run] [linux|macos|FILE...]
+# Only file names the site recognises are accepted: *x86_64.AppImage,
+# *aarch64.AppImage, *mac.zip, *.dmg, *.exe, *win.7z, *windows-x64.zip.
+#
+# Usage: scripts/upload_release.sh [--dry-run] [linux|macos|FILE...]
 #   linux    build/appimage/Zinc-<version>-x86_64.AppImage
 #   macos    build/macos/Zinc-<version>.dmg
 #   FILE     any file (e.g. the Windows zip or installer copied over)
 #   With no target, picks linux or macos from the host OS.
-#   --latest points <dir>/latest at <dir>/v<version> after the upload.
 #   --dry-run prints the commands without running them.
+# Afterwards, ask the site maintainer to publish the version
+# (npm run release:update -- --build).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -52,8 +63,9 @@ load_config() {
   done < "${path}"
 }
 
+# Plain X.Y.Z only: the site ignores version folders with suffixes like -rc1.
 project_version() {
-  sed -nE 's/^project\(zinc VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "${repo_root}/CMakeLists.txt" | head -n 1
+  sed -nE 's/^project\(zinc VERSION ([0-9]+\.[0-9]+\.[0-9]+)[ )].*/\1/p' "${repo_root}/CMakeLists.txt" | head -n 1
 }
 
 host_target() {
@@ -73,6 +85,15 @@ artifact_for() {
   esac
 }
 
+# File names the site lists; it ignores anything else.
+is_recognised_name() {
+  case "$1" in
+    SHA256SUMS) return 1 ;;
+    *x86_64.AppImage | *aarch64.AppImage | *mac.zip | *.dmg | *.exe | *win.7z | *windows-x64.zip) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1"
@@ -86,34 +107,46 @@ checksum_line() {
   printf '%s  %s' "$(sha256_of "$1")" "$(basename "$1")"
 }
 
-# Remote shell command that renames each uploaded <name>.part to <name> (mode
-# 644), then rewrites <dir>/SHA256SUMS: drops the lines for the
-# given file names (the name starts at column 67, after the hash and two
-# separator characters), appends the new lines, and swaps the file in
-# atomically. It contains no double quotes, so PowerShell can pass it as is.
-# Usage: finalize_command <dir> <name>... -- <line>...
+# Remote shell command that empties the staging folder <base>/<staging>
+# (left over from an interrupted upload) and creates it 2775.
+prepare_command() {
+  local base="$1" staging="$2"
+  printf '%s' "umask 002 && cd $(shell_quote "${base}") && rm -rf $(shell_quote "${staging}") && mkdir $(shell_quote "${staging}") && chmod 2775 $(shell_quote "${staging}")"
+}
+
+# Remote shell command that publishes the uploaded files from <base>/<staging>
+# to <base>/<final>. It writes <staging>/SHA256SUMS from <final>/SHA256SUMS
+# without the lines for the given file names (the name starts at column 67,
+# after the hash and two separator characters) plus the new lines, makes the
+# files 664, then renames <staging> to <final>, or, when <final> exists, renames
+# each file into it. It contains no double quotes, so PowerShell can pass it as
+# is (upload_release.ps1 builds the same command).
+# Usage: finalize_command <base> <staging> <final> <name>... -- <line>...
 finalize_command() {
-  local dir="$1" names="" renames="" lines="" arg
-  shift
+  local base="$1" staging="$2" final="$3" names="" staged="" lines="" arg
+  shift 3
   while [[ $# -gt 0 && "$1" != "--" ]]; do
     names+="${names:+/}$1"
-    renames+=" && chmod 644 $(shell_quote "$1.part") && mv -f $(shell_quote "$1.part") $(shell_quote "$1")"
+    staged+=" $(shell_quote "${staging}/$1")"
     shift
   done
   shift
   for arg in "$@"; do
     lines+=" $(shell_quote "${arg}")"
   done
-  printf '%s' "cd $(shell_quote "${dir}")${renames} && touch SHA256SUMS && { awk -v sep=/ -v names=$(shell_quote "${names}") 'BEGIN { n = split(names, a, sep); for (i = 1; i <= n; i++) drop[a[i]] = 1 } !(substr(\$0, 67) in drop)' SHA256SUMS && printf '%s\\n'${lines}; } > SHA256SUMS.part && chmod 644 SHA256SUMS.part && mv -f SHA256SUMS.part SHA256SUMS"
+  local q_staging q_final q_old_sums
+  q_staging="$(shell_quote "${staging}")"
+  q_final="$(shell_quote "${final}")"
+  q_old_sums="$(shell_quote "${final}/SHA256SUMS")"
+  staged+=" $(shell_quote "${staging}/SHA256SUMS")"
+  printf '%s' "umask 002 && cd $(shell_quote "${base}") && { if [ -f ${q_old_sums} ]; then awk -v sep=/ -v names=$(shell_quote "${names}") 'BEGIN { n = split(names, a, sep); for (i = 1; i <= n; i++) drop[a[i]] = 1 } !(substr(\$0, 67) in drop)' ${q_old_sums}; fi && printf '%s\\n'${lines}; } > $(shell_quote "${staging}/SHA256SUMS") && chmod 664${staged} && if [ -d ${q_final} ]; then mv -f${staged} ${q_final}/ && rmdir ${q_staging}; else mv ${q_staging} ${q_final}; fi"
 }
 
 dry_run=0
-update_latest=0
 targets=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) dry_run=1 ;;
-    --latest) update_latest=1 ;;
     -h|--help) usage; exit 0 ;;
     -*) die "unknown option: $1" ;;
     *) targets+=("$1") ;;
@@ -124,44 +157,45 @@ done
 load_config "${ZINC_UPLOAD_CONFIG:-${XDG_CONFIG_HOME:-${HOME}/.config}/Zinc/release-upload.env}"
 [[ -n "${ZINC_UPLOAD_HOST:-}" ]] || die "set ZINC_UPLOAD_HOST (environment or ~/.config/Zinc/release-upload.env)"
 [[ -n "${ZINC_UPLOAD_DIR:-}" ]] || die "set ZINC_UPLOAD_DIR (environment or ~/.config/Zinc/release-upload.env)"
+case "/${ZINC_UPLOAD_DIR}/" in
+  */_site/*) die "ZINC_UPLOAD_DIR (${ZINC_UPLOAD_DIR}) is inside _site/, the site's build output, which is wiped on every build; use the releases directory" ;;
+esac
 
 version="$(project_version)"
-[[ -n "${version}" ]] || die "could not read the project version from CMakeLists.txt"
+[[ -n "${version}" ]] || die "could not read a plain X.Y.Z project version from CMakeLists.txt"
 [[ ${#targets[@]} -gt 0 ]] || targets=("$(host_target)")
 
 files=()
+names=()
 for target in "${targets[@]}"; do
   file="$(artifact_for "${target}" "${version}")"
   [[ -f "${file}" ]] || die "missing artifact: ${file}"
+  name="$(basename "${file}")"
+  is_recognised_name "${name}" \
+    || die "the site ignores ${name}; names must end in x86_64.AppImage, aarch64.AppImage, mac.zip, .dmg, .exe, win.7z or windows-x64.zip"
   files+=("${file}")
+  names+=("${name}")
 done
 
 remote_base="${ZINC_UPLOAD_DIR%/}"
 version_dir="v${version}"
-remote_dir="${remote_base}/${version_dir}"
+staging_dir=".${version_dir}.partial"
 
 run() {
   echo "+ $*"
   [[ "${dry_run}" -eq 1 ]] || "$@"
 }
 
-names=()
 checksums=()
 for file in "${files[@]}"; do
-  names+=("$(basename "${file}")")
   checksums+=("$(checksum_line "${file}")")
 done
 
-run ssh "${ZINC_UPLOAD_HOST}" mkdir -p "$(shell_quote "${remote_dir}")"
-# Upload under a temporary name and rename afterwards, so a partial upload
-# never appears under the final file name.
+run ssh "${ZINC_UPLOAD_HOST}" "$(prepare_command "${remote_base}" "${staging_dir}")"
 for file in "${files[@]}"; do
-  run scp -p "${file}" "${ZINC_UPLOAD_HOST}:${remote_dir}/$(basename "${file}").part"
+  run scp "${file}" "${ZINC_UPLOAD_HOST}:${remote_base}/${staging_dir}/$(basename "${file}")"
 done
-run ssh "${ZINC_UPLOAD_HOST}" "$(finalize_command "${remote_dir}" "${names[@]}" -- "${checksums[@]}")"
+run ssh "${ZINC_UPLOAD_HOST}" "$(finalize_command "${remote_base}" "${staging_dir}" "${version_dir}" "${names[@]}" -- "${checksums[@]}")"
 
-if [[ "${update_latest}" -eq 1 ]]; then
-  run ssh "${ZINC_UPLOAD_HOST}" ln -sfn "$(shell_quote "${version_dir}")" "$(shell_quote "${remote_base}/latest")"
-fi
-
-echo "Uploaded to ${ZINC_UPLOAD_HOST}:${remote_dir}/"
+echo "Uploaded to ${ZINC_UPLOAD_HOST}:${remote_base}/${version_dir}/"
+echo "Next: ask the site maintainer to publish ${version_dir} (npm run release:update -- --build)."

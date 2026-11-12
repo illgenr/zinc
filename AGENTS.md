@@ -439,7 +439,14 @@ bash scripts/build_macos_release.sh
 - Check the script wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`
 
 ### Uploading releases
-`scripts/upload_release.sh` (Linux/macOS, `scp`; the server needs no rsync) and `scripts/upload_release.ps1` (Windows, the built-in OpenSSH `scp`) upload the built artifacts to `<dir>/v<version>/` on a download server. Each artifact's checksum is merged into that directory's `SHA256SUMS` (`sha256sum -c` format), replacing an older line for the same file name and keeping the other platforms' lines. Server details never go in the repo. Set them once per build machine:
+`scripts/upload_release.sh` (Linux/macOS, `scp`; the server needs no rsync) and `scripts/upload_release.ps1` (Windows, the built-in OpenSSH `scp`) upload the built artifacts to `<dir>/v<version>/` on the download server, where `<dir>` is the site's `releases/` folder (served at `https://zincnotes.com/release/v<version>/<file>`). Never upload into the site's `_site/` folder: it is build output and gets wiped, and the scripts refuse such a path.
+- Files go first into the hidden staging folder `<dir>/.v<version>.partial/` (not served, skipped by the site scripts), which is then renamed to `v<version>`; if that folder already exists (another platform's build), each file replaces its namesake by rename. A published file is never edited in place.
+- Everything is written with umask 002 (files 664, folders 2775) so the site maintainer's group can overwrite files such as `SHA256SUMS`.
+- The version must be plain `X.Y.Z` (no `-rc1` suffixes), and only file names the site lists are accepted: `*x86_64.AppImage`, `*aarch64.AppImage`, `*mac.zip`, `*.dmg`, `*.exe`, `*win.7z`, `*windows-x64.zip`.
+- Each artifact's checksum is merged into the version folder's `SHA256SUMS` (`sha256sum -c` format). The site regenerates that file anyway.
+- After uploading, tell the site maintainer the version; they publish it with `npm run release:update -- --build`.
+
+Server details never go in the repo. Set them once per build machine:
 
 ```
 # ~/.ssh/config
@@ -450,7 +457,7 @@ Host zinc-release
 
 # ~/.config/Zinc/release-upload.env (Windows: %USERPROFILE%\.config\Zinc\release-upload.env)
 ZINC_UPLOAD_HOST=zinc-release
-ZINC_UPLOAD_DIR=/path/to/downloads/zinc
+ZINC_UPLOAD_DIR=/path/to/site/releases
 ```
 
 Environment variables with the same names override the file, and `ZINC_UPLOAD_CONFIG` points to a different file.
@@ -458,19 +465,18 @@ Environment variables with the same names override the file, and `ZINC_UPLOAD_CO
 ```bash
 bash scripts/upload_release.sh --dry-run          # print the commands only
 bash scripts/upload_release.sh                    # linux: build/appimage/Zinc-<version>-x86_64.AppImage; macos: build/macos/Zinc-<version>.dmg
-bash scripts/upload_release.sh --latest linux     # also point <dir>/latest at <dir>/v<version>
-bash scripts/upload_release.sh path/to/other.zip  # any file
+bash scripts/upload_release.sh path/to/other.zip  # any file with a recognised name
 ```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1            # installer + portable zip (build/windows/Zinc-<version>-windows-x64.zip)
-powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1 -Zip -Latest -DryRun
+powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1 -Zip -DryRun
 ```
 
-The version comes from `CMakeLists.txt`, so run `scripts/update_version.sh` and build before uploading. Script test (stub scp/ssh, no network; also runs the generated `SHA256SUMS` merge command against a local directory): ctest `zinc_upload_release_selftest`, or `bash tests/scripts/test_upload_release.sh`.
+The version comes from `CMakeLists.txt`, so run `scripts/update_version.sh` and build before uploading. Script test (stub scp/ssh, no network; also replays the generated remote commands against a local directory, for both a new and an existing version folder): ctest `zinc_upload_release_selftest`, or `bash tests/scripts/test_upload_release.sh`.
 
 ### Desktop auto-update
-`src/ui/AutoUpdater.cpp` (logic in `src/ui/UpdateInstall.cpp`) checks `https://zincnotes.com/download/desktop/` at startup for links of the form `.../release/v<version>/<file>` (`.AppImage` on Linux, `.exe` installer on Windows, `.dmg` on macOS). It then downloads `SHA256SUMS` from the same directory, downloads the file and discards it unless its SHA-256 matches, so every release must be uploaded with `scripts/upload_release.*` (which writes `SHA256SUMS`). A verified update is installed after Zinc exits by a detached helper extracted from `:/zinc/updater/` (`src/ui/updater/apply_update.sh` for the AppImage and macOS, `apply_update.ps1` for Windows), which relaunches Zinc after "Restart now". Its log is `update.log` in the cache `updates/` folder.
+`src/ui/AutoUpdater.cpp` (logic in `src/ui/UpdateInstall.cpp`) checks `https://zincnotes.com/download/desktop/` at startup for links of the form `.../release/v<version>/<file>` (`.AppImage` on Linux, `.exe` installer on Windows, `.dmg` on macOS). It then downloads `SHA256SUMS` from the same directory, downloads the file and discards it unless its SHA-256 matches, so every release must be uploaded with `scripts/upload_release.*` and published by the site (both write `SHA256SUMS`). A verified update is installed after Zinc exits by a detached helper extracted from `:/zinc/updater/` (`src/ui/updater/apply_update.sh` for the AppImage and macOS, `apply_update.ps1` for Windows), which relaunches Zinc after "Restart now". Its log is `update.log` in the cache `updates/` folder.
 - Self-install works for: the running AppImage (`$APPIMAGE`, replaced in place); a Windows install made by the installer (`maintenancetool.exe` beside `zinc.exe`; the installer runs unattended with `--auto-answer zinc.purge.existing=Yes`, with UAC when the folder is not writable); the macOS `.app` in a writable folder (the new app must pass `codesign --verify` and match the installed app's Team ID). Other copies (portable zip, dev builds, distro packages) open the download page instead.
 - Setting `updates/install_mode` (Settings › About › Install updates): `ask` (default; asks once per new version, Yes/No with "Don't ask again"), `automatic`, or `manual` (no startup check). Android uses Play in-app updates; iOS uses the App Store.
 - Try it against another page: `ZINC_UPDATE_PAGE_URL=https://staging.example/download/ ./zinc` (a `file://` URL works too).

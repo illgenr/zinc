@@ -1,27 +1,32 @@
-# Uploads Windows release artifacts to a download server with scp (Windows' built-in OpenSSH).
+# Uploads Windows release artifacts to the download server with scp (Windows' built-in OpenSSH).
 #
 # Server details are never stored in the repo. They come from environment
 # variables, or from $env:ZINC_UPLOAD_CONFIG (default: ~/.config/Zinc/release-upload.env;
 # KEY=VALUE lines; environment variables win):
 #   ZINC_UPLOAD_HOST   SSH destination, ideally a Host alias from ~/.ssh/config
-#   ZINC_UPLOAD_DIR    Remote base directory; files go to <dir>/v<version>/
+#   ZINC_UPLOAD_DIR    The site's releases directory (not the generated _site/);
+#                      files go to <dir>/v<version>/
 #
-# Each uploaded file's checksum is merged into <dir>/v<version>/SHA256SUMS
-# (`sha256sum -c` format), replacing any older line for the same file name.
+# Files are uploaded into the hidden staging folder <dir>/.v<version>.partial/
+# and moved into <dir>/v<version>/ once all of them are there, with umask 002
+# (files 664, folders 2775). Each file's checksum is merged into
+# v<version>/SHA256SUMS. Same remote steps as upload_release.sh; see there.
+# Only file names the site recognises are accepted: *x86_64.AppImage,
+# *aarch64.AppImage, *mac.zip, *.dmg, *.exe, *win.7z, *windows-x64.zip.
 #
-# Usage: powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1 [-Installer] [-Zip] [-Files a,b] [-Latest] [-DryRun]
+# Usage: powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1 [-Installer] [-Zip] [-Files a,b] [-DryRun]
 #   -Installer  install/wininstaller/Zinc-v<version>.exe (from build_windows_release.ps1 -Installer)
 #   -Zip        zips build/build-release/bin into build/windows/Zinc-<version>-windows-x64.zip
 #   -Files      any other files to upload
 #   With none of these, uploads the installer and the zip.
-#   -Latest points <dir>/latest at <dir>/v<version> after the upload.
 #   -DryRun prints the commands without running them.
+# Afterwards, ask the site maintainer to publish the version
+# (npm run release:update -- --build).
 param(
     [switch]$Installer,
     [switch]$Zip,
     [string[]]$Files = @(),
     [string]$BuildDir = "",
-    [switch]$Latest,
     [switch]$DryRun
 )
 
@@ -81,15 +86,40 @@ function Get-ChecksumLine([string]$File) {
     return "$hash  $(Split-Path -Leaf $File)"
 }
 
-# Remote shell command that rewrites <dir>/SHA256SUMS: drops the lines for the
-# given file names (the name starts at column 67, after the hash and two
-# separator characters), appends the new lines, and swaps the file in
-# atomically. Same command as sha256sums_merge_command in upload_release.sh;
-# it has no double quotes, which Windows PowerShell would mangle for ssh.
-function Get-Sha256SumsMergeCommand([string]$Dir, [string[]]$Names, [string[]]$Lines) {
+# File names the site lists; it ignores anything else.
+function Test-RecognisedName([string]$Name) {
+    if ($Name -ceq "SHA256SUMS") {
+        return $false
+    }
+    foreach ($suffix in @("x86_64.AppImage", "aarch64.AppImage", "mac.zip", ".dmg", ".exe", "win.7z", "windows-x64.zip")) {
+        if ($Name.EndsWith($suffix, [StringComparison]::Ordinal)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+# Remote shell command that empties the staging folder (left over from an
+# interrupted upload) and creates it 2775. Same as prepare_command in upload_release.sh.
+function Get-PrepareCommand([string]$Base, [string]$Staging) {
+    $q = ConvertTo-ShellQuoted $Staging
+    return "umask 002 && cd $(ConvertTo-ShellQuoted $Base) && rm -rf $q && mkdir $q && chmod 2775 $q"
+}
+
+# Remote shell command that publishes the staged files: writes the staging
+# SHA256SUMS from <final>/SHA256SUMS without the lines for the given file names
+# (the name starts at column 67) plus the new lines, makes the files 664, then
+# renames the staging folder to <final>, or, when <final> exists, renames each
+# file into it. Same command as finalize_command in upload_release.sh; it has
+# no double quotes, which Windows PowerShell would mangle for ssh.
+function Get-FinalizeCommand([string]$Base, [string]$Staging, [string]$Final, [string[]]$Names, [string[]]$Lines) {
     $quotedLines = ($Lines | ForEach-Object { ConvertTo-ShellQuoted $_ }) -join " "
+    $staged = (@($Names | ForEach-Object { ConvertTo-ShellQuoted "$Staging/$_" }) + (ConvertTo-ShellQuoted "$Staging/SHA256SUMS")) -join " "
+    $qStaging = ConvertTo-ShellQuoted $Staging
+    $qFinal = ConvertTo-ShellQuoted $Final
+    $qOldSums = ConvertTo-ShellQuoted "$Final/SHA256SUMS"
     $awk = 'BEGIN { n = split(names, a, sep); for (i = 1; i <= n; i++) drop[a[i]] = 1 } !(substr($0, 67) in drop)'
-    return "cd $(ConvertTo-ShellQuoted $Dir) && touch SHA256SUMS && { awk -v sep=/ -v names=$(ConvertTo-ShellQuoted ($Names -join '/')) '$awk' SHA256SUMS && printf '%s\n' $quotedLines; } > SHA256SUMS.part && chmod 644 SHA256SUMS.part && mv -f SHA256SUMS.part SHA256SUMS"
+    return "umask 002 && cd $(ConvertTo-ShellQuoted $Base) && { if [ -f $qOldSums ]; then awk -v sep=/ -v names=$(ConvertTo-ShellQuoted ($Names -join '/')) '$awk' $qOldSums; fi && printf '%s\n' $quotedLines; } > $(ConvertTo-ShellQuoted "$Staging/SHA256SUMS") && chmod 664 $staged && if [ -d $qFinal ]; then mv -f $staged $qFinal/ && rmdir $qStaging; else mv $qStaging $qFinal; fi"
 }
 
 $configPath = $env:ZINC_UPLOAD_CONFIG
@@ -105,13 +135,17 @@ if (-not $uploadHost) {
 if (-not $uploadDir) {
     throw "Set ZINC_UPLOAD_DIR (environment or $configPath)."
 }
+if ("/$uploadDir/" -match '[\\/]_site[\\/]') {
+    throw "ZINC_UPLOAD_DIR ($uploadDir) is inside _site/, the site's build output, which is wiped on every build; use the releases directory."
+}
 
 $version = [regex]::Match(
     (Get-Content (Join-Path $repoRoot "CMakeLists.txt") -Raw),
-    'project\(zinc VERSION ([0-9.]+)'
+    'project\(zinc VERSION ([0-9]+\.[0-9]+\.[0-9]+)[ )]'
 ).Groups[1].Value
 if (-not $version) {
-    throw "Could not read the project version from CMakeLists.txt."
+    # Plain X.Y.Z only: the site ignores version folders with suffixes like -rc1.
+    throw "Could not read a plain X.Y.Z project version from CMakeLists.txt."
 }
 
 if (-not $Installer -and -not $Zip -and $Files.Count -eq 0) {
@@ -143,35 +177,32 @@ foreach ($file in $artifacts) {
     if (-not $DryRun -and -not (Test-Path -LiteralPath $file -PathType Leaf)) {
         throw "Missing artifact: $file"
     }
+    $name = Split-Path -Leaf $file
+    if (-not (Test-RecognisedName $name)) {
+        throw "The site ignores $name; names must end in x86_64.AppImage, aarch64.AppImage, mac.zip, .dmg, .exe, win.7z or windows-x64.zip."
+    }
+}
+if ($artifacts.Count -eq 0) {
+    throw "Nothing to upload."
 }
 
 $remoteBase = $uploadDir.TrimEnd("/")
 $versionDir = "v$version"
-$remoteDir = "$remoteBase/$versionDir"
+$stagingDir = ".$versionDir.partial"
 
-Invoke-Upload "ssh" @($uploadHost, "mkdir -p $(ConvertTo-ShellQuoted $remoteDir)")
+$names = @($artifacts | ForEach-Object { Split-Path -Leaf $_ })
+if ($DryRun) {
+    # Artifacts may not exist yet in a dry run (the zip isn't built).
+    $lines = @($names | ForEach-Object { "<sha256>  $_" })
+} else {
+    $lines = @($artifacts | ForEach-Object { Get-ChecksumLine $_ })
+}
 
+Invoke-Upload "ssh" @($uploadHost, (Get-PrepareCommand $remoteBase $stagingDir))
 foreach ($file in $artifacts) {
-    # Upload under a temporary name and rename, so a partial upload never
-    # appears under the final file name.
-    $remoteFile = "$remoteDir/$(Split-Path -Leaf $file)"
-    Invoke-Upload "scp" @($file, "${uploadHost}:$remoteFile.part")
-    Invoke-Upload "ssh" @($uploadHost, "chmod 644 $(ConvertTo-ShellQuoted "$remoteFile.part") && mv -f $(ConvertTo-ShellQuoted "$remoteFile.part") $(ConvertTo-ShellQuoted $remoteFile)")
+    Invoke-Upload "scp" @($file, "${uploadHost}:$remoteBase/$stagingDir/$(Split-Path -Leaf $file)")
 }
+Invoke-Upload "ssh" @($uploadHost, (Get-FinalizeCommand $remoteBase $stagingDir $versionDir $names $lines))
 
-if ($artifacts.Count -gt 0) {
-    $names = @($artifacts | ForEach-Object { Split-Path -Leaf $_ })
-    if ($DryRun) {
-        # Artifacts may not exist yet in a dry run (the zip isn't built).
-        $lines = @($names | ForEach-Object { "<sha256>  $_" })
-    } else {
-        $lines = @($artifacts | ForEach-Object { Get-ChecksumLine $_ })
-    }
-    Invoke-Upload "ssh" @($uploadHost, (Get-Sha256SumsMergeCommand $remoteDir $names $lines))
-}
-
-if ($Latest) {
-    Invoke-Upload "ssh" @($uploadHost, "ln -sfn $(ConvertTo-ShellQuoted $versionDir) $(ConvertTo-ShellQuoted "$remoteBase/latest")")
-}
-
-Write-Host "Uploaded to ${uploadHost}:$remoteDir/"
+Write-Host "Uploaded to ${uploadHost}:$remoteBase/$versionDir/"
+Write-Host "Next: ask the site maintainer to publish $versionDir (npm run release:update -- --build)."

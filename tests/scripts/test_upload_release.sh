@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks scripts/upload_release.sh against stub scp/ssh binaries (no network).
+# Checks scripts/upload_release.sh against stub scp/ssh binaries (no network),
+# then runs the logged remote commands against a local directory.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -30,6 +31,10 @@ assert_not_contains() {
   fi
 }
 
+mode_of() {
+  stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"
+}
+
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
 
@@ -44,10 +49,10 @@ echo old > "${repo}/build/appimage/Zinc-3.4.4-x86_64.AppImage"
 echo dmg > "${repo}/build/macos/Zinc-3.4.5.dmg"
 
 for tool in scp ssh; do
-  cat > "${stub_bin}/${tool}" <<EOF
+  cat > "${stub_bin}/${tool}" <<STUB
 #!/usr/bin/env bash
 echo "${tool} \$*" >> "${log}"
-EOF
+STUB
   chmod +x "${stub_bin}/${tool}"
 done
 
@@ -57,68 +62,98 @@ run() {
     bash "${repo}/scripts/upload_release.sh" "${upload_args[@]}" > "${tmp_dir}/out.log" 2>&1
 }
 
+# Runs the logged ssh commands (prepare, then finalize) against <local base>,
+# copying each scp'd file into place in between, as the server would.
+replay_remote() {
+  local base="$1" line cmd src dest
+  while IFS= read -r line; do
+    case "${line}" in
+      "ssh "*)
+        cmd="${line#ssh * }"
+        cmd="${cmd//\/srv\/releases/${base}}"
+        sh -c "${cmd}" || fail "remote command failed: ${cmd}"
+        ;;
+      "scp "*)
+        src="$(awk '{print $2}' <<< "${line}")"
+        dest="${line##*:}"
+        dest="${dest//\/srv\/releases/${base}}"
+        cp "${src}" "${dest}" || fail "copy to ${dest} failed"
+        ;;
+    esac
+  done < "${log}"
+}
+
 # 1. Missing configuration fails before touching the network.
 upload_args=(linux)
 if run; then fail "expected failure without configuration"; fi
 assert_contains "${tmp_dir}/out.log" "ZINC_UPLOAD_HOST"
 [[ ! -s "${log}" ]] || fail "scp/ssh ran without configuration"
 
-# 2. Config file: uploads the current version's AppImage into <dir>/v<version>/ and
-#    merges its checksum into that directory's SHA256SUMS.
+# 2. Config file: uploads the current version's AppImage into the hidden staging
+#    folder, then publishes it as <dir>/v<version>/.
 mkdir -p "${tmp_dir}/home/.config/Zinc"
-cat > "${tmp_dir}/home/.config/Zinc/release-upload.env" <<'EOF'
+cat > "${tmp_dir}/home/.config/Zinc/release-upload.env" <<'CONF'
 # comment
 ZINC_UPLOAD_HOST=zinc-release
-ZINC_UPLOAD_DIR="/srv/downloads/zinc"
+ZINC_UPLOAD_DIR="/srv/releases/"
 NOT_ZINC=ignored
-EOF
+CONF
 upload_args=(linux)
 run || { cat "${tmp_dir}/out.log" >&2; fail "linux upload failed"; }
-assert_contains "${log}" "ssh zinc-release mkdir -p '/srv/downloads/zinc/v3.4.5'"
-assert_contains "${log}" "/build/appimage/Zinc-3.4.5-x86_64.AppImage zinc-release:/srv/downloads/zinc/v3.4.5/Zinc-3.4.5-x86_64.AppImage.part"
-assert_contains "${log}" "chmod 644 'Zinc-3.4.5-x86_64.AppImage.part' && mv -f 'Zinc-3.4.5-x86_64.AppImage.part' 'Zinc-3.4.5-x86_64.AppImage'"
+assert_contains "${log}" "ssh zinc-release umask 002 && cd '/srv/releases' && rm -rf '.v3.4.5.partial' && mkdir '.v3.4.5.partial' && chmod 2775 '.v3.4.5.partial'"
+assert_contains "${log}" "/build/appimage/Zinc-3.4.5-x86_64.AppImage zinc-release:/srv/releases/.v3.4.5.partial/Zinc-3.4.5-x86_64.AppImage"
+assert_contains "${log}" "mv '.v3.4.5.partial' 'v3.4.5'"
+assert_not_contains "${log}" "_site"
 assert_not_contains "${log}" "rsync"
-assert_not_contains "${log}" ".sha256"
 assert_not_contains "${log}" "Zinc-3.4.4"
 assert_not_contains "${log}" "ln -sfn"
+assert_not_contains "${log}" "chmod 644"
 appimage_sum="$(sha256sum "${repo}/build/appimage/Zinc-3.4.5-x86_64.AppImage" | awk '{print $1}')"
 assert_contains "${log}" "'${appimage_sum}  Zinc-3.4.5-x86_64.AppImage'"
-assert_contains "${log}" "SHA256SUMS"
-[[ ! -e "${repo}/build/appimage/Zinc-3.4.5-x86_64.AppImage.sha256" ]] || fail "unexpected local .sha256 file"
+assert_contains "${tmp_dir}/out.log" "npm run release:update -- --build"
 
-# 2b. The final remote command renames the uploaded .part file into place, and the
-#     SHA256SUMS merge keeps other files' lines and replaces a stale line for the
-#     uploaded file. Run the logged remote command against a local directory.
-remote="${tmp_dir}/remote/v3.4.5"
+# 2b. New version folder: the staging folder is renamed into place with the file
+#     and a SHA256SUMS that verifies; files are 664 and the folder 2775 (the
+#     setgid bit is checked only where the file system allows it).
+remote="${tmp_dir}/remote"
 mkdir -p "${remote}"
+mkdir "${remote}/.v3.4.5.partial" && echo stale > "${remote}/.v3.4.5.partial/junk.exe"
+(umask 022 && replay_remote "${remote}")
+[[ -f "${remote}/v3.4.5/Zinc-3.4.5-x86_64.AppImage" ]] || fail "AppImage not published"
+[[ ! -e "${remote}/.v3.4.5.partial" ]] || fail "staging folder left behind"
+[[ ! -e "${remote}/v3.4.5/junk.exe" ]] || fail "stale staging contents published"
+[[ "$(cat "${remote}/v3.4.5/SHA256SUMS")" == "${appimage_sum}  Zinc-3.4.5-x86_64.AppImage" ]] \
+  || fail "new SHA256SUMS has unexpected contents"
+(cd "${remote}/v3.4.5" && sha256sum -c --quiet SHA256SUMS) || fail "SHA256SUMS does not verify"
+[[ "$(mode_of "${remote}/v3.4.5/Zinc-3.4.5-x86_64.AppImage")" == 664 ]] || fail "AppImage is not 664"
+[[ "$(mode_of "${remote}/v3.4.5/SHA256SUMS")" == 664 ]] || fail "SHA256SUMS is not 664"
+[[ "$(mode_of "${remote}/v3.4.5")" =~ ^2?775$ ]] || fail "version folder is not 2775"
+
+# 2c. Existing version folder: the upload replaces its namesake by rename, keeps
+#     the other files and their SHA256SUMS lines, and drops the stale line.
 printf '%s  %s\n' \
   "$(printf 'a%.0s' {1..64})" Zinc-3.4.5.dmg \
-  "$(printf 'b%.0s' {1..64})" Zinc-3.4.5-x86_64.AppImage > "${remote}/SHA256SUMS"
-merge_cmd="$(grep -F 'SHA256SUMS' "${log}" | sed 's/^ssh zinc-release //')"
-merge_cmd="${merge_cmd//\/srv\/downloads\/zinc\/v3.4.5/${remote}}"
-cp "${repo}/build/appimage/Zinc-3.4.5-x86_64.AppImage" "${remote}/Zinc-3.4.5-x86_64.AppImage.part"
-sh -c "${merge_cmd}" || fail "remote SHA256SUMS merge failed"
-[[ -f "${remote}/Zinc-3.4.5-x86_64.AppImage" && ! -e "${remote}/Zinc-3.4.5-x86_64.AppImage.part" ]] \
-  || fail "the .part upload was not renamed into place"
-assert_contains "${remote}/SHA256SUMS" "$(printf 'a%.0s' {1..64})  Zinc-3.4.5.dmg"
-assert_contains "${remote}/SHA256SUMS" "${appimage_sum}  Zinc-3.4.5-x86_64.AppImage"
-assert_not_contains "${remote}/SHA256SUMS" "$(printf 'b%.0s' {1..64})"
-[[ "$(wc -l < "${remote}/SHA256SUMS")" -eq 2 ]] || fail "SHA256SUMS should have two lines"
-(cd "${remote}" && grep AppImage SHA256SUMS | sha256sum -c --quiet) || fail "SHA256SUMS line does not verify"
+  "$(printf 'b%.0s' {1..64})" Zinc-3.4.5-x86_64.AppImage > "${remote}/v3.4.5/SHA256SUMS"
+echo dmg > "${remote}/v3.4.5/Zinc-3.4.5.dmg"
+echo previous > "${remote}/v3.4.5/Zinc-3.4.5-x86_64.AppImage"
+old_inode="$(ls -i "${remote}/v3.4.5/Zinc-3.4.5-x86_64.AppImage" | awk '{print $1}')"
+assert_contains "${log}" "if [ -d 'v3.4.5' ]; then mv -f '.v3.4.5.partial/Zinc-3.4.5-x86_64.AppImage' '.v3.4.5.partial/SHA256SUMS' 'v3.4.5'/ && rmdir '.v3.4.5.partial'"
+replay_remote "${remote}"
+[[ ! -e "${remote}/.v3.4.5.partial" ]] || fail "staging folder left behind"
+[[ ! -e "${remote}/v3.4.5/.v3.4.5.partial" ]] || fail "staging folder moved inside the version folder"
+[[ "$(cat "${remote}/v3.4.5/Zinc-3.4.5-x86_64.AppImage")" == appimage ]] || fail "AppImage not replaced"
+[[ "$(ls -i "${remote}/v3.4.5/Zinc-3.4.5-x86_64.AppImage" | awk '{print $1}')" != "${old_inode}" ]] \
+  || fail "published file was modified in place instead of replaced"
+[[ -f "${remote}/v3.4.5/Zinc-3.4.5.dmg" ]] || fail "other platform's file removed"
+assert_contains "${remote}/v3.4.5/SHA256SUMS" "$(printf 'a%.0s' {1..64})  Zinc-3.4.5.dmg"
+assert_contains "${remote}/v3.4.5/SHA256SUMS" "${appimage_sum}  Zinc-3.4.5-x86_64.AppImage"
+assert_not_contains "${remote}/v3.4.5/SHA256SUMS" "$(printf 'b%.0s' {1..64})"
+[[ "$(wc -l < "${remote}/v3.4.5/SHA256SUMS")" -eq 2 ]] || fail "SHA256SUMS should have two lines"
 
-# 2c. The merge creates SHA256SUMS when the directory has none.
-rm "${remote}/SHA256SUMS"
-mv "${remote}/Zinc-3.4.5-x86_64.AppImage" "${remote}/Zinc-3.4.5-x86_64.AppImage.part"
-sh -c "${merge_cmd}" || fail "remote SHA256SUMS create failed"
-[[ "$(cat "${remote}/SHA256SUMS")" == "${appimage_sum}  Zinc-3.4.5-x86_64.AppImage" ]] \
-  || fail "new SHA256SUMS has unexpected contents"
-
-# 3. Environment overrides the config file; --latest repoints the latest symlink.
-upload_args=(--latest macos)
+# 3. Environment overrides the config file; macos target.
+upload_args=(macos)
 run ZINC_UPLOAD_HOST=other-host || { cat "${tmp_dir}/out.log" >&2; fail "macos upload failed"; }
-assert_contains "${log}" "Zinc-3.4.5.dmg"
-assert_contains "${log}" "other-host:/srv/downloads/zinc/v3.4.5/Zinc-3.4.5.dmg.part"
-assert_contains "${log}" "ssh other-host ln -sfn 'v3.4.5' '/srv/downloads/zinc/latest'"
+assert_contains "${log}" "other-host:/srv/releases/.v3.4.5.partial/Zinc-3.4.5.dmg"
 
 # 4. --dry-run prints the commands and runs nothing.
 upload_args=(--dry-run linux)
@@ -136,9 +171,28 @@ upload_args=(macos)
 if run; then fail "expected failure for a missing dmg"; fi
 assert_contains "${tmp_dir}/out.log" "Zinc-3.4.5.dmg"
 
-# 6. Remote paths with a single quote are quoted safely for ssh.
+# 6. File names the site ignores, a _site/ destination, a suffixed version and
+#    the removed --latest option fail before touching the network.
+echo x > "${tmp_dir}/Zinc-3.4.5.tar.gz"
+upload_args=("${tmp_dir}/Zinc-3.4.5.tar.gz")
+if run; then fail "expected failure for an unrecognised file name"; fi
+assert_contains "${tmp_dir}/out.log" "ignores Zinc-3.4.5.tar.gz"
+[[ ! -s "${log}" ]] || fail "uploaded an unrecognised file name"
+upload_args=(linux)
+if run ZINC_UPLOAD_DIR=/var/www/site/_site/release; then fail "expected failure for a _site/ destination"; fi
+assert_contains "${tmp_dir}/out.log" "_site"
+[[ ! -s "${log}" ]] || fail "uploaded into _site/"
+upload_args=(--latest linux)
+if run; then fail "expected failure for --latest"; fi
+echo 'project(zinc VERSION 3.4.5-rc1 LANGUAGES C CXX)' > "${repo}/CMakeLists.txt"
+upload_args=(linux)
+if run; then fail "expected failure for a suffixed version"; fi
+[[ ! -s "${log}" ]] || fail "uploaded a suffixed version"
+echo 'project(zinc VERSION 3.4.5 LANGUAGES C CXX)' > "${repo}/CMakeLists.txt"
+
+# 7. Remote paths with a single quote are quoted safely for ssh.
 upload_args=(linux)
 run "ZINC_UPLOAD_DIR=/srv/it's" || { cat "${tmp_dir}/out.log" >&2; fail "quoting run failed"; }
-assert_contains "${log}" "mkdir -p '/srv/it'\\''s/v3.4.5'"
+assert_contains "${log}" "cd '/srv/it'\\''s'"
 
 echo "test_upload_release: OK"
