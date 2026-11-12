@@ -54,7 +54,7 @@ Menu {
         checked: root.overrideDays > 0
         onTriggered: retentionDialog.open()
     }
-    Dialog {
+    ThemedDialog {
         id: retentionDialog
         parent: Overlay.overlay
         anchors.centerIn: parent

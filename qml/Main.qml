@@ -3723,7 +3723,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: shareTargetDialog
         parent: Overlay.overlay
         modal: true
@@ -3929,7 +3929,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: sharedWithDialog
         parent: Overlay.overlay
         modal: true
@@ -4121,7 +4121,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: updateAvailableDialog
         parent: Overlay.overlay
         modal: true
@@ -4192,7 +4192,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: noUpdateDialog
         parent: Overlay.overlay
         modal: true
@@ -4228,7 +4228,7 @@ ApplicationWindow {
         onRestartChosen: AutoUpdater.restartNow()
     }
 
-    Dialog {
+    ThemedDialog {
         id: updateFailedDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -4281,7 +4281,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: repairRequiredDialog
         parent: Overlay.overlay
         modal: true
@@ -4373,7 +4373,7 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    ThemedDialog {
         id: incomingDirectShareDialog
         parent: Overlay.overlay
         modal: true

@@ -7,7 +7,7 @@ import "../sync/PairingLogic.js" as PairingLogic
 
 // A prompt about another device asking for something: who is asking (user and device), where
 // from, what accepting does, and the caller's actions (DeviceActionButtons, primary first).
-Dialog {
+ThemedDialog {
     id: root
 
     property string heading: ""

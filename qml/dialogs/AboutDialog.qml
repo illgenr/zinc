@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 
-Dialog {
+ThemedDialog {
     id: root
     title: qsTr("About Zinc")
     anchors.centerIn: parent
@@ -12,11 +12,7 @@ Dialog {
     width: Math.min(720, parent ? parent.width * 0.95 : 720)
     height: Math.min(640, parent ? parent.height * 0.9 : 640)
 
-    // The title header and the Close button's footer are painted with palette.window.
-    palette.window: ThemeManager.surface
-    palette.windowText: ThemeManager.text
-    palette.text: ThemeManager.text
-    palette.buttonText: ThemeManager.text
+    // ThemedDialog supplies the rest of the palette; these differ from its defaults.
     palette.button: ThemeManager.surface
     palette.base: ThemeManager.background
     palette.highlight: ThemeManager.surfaceActive

@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import zinc
 import "../components/Placeholders.js" as Placeholders
 
-Dialog {
+ThemedDialog {
     id: root
 
     property var conflict: ({})

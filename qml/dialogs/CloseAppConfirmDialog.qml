@@ -5,7 +5,7 @@ import zinc
 
 // Asks whether the Android back button at the page tree should close the app.
 // Dismissing it (back again, tap outside) keeps the app open and asks again next time.
-Dialog {
+ThemedDialog {
     id: root
 
     signal answered(bool closeApp, bool remember)

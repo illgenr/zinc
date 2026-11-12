@@ -5,7 +5,7 @@ import zinc
 import "../components/PagePaths.js" as PagePaths
 import "../components/Placeholders.js" as Placeholders
 
-Dialog {
+ThemedDialog {
     id: root
     
     property var pages: []  // Array of {pageId, title, depth, icon}

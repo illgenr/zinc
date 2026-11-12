@@ -7,7 +7,7 @@ import zinc
 // Yes installs this update (and with "Don't ask again" every later one without asking);
 // No skips this version (and with "Don't ask again" turns off automatic checks).
 // Dismissing it counts as No for this version without remembering.
-Dialog {
+ThemedDialog {
     id: root
 
     property string currentVersion: ""

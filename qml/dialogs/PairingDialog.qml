@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import zinc
 
-Dialog {
+ThemedDialog {
     id: root
 
     property var externalSyncController: null

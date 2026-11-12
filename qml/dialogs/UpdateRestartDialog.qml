@@ -5,7 +5,7 @@ import zinc
 
 // Tells the user a downloaded update is ready and that Zinc will restart to install it.
 // "Later" leaves the update to be installed when Zinc is next closed.
-Dialog {
+ThemedDialog {
     id: root
 
     property string latestVersion: ""

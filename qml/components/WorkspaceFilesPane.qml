@@ -190,7 +190,7 @@ Item {
         onAccepted: root.selectedSource(selectedFolder)
         onRejected: root.pendingReference = null
     }
-    Dialog {
+    ThemedDialog {
         id: linkConfirmation
         objectName: "workspaceLinkConfirmation"
         parent: Overlay.overlay
@@ -237,7 +237,7 @@ Item {
         }
         onRejected: { root.linkSession = ""; root.pendingLinkSource = ""; root.pendingReference = null }
     }
-    Dialog {
+    ThemedDialog {
         id: deleteConfirmation
         objectName: "workspaceDeleteConfirmation"
         parent: Overlay.overlay

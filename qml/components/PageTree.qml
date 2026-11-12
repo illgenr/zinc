@@ -5027,7 +5027,7 @@ Item {
     }
     } // End ColumnLayout
 
-    Dialog {
+    ThemedDialog {
         id: deleteNotebookDialog
         objectName: "deleteNotebookDialog"
         title: qsTr("Delete notebook?")
