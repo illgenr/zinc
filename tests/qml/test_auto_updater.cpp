@@ -17,6 +17,7 @@
 using zinc::ui::compareVersions;
 using zinc::ui::shouldOfferUpdate;
 using zinc::ui::selectDesktopUpdateCandidate;
+using zinc::ui::androidUpdateErrorMessage;
 
 namespace {
 
@@ -94,6 +95,23 @@ TEST_CASE("AutoUpdater suppresses only the ignored automatic update", "[updates]
     REQUIRE_FALSE(shouldOfferUpdate(false, QString(), QString(), true));
 }
 
+TEST_CASE("AutoUpdater explains Play errors for builds not installed from Play", "[updates][android]") {
+    // InstallErrorCode.ERROR_APP_NOT_OWNED: sideloaded debug or release APK.
+    const QString notOwned = androidUpdateErrorMessage(-10, QStringLiteral("-10: Install Error(-10)"));
+    REQUIRE(notOwned.contains(QStringLiteral("Google Play")));
+    REQUIRE(notOwned.contains(QStringLiteral("debug")));
+    REQUIRE_FALSE(notOwned.contains(QStringLiteral("-10")));
+
+    // InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND
+    REQUIRE(androidUpdateErrorMessage(-9, QStringLiteral("raw")).contains(QStringLiteral("Google Play")));
+
+    // Other codes keep Play's own message, or a generic one when it is empty.
+    REQUIRE(androidUpdateErrorMessage(-2, QStringLiteral("raw")) == QStringLiteral("raw"));
+    REQUIRE(androidUpdateErrorMessage(0, QStringLiteral("raw")) == QStringLiteral("raw"));
+    REQUIRE_FALSE(androidUpdateErrorMessage(-2, QString()).isEmpty());
+    REQUIRE(androidUpdateErrorMessage(0, QString()).isEmpty());
+}
+
 TEST_CASE("QML: About settings exposes update check", "[qml][settings][updates]") {
     const auto aboutContents =
         readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/AboutSettingsPage.qml"));
@@ -125,6 +143,8 @@ TEST_CASE("Android updater package uses the current Play in-app update API", "[u
     REQUIRE(bridge.contains(QStringLiteral("UpdateAvailability.UPDATE_AVAILABLE")));
     REQUIRE(bridge.contains(QStringLiteral("AppUpdateType.IMMEDIATE")));
     REQUIRE(bridge.contains(QStringLiteral("startUpdateFlowForResult")));
+    REQUIRE(bridge.contains(QStringLiteral("InstallException")));
+    REQUIRE(bridge.contains(QStringLiteral("getErrorCode()")));
 }
 
 TEST_CASE("QML: About Zinc displays bundled selectable licenses", "[qml][about]") {

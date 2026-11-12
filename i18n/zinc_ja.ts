@@ -5843,6 +5843,18 @@ This will delete all your notes.</source>
 <context>
     <name>zinc::ui::AutoUpdater</name>
     <message>
+        <source>This copy of Zinc was not installed from Google Play (for example, a debug or sideloaded build), so it cannot check for updates.</source>
+        <translation>このZincはGoogle Playからインストールされていない（デバッグ版やサイドロード版など）ため、更新を確認できません。</translation>
+    </message>
+    <message>
+        <source>Google Play is not available on this device, so Zinc cannot check for updates.</source>
+        <translation>このデバイスではGoogle Playを利用できないため、Zincは更新を確認できません。</translation>
+    </message>
+    <message>
+        <source>Google Play could not check for updates.</source>
+        <translation>Google Playで更新を確認できませんでした。</translation>
+    </message>
+    <message>
         <source>Update checks are not available on this platform yet.</source>
         <translation>このプラットフォームでは、まだ更新の確認を利用できません。</translation>
     </message>

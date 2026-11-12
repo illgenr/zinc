@@ -32,6 +32,9 @@ struct UpdateCandidate {
                                                            const QUrl& baseUrl,
                                                            const QString& platformKey);
 [[nodiscard]] QString currentDesktopPlatformKey();
+// User-facing text for a Play in-app update failure. playErrorCode is the
+// InstallException error code (0 when there is none); playMessage is Play's own text.
+[[nodiscard]] QString androidUpdateErrorMessage(int playErrorCode, const QString& playMessage);
 
 class AutoUpdater : public QObject {
     Q_OBJECT
@@ -114,8 +117,8 @@ private:
 
 #ifdef Q_OS_ANDROID
 private slots:
-    void handleAndroidCheckResult(bool available, int versionCode, const QString& error);
-    void handleAndroidFlowError(const QString& error);
+    void handleAndroidCheckResult(bool available, int versionCode, int errorCode, const QString& error);
+    void handleAndroidFlowError(int errorCode, const QString& error);
 #endif
 
 private:
