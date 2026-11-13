@@ -29,7 +29,7 @@ Item {
     readonly property int activeCount: RecurringList.activeCount(list)
     readonly property int doneCount: list.items.length - activeCount
     readonly property int columnCount: list.columns.length
-    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     readonly property real extraColumnWidth: Math.max(56, Math.min(112, width * 0.16))
     readonly property real leadingWidth: handleWidth + checkSize + ThemeManager.spacingSmall
     readonly property real handleWidth: _mobilePlatform ? 0 : 14

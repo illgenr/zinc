@@ -1,4 +1,5 @@
 import QtQuick
+import zinc
 import QtQuick.Controls
 import "LinkInteraction.js" as LinkInteraction
 
@@ -13,7 +14,7 @@ Timer {
     property point anchorPoint: Qt.point(0, 0)
     property ToolTip popup: null
     readonly property bool visible: !!tip.popup && tip.popup.visible
-    readonly property string text: LinkInteraction.hoverText(Qt.platform.os)
+    readonly property string text: LinkInteraction.hoverText(PlatformInfo.os)
 
     interval: LinkInteraction.hoverDelayMs
     repeat: false

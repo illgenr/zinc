@@ -535,7 +535,7 @@ SettingsPages.ThemedDialog {
 
     
     // Responsive sizing
-    property bool isMobile: Qt.platform.os === "android" || parent.width < 600
+    property bool isMobile: PlatformInfo.os === "android" || parent.width < 600
     readonly property real parentWidth: parent ? parent.width : 0
     readonly property real parentHeight: parent ? parent.height : 0
 

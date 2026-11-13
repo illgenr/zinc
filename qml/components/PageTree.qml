@@ -123,7 +123,7 @@ Item {
     property real _dragProfileMaxFrameGapMs: 0
     property var _pendingDragVerification: null
     property bool _componentReady: false
-    readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _isMobile: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     readonly property int _inlineRowHeight: root._isMobile ? 44 : 36
     readonly property int _treeIndentWidth: 12
     readonly property int _treeIconSlotWidth: 18

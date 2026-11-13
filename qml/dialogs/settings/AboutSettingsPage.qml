@@ -6,7 +6,7 @@ import ".."
 
 SettingsPage {
     id: page
-    readonly property bool isMobileOs: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool isMobileOs: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     property LazyPopup aboutDialog: LazyPopup {
         parentItem: page
         component: Component { AboutDialog { parent: Overlay.overlay } }

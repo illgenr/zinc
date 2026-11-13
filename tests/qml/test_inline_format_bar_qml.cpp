@@ -71,7 +71,7 @@ TEST_CASE("QML: InlineFormatBar mobile is full-width and shows font controls", "
     REQUIRE(!blockEditor.isEmpty());
     REQUIRE(!blockEditor.contains(QStringLiteral("replaceAll(")));
     REQUIRE(blockEditor.contains(QStringLiteral("id: formatBarContainer")));
-    REQUIRE(blockEditor.contains(QStringLiteral("if (AndroidUtils.isAndroid() || Qt.platform.os === \"ios\")")));
+    REQUIRE(blockEditor.contains(QStringLiteral("if (AndroidUtils.isAndroid() || PlatformInfo.os === \"ios\")")));
     REQUIRE(blockEditor.contains(QStringLiteral("property int topLeftReservedWidth: 0")));
     REQUIRE(blockEditor.contains(QStringLiteral("property int topRightReservedWidth: 0")));
     REQUIRE(blockEditor.contains(QStringLiteral("readonly property int topOverlayReservedHeight: formatBarWrap.height")));

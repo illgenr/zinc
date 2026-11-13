@@ -29,7 +29,7 @@ Item {
     readonly property string periodKey: Calendar.periodKey(calendar)
     readonly property var periods: Calendar.periodsOfKey(periodKey)
     readonly property int itemCount: Calendar.itemCount(calendar)
-    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     // The default locale follows the UI language; reading LocaleManager.language re-evaluates on a switch.
     readonly property var uiLocale: {
         LocaleManager.language

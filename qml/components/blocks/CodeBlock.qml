@@ -14,7 +14,7 @@ Rectangle {
     property bool multiBlockSelectionActive: false
     property bool blockSelected: false
     property bool copyFeedbackVisible: false
-    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     
     signal contentEdited(string newContent)
     signal languageEdited(string newLanguage)

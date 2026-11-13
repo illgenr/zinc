@@ -745,7 +745,7 @@ Item {
 
                     SpellCheckHighlighter {
                         document: editor.textDocument
-                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
                         spellingColor: ThemeManager.danger
                     }
 
@@ -758,7 +758,7 @@ Item {
                     }
 
                     TapHandler {
-                        enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                        enabled: PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
                         acceptedButtons: Qt.RightButton
                         onTapped: function(point) { editor.openContextMenuAt(point.position.x, point.position.y) }
                     }

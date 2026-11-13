@@ -364,7 +364,7 @@ FocusScope {
     property alias formattingBarCollapsed: formatBar.collapsed
     property alias formattingBarHidden: formatBar.mobileHidden
     readonly property int topOverlayReservedHeight: formatBarWrap.height
-    property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || Qt.platform.os === "ios"
+    property bool mobileKeyboardDismissEnabled: AndroidUtils.isAndroid() || PlatformInfo.os === "ios"
     property double lastLocalEditMs: 0
     property bool pendingRemoteRefresh: false
     property bool _remoteMergeScheduled: false
@@ -1695,7 +1695,7 @@ FocusScope {
             const afterRead = debugSyncUi ? Date.now() : 0
             lastSavedMarkdown = markdown
             const preserveFocus = !(options && options.preserveFocus === false)
-            const mobileImeVisible = (Qt.platform.os !== "android") || Qt.inputMethod.visible
+            const mobileImeVisible = (PlatformInfo.os !== "android") || Qt.inputMethod.visible
             const restoreFocus = preserveFocus && currentBlockIndex >= 0 && mobileImeVisible
             const restoreIndex = currentBlockIndex
             let restorePos = -1
@@ -1909,7 +1909,7 @@ FocusScope {
             return Math.max(0, Math.min(winH, winH - root.keyboardTopYOverride))
         }
         const kb = Qt.inputMethod.keyboardRectangle
-        const kbUsable = kb && kb.height > 0 && (Qt.inputMethod.visible || AndroidUtils.isAndroid() || Qt.platform.os === "ios")
+        const kbUsable = kb && kb.height > 0 && (Qt.inputMethod.visible || AndroidUtils.isAndroid() || PlatformInfo.os === "ios")
         if (!kbUsable) return 0
         return Math.max(0, Math.min(winH, kb.height))
     }
@@ -1964,7 +1964,7 @@ FocusScope {
 
         // Mobile: do math in global coordinates because Android's window-panning can make
         // window/scene-relative math lie about what is actually visible on-screen.
-        if (AndroidUtils.isAndroid() || Qt.platform.os === "ios") {
+        if (AndroidUtils.isAndroid() || PlatformInfo.os === "ios") {
             if (!("mapToGlobal" in textControl) || !("mapToGlobal" in flickable)) return
 
             const cursorGlobal = textControl.mapToGlobal(cursor.x, cursor.y)
@@ -1975,7 +1975,7 @@ FocusScope {
             const viewportBottomGlobal = viewportTopGlobal + flickable.height
 
             const kb = Qt.inputMethod.keyboardRectangle
-            const kbActive = kb && kb.height > 0 && (Qt.inputMethod.visible || AndroidUtils.isAndroid() || Qt.platform.os === "ios")
+            const kbActive = kb && kb.height > 0 && (Qt.inputMethod.visible || AndroidUtils.isAndroid() || PlatformInfo.os === "ios")
             const kbTopGlobal = kbActive ? (kb.y > 0 ? kb.y : (Screen.height - kb.height)) : viewportBottomGlobal
             const visibleBottomGlobal = Math.min(viewportBottomGlobal, kbTopGlobal)
             const visibleHeightGlobal = Math.max(0, visibleBottomGlobal - viewportTopGlobal)
@@ -2659,7 +2659,7 @@ FocusScope {
                                                                       parent.width - desktopLeftInset - desktopRightInset)
                 readonly property real desktopCenterX: desktopLeftInset + desktopAvailableWidth / 2
 	            width: {
-	                if (AndroidUtils.isAndroid() || Qt.platform.os === "ios") {
+	                if (AndroidUtils.isAndroid() || PlatformInfo.os === "ios") {
 	                    return parent.width - ThemeManager.spacingSmall * 2
 	                }
 	                const available = Math.max(220,
@@ -2671,7 +2671,7 @@ FocusScope {
 	                return expanded
 	            }
                 x: {
-                    if (AndroidUtils.isAndroid() || Qt.platform.os === "ios") {
+                    if (AndroidUtils.isAndroid() || PlatformInfo.os === "ios") {
                         return ThemeManager.spacingSmall
                     }
                     return Math.round(desktopCenterX - width / 2)

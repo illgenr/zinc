@@ -129,7 +129,7 @@ TEST_CASE("QML: About settings exposes update check", "[qml][settings][updates]"
     REQUIRE(mainContents.contains(QStringLiteral("text: qsTr(\"Don't remind me\")")));
     REQUIRE(mainContents.contains(QStringLiteral("text: qsTr(\"Update\")")));
     REQUIRE(mainContents.contains(QStringLiteral("SettingsPages.SettingsButton")));
-    REQUIRE(mainContents.contains(QStringLiteral("Qt.platform.os === \"android\"")));
+    REQUIRE(mainContents.contains(QStringLiteral("PlatformInfo.os === \"android\"")));
 }
 
 

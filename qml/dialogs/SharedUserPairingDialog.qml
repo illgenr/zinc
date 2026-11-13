@@ -18,7 +18,7 @@ ThemedDialog {
     modal: true
     standardButtons: Dialog.Close
 
-    property bool isMobile: Qt.platform.os === "android" || parent.width < 600
+    property bool isMobile: PlatformInfo.os === "android" || parent.width < 600
     width: isMobile ? parent.width * 0.95 : Math.min(480, parent.width * 0.9)
     height: isMobile ? parent.height * 0.82 : Math.min(560, parent.height * 0.86)
 

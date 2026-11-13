@@ -334,7 +334,7 @@ Item {
 
                     SpellCheckHighlighter {
                         document: rendered.textDocument
-                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
                         spellingColor: ThemeManager.danger
                     }
 
@@ -358,7 +358,7 @@ Item {
                     Keys.priority: Keys.BeforeItem
 
                     SpellCheckHighlighter {
-                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                        spellCheckEnabled: GeneralPreferences.spellCheckEnabled && PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
                         spellingColor: ThemeManager.danger
                         document: colEdit.textDocument
                         runs: cellFrame.inlineRuns

@@ -123,7 +123,7 @@ ThemedDialog {
     modal: true
     standardButtons: Dialog.NoButton
 
-    property bool isMobile: Qt.platform.os === "android" || parent.width < 600
+    property bool isMobile: PlatformInfo.os === "android" || parent.width < 600
     width: isMobile ? parent.width * 0.95 : Math.min(720, parent.width * 0.95)
     height: isMobile ? Math.min(parent.height * 0.84, parent.height - 88) : Math.min(640, parent.height * 0.92)
     leftPadding: ThemeManager.spacingMedium

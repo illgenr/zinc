@@ -17,7 +17,7 @@ Item {
     onCollapsedChanged: ThemeManager.formattingBarCollapsed = collapsed
     property bool mobileHidden: ThemeManager.mobileFormattingBarHidden
     onMobileHiddenChanged: ThemeManager.mobileFormattingBarHidden = mobileHidden
-    readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _isMobile: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     visible: root._isMobile ? !root.mobileHidden : !root.collapsed
 
     readonly property int _mobileRowHeight: Math.round(44 * ThemeManager.fontMultiplier)

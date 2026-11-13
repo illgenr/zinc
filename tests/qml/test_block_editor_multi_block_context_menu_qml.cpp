@@ -287,7 +287,7 @@ TEST_CASE("QML: text block context menus use desktop right click and mobile long
         const auto qml = readAllText(path);
         INFO(path.toStdString());
         REQUIRE(!qml.isEmpty());
-        REQUIRE(qml.contains(QStringLiteral("readonly property bool _mobilePlatform: Qt.platform.os === \"android\" || Qt.platform.os === \"ios\"")));
+        REQUIRE(qml.contains(QStringLiteral("readonly property bool _mobilePlatform: PlatformInfo.os === \"android\" || PlatformInfo.os === \"ios\"")));
         REQUIRE(qml.contains(QStringLiteral("enabled: !root._mobilePlatform")));
         REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.RightButton")));
         REQUIRE(qml.contains(QStringLiteral("enabled: root._mobilePlatform")));
@@ -302,7 +302,7 @@ TEST_CASE("QML: block gutter selection stays desktop-only so mobile touch can sc
     REQUIRE(!qml.isEmpty());
 
     REQUIRE(qml.contains(QStringLiteral("id: selectionGutter")));
-    REQUIRE(qml.contains(QStringLiteral("property bool touchPlatform: Qt.platform.os === \"android\" || Qt.platform.os === \"ios\"")));
+    REQUIRE(qml.contains(QStringLiteral("property bool touchPlatform: PlatformInfo.os === \"android\" || PlatformInfo.os === \"ios\"")));
     REQUIRE(qml.contains(QStringLiteral("enabled: !root.touchPlatform")));
     REQUIRE(qml.contains(QStringLiteral("id: multiSelectContextMenuMouse")));
     REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.RightButton")));
@@ -319,7 +319,7 @@ TEST_CASE("QML: non-text block context menus avoid mobile right-tap activation",
         const auto qml = readAllText(path);
         INFO(path.toStdString());
         REQUIRE(!qml.isEmpty());
-        REQUIRE(qml.contains(QStringLiteral("readonly property bool _mobilePlatform: Qt.platform.os === \"android\" || Qt.platform.os === \"ios\"")));
+        REQUIRE(qml.contains(QStringLiteral("readonly property bool _mobilePlatform: PlatformInfo.os === \"android\" || PlatformInfo.os === \"ios\"")));
         REQUIRE(qml.contains(QStringLiteral("enabled: !root._mobilePlatform")));
         REQUIRE(qml.contains(QStringLiteral("acceptedButtons: Qt.RightButton")));
         REQUIRE(qml.contains(QStringLiteral("enabled: root._mobilePlatform")));

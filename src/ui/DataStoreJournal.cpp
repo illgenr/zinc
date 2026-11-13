@@ -220,7 +220,8 @@ QVariantMap DataStore::journalEntries(const QString& first, const QString& last,
     QList<Sorted> found;
     while (pagesWithContent.next()) {
         const auto pageId = pagesWithContent.value(0).toString();
-        if (!inScope(pageId)) continue;
+        // A built-in page's dates are examples (the template variable reference), not plans.
+        if (!inScope(pageId) || isBuiltInPage(pageId)) continue;
         const auto title = pagesWithContent.value(1).toString();
         const auto entries = journal::textEntries(codec.parse(pagesWithContent.value(2).toString()));
         const auto pageDay = dayOfPage.value(pageId);

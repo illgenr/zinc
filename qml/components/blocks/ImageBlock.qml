@@ -18,7 +18,7 @@ Item {
     property bool selected: false
     property bool resizing: false
     property bool pendingResizeEmit: false
-    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
 
     signal contentEdited(string newContent)
     signal enterPressed()

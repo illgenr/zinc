@@ -280,6 +280,8 @@ add_library(zinc_ui STATIC
     src/ui/cli/mutations.cpp
     src/ui/FontUtils.hpp
     src/ui/FontUtils.cpp
+    src/ui/PlatformInfo.hpp
+    src/ui/PlatformInfo.cpp
     src/ui/Clipboard.hpp
     src/ui/Clipboard.cpp
     src/ui/AttachmentAsyncImageProvider.hpp
@@ -1259,6 +1261,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_text_analysis.cpp
                     tests/qml/test_input_triggers_qml.cpp
                     tests/qml/test_font_fallback.cpp
+                    tests/qml/test_platform_info.cpp
                     tests/qml/test_menu_theme_qml.cpp
 				    )
 

@@ -39,7 +39,7 @@ Item {
                                            || routeSelector.activeFocus || routeSelector.hovered
                                            || routeSelector.popup.visible
     readonly property bool promptChromeVisible: controlsActive || promptText.text.length > 0
-    readonly property bool narrowLayout: width < 420 || Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool narrowLayout: width < 420 || PlatformInfo.os === "android" || PlatformInfo.os === "ios"
 
     function parseContent() {
         if ((content || "").trim() === "") {

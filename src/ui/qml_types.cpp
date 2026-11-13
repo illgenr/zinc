@@ -11,6 +11,7 @@
 #include "ui/SpellChecker.hpp"
 #include "ui/SpellingUnderline.hpp"
 #include "ui/FontUtils.hpp"
+#include "ui/PlatformInfo.hpp"
 #include "ui/LocaleManager.hpp"
 #include "ui/TextAnalysis.hpp"
 #include "ui/models/BlockModel.hpp"
@@ -45,6 +46,7 @@ void registerQmlTypes() {
 	qmlRegisterSingletonType<InlineFormatting>("zinc", 1, 0, "InlineFormatting", InlineFormatting::create);
 	qmlRegisterSingletonType<InlineRichText>("zinc", 1, 0, "InlineRichText", InlineRichText::create);
 	qmlRegisterSingletonType<FontUtils>("zinc", 1, 0, "FontUtils", FontUtils::create);
+	qmlRegisterSingletonType<PlatformInfo>("zinc", 1, 0, "PlatformInfo", PlatformInfo::create);
 	qmlRegisterSingletonType<TextAnalysis>("zinc", 1, 0, "TextAnalysis", TextAnalysis::create);
     qmlRegisterSingletonType<graph::PageGraphController>("zinc", 1, 0, "PageGraphController", graph::PageGraphController::create);
 	qmlRegisterSingletonType<SpellChecker>("zinc", 1, 0, "SpellChecker",

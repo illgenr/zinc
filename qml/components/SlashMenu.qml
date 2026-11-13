@@ -10,7 +10,7 @@ Popup {
     property int currentBlockIndex: -1
     property real desiredX: 0
     property real desiredY: 0
-    readonly property bool _isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _isMobile: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     
     signal commandSelected(var command)
     

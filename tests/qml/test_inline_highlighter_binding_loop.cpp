@@ -204,7 +204,7 @@ TEST_CASE("QML: mobile link taps follow and holds edit at the pressed position",
     REQUIRE(source.open(QIODevice::ReadOnly));
     auto qml = source.readAll();
     // Exercise the production mobile handlers on the offscreen desktop platform.
-    if (mobile) qml.replace("Qt.platform.os === \"android\" || Qt.platform.os === \"ios\"", "true");
+    if (mobile) qml.replace("PlatformInfo.os === \"android\" || PlatformInfo.os === \"ios\"", "true");
     QQmlComponent component(&engine);
     component.setData(qml, QUrl(sourceUrl));
     INFO(component.errorString().toStdString());

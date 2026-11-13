@@ -127,7 +127,7 @@ SettingsPage {
 
     SettingsSection {
         title: qsTr("Spelling")
-        visible: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+        visible: PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
 
         SettingsRow {
             label: qsTr("Check spelling")
@@ -218,7 +218,7 @@ SettingsPage {
 
         SettingsRow {
             // Only Android has a back button that can close the app.
-            visible: Qt.platform.os === "android"
+            visible: PlatformInfo.os === "android"
             label: qsTr("Back button on page tree")
 
             SettingsComboBox {

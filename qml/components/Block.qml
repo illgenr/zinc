@@ -41,7 +41,7 @@ Item {
         blockIndex <= editor.selectionEndBlockIndex
     readonly property bool searchHighlighted: editor && editor.searchHighlightBlockIndex === blockIndex
     // Touch platforms keep the gutters free for scrolling: no range-select gutter, and reordering needs a press-and-hold.
-    property bool touchPlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    property bool touchPlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
 
     signal contentEdited(string newContent)
     signal blockEnterPressed()

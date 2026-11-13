@@ -722,7 +722,7 @@ FocusScope {
             MouseArea {
                 anchors.fill: parent
                 z: 20
-                enabled: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                enabled: PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
                 acceptedButtons: Qt.RightButton
                 cursorShape: undefined
                 onClicked: function(mouse) {
@@ -852,7 +852,7 @@ FocusScope {
                                 document: cellEdit.textDocument
                                 runs: root.cellRuns(cellFrame.cellRow, cellFrame.cellColumn)
                                 spellCheckEnabled: GeneralPreferences.spellCheckEnabled
-                                    && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                                    && PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
                                     && !root.cellText(cellFrame.cellRow, cellFrame.cellColumn).trim().startsWith("=")
                             }
 
@@ -1002,7 +1002,7 @@ FocusScope {
                             }
 
                             onReleased: {
-                                if (!dragged && !designatorsMenu.visible && !root.formulaEditing && (Qt.platform.os === "android" || Qt.platform.os === "ios")) {
+                                if (!dragged && !designatorsMenu.visible && !root.formulaEditing && (PlatformInfo.os === "android" || PlatformInfo.os === "ios")) {
                                     root.beginEdit(cellFrame.cellRow, cellFrame.cellColumn)
                                 }
                             }

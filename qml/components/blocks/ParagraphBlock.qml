@@ -40,7 +40,7 @@ Item {
     property string currentLinkHref: ""
     property int _expandedLinkStart: -1
     property int _expandedLinkSuffix: -1
-    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
 
     property string _lastAppliedMarkup: ""
     property string _lastPlainText: ""
@@ -307,7 +307,7 @@ Item {
 
         SpellCheckHighlighter {
             document: rendered.textDocument
-            spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+            spellCheckEnabled: GeneralPreferences.spellCheckEnabled && PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
             spellingColor: ThemeManager.danger
         }
 
@@ -388,7 +388,7 @@ Item {
             Keys.priority: Keys.BeforeItem
 
             SpellCheckHighlighter {
-                spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                spellCheckEnabled: GeneralPreferences.spellCheckEnabled && PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
                 spellingColor: ThemeManager.danger
                 document: textEdit.textDocument
                 runs: root.inlineRuns

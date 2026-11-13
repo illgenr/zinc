@@ -195,3 +195,16 @@ TEST_CASE("DataStore journal: journalPathTitles previews a pattern", "[datastore
           == QStringList{"Journal", "2026", "2026 Week 44", "2026-10-27"});
     CHECK(store.journalPathTitles(QStringLiteral("Diary"), QStringLiteral("nope")).isEmpty());
 }
+
+TEST_CASE("DataStore journal: the built-in template variable reference adds no calendar items", "[datastore][journal]") {
+    DataStore store;
+    resetStore(store);
+    const auto reference = QStringLiteral("default-template-variables");
+    // Its example column holds dates, e.g. `%date` | Today's date | 2026-11-03.
+    REQUIRE(store.getPageContentMarkdown(reference).contains(QStringLiteral("2026-11-03")));
+
+    const auto entries = store.journalEntries(QStringLiteral("2026-11-01"), QStringLiteral("2026-11-07"));
+    for (const auto& value : entries.value("items").toList()) {
+        CHECK(value.toMap().value("pageId").toString() != reference);
+    }
+}

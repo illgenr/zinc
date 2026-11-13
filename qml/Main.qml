@@ -435,8 +435,8 @@ ApplicationWindow {
     }
     
     // Detect mobile (Android) vs desktop
-    readonly property bool isMobile: Qt.platform.os === "android" || Qt.platform.os === "ios" || width < 600
-    readonly property bool isMobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool isMobile: PlatformInfo.os === "android" || PlatformInfo.os === "ios" || width < 600
+    readonly property bool isMobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     readonly property bool gammaRaySafeModeEnabled: (typeof gammaRaySafeMode !== "undefined") && !!gammaRaySafeMode
     readonly property bool syncDisabled: Qt.application.arguments.indexOf("--no-sync") !== -1 || gammaRaySafeModeEnabled
     readonly property bool databaseActive: DataStore && DataStore.schemaVersion >= 0
@@ -4155,7 +4155,7 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
-                text: Qt.platform.os === "android"
+                text: PlatformInfo.os === "android"
                       ? qsTr("A newer version of Zinc is available on Google Play.")
                       : qsTr("A newer Zinc desktop client is available.")
                 color: ThemeManager.text
@@ -4165,7 +4165,7 @@ ApplicationWindow {
 
             Text {
                 Layout.fillWidth: true
-                visible: Qt.platform.os !== "android"
+                visible: PlatformInfo.os !== "android"
                 text: qsTr("Current version: %1\nLatest version: %2").arg(AutoUpdater.currentVersion).arg(AutoUpdater.latestVersion)
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
@@ -4697,7 +4697,7 @@ ApplicationWindow {
         if (isMobile) {
             scheduleLater(root.applyStartupPageMobile)
         }
-        if ((!isMobile || Qt.platform.os === "android")
+        if ((!isMobile || PlatformInfo.os === "android")
                 && AutoUpdater.supported
                 && Qt.application.name !== "zinc_qml_tests") {
             scheduleLater(function() { AutoUpdater.checkForUpdates(false) })
@@ -6702,7 +6702,7 @@ ApplicationWindow {
     }
     
     // On Android an unhandled back press closes the window, so a close here is the back button.
-    readonly property bool hardwareBackClosesApp: Qt.platform.os === "android"
+    readonly property bool hardwareBackClosesApp: PlatformInfo.os === "android"
     // Set when the user confirms in closeAppConfirmDialog, so the close it starts goes through.
     property bool mobileCloseConfirmed: false
 

@@ -8,7 +8,7 @@ Menu {
     property var textControl: null
     property var word: ({})
     readonly property bool spellCheckEnabled: GeneralPreferences.spellCheckEnabled
-        && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+        && PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
     readonly property bool misspelled: {
         const dictionary = SpellChecker.currentDictionary
         const personalWords = SpellChecker.personalWords

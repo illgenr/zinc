@@ -21,7 +21,7 @@ Item {
 
     property var inlineRuns: []
     property var typingAttrs: ({})
-    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
 
     property string _lastAppliedMarkup: ""
     property string _lastPlainText: ""
@@ -137,7 +137,7 @@ Item {
                 }
 
                 SpellCheckHighlighter {
-                    spellCheckEnabled: GeneralPreferences.spellCheckEnabled && Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+                    spellCheckEnabled: GeneralPreferences.spellCheckEnabled && PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
                     spellingColor: ThemeManager.danger
                     document: textEdit.textDocument
                     runs: root.inlineRuns

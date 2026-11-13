@@ -47,7 +47,7 @@ Item {
     property var boardColumns: []
     property int columnCount: 0
     property bool wrapColumns: true
-    readonly property bool _mobilePlatform: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     property string boardName: Placeholders.kanbanName
     property int contextColumnIndex: -1
     property string lastSerializedContent: ""
