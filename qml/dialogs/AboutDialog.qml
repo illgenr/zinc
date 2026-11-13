@@ -49,7 +49,7 @@ ThemedDialog {
                 height: licenseSelector.height
                 verticalAlignment: Text.AlignVCenter
             }
-            ComboBox {
+            SettingsComboBox {
                 id: licenseSelector
                 objectName: "aboutLicenseSelector"
                 width: Math.min(300, parent.width)

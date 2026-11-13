@@ -321,7 +321,7 @@ Item {
                     onClicked: colorMenu.open()
                 }
 
-                ComboBox {
+                SettingsComboBox {
                     id: fontCombo
                     width: Math.round(220 * ThemeManager.fontMultiplier)
                     height: fullFlow.controlHeight
@@ -334,7 +334,7 @@ Item {
                     }
                 }
 
-                ComboBox {
+                SettingsComboBox {
                     id: sizeCombo
                     width: Math.round(90 * ThemeManager.fontMultiplier)
                     height: fullFlow.controlHeight
@@ -429,7 +429,7 @@ Item {
                     onClicked: root.collapsed = true
                 }
 
-                ComboBox {
+                SettingsComboBox {
                     id: fontCombo
                     width: Math.min(parent.width, Math.round(200 * ThemeManager.fontMultiplier))
                     font.pixelSize: ThemeManager.fontSizeNormal
@@ -446,7 +446,7 @@ Item {
                     onActivated: root.fontFamily(currentText)
                 }
 
-                ComboBox {
+                SettingsComboBox {
                     id: sizeCombo
                     width: Math.min(parent.width, Math.round(120 * ThemeManager.fontMultiplier))
                     font.pixelSize: ThemeManager.fontSizeNormal

@@ -3828,7 +3828,7 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
             }
 
-            ComboBox {
+            SettingsComboBox {
                 Layout.fillWidth: true
                 model: [
                     { value: "view", text: root.shareAccessModeLabel("view") }, // i18n-ignore: stored value

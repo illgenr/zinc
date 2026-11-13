@@ -5,6 +5,7 @@ import zinc
 ComboBox {
     id: root
     readonly property bool focusVisible: root.visualFocus || root.activeFocus
+    font.pixelSize: ThemeManager.fontSizeSmall
 
     background: Rectangle {
         implicitHeight: 32
@@ -18,7 +19,7 @@ ComboBox {
         leftPadding: 8
         rightPadding: 18
         text: root.displayText
-        font.pixelSize: ThemeManager.fontSizeSmall
+        font.pixelSize: root.font.pixelSize
         color: ThemeManager.text
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
@@ -45,7 +46,7 @@ ComboBox {
         hoverEnabled: root.hoverEnabled
         contentItem: Text {
             text: row.text
-            font.pixelSize: ThemeManager.fontSizeSmall
+            font.pixelSize: root.font.pixelSize
             font.weight: root.currentIndex === row.index ? Font.DemiBold : Font.Normal
             color: ThemeManager.text
             verticalAlignment: Text.AlignVCenter
@@ -59,7 +60,11 @@ ComboBox {
     popup: Popup {
         y: root.height
         width: root.width
-        implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
+        // Long lists (the font list) scroll inside the window instead of running off it.
+        height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding,
+                         root.Window.height - topMargin - bottomMargin)
+        topMargin: 6
+        bottomMargin: 6
         padding: 1
 
         contentItem: ListView {
