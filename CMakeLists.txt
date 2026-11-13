@@ -1139,6 +1139,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_endpoint_edit_qml.cpp
                     tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_settings_dialog_dark_theme_qml.cpp
+                    tests/qml/test_settings_combo_box_theme_qml.cpp
                     tests/qml/test_dialogs_dark_theme_qml.cpp
                     tests/qml/test_settings_dialog_device_name_qml.cpp
                     tests/qml/test_user_settings_qml.cpp
