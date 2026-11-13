@@ -21,6 +21,7 @@
 
 using zinc::ui::LocaleManager;
 using zinc::ui::resolveLanguage;
+using zinc::ui::startupLanguagePreference;
 
 namespace {
 
@@ -720,4 +721,11 @@ TEST_CASE("QML: an untitled page shows the translated placeholder and keeps its 
     CHECK(editor->property("pageTitle").toString() == QStringLiteral("Untitled"));
     manager.setLanguage(QStringLiteral("en"));
     engine.retranslate();
+}
+
+TEST_CASE("startupLanguagePreference: ZINC_UI_LANGUAGE overrides the stored setting", "[i18n][locale]") {
+    CHECK(startupLanguagePreference(QString(), QStringLiteral("ja")) == QStringLiteral("ja"));
+    CHECK(startupLanguagePreference(QStringLiteral(" "), QStringLiteral("system")) == QStringLiteral("system"));
+    CHECK(startupLanguagePreference(QStringLiteral("en"), QStringLiteral("ja")) == QStringLiteral("en"));
+    CHECK(startupLanguagePreference(QStringLiteral(" en \n"), QStringLiteral("ja")) == QStringLiteral("en"));
 }

@@ -80,6 +80,11 @@ QString resolveLanguage(const QString& preference, const QStringList& uiLanguage
     return kSourceLanguage;
 }
 
+QString startupLanguagePreference(const QString& override, const QString& stored) {
+    const auto trimmed = override.trimmed();
+    return trimmed.isEmpty() ? stored : trimmed;
+}
+
 LocaleManager::LocaleManager(QObject* parent)
     : QObject(parent)
     , m_preference(kSystem)
@@ -118,7 +123,7 @@ void LocaleManager::setSystemUiLanguages(const QStringList& languages) {
 }
 
 void LocaleManager::loadPreference() {
-    apply(QSettings().value(kSettingsKey, kSystem).toString());
+    apply(startupLanguagePreference(qEnvironmentVariable("ZINC_UI_LANGUAGE"), QSettings().value(kSettingsKey, kSystem).toString()));
 }
 
 void LocaleManager::setLanguage(const QString& preference) {

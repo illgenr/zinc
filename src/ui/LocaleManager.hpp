@@ -20,6 +20,10 @@ namespace zinc::ui {
  */
 QString resolveLanguage(const QString& preference, const QStringList& uiLanguages, const QStringList& available);
 
+// The preference to apply at startup: `override` (ZINC_UI_LANGUAGE, for one run, e.g. English App Store
+// screenshots on a device set to Japanese) when set, else `stored` (`General/uiLanguage`). Never saved.
+QString startupLanguagePreference(const QString& override, const QString& stored);
+
 /**
  * Owns the UI language: installs the app and Qt translators and sets the default QLocale.
  * QML singleton `LocaleManager`. The process-wide instance() is what the app and QML use.
