@@ -66,9 +66,11 @@ function Find-ZincIfwDir([string]$QtRoot) {
 }
 
 function Get-ZincIcuCandidates([string[]]$DriveRoots) {
+    # Path.Combine, not Join-Path: Windows PowerShell's Join-Path throws for a
+    # drive letter that does not exist.
     foreach ($drive in $DriveRoots) {
-        Join-Path $drive "code\icu-mingw64"
-        Join-Path $drive "icu-mingw64"
+        [System.IO.Path]::Combine($drive, "code\icu-mingw64")
+        [System.IO.Path]::Combine($drive, "icu-mingw64")
     }
 }
 
@@ -196,4 +198,84 @@ function Invoke-ZincWindowsBuild {
         $zincExe
     ))
     return $zincExe
+}
+
+# Reads X.Y.Z from the project() call in CMakeLists.txt text.
+function Get-ZincProjectVersion([string]$CMakeListsText) {
+    $version = [regex]::Match($CMakeListsText, 'project\(zinc VERSION ([0-9.]+)').Groups[1].Value
+    if (-not $version) {
+        throw "Could not read the project version from CMakeLists.txt."
+    }
+    return $version
+}
+
+# Paths and binarycreator arguments for packaging <BuildDir>/bin into
+# install/wininstaller/Zinc-v<Version>.exe. Pure: touches nothing on disk.
+function Get-ZincInstallerPlan {
+    param(
+        [Parameter(Mandatory = $true)] [string]$RepoRoot,
+        [Parameter(Mandatory = $true)] [string]$BuildDir,
+        [Parameter(Mandatory = $true)] [string]$IfwDir,
+        [Parameter(Mandatory = $true)] [string]$Version
+    )
+
+    $installerDir = Join-Path $RepoRoot "install/wininstaller"
+    $packageDir = Join-Path $installerDir "packages/Zinc"
+    $outputExe = Join-Path $installerDir "Zinc-v$Version.exe"
+    return [pscustomobject]@{
+        SourceDir     = Join-Path $BuildDir "bin"
+        DataDir       = Join-Path $packageDir "data"
+        LicenseSource = Join-Path $RepoRoot "LICENSES/GPL-3.0.txt"
+        LicenseTarget = Join-Path $packageDir "meta/GPL-3.0.txt"
+        OutputExe     = $outputExe
+        BinaryCreator = Join-Path $IfwDir "bin/binarycreator.exe"
+        Arguments     = @(
+            "--offline-only",
+            "-c", (Join-Path $installerDir "config/config.xml"),
+            "-t", (Join-Path $IfwDir "bin/installerbase.exe"),
+            "-p", (Join-Path $installerDir "packages"),
+            $outputExe
+        )
+    }
+}
+
+# Mirrors the deployed bin/ into the installer package's data/ (removing stale
+# files) and copies the license shown by the installer.
+function Copy-ZincInstallerPayload {
+    param([Parameter(Mandatory = $true)] $Plan)
+
+    if (-not (Test-Path -LiteralPath (Join-Path $Plan.SourceDir "zinc.exe") -PathType Leaf)) {
+        throw "No zinc.exe in $($Plan.SourceDir); build the release first (scripts/build_windows_release.ps1)."
+    }
+    # robocopy exit codes below 8 mean success.
+    & robocopy $Plan.SourceDir $Plan.DataDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Host
+    if ($LASTEXITCODE -ge 8) {
+        throw "robocopy failed with exit code $LASTEXITCODE."
+    }
+    $global:LASTEXITCODE = 0
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Plan.LicenseTarget) | Out-Null
+    Copy-Item -LiteralPath $Plan.LicenseSource -Destination $Plan.LicenseTarget -Force
+}
+
+# Packages an already deployed <BuildDir>/bin into the Windows installer; returns its path.
+function New-ZincWindowsInstaller {
+    param(
+        [Parameter(Mandatory = $true)] [string]$RepoRoot,
+        [Parameter(Mandatory = $true)] [string]$BuildDir,
+        [string]$IfwDir = ""
+    )
+
+    if (-not $IfwDir) {
+        throw "Qt Installer Framework not found under <QtRoot>\Tools\QtInstallerFramework. Pass -IfwDir."
+    }
+    $version = Get-ZincProjectVersion (Get-Content (Join-Path $RepoRoot "CMakeLists.txt") -Raw)
+    $plan = Get-ZincInstallerPlan -RepoRoot $RepoRoot -BuildDir $BuildDir -IfwDir $IfwDir -Version $version
+    Write-Host "IFW:   $IfwDir"
+    Copy-ZincInstallerPayload -Plan $plan
+    # binarycreator refuses to overwrite an existing installer.
+    if (Test-Path -LiteralPath $plan.OutputExe) {
+        Remove-Item -LiteralPath $plan.OutputExe -Force
+    }
+    Invoke-ZincNative $plan.BinaryCreator $plan.Arguments
+    return $plan.OutputExe
 }

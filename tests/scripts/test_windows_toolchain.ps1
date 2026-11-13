@@ -99,6 +99,43 @@ try {
     $threw = $false
     try { Resolve-ZincWindowsToolchain -QtRoots @((Join-Path $tmp "missing")) -DriveRoots @() | Out-Null } catch { $threw = $true }
     Assert-Equal "missing Qt throws" $threw $true
+
+    # Installer helpers.
+    Assert-Equal "project version" (Get-ZincProjectVersion "project(zinc VERSION 2.1.3 LANGUAGES CXX)") "2.1.3"
+    $threw = $false
+    try { Get-ZincProjectVersion "project(other)" | Out-Null } catch { $threw = $true }
+    Assert-Equal "missing project version throws" $threw $true
+
+    $ifw = Join-Path $qtRoot "Tools/QtInstallerFramework/4.10"
+    $installerDir = Join-Path $tmp "repo/install/wininstaller"
+    $plan = Get-ZincInstallerPlan -RepoRoot (Join-Path $tmp "repo") -BuildDir (Join-Path $tmp "build") -IfwDir $ifw -Version "2.1.3"
+    Assert-Equal "installer source" $plan.SourceDir (Join-Path $tmp "build/bin")
+    Assert-Equal "installer payload" $plan.DataDir (Join-Path $installerDir "packages/Zinc/data")
+    Assert-Equal "installer output" $plan.OutputExe (Join-Path $installerDir "Zinc-v2.1.3.exe")
+    Assert-Equal "binarycreator" $plan.BinaryCreator (Join-Path $ifw "bin/binarycreator.exe")
+    Assert-Equal "binarycreator arguments" ($plan.Arguments -join "|") (@(
+        "--offline-only",
+        "-c", (Join-Path $installerDir "config/config.xml"),
+        "-t", (Join-Path $ifw "bin/installerbase.exe"),
+        "-p", (Join-Path $installerDir "packages"),
+        (Join-Path $installerDir "Zinc-v2.1.3.exe")
+    ) -join "|")
+
+    # The payload mirrors bin/ (stale files removed) and gets the license.
+    New-FakeFile (Join-Path $plan.SourceDir "zinc.exe")
+    New-FakeFile (Join-Path $plan.SourceDir "platforms/qwindows.dll")
+    New-FakeFile (Join-Path $plan.DataDir "stale.dll")
+    New-FakeFile (Join-Path $tmp "repo/LICENSES/GPL-3.0.txt")
+    Copy-ZincInstallerPayload -Plan $plan
+    Assert-Equal "payload has zinc.exe" (Test-Path (Join-Path $plan.DataDir "zinc.exe")) $true
+    Assert-Equal "payload has plugins" (Test-Path (Join-Path $plan.DataDir "platforms/qwindows.dll")) $true
+    Assert-Equal "payload drops stale files" (Test-Path (Join-Path $plan.DataDir "stale.dll")) $false
+    Assert-Equal "license copied" (Test-Path $plan.LicenseTarget) $true
+
+    $threw = $false
+    $emptyPlan = Get-ZincInstallerPlan -RepoRoot (Join-Path $tmp "repo") -BuildDir (Join-Path $tmp "no-build") -IfwDir $ifw -Version "2.1.3"
+    try { Copy-ZincInstallerPayload -Plan $emptyPlan } catch { $threw = $true }
+    Assert-Equal "missing zinc.exe throws" $threw $true
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
