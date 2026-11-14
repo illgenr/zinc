@@ -29,7 +29,7 @@ ThemedDialog {
         width: parent.width
         spacing: ThemeManager.spacingMedium
 
-        CheckBox {
+        SettingsCheckBox {
             id: dontAskAgain
             objectName: "closeAppDontAskAgain"
             Layout.fillWidth: true

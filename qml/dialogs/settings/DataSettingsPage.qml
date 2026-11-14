@@ -638,7 +638,7 @@ SettingsPage {
 
             SettingsRow {
                 label: qsTr("Notebooks")
-                CheckBox {
+                SettingsCheckBox {
                     text: qsTr("All notebooks")
                     checked: exportAllNotebooks
                     onToggled: exportAllNotebooks = checked
@@ -647,7 +647,7 @@ SettingsPage {
 
             SettingsRow {
                 label: qsTr("Attachments")
-                CheckBox {
+                SettingsCheckBox {
                     text: qsTr("Include attachments")
                     checked: exportIncludeAttachments
                     onToggled: exportIncludeAttachments = checked
@@ -666,7 +666,7 @@ SettingsPage {
 
                     Repeater {
                         model: notebooksModel
-                        delegate: CheckBox {
+                        delegate: SettingsCheckBox {
                             text: model.name
                             checked: model.selected
                             onToggled: notebooksModel.setProperty(index, "selected", checked)
@@ -772,7 +772,7 @@ SettingsPage {
 
             SettingsRow {
                 label: qsTr("Behavior")
-                CheckBox {
+                SettingsCheckBox {
                     text: qsTr("Replace existing data")
                     checked: importReplaceExisting
                     onToggled: importReplaceExisting = checked
@@ -781,7 +781,7 @@ SettingsPage {
 
             SettingsRow {
                 label: qsTr("Progress")
-                CheckBox {
+                SettingsCheckBox {
                     text: qsTr("Show detailed progress")
                     checked: importDetailedProgress
                     onToggled: importDetailedProgress = checked

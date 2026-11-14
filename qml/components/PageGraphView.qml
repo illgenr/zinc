@@ -428,40 +428,16 @@ Item {
             font.pixelSize: ThemeManager.fontSizeNormal
         }
 
-        CheckBox {
+        SettingsCheckBox {
             id: allNotebooksCheckBox
             objectName: "pageGraphAllNotebooksCheckBox"
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.margins: ThemeManager.spacingMedium
+            text: qsTr("All notebooks")
+            font.pixelSize: ThemeManager.fontSizeSmall
             checked: root.showAllNotebooks
-            spacing: ThemeManager.spacingSmall
             onToggled: root.showAllNotebooks = checked
-
-            indicator: Rectangle {
-                implicitWidth: 18
-                implicitHeight: 18
-                radius: ThemeManager.radiusSmall
-                border.width: 1
-                border.color: allNotebooksCheckBox.hovered ? ThemeManager.accent : ThemeManager.border
-                color: allNotebooksCheckBox.checked ? ThemeManager.accent : ThemeManager.surface
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "✓"
-                    visible: allNotebooksCheckBox.checked
-                    color: ThemeManager.isDark ? ThemeManager.text : ThemeManager.background
-                    font.pixelSize: ThemeManager.fontSizeSmall
-                }
-            }
-
-            contentItem: Text {
-                text: qsTr("All notebooks")
-                color: ThemeManager.text
-                font.pixelSize: ThemeManager.fontSizeSmall
-                verticalAlignment: Text.AlignVCenter
-                leftPadding: allNotebooksCheckBox.indicator.width + allNotebooksCheckBox.spacing
-            }
         }
 
         Rectangle {

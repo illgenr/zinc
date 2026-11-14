@@ -127,41 +127,12 @@ Popup {
             font.weight: Font.DemiBold
         }
 
-        Basic.CheckBox {
+        SettingsCheckBox {
             id: includeTimeCheckbox
             objectName: "datePickerIncludeTimeCheckBox"
             text: qsTr("Include time")
             checked: root.includeTime
-            spacing: ThemeManager.spacingSmall
             onToggled: root.includeTime = checked
-
-            indicator: Rectangle {
-                x: includeTimeCheckbox.leftPadding
-                y: (includeTimeCheckbox.height - height) / 2
-                implicitWidth: 20
-                implicitHeight: 20
-                radius: ThemeManager.radiusSmall
-                border.width: includeTimeCheckbox.visualFocus ? 2 : 1
-                border.color: includeTimeCheckbox.checked || includeTimeCheckbox.visualFocus
-                    ? ThemeManager.accent : ThemeManager.border
-                color: includeTimeCheckbox.checked ? ThemeManager.accent : ThemeManager.surfaceHover
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "✓" // i18n-ignore: check mark
-                    visible: includeTimeCheckbox.checked
-                    color: "#ffffff"
-                    font.pixelSize: ThemeManager.fontSizeSmall
-                }
-            }
-
-            contentItem: Text {
-                text: includeTimeCheckbox.text
-                color: ThemeManager.text
-                font.pixelSize: ThemeManager.fontSizeNormal
-                verticalAlignment: Text.AlignVCenter
-                leftPadding: includeTimeCheckbox.indicator.width + includeTimeCheckbox.spacing
-            }
         }
 
         RowLayout {

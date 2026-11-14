@@ -572,6 +572,7 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/DeviceCard.qml
     qml/dialogs/settings/DeviceEmptyState.qml
     qml/dialogs/settings/SettingsComboBox.qml
+    qml/dialogs/settings/SettingsCheckBox.qml
     qml/dialogs/settings/SettingsSwitch.qml
     qml/dialogs/settings/ThemedDialog.qml
     qml/dialogs/settings/GeneralSettingsPage.qml
@@ -1144,6 +1145,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_settings_dialog_dark_theme_qml.cpp
                     tests/qml/test_settings_combo_box_theme_qml.cpp
+                    tests/qml/test_settings_check_box_theme_qml.cpp
                     tests/qml/test_date_picker_popup_qml.cpp
                     tests/qml/test_dialogs_dark_theme_qml.cpp
                     tests/qml/test_settings_dialog_device_name_qml.cpp

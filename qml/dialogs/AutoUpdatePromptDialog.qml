@@ -52,7 +52,7 @@ ThemedDialog {
             wrapMode: Text.Wrap
         }
 
-        CheckBox {
+        SettingsCheckBox {
             id: dontAskAgain
             objectName: "autoUpdateDontAskAgain"
             Layout.fillWidth: true

@@ -167,34 +167,13 @@ Rectangle {
                 }
             }
 
-            CheckBox {
+            SettingsCheckBox {
                 id: autoRefreshCheck
                 width: 128
                 height: 32
                 visible: tabBar.currentIndex === 1
                 text: qsTr("Auto-refresh")
-                contentItem: Text {
-                    text: autoRefreshCheck.text
-                    color: ThemeManager.text
-                    verticalAlignment: Text.AlignVCenter
-                    leftPadding: autoRefreshCheck.indicator.width + autoRefreshCheck.spacing
-                }
-                indicator: Rectangle {
-                    implicitWidth: 18
-                    implicitHeight: 18
-                    x: autoRefreshCheck.leftPadding
-                    y: parent.height / 2 - height / 2
-                    radius: ThemeManager.radiusSmall
-                    color: autoRefreshCheck.checked ? ThemeManager.accent : ThemeManager.background
-                    border.color: autoRefreshCheck.activeFocus ? ThemeManager.accent : ThemeManager.border
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: autoRefreshCheck.checked ? "✓" : ""
-                        color: "white"
-                        font.pixelSize: ThemeManager.fontSizeSmall
-                    }
-                }
+                elide: Text.ElideRight
             }
 
             Button {
@@ -354,7 +333,7 @@ Rectangle {
                         Repeater {
                             model: root.debugFlags
 
-                            CheckBox {
+                            SettingsCheckBox {
                                 id: debugFlagCheck
                                 width: Math.min(190, Math.max(130, implicitWidth + ThemeManager.spacingSmall))
                                 height: 30
@@ -362,29 +341,7 @@ Rectangle {
                                 checked: root.activeController.debugFlagRevision >= 0
                                     && root.activeController.debugFlagEnabled(modelData.flag)
                                 onToggled: root.activeController.setDebugFlagEnabled(modelData.flag, checked)
-                                contentItem: Text {
-                                    text: debugFlagCheck.text
-                                    color: ThemeManager.text
-                                    verticalAlignment: Text.AlignVCenter
-                                    leftPadding: debugFlagCheck.indicator.width + debugFlagCheck.spacing
-                                    elide: Text.ElideRight
-                                }
-                                indicator: Rectangle {
-                                    implicitWidth: 18
-                                    implicitHeight: 18
-                                    x: debugFlagCheck.leftPadding
-                                    y: parent.height / 2 - height / 2
-                                    radius: ThemeManager.radiusSmall
-                                    color: debugFlagCheck.checked ? ThemeManager.accent : ThemeManager.background
-                                    border.color: debugFlagCheck.activeFocus ? ThemeManager.accent : ThemeManager.border
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: debugFlagCheck.checked ? "✓" : ""
-                                        color: "white"
-                                        font.pixelSize: ThemeManager.fontSizeSmall
-                                    }
-                                }
+                                elide: Text.ElideRight
                             }
                         }
                     }

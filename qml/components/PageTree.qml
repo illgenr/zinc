@@ -5164,7 +5164,7 @@ Item {
                 wrapMode: Text.Wrap
             }
 
-            CheckBox {
+            SettingsCheckBox {
                 id: deleteNotebookDeletePages
                 objectName: "deleteNotebookDeletePages"
                 text: qsTr("Also move this notebook's pages to Trash")

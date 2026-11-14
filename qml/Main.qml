@@ -3840,7 +3840,7 @@ ApplicationWindow {
                 onActivated: shareTargetDialog.accessMode = currentValue
             }
 
-            CheckBox {
+            SettingsCheckBox {
                 objectName: "shareIncludeChildPagesCheckBox"
                 Layout.fillWidth: true
                 visible: shareTargetDialog.targetHasChildPages
