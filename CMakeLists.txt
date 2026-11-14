@@ -562,6 +562,7 @@ set(ZINC_QML_FILES
     qml/dialogs/SharedUserPairingDialog.qml
     qml/dialogs/SettingsDialog.qml
     qml/dialogs/SettingsGeometry.js
+    qml/dialogs/SettingsSearch.js
     qml/dialogs/settings/SettingsPage.qml
     qml/dialogs/settings/SettingsSection.qml
     qml/dialogs/settings/SettingsRow.qml
@@ -1148,6 +1149,8 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_share_menus_qml.cpp
                     tests/qml/test_devices_settings_connect_feedback_qml.cpp
                     tests/qml/test_devices_settings_layout_qml.cpp
+                    tests/qml/test_settings_row_layout_qml.cpp
+                    tests/qml/test_settings_search_qml.cpp
 			        tests/qml/test_attachments_disk_storage.cpp
 			        tests/qml/test_block_editor_cursor_visibility_qml.cpp
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp

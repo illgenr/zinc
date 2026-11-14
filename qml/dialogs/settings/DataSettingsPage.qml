@@ -254,7 +254,7 @@ SettingsPage {
 
     SettingsSection {
         title: qsTr("Page history")
-        visible: !page.isMobile
+        available: !page.isMobile
         SettingsRow {
             label: qsTr("Default retention")
             controlWidth: Math.min(330, parent.width * 0.65)
@@ -272,7 +272,7 @@ SettingsPage {
     SettingsSection {
         objectName: "trashRetentionSection"
         title: qsTr("Trash")
-        visible: DataStore && DataStore.workspaceMode
+        available: DataStore && DataStore.workspaceMode
         SettingsRow {
             label: qsTr("Retention")
             controlWidth: Math.min(330, parent.width * 0.65)

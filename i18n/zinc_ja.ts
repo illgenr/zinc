@@ -4573,6 +4573,14 @@ Use Open Workspace to choose an available folder.</source>
         <translation>設定</translation>
     </message>
     <message>
+        <source>Search settings</source>
+        <translation>設定を検索</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>検索をクリア</translation>
+    </message>
+    <message>
         <source>General</source>
         <translation>一般</translation>
     </message>
@@ -4615,6 +4623,10 @@ Use Open Workspace to choose an available folder.</source>
     <message>
         <source>About</source>
         <translation>情報</translation>
+    </message>
+    <message>
+        <source>No settings match “%1”</source>
+        <translation>「%1」に一致する設定はありません</translation>
     </message>
     <message>
         <source>Reset Database?</source>

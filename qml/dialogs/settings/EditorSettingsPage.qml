@@ -106,9 +106,11 @@ SettingsPage {
 
         SettingsRow {
             label: qsTr("Status bar location")
+            controlWidth: 150
 
             SettingsComboBox {
                 id: statsBarLocationCombo
+                width: parent.width
                 model: [
                     { text: qsTr("Under page title"), value: "title" },
                     { text: qsTr("Bottom"), value: "bottom" }

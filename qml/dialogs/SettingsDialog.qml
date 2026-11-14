@@ -8,6 +8,7 @@ import zinc
 import "../components/Placeholders.js" as Placeholders
 import "../sync/PairingLogic.js" as PairingLogic
 import "SettingsGeometry.js" as SettingsGeometry
+import "SettingsSearch.js" as SettingsSearch
 
 SettingsPages.ThemedDialog {
     id: root
@@ -161,19 +162,58 @@ SettingsPages.ThemedDialog {
         return false
     }
 
-    function settingsPageAt(index) {
-        if (!settingsTabs || index < 0) return null
+    function stackPages(stack) {
+        const children = stack ? (stack.children || []) : []
         const pages = []
-        const children = settingsTabs.children || []
         for (let i = 0; i < children.length; i++) {
             const child = children[i]
-            if (!child) continue
             // Keep only actual page items, skip layout internals.
-            if (typeof child.focusFirstControl === "function" || "forceActiveFocus" in child) {
+            if (child && (typeof child.focusFirstControl === "function" || "forceActiveFocus" in child)) {
                 pages.push(child)
             }
         }
+        return pages
+    }
+
+    function settingsPageAt(index) {
+        const pages = stackPages(settingsTabs)
         return (index >= 0 && index < pages.length) ? pages[index] : null
+    }
+
+    // Settings search: the field in the header filters the rows and sections
+    // of the pages on screen (the mobile or the desktop copy).
+    readonly property string searchQuery: searchField.text
+    readonly property bool searching: SettingsSearch.queryTerms(searchQuery).length > 0
+    property var searchResults: []
+
+    function activePageStack() {
+        return isMobile ? mobileSettingsTabs : settingsTabs
+    }
+
+    function collectSearchEntries() {
+        const pages = stackPages(activePageStack())
+        let entries = []
+        for (let i = 0; i < pages.length && i < tabModel.length; i++) {
+            entries = entries.concat(SettingsSearch.pageEntries(pages[i], i, tabModel[i].label))
+        }
+        return entries
+    }
+
+    function refreshSearchResults() {
+        // filterEntries returns nothing for a blank query; `searching` may not be updated yet here.
+        searchResults = SettingsSearch.queryTerms(searchQuery).length > 0
+            ? SettingsSearch.filterEntries(collectSearchEntries(), searchQuery) : []
+    }
+
+    onSearchQueryChanged: refreshSearchResults()
+
+    function openSearchResult(index) {
+        const entry = searchResults[index]
+        if (!entry) return
+        const page = stackPages(activePageStack())[entry.tabIndex]
+        searchField.text = ""
+        settingsTabs.currentIndex = entry.tabIndex
+        if (page && entry.item) scheduleLater(() => page.revealItem(entry.item))
     }
 
     function isDescendantOf(node, ancestor) {
@@ -672,7 +712,7 @@ SettingsPages.ThemedDialog {
             
             // Back button for mobile (when not on main menu)
             ToolButton {
-                visible: isMobile && settingsTabs.currentIndex >= 0
+                visible: isMobile && (settingsTabs.currentIndex >= 0 || root.searching)
                 contentItem: Text {
                     text: "←"
                     color: ThemeManager.text
@@ -683,14 +723,15 @@ SettingsPages.ThemedDialog {
                     radius: ThemeManager.radiusSmall
                 }
                 onClicked: {
-                    if (isMobile) {
-                        settingsTabs.currentIndex = -1
-                    }
+                    if (root.searching) searchField.text = ""
+                    else if (isMobile) settingsTabs.currentIndex = -1
                 }
             }
             
             Text {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
                 text: {
                     if (isMobile && settingsTabs.currentIndex >= 0) {
                         return tabModel[settingsTabs.currentIndex].label
@@ -700,10 +741,68 @@ SettingsPages.ThemedDialog {
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeLarge
                 font.weight: Font.Medium
-                horizontalAlignment: isMobile ? Text.AlignLeft : Text.AlignHCenter
+                horizontalAlignment: Text.AlignLeft
             }
-            
-            Item { width: isMobile ? 32 : 0 }
+
+            TextField {
+                id: searchField
+                objectName: "settingsSearchField"
+                Layout.preferredWidth: Math.min(220, Math.max(140, parent.width * 0.45))
+                Layout.alignment: Qt.AlignVCenter
+                placeholderText: qsTr("Search settings")
+                color: ThemeManager.text
+                placeholderTextColor: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeNormal
+                selectByMouse: true
+                rightPadding: clearSearchButton.visible ? clearSearchButton.width + 4 : leftPadding
+                inputMethodHints: Qt.ImhNoPredictiveText
+
+                Keys.onEscapePressed: function(event) {
+                    if (text.length === 0) { event.accepted = false; return }
+                    text = ""
+                    event.accepted = true
+                }
+                Keys.onReturnPressed: root.openSearchResult(0)
+                Keys.onEnterPressed: root.openSearchResult(0)
+                Keys.onDownPressed: {
+                    if (searchResultsList.count > 0) {
+                        searchResultsList.currentIndex = 0
+                        searchResultsList.forceActiveFocus()
+                    }
+                }
+
+                background: Rectangle {
+                    implicitHeight: 32
+                    radius: ThemeManager.radiusSmall
+                    color: ThemeManager.background
+                    border.width: searchField.activeFocus ? 2 : 1
+                    border.color: searchField.activeFocus ? ThemeManager.accent : ThemeManager.border
+                }
+
+                ToolButton {
+                    id: clearSearchButton
+                    objectName: "settingsSearchClear"
+                    visible: searchField.text.length > 0
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 28
+                    height: 28
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: qsTr("Clear search")
+                    contentItem: Text {
+                        text: "✕" // i18n-ignore: icon glyph
+                        color: ThemeManager.textMuted
+                        font.pixelSize: ThemeManager.fontSizeSmall
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: clearSearchButton.pressed ? ThemeManager.surfaceActive : "transparent"
+                        radius: ThemeManager.radiusSmall
+                    }
+                    onClicked: searchField.text = ""
+                }
+            }
         }
         
         Rectangle {
@@ -999,6 +1098,7 @@ SettingsPages.ThemedDialog {
             
             // Content area for mobile
             StackLayout {
+                id: mobileSettingsTabs
                 anchors.fill: parent
                 visible: settingsTabs.currentIndex >= 0
                 currentIndex: Math.max(0, settingsTabs.currentIndex)
@@ -1068,9 +1168,102 @@ SettingsPages.ThemedDialog {
                 SettingsPages.AboutSettingsPage {}
             }
         }
+
+        // Search results cover both layouts while a query is typed.
+        Rectangle {
+            anchors.fill: parent
+            visible: root.searching
+            color: ThemeManager.surface
+            z: 10
+
+            ListView {
+                id: searchResultsList
+                objectName: "settingsSearchResults"
+                anchors.fill: parent
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.VerticalFlick
+                model: root.searchResults
+                keyNavigationEnabled: true
+                Keys.onReturnPressed: root.openSearchResult(currentIndex)
+                Keys.onEnterPressed: root.openSearchResult(currentIndex)
+                Keys.onUpPressed: function(event) {
+                    if (currentIndex <= 0) searchField.forceActiveFocus()
+                    else event.accepted = false
+                }
+
+                delegate: Rectangle {
+                    id: resultRow
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    height: resultColumn.implicitHeight + ThemeManager.spacingSmall * 2
+                    color: resultMouse.pressed || (resultMouse.containsMouse && !root.isMobile)
+                           || (ListView.isCurrentItem && ListView.view.activeFocus)
+                           ? ThemeManager.surfaceHover : "transparent"
+
+                    ColumnLayout {
+                        id: resultColumn
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: ThemeManager.spacingLarge
+                        anchors.rightMargin: ThemeManager.spacingLarge
+                        spacing: 2
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: resultRow.modelData.label
+                            color: ThemeManager.text
+                            font.pixelSize: ThemeManager.fontSizeNormal
+                            font.weight: resultRow.modelData.kind === "row" ? Font.Normal : Font.Medium
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            text: SettingsSearch.breadcrumb(resultRow.modelData)
+                            color: ThemeManager.textMuted
+                            font.pixelSize: ThemeManager.fontSizeSmall
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: ThemeManager.spacingLarge
+                        height: 1
+                        color: ThemeManager.borderLight
+                    }
+
+                    MouseArea {
+                        id: resultMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.openSearchResult(resultRow.index)
+                    }
+                }
+            }
+
+            Text {
+                objectName: "settingsSearchEmpty"
+                anchors.centerIn: parent
+                width: parent.width - ThemeManager.spacingLarge * 2
+                visible: root.searching && searchResultsList.count === 0
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: qsTr("No settings match “%1”").arg(root.searchQuery.trim())
+                color: ThemeManager.textMuted
+                font.pixelSize: ThemeManager.fontSizeNormal
+            }
+        }
     }
     
     onOpened: {
+        searchField.text = ""
         refreshPairedDevices()
         refreshAvailableDevices()
         if (isMobile) {

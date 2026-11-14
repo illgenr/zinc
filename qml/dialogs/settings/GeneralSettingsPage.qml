@@ -127,7 +127,7 @@ SettingsPage {
 
     SettingsSection {
         title: qsTr("Spelling")
-        visible: PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
+        available: PlatformInfo.os !== "android" && PlatformInfo.os !== "ios"
 
         SettingsRow {
             label: qsTr("Check spelling")
@@ -218,7 +218,7 @@ SettingsPage {
 
         SettingsRow {
             // Only Android has a back button that can close the app.
-            visible: PlatformInfo.os === "android"
+            available: PlatformInfo.os === "android"
             label: qsTr("Back button on page tree")
 
             SettingsComboBox {
@@ -297,7 +297,7 @@ SettingsPage {
         }
 
         SettingsRow {
-            visible: startupModeCombo.currentIndex === 1
+            available: startupModeCombo.currentIndex === 1
             label: qsTr("Page")
             SettingsComboBox {
                 id: startupPageCombo

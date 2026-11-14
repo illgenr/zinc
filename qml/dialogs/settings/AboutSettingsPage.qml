@@ -55,7 +55,7 @@ SettingsPage {
 
         SettingsRow {
             // Android and iOS update through their stores.
-            visible: AutoUpdater.supported && !page.isMobileOs
+            available: AutoUpdater.supported && !page.isMobileOs
             label: qsTr("Install updates")
             controlWidth: 190
 

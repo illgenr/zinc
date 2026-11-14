@@ -44,7 +44,7 @@ SettingsPage {
 
         SettingsRow {
             label: qsTr("Tail lines")
-            visible: !GeneralPreferences.developerConsoleReadWholeLogFile
+            available: !GeneralPreferences.developerConsoleReadWholeLogFile
 
             SpinBox {
                 id: logTailLineCountSpinBox

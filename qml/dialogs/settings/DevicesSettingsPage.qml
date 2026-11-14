@@ -350,7 +350,7 @@ SettingsPage {
 
     SettingsSection {
         title: qsTr("Blocked Devices")
-        visible: page.unpairedDevices.length > 0
+        available: page.unpairedDevices.length > 0
 
         Text {
             Layout.fillWidth: true

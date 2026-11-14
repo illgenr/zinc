@@ -194,7 +194,7 @@ TEST_CASE("QML: General settings offers the back button behavior on Android", "[
     const auto row = section(page, QStringLiteral("label: qsTr(\"Back button on page tree\")"),
                              QStringLiteral("SettingsRow {"));
     REQUIRE(!row.isEmpty());
-    CHECK(page.contains(QStringLiteral("visible: PlatformInfo.os === \"android\"")));
+    CHECK(page.contains(QStringLiteral("available: PlatformInfo.os === \"android\"")));
     CHECK(row.contains(QStringLiteral("objectName: \"mobileBackAtPageTreeCombo\"")));
     CHECK(row.contains(QStringLiteral("qsTr(\"Ask before closing\")")));
     CHECK(row.contains(QStringLiteral("qsTr(\"Close the app\")")));
