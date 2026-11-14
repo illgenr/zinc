@@ -25,7 +25,10 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    width: 340
+    // Positioned against the window, not the declaring item (a Kanban card, an indented
+    // editor), and never wider than the window, so the OK button stays on a phone screen.
+    parent: Overlay.overlay
+    width: parent ? Math.min(340, parent.width - 2 * ThemeManager.spacingMedium) : 340
     padding: ThemeManager.spacingMedium
 
     onSelectedDateChanged: {
@@ -34,6 +37,36 @@ Popup {
         }
         if (debugLayout) {
             console.log("DatePickerPopup: selectedDate=", selectedDate)
+        }
+    }
+
+    // The checkbox and buttons are drawn from ThemeManager: the Android style showed dark text
+    // on a grey field in dark mode and a small OK button.
+    component PickerButton: Basic.Button {
+        id: pickerButton
+        readonly property bool focusVisible: pickerButton.visualFocus || pickerButton.activeFocus
+        implicitWidth: Math.max(88, implicitContentWidth + leftPadding + rightPadding)
+        implicitHeight: 40
+        leftPadding: ThemeManager.spacingLarge
+        rightPadding: ThemeManager.spacingLarge
+        font.pixelSize: ThemeManager.fontSizeNormal
+
+        background: Rectangle {
+            radius: ThemeManager.radiusSmall
+            color: pickerButton.highlighted
+                ? (pickerButton.pressed ? Qt.darker(ThemeManager.accentHover, 1.15) : ThemeManager.accentHover)
+                : (pickerButton.pressed ? ThemeManager.surfaceActive : ThemeManager.surfaceHover)
+            border.width: pickerButton.focusVisible && !pickerButton.highlighted ? 2 : 1
+            border.color: pickerButton.focusVisible || pickerButton.highlighted ? ThemeManager.accent : ThemeManager.border
+        }
+
+        contentItem: Text {
+            text: pickerButton.text
+            font: pickerButton.font
+            color: pickerButton.highlighted ? "#ffffff" : ThemeManager.text
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
         }
     }
 
@@ -84,6 +117,7 @@ Popup {
     }
 
     contentItem: ColumnLayout {
+        objectName: "datePickerContent"
         spacing: ThemeManager.spacingMedium
 
         Text {
@@ -93,11 +127,41 @@ Popup {
             font.weight: Font.DemiBold
         }
 
-        CheckBox {
+        Basic.CheckBox {
             id: includeTimeCheckbox
+            objectName: "datePickerIncludeTimeCheckBox"
             text: qsTr("Include time")
             checked: root.includeTime
+            spacing: ThemeManager.spacingSmall
             onToggled: root.includeTime = checked
+
+            indicator: Rectangle {
+                x: includeTimeCheckbox.leftPadding
+                y: (includeTimeCheckbox.height - height) / 2
+                implicitWidth: 20
+                implicitHeight: 20
+                radius: ThemeManager.radiusSmall
+                border.width: includeTimeCheckbox.visualFocus ? 2 : 1
+                border.color: includeTimeCheckbox.checked || includeTimeCheckbox.visualFocus
+                    ? ThemeManager.accent : ThemeManager.border
+                color: includeTimeCheckbox.checked ? ThemeManager.accent : ThemeManager.surfaceHover
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "✓" // i18n-ignore: check mark
+                    visible: includeTimeCheckbox.checked
+                    color: "#ffffff"
+                    font.pixelSize: ThemeManager.fontSizeSmall
+                }
+            }
+
+            contentItem: Text {
+                text: includeTimeCheckbox.text
+                color: ThemeManager.text
+                font.pixelSize: ThemeManager.fontSizeNormal
+                verticalAlignment: Text.AlignVCenter
+                leftPadding: includeTimeCheckbox.indicator.width + includeTimeCheckbox.spacing
+            }
         }
 
         RowLayout {
@@ -110,22 +174,22 @@ Popup {
                 color: ThemeManager.textSecondary
             }
 
-            SpinBox {
+            TimeSpinBox {
                 id: hourSpin
+                objectName: "datePickerHourSpin"
                 from: 0
                 to: 23
                 value: root.selectedDate.getHours()
-                editable: true
             }
 
             Text { text: ":"; color: ThemeManager.textSecondary }
 
-            SpinBox {
+            TimeSpinBox {
                 id: minuteSpin
+                objectName: "datePickerMinuteSpin"
                 from: 0
                 to: 59
                 value: root.selectedDate.getMinutes()
-                editable: true
             }
 
             Item { Layout.fillWidth: true }
@@ -261,7 +325,8 @@ Popup {
 
             Item { Layout.fillWidth: true }
 
-            Button {
+            PickerButton {
+                objectName: "datePickerCancelButton"
                 text: qsTr("Cancel")
                 onClicked: {
                     root.close()
@@ -269,8 +334,9 @@ Popup {
                 }
             }
 
-            Button {
+            PickerButton {
                 id: okButton
+                objectName: "datePickerOkButton"
                 text: qsTr("OK")
                 highlighted: activeFocus
                 Keys.onReturnPressed: clicked()

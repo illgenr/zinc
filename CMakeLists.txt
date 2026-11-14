@@ -552,6 +552,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/ToggleBlock.qml
 	    qml/components/SlashMenu.qml
 	    qml/components/DatePickerPopup.qml
+	    qml/components/TimeSpinBox.qml
 	    qml/components/PageIconSelectorPopup.qml
 	    qml/components/PageGraphView.qml
 	    qml/components/PageTree.qml
@@ -1143,6 +1144,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_settings_dialog_dark_theme_qml.cpp
                     tests/qml/test_settings_combo_box_theme_qml.cpp
+                    tests/qml/test_date_picker_popup_qml.cpp
                     tests/qml/test_dialogs_dark_theme_qml.cpp
                     tests/qml/test_settings_dialog_device_name_qml.cpp
                     tests/qml/test_user_settings_qml.cpp
