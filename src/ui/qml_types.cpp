@@ -14,6 +14,7 @@
 #include "ui/PlatformInfo.hpp"
 #include "ui/LocaleManager.hpp"
 #include "ui/TextAnalysis.hpp"
+#include "ui/WindowManager.hpp"
 #include "ui/models/BlockModel.hpp"
 #include "ui/models/PageTreeModel.hpp"
 #include "ui/models/VisibleRowsProxyModel.hpp"
@@ -41,6 +42,7 @@ void registerQmlTypes() {
     qmlRegisterSingletonType<TextDiff>("zinc", 1, 0, "TextDiff", TextDiff::create);
     qmlRegisterSingletonType<Clipboard>("zinc", 1, 0, "Clipboard", Clipboard::create);
     qmlRegisterSingletonType<AutoUpdater>("zinc", 1, 0, "AutoUpdater", AutoUpdater::create);
+    qmlRegisterSingletonType<WindowManager>("zinc", 1, 0, "WindowManager", WindowManager::create);
 	qmlRegisterSingletonType<MarkdownBlocks>("zinc", 1, 0, "MarkdownBlocks", MarkdownBlocks::create);
 	qmlRegisterSingletonType<Cmark>("zinc", 1, 0, "Cmark", Cmark::create);
 	qmlRegisterSingletonType<InlineFormatting>("zinc", 1, 0, "InlineFormatting", InlineFormatting::create);

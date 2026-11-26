@@ -3,6 +3,7 @@
 
 #include "network/discovery_datagram.hpp"
 #include "network/discovery_interfaces.hpp"
+#include "network/network_ports.hpp"
 
 #include <QByteArray>
 #include <QDebug>
@@ -15,7 +16,6 @@
 namespace zinc::network {
 namespace {
 
-constexpr quint16 kDiscoveryPort = 47777;
 const QHostAddress kMulticastGroup(QStringLiteral("239.255.77.77"));
 constexpr int kAdvertiseIntervalMs = 1500;
 constexpr int kPruneIntervalMs = 1000;
@@ -25,6 +25,7 @@ constexpr int64_t kPeerTtlMs = 6000;
 
 UdpDiscoveryBackend::UdpDiscoveryBackend(QObject* parent)
     : QObject(parent)
+    , port_(discovery_port())
     , advertise_timer_(std::make_unique<QTimer>(this))
     , prune_timer_(std::make_unique<QTimer>(this))
 {
@@ -49,7 +50,7 @@ Result<void, Error> UdpDiscoveryBackend::ensureSockets() {
     socket_->setSocketOption(QAbstractSocket::MulticastTtlOption, QVariant(1));
 
     if (!socket_->bind(QHostAddress::AnyIPv4,
-                       kDiscoveryPort,
+                       port_,
                        QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint)) {
         auto msg = socket_->errorString().toStdString();
         socket_.reset();
@@ -193,7 +194,7 @@ void UdpDiscoveryBackend::joinMulticastGroups() {
     }
     QStringList names;
     for (const auto& iface : joined_interfaces_) names << iface.name;
-    qInfo() << "DISCOVERY: listening on port" << kDiscoveryPort << "interfaces" << names;
+    qInfo() << "DISCOVERY: listening on port" << port_ << "interfaces" << names;
 }
 
 void UdpDiscoveryBackend::announceOnce() {
@@ -202,7 +203,7 @@ void UdpDiscoveryBackend::announceOnce() {
     const auto bytes = encode_discovery_datagram(advertised_);
     bool any_failed = false;
     const auto send = [&](const QHostAddress& target, const QString& via) {
-        if (socket_->writeDatagram(bytes, target, kDiscoveryPort) >= 0) return true;
+        if (socket_->writeDatagram(bytes, target, port_) >= 0) return true;
         any_failed = true;
         if (!send_failure_logged_) {
             qWarning() << "DISCOVERY: send to" << target.toString() << "via" << via

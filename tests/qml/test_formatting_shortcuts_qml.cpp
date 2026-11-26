@@ -89,7 +89,7 @@ TEST_CASE("QML: Main accepts shifted slash shortcut for keyboard shortcut help",
 
     REQUIRE(contents.contains(
         QStringLiteral("sequences: [ShortcutPreferences.showShortcutHelpShortcut, \"Ctrl+?\", \"Ctrl+Shift+/\", \"Ctrl+Shift+?\"]")));
-    REQUIRE(contents.contains(QStringLiteral("enabled: root.visible\n        context: Qt.ApplicationShortcut\n        sequences: [ShortcutPreferences.showShortcutHelpShortcut")));
+    REQUIRE(contents.contains(QStringLiteral("enabled: root.visible && root.shortcutWindowActive\n        context: Qt.ApplicationShortcut\n        sequences: [ShortcutPreferences.showShortcutHelpShortcut")));
     REQUIRE(contents.contains(QStringLiteral("onActivated: shortcutsDialog.open()")));
     REQUIRE(contents.contains(QStringLiteral("onActivatedAmbiguously: shortcutsDialog.open()")));
 }

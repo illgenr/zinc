@@ -20,6 +20,7 @@ ThemedDialog {
     readonly property var shortcuts: [
         { key: ShortcutPreferences.newPageShortcut, desc: qsTr("New page") },
         { key: ShortcutPreferences.openTodayShortcut, desc: qsTr("Today's journal page") },
+        { key: ShortcutPreferences.newWindowShortcut, desc: qsTr("New window") },
         { key: ShortcutPreferences.findShortcut, desc: qsTr("Find") },
         { key: ShortcutPreferences.increaseLayoutSizeShortcut, desc: qsTr("Increase layout size") },
         { key: ShortcutPreferences.decreaseLayoutSizeShortcut, desc: qsTr("Decrease layout size") },

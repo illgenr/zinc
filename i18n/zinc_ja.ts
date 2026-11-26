@@ -1396,6 +1396,10 @@
         <translation>今日のジャーナルページ</translation>
     </message>
     <message>
+        <source>New window</source>
+        <translation>新しいウィンドウ</translation>
+    </message>
+    <message>
         <source>Find</source>
         <translation>検索</translation>
     </message>
@@ -1711,6 +1715,10 @@
         <translation>共有相手…</translation>
     </message>
     <message>
+        <source>New Window</source>
+        <translation>新しいウィンドウ</translation>
+    </message>
+    <message>
         <source>Workspace</source>
         <translation>ワークスペース</translation>
     </message>
@@ -2013,6 +2021,10 @@ Latest version: %2</source>
     <message>
         <source>Cancel or finish the current file operation before changing workspaces.</source>
         <translation>ワークスペースを切り替える前に、実行中のファイル操作をキャンセルするか完了してください。</translation>
+    </message>
+    <message>
+        <source>Close the other Zinc windows before changing workspaces.</source>
+        <translation>ワークスペースを切り替える前に、他の Zinc ウィンドウを閉じてください。</translation>
     </message>
     <message>
         <source>unknown</source>
@@ -4793,6 +4805,10 @@ This will delete all your notes.</source>
     <message>
         <source>Today&apos;s journal page</source>
         <translation>今日のジャーナルページ</translation>
+    </message>
+    <message>
+        <source>New window</source>
+        <translation>新しいウィンドウ</translation>
     </message>
     <message>
         <source>Find</source>

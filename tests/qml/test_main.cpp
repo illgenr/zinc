@@ -5,6 +5,7 @@
 #include <QLocale>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QUdpSocket>
 #include <catch2/catch_session.hpp>
 #include <optional>
 #include <vector>
@@ -36,6 +37,15 @@ int main(int argc, char** argv) {
         qputenv("ZINC_QML_TESTS_HOME", testHome.toUtf8());
     }
     qputenv("HOME", testHome.toUtf8());
+    // Each run discovers peers on its own free UDP port and listens for sync on an ephemeral TCP port,
+    // so a running Zinc, or another test run, neither blocks this run nor hears its traffic.
+    // Child test processes inherit the parent's ports.
+    if (!qEnvironmentVariableIsSet("ZINC_DISCOVERY_PORT")) {
+        QUdpSocket probe;
+        if (!probe.bind(QHostAddress::AnyIPv4, 0, QUdpSocket::DontShareAddress)) return 1;
+        qputenv("ZINC_DISCOVERY_PORT", QByteArray::number(probe.localPort()));
+    }
+    if (!qEnvironmentVariableIsSet("ZINC_SYNC_PORT")) qputenv("ZINC_SYNC_PORT", "0");
     QStandardPaths::setTestModeEnabled(true);
     // Tests check English UI text and formats whatever the machine's language is.
     zinc::ui::LocaleManager::instance().setLanguage(QStringLiteral("en"));

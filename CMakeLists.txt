@@ -214,6 +214,8 @@ add_library(zinc_network STATIC
     src/network/discovery_datagram.cpp
     src/network/discovery_interfaces.hpp
     src/network/discovery_interfaces.cpp
+    src/network/network_ports.hpp
+    src/network/network_ports.cpp
     src/network/udp_discovery_backend.hpp
     src/network/udp_discovery_backend.cpp
     src/network/transport.hpp
@@ -290,6 +292,10 @@ add_library(zinc_ui STATIC
     src/ui/Cmark.cpp
     src/ui/WorkspaceDirectory.cpp
     src/ui/WorkspaceDirectory.hpp
+    src/ui/WindowManager.cpp
+    src/ui/WindowManager.hpp
+    src/ui/SingleInstance.cpp
+    src/ui/SingleInstance.hpp
     src/ui/DataStore.hpp
     src/ui/DataStore.cpp
     src/ui/DataStoreHistory.cpp
@@ -1212,6 +1218,8 @@ if(ZINC_BUILD_TESTS)
 		        tests/qml/test_sync_presence_parse.cpp
 		        tests/qml/test_sync_conflict_dialog_qml.cpp
 		        tests/qml/test_hello_policy.cpp
+		        tests/qml/test_network_ports.cpp
+		        tests/qml/test_window_manager_qml.cpp
 		        tests/qml/test_sync_mixed_version.cpp
 		        tests/qml/test_startup_page_settings.cpp
 		        tests/qml/test_startup_cursor_settings.cpp

@@ -10,6 +10,7 @@ Item {
 
     property string newPageShortcut: "Ctrl+N"
     property string openTodayShortcut: "Ctrl+Shift+D"
+    property string newWindowShortcut: "Ctrl+Shift+N"
     property string findShortcut: "Ctrl+F"
     property string toggleSidebarShortcut: "Ctrl+\\"
     property string focusPageTreeShortcut: "Ctrl+E"
@@ -43,6 +44,7 @@ Item {
 
             property string newPageShortcut: "Ctrl+N"
             property string openTodayShortcut: "Ctrl+Shift+D"
+            property string newWindowShortcut: "Ctrl+Shift+N"
             property string findShortcut: "Ctrl+F"
             property string toggleSidebarShortcut: "Ctrl+\\"
             property string focusPageTreeShortcut: "Ctrl+E"
@@ -73,6 +75,7 @@ Item {
             if (!item) return
             root.newPageShortcut = item.newPageShortcut
             root.openTodayShortcut = item.openTodayShortcut
+            root.newWindowShortcut = item.newWindowShortcut
             root.findShortcut = item.findShortcut
             root.toggleSidebarShortcut = item.toggleSidebarShortcut
             root.focusPageTreeShortcut = item.focusPageTreeShortcut
@@ -103,6 +106,7 @@ Item {
         if (!settingsLoader.item) return
         if (root.newPageShortcut !== settingsLoader.item.newPageShortcut) root.newPageShortcut = settingsLoader.item.newPageShortcut
         if (root.openTodayShortcut !== settingsLoader.item.openTodayShortcut) root.openTodayShortcut = settingsLoader.item.openTodayShortcut
+        if (root.newWindowShortcut !== settingsLoader.item.newWindowShortcut) root.newWindowShortcut = settingsLoader.item.newWindowShortcut
         if (root.findShortcut !== settingsLoader.item.findShortcut) root.findShortcut = settingsLoader.item.findShortcut
         if (root.toggleSidebarShortcut !== settingsLoader.item.toggleSidebarShortcut) root.toggleSidebarShortcut = settingsLoader.item.toggleSidebarShortcut
         if (root.focusPageTreeShortcut !== settingsLoader.item.focusPageTreeShortcut) root.focusPageTreeShortcut = settingsLoader.item.focusPageTreeShortcut
@@ -132,6 +136,7 @@ Item {
         if (!settingsLoader.item) return
         if (settingsLoader.item.newPageShortcut !== root.newPageShortcut) settingsLoader.item.newPageShortcut = root.newPageShortcut
         if (settingsLoader.item.openTodayShortcut !== root.openTodayShortcut) settingsLoader.item.openTodayShortcut = root.openTodayShortcut
+        if (settingsLoader.item.newWindowShortcut !== root.newWindowShortcut) settingsLoader.item.newWindowShortcut = root.newWindowShortcut
         if (settingsLoader.item.findShortcut !== root.findShortcut) settingsLoader.item.findShortcut = root.findShortcut
         if (settingsLoader.item.toggleSidebarShortcut !== root.toggleSidebarShortcut) settingsLoader.item.toggleSidebarShortcut = root.toggleSidebarShortcut
         if (settingsLoader.item.focusPageTreeShortcut !== root.focusPageTreeShortcut) settingsLoader.item.focusPageTreeShortcut = root.focusPageTreeShortcut
@@ -162,6 +167,7 @@ Item {
         enabled: settingsLoader.item
         function onNewPageShortcutChanged() { root.syncRootFromSettings() }
         function onOpenTodayShortcutChanged() { root.syncRootFromSettings() }
+        function onNewWindowShortcutChanged() { root.syncRootFromSettings() }
         function onFindShortcutChanged() { root.syncRootFromSettings() }
         function onToggleSidebarShortcutChanged() { root.syncRootFromSettings() }
         function onFocusPageTreeShortcutChanged() { root.syncRootFromSettings() }
@@ -192,6 +198,7 @@ Item {
         enabled: settingsLoader.item
         function onNewPageShortcutChanged() { root.syncSettingsFromRoot() }
         function onOpenTodayShortcutChanged() { root.syncSettingsFromRoot() }
+        function onNewWindowShortcutChanged() { root.syncSettingsFromRoot() }
         function onFindShortcutChanged() { root.syncSettingsFromRoot() }
         function onToggleSidebarShortcutChanged() { root.syncSettingsFromRoot() }
         function onFocusPageTreeShortcutChanged() { root.syncSettingsFromRoot() }

@@ -3375,14 +3375,14 @@ FocusScope {
     }
 
     Shortcut {
-        enabled: root.visible && root.enabled && root.hasCrossBlockSelection
+        enabled: root.visible && root.enabled && root.hasCrossBlockSelection && (WindowManager.windowCount <= 1 || root.Window.active)
         sequences: [StandardKey.Copy]
         context: Qt.ApplicationShortcut
         onActivated: root.copyCrossBlockSelectionToClipboard()
     }
 
     Shortcut {
-        enabled: root.visible && root.enabled && root.hasCrossBlockSelection
+        enabled: root.visible && root.enabled && root.hasCrossBlockSelection && (WindowManager.windowCount <= 1 || root.Window.active)
         sequences: [StandardKey.Cut]
         context: Qt.ApplicationShortcut
         onActivated: root.cutCrossBlockSelectionToClipboard()

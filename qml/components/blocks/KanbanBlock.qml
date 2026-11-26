@@ -25,19 +25,19 @@ Item {
     signal blockFocused()
 
     Shortcut {
-        enabled: root.visible && root.enabled
+        enabled: root.visible && root.enabled && (WindowManager.windowCount <= 1 || root.Window.active)
         context: Qt.ApplicationShortcut
         sequences: ["Ctrl+Left", "Meta+Left"]
         onActivated: root.moveActiveCardByShortcut(-1)
     }
     Shortcut {
-        enabled: root.visible && root.enabled
+        enabled: root.visible && root.enabled && (WindowManager.windowCount <= 1 || root.Window.active)
         context: Qt.ApplicationShortcut
         sequences: ["Ctrl+Right", "Meta+Right"]
         onActivated: root.moveActiveCardByShortcut(1)
     }
     Shortcut {
-        enabled: root.visible && root.enabled
+        enabled: root.visible && root.enabled && (WindowManager.windowCount <= 1 || root.Window.active)
         context: Qt.ApplicationShortcut
         sequences: ["Ctrl+Return", "Ctrl+Enter", "Meta+Return", "Meta+Enter"]
         onActivated: root.addCardAtActiveColumn()

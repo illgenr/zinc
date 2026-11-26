@@ -12,6 +12,7 @@
 #include <QStyleHints>
 #include <QQuickStyle>
 #include <QTextStream>
+#include <QWindow>
 
 #include "ui/logging.hpp"
 #include "ui/process_signals.hpp"
@@ -20,6 +21,8 @@
 #include "ui/DataStore.hpp"
 #include "ui/FontUtils.hpp"
 #include "ui/LocaleManager.hpp"
+#include "ui/SingleInstance.hpp"
+#include "ui/WindowManager.hpp"
 #include "ui/cli/list_tree.hpp"
 #include "ui/cli/note.hpp"
 #include "ui/cli/mutations.hpp"
@@ -371,6 +374,17 @@ int main(int argc, char *argv[])
         return 0;
     }
 
+    // One process per profile: a second launch opens a new window in the running Zinc, which holds
+    // the workspace lock. Separate storage (--db, environment overrides) and the preview run alone.
+    const bool singleInstance = zinc::ui::WindowManager::supported() && !workspacePreview
+        && !qEnvironmentVariableIsSet("ZINC_DB_PATH") && !qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")
+        && !qEnvironmentVariableIsSet("ZINC_ALLOW_MULTIPLE_INSTANCES");
+    const auto instanceName = zinc::ui::single_instance::serverName(zinc::ui::single_instance::currentScope());
+    if (singleInstance && zinc::ui::single_instance::forwardMessage(instanceName, "new-window")) {
+        QTextStream(stdout) << "Zinc is already running; opened a new window there.\n";
+        return 0;
+    }
+
     // Install file logging early so crashes (especially on Windows GUI builds) are actionable.
     const auto fileLoggingEnabled = zinc::ui::file_logging_enabled();
     zinc::ui::install_file_logging();
@@ -496,11 +510,37 @@ int main(int argc, char *argv[])
         && !qEnvironmentVariableIsSet("ZINC_DB_PATH") && !qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
         dataStore->closeAndRememberWorkspace();
     }
-    engine.loadFromModule("zinc", workspacePreview ? "WorkspacePreview" : "Main");
-    if (engine.rootObjects().isEmpty()) {
-        qCritical() << "No QML root objects loaded; exiting.";
-        return -1;
+    if (workspacePreview) {
+        engine.loadFromModule("zinc", "WorkspacePreview");
+        if (engine.rootObjects().isEmpty()) {
+            qCritical() << "No QML root objects loaded; exiting.";
+            return -1;
+        }
+        return app.exec();
     }
 
-    return app.exec();
+    auto* windowManager = engine.singletonInstance<zinc::ui::WindowManager*>("zinc", "WindowManager");
+    if (!windowManager->openWindow()) {
+        qCritical() << "No main window loaded; exiting.";
+        return -1;
+    }
+    // Later windows do not repeat the startup error.
+    engine.rootContext()->setContextProperty(QStringLiteral("workspaceStartupError"), QString());
+
+    zinc::ui::single_instance::Server instanceServer;
+    if (singleInstance) {
+        QObject::connect(&instanceServer, &zinc::ui::single_instance::Server::messageReceived, windowManager,
+                         [windowManager](const QByteArray& message) {
+            if (message != "new-window") return;
+            if (auto* window = qobject_cast<QWindow*>(windowManager->openWindow())) window->requestActivate();
+        });
+        if (!instanceServer.listen(instanceName)) {
+            qWarning() << "Zinc: cannot listen for later launches; they will start separately.";
+        }
+    }
+
+    const int result = app.exec();
+    // Windows use the engine, so they go before it does.
+    windowManager->destroyWindows();
+    return result;
 }

@@ -368,6 +368,7 @@ TEST_CASE("QML: page tree shortcut toggles visibility and restores focus", "[qml
             id: root; width: 800; height: 600; visible: true
             property bool isMobile: false
             property bool sidebarCollapsed: true
+            property bool shortcutWindowActive: true
             property int treeFocusCount: 0
             property int editorFocusCount: 0
             function focusActiveEditor() { editorFocusCount++ }

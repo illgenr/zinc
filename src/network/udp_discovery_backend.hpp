@@ -48,6 +48,7 @@ private:
     void joinMulticastGroups();
     void announceOnce();
 
+    const quint16 port_;
     std::unique_ptr<QUdpSocket> socket_;
     std::unique_ptr<QTimer> advertise_timer_;
     std::unique_ptr<QTimer> prune_timer_;

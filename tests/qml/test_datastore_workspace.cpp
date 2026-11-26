@@ -48,6 +48,7 @@
 #include <filesystem>
 #include <csignal>
 
+#include "network/network_ports.hpp"
 #include "ui/DataStore.hpp"
 #include "ui/MarkdownBlocks.hpp"
 #include "ui/WorkspaceDirectory.hpp"
@@ -4544,8 +4545,9 @@ TEST_CASE("Local UDP discovery through Main retires pending announcements on wor
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
     qputenv("ZINC_DISCOVERY_BACKEND", "udp");
     QUdpSocket sender;
-    // Refuse to share the well-known port with another local app during this test.
-    REQUIRE(sender.bind(QHostAddress::AnyIPv4, 47777, QUdpSocket::DontShareAddress));
+    // test_main.cpp gives this run its own discovery port; refuse to share it with another app.
+    const auto discoveryPort = zinc::network::discovery_port();
+    REQUIRE(sender.bind(QHostAddress::AnyIPv4, discoveryPort, QUdpSocket::DontShareAddress));
     sender.close();
     REQUIRE(sender.bind(QHostAddress::LocalHost, quint16(0)));
     QTemporaryDir a, b;
@@ -4591,7 +4593,7 @@ TEST_CASE("Local UDP discovery through Main retires pending announcements on wor
         info.port = peer.listeningPort();
         info.protocol_version = zinc::network::DiscoveryService::PROTOCOL_VERSION;
         const auto bytes = zinc::network::encode_discovery_datagram(info);
-        REQUIRE(sender.writeDatagram(bytes, QHostAddress::LocalHost, 47777) == bytes.size());
+        REQUIRE(sender.writeDatagram(bytes, QHostAddress::LocalHost, discoveryPort) == bytes.size());
     };
     startCurrent();
     bool switched = false;
@@ -6086,7 +6088,7 @@ TEST_CASE("Closed workspace startup does not auto-start sync", "[workspace][qml]
     engine.evaluate(R"(
         var console = {log: function() {}};
         var attempts = 0;
-        var root = {databaseActive: false, syncDisabled: false, pairingFlowActive: false};
+        var root = {hostsAppServices: true, databaseActive: false, syncDisabled: false, pairingFlowActive: false};
         var appSyncController = {syncing: false, tryAutoStart: function() { attempts++; return true; }};
     )");
     auto result = engine.evaluate("root.tryStartSync = " + main.mid(start, end - start));

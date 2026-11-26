@@ -8,6 +8,7 @@
 #include "ui/controllers/SyncOutboundCoordinator.hpp"
 #include "ui/controllers/sync_presence.hpp"
 #include "network/hello_policy.hpp"
+#include "network/network_ports.hpp"
 #include "network/sync_trace.hpp"
 #include <array>
 #include <QCryptographicHash>
@@ -1511,8 +1512,7 @@ bool SyncController::startSync() {
     sync_manager_->setDocumentOffersEnabled(true);
     sync_manager_->setDocumentChunksEnabled(true);
     sync_manager_->setDocumentTombstonesEnabled(true);
-    static constexpr uint16_t preferred_port = 47888;
-    const auto started = sync_manager_->start(preferred_port);
+    const auto started = sync_manager_->start(network::preferred_sync_port());
     if (outbound_coordinator_) {
         outbound_coordinator_->setSyncing(sync_manager_->isSyncing());
         outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
@@ -1722,7 +1722,7 @@ bool SyncController::sendPendingDirectShareResponse(const Uuid& deviceId) {
 }
 
 void SyncController::connectToHost(const QString& host) {
-    connectToHostWithPort(host, 47888);
+    connectToHostWithPort(host, network::kDefaultSyncPort);
 }
 
 void SyncController::connectToHostWithPort(const QString& host, int port) {

@@ -9,6 +9,7 @@ SettingsPage {
     readonly property var shortcutRows: [
         { key: "newPageShortcut", label: qsTr("New page") },
         { key: "openTodayShortcut", label: qsTr("Today's journal page") },
+        { key: "newWindowShortcut", label: qsTr("New window") },
         { key: "findShortcut", label: qsTr("Find") },
         { key: "increaseLayoutSizeShortcut", label: qsTr("Increase layout size") },
         { key: "decreaseLayoutSizeShortcut", label: qsTr("Decrease layout size") },
@@ -52,6 +53,7 @@ SettingsPage {
         switch (prefKey) {
         case "newPageShortcut": return ShortcutPreferences.newPageShortcut
         case "openTodayShortcut": return ShortcutPreferences.openTodayShortcut
+        case "newWindowShortcut": return ShortcutPreferences.newWindowShortcut
         case "increaseLayoutSizeShortcut": return ShortcutPreferences.increaseLayoutSizeShortcut
         case "decreaseLayoutSizeShortcut": return ShortcutPreferences.decreaseLayoutSizeShortcut
         case "findShortcut": return ShortcutPreferences.findShortcut
@@ -83,6 +85,7 @@ SettingsPage {
         switch (prefKey) {
         case "newPageShortcut": ShortcutPreferences.newPageShortcut = sequence; break
         case "openTodayShortcut": ShortcutPreferences.openTodayShortcut = sequence; break
+        case "newWindowShortcut": ShortcutPreferences.newWindowShortcut = sequence; break
         case "increaseLayoutSizeShortcut": ShortcutPreferences.increaseLayoutSizeShortcut = sequence; break
         case "decreaseLayoutSizeShortcut": ShortcutPreferences.decreaseLayoutSizeShortcut = sequence; break
         case "findShortcut": ShortcutPreferences.findShortcut = sequence; break

@@ -184,6 +184,11 @@ Memory cap for test runs:
   - `QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ./build-tests/zinc_qml_tests -# "[#test_page_tree_model]"`
   - `QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ctest --test-dir ./build-tests -R zinc_qml_tests --output-on-failure`
 
+Network ports in tests:
+
+- Each `zinc_qml_tests` run picks a free UDP port for peer discovery (`ZINC_DISCOVERY_PORT`) and listens for sync on an ephemeral TCP port (`ZINC_SYNC_PORT=0`), so a running Zinc or another test run in the background neither blocks it nor hears its traffic. Child test processes inherit the parent's ports. Set either variable yourself to override.
+- Outside tests the defaults are UDP 47777 (discovery; every device must use the same port) and TCP 47888 (sync, falling back to an ephemeral port when taken), in `src/network/network_ports.hpp`. Tests: `zinc_qml_tests "[network-ports]"`.
+
 Headless / CI note:
 
 - If there is no display server available, run QML tests with `QT_QPA_PLATFORM=offscreen`, e.g.
@@ -437,6 +442,11 @@ bash scripts/build_macos_release.sh
 - Notarization failures save Apple's log to `./build/macos/zinc-notarization-log.json` (app) or `zinc-dmg-notarization-log.json` (DMG). An HTTP 403 "required agreement is missing or has expired" means the updated agreement must be accepted at developer.apple.com/account.
 - The version comes from `project(zinc VERSION ...)` in `CMakeLists.txt`; change it on every platform with `scripts/update_version.sh X.Y.Z [YYYY-MM-DD]`, which also sets the release date (default: today) in the Windows installer `<ReleaseDate>` and the Linux metainfo `<release>` entry.
 - Check the script wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`
+
+### Windows and instances
+Desktop Zinc runs one process per profile. Zinc › New Window (`Ctrl+Shift+N`, configurable) opens another main window on the same workspace, and launching `zinc` again while it runs asks the running process (over a local socket, `src/ui/SingleInstance.cpp`) to open a new window, then exits. `src/ui/WindowManager.cpp` opens the windows. They share one `SyncController`, and the first open window *hosts* app-wide work: starting sync and reconnecting, peer prompts, conflict dialogs, update checks, and saving the window geometry and editor tab layout. When it closes, the next window takes over. Changing workspace closes the other windows first. While several windows are open, the last one closed saves the layout.
+- Launches with separate storage (`--db`, `ZINC_DB_PATH`, `ZINC_ATTACHMENTS_DIR`), `--workspace-preview`, and launches with `ZINC_ALLOW_MULTIPLE_INSTANCES` set run as their own process. A second process cannot open a workspace that another one has open (workspace lock).
+- Tests: `zinc_qml_tests "[windows]"`.
 
 ### Version numbers and sync compatibility
 Devices exchange their Zinc version (`project(zinc VERSION ...)`) in the sync Hello, and `client_version_compatibility` in `src/network/hello_policy.hpp` compares them as `MAJOR.MINOR.PATCH`:

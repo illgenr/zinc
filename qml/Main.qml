@@ -33,6 +33,21 @@ ApplicationWindow {
     color: ThemeManager.background
     
     property var currentPage: null
+    // Set by WindowManager: the process's sync session, shared by every main window. A Main made on
+    // its own (tests) leaves it null and uses ownSyncController.
+    property QtObject sharedSyncController: null
+    readonly property QtObject appSyncController: sharedSyncController ? sharedSyncController : ownSyncController
+    // True for the one window that runs app-wide work: starting sync and reconnecting, peer prompts,
+    // update checks, and saving the window and editor tab layout. WindowManager hands it on when
+    // that window closes.
+    property bool hostsAppServices: true
+    // The page a New Window opens on: the page shown in the window it was opened from.
+    property string initialPageId: ""
+    // With several main windows, app-wide shortcuts fire only in the window the user is in
+    // (two enabled application shortcuts with one key would cancel each other out).
+    property bool poppedEditorWindowActive: false
+    readonly property bool shortcutWindowActive: WindowManager.windowCount <= 1 || root.active
+        || root.poppedEditorWindowActive || developerConsoleWindow.active
     property bool workspaceChanging: false
     property int workspaceUiGeneration: 0
     property string workspaceError: typeof workspaceStartupError !== "undefined" ? workspaceStartupError : ""
@@ -388,22 +403,45 @@ ApplicationWindow {
         }
     }
 
+    // Idle in a window that shares the process's session (WindowManager drives that one's pairing state).
     SyncController {
-        id: appSyncController
-        dataStore: DataStore
+        id: ownSyncController
+        objectName: "ownSyncController"
+        dataStore: root.sharedSyncController ? null : DataStore
         applyIncomingEnabled: !(pairingDialog && pairingDialog.visible)
         localAutoSyncEnabled: SyncPreferences.autoSyncEnabled
         pairingFlowActive: root.pairingFlowActive
+    }
 
-        onError: function(message) {
+    Binding {
+        target: root.sharedSyncController
+        property: "localAutoSyncEnabled"
+        value: SyncPreferences.autoSyncEnabled
+        when: root.sharedSyncController !== null && root.hostsAppServices
+        restoreMode: Binding.RestoreNone
+    }
+
+    Connections {
+        target: root.appSyncController
+
+        function onError(message) {
             // Includes a line per failed retry of every unreachable peer; the UI surfaces errors itself.
             if (root.debugSyncUi) console.log("SYNC: error", message)
         }
-        onApplyingIncomingSnapshotsChanged: if (!applyingIncomingSnapshots) root.startupSyncPending = false
-        onSyncingChanged: {
-            console.log("SYNC: syncing=", appSyncController.syncing, "peerCount=", appSyncController.peerCount)
-            if (!syncing) root.startupSyncPending = false
+        function onApplyingIncomingSnapshotsChanged() {
+            if (!appSyncController.applyingIncomingSnapshots) root.startupSyncPending = false
         }
+        function onSyncingChanged() {
+            console.log("SYNC: syncing=", appSyncController.syncing, "peerCount=", appSyncController.peerCount)
+            if (!appSyncController.syncing) root.startupSyncPending = false
+        }
+    }
+
+    onHostsAppServicesChanged: {
+        if (!root.hostsAppServices) return
+        // Taking over from a closed window: keep the session running and save this window's layout.
+        root.windowGeometryPersistenceStarted = true
+        root.tryStartSync()
     }
 
     // From launch until the first incoming sync batch is applied (capped), an empty page may
@@ -590,6 +628,7 @@ ApplicationWindow {
     }
 
     function scheduleWindowGeometryPersist() {
+        if (!root.hostsAppServices) return
         if (!root.canPersistWindowGeometry()) return
         if (!root.windowGeometryPersistenceStarted) return
         if (root.windowGeometryRestoreInProgress) return
@@ -675,6 +714,13 @@ ApplicationWindow {
 
     // Keyboard shortcuts (desktop)
     Shortcut {
+        sequence: ShortcutPreferences.newWindowShortcut
+        enabled: WindowManager.supported
+        context: Qt.WindowShortcut
+        onActivated: WindowManager.openWindow(root)
+    }
+
+    Shortcut {
         sequence: ShortcutPreferences.newPageShortcut
         enabled: !isMobile && root.databaseActive
         context: Qt.WindowShortcut
@@ -690,7 +736,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: ShortcutPreferences.findShortcut
-        enabled: !isMobile
+        enabled: !isMobile && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         onActivated: searchDialog.open()
     }
@@ -702,7 +748,7 @@ ApplicationWindow {
     }
 
     Shortcut {
-        enabled: !isMobile
+        enabled: !isMobile && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequences: [ShortcutPreferences.focusPageTreeShortcut, "Meta+E"]
         onActivated: root.togglePageTreeFocus()
@@ -721,7 +767,7 @@ ApplicationWindow {
     }
 
     Shortcut {
-        enabled: root.visible
+        enabled: root.visible && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequences: [ShortcutPreferences.showShortcutHelpShortcut, "Ctrl+?", "Ctrl+Shift+/", "Ctrl+Shift+?"]
         onActivated: shortcutsDialog.open()
@@ -729,7 +775,7 @@ ApplicationWindow {
     }
 
     Shortcut {
-        enabled: !isMobile
+        enabled: !isMobile && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.focusDocumentEndShortcut
         onActivated: {
@@ -747,14 +793,14 @@ ApplicationWindow {
     }
 
     Shortcut {
-        enabled: !isMobile && root.canNavigateBackInHistory()
+        enabled: !isMobile && root.canNavigateBackInHistory() && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.navigateBackShortcut
         onActivated: root.navigateBackInHistory()
     }
 
     Shortcut {
-        enabled: !isMobile && root.canNavigateForwardInHistory()
+        enabled: !isMobile && root.canNavigateForwardInHistory() && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.navigateForwardShortcut
         onActivated: root.navigateForwardInHistory()
@@ -771,49 +817,49 @@ ApplicationWindow {
     }
 
     Shortcut {
-        enabled: root.databaseActive && root.currentPage !== null
+        enabled: root.databaseActive && root.currentPage !== null && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.openCurrentPageInNewTabShortcut
         onActivated: root.openCurrentPageInActiveWindow()
     }
 
     Shortcut {
-        enabled: root.databaseActive && root.currentPage !== null
+        enabled: root.databaseActive && root.currentPage !== null && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.closeEditorTabShortcut
         onActivated: root.closeActiveEditorTab()
     }
 
     Shortcut {
-        enabled: root.databaseActive && root.closedEditorTabs.length > 0
+        enabled: root.databaseActive && root.closedEditorTabs.length > 0 && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.reopenClosedEditorTabShortcut
         onActivated: root.reopenClosedEditorTab()
     }
 
     Shortcut {
-        enabled: root.databaseActive && root.editorTabs.length > 1
+        enabled: root.databaseActive && root.editorTabs.length > 1 && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.previousEditorTabShortcut
         onActivated: root.cycleEditorTabs(-1)
     }
 
     Shortcut {
-        enabled: root.databaseActive && root.editorTabs.length > 1
+        enabled: root.databaseActive && root.editorTabs.length > 1 && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.nextEditorTabShortcut
         onActivated: root.cycleEditorTabs(1)
     }
 
     Shortcut {
-        enabled: !isMobile
+        enabled: !isMobile && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.openSettingsShortcut
         onActivated: settingsDialog.open()
     }
 
     Shortcut {
-        enabled: root.databaseActive
+        enabled: root.databaseActive && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: "F12"
         onActivated: developerConsoleVisible = !developerConsoleVisible
@@ -837,7 +883,7 @@ ApplicationWindow {
     }
 
     Shortcut {
-        enabled: root.databaseActive
+        enabled: root.databaseActive && root.shortcutWindowActive
         context: Qt.ApplicationShortcut
         sequence: ShortcutPreferences.focusConsoleShortcut
         onActivated: root.focusConsoleCommandInput()
@@ -1757,6 +1803,14 @@ ApplicationWindow {
                             entry.visible = !root.isMobile
                             entry.height = root.isMobile ? 0 : entry.implicitHeight
                         }
+                    }
+
+                    MenuItem {
+                        objectName: "zincNewWindowMenuItem"
+                        visible: WindowManager.supported
+                        height: visible ? implicitHeight : 0
+                        text: qsTr("New Window")
+                        onTriggered: WindowManager.openWindow(root)
                     }
 
                     Menu {
@@ -3055,6 +3109,7 @@ ApplicationWindow {
             onHeightChanged: rememberWindowState()
 
             onActiveChanged: {
+                root.poppedEditorWindowActive = active
                 if (active && windowModel) {
                     root.activeSecondaryEditorWindowId = windowModel.windowId
                     root.debugUiLog("active editor window", "secondary", root.tabLogTitle(activeTab))
@@ -3577,6 +3632,7 @@ ApplicationWindow {
     
     PairingDialog {
         id: pairingDialog
+        objectName: "pairingDialog"
         externalSyncController: appSyncController
     }
 
@@ -3633,6 +3689,7 @@ ApplicationWindow {
     }
 
     function enqueueOutstandingConflicts() {
+        if (!root.hostsAppServices) return
         if (!DataStore || !DataStore.getPageConflicts) return
         var conflicts = DataStore.getPageConflicts()
         if (!conflicts || conflicts.length === 0) return
@@ -4261,6 +4318,7 @@ ApplicationWindow {
 
     Connections {
         target: AutoUpdater
+        enabled: root.hostsAppServices
 
         function onUpdateReady(manual) {
             updateAvailableDialog.open()
@@ -4288,6 +4346,7 @@ ApplicationWindow {
         // Close through the normal path (flush edits, save UI state); the update is
         // installed and Zinc relaunched once the process exits.
         function onRestartRequested() {
+            if (!WindowManager.closeOtherWindows(root)) return
             root.close()
             if (!root.visible) Qt.quit()
         }
@@ -4673,7 +4732,8 @@ ApplicationWindow {
                         "args=", Qt.application.arguments.join(" "))
         }
         root.logWindowGeometryStartupState()
-        root.restoreWindowGeometry()
+        // A New Window is placed beside the window it came from.
+        if (root.hostsAppServices) root.restoreWindowGeometry()
         root.restorePageTreeSidebarWidth()
         if (DataStore) {
             DataStore.initialize()
@@ -4699,6 +4759,7 @@ ApplicationWindow {
         }
         if ((!isMobile || PlatformInfo.os === "android")
                 && AutoUpdater.supported
+                && root.hostsAppServices
                 && Qt.application.name !== "zinc_qml_tests") {
             scheduleLater(function() { AutoUpdater.checkForUpdates(false) })
         }
@@ -4877,6 +4938,11 @@ ApplicationWindow {
             return false
         }
         if (root.workspaceChanging || !root.flushWorkspaceEdits()) return false
+        // The other windows show the old workspace; this one becomes the only (hosting) window.
+        if (!WindowManager.closeOtherWindows(root)) {
+            root.workspaceError = qsTr("Close the other Zinc windows before changing workspaces.")
+            return false
+        }
         root.persistShutdownUiState("workspace-change")
         cursorPersistTimer.stop()
         const cursor = root.pendingCursorPersist
@@ -5809,6 +5875,8 @@ ApplicationWindow {
     }
 
     function persistShutdownUiState(reason) {
+        // While other main windows stay open, the last one to close saves the layout.
+        if (WindowManager.windowCount > 1) return
         if (root.debugWindowGeometry) console.log("WINDOW_GEOMETRY: flush settings reason=", reason)
         root.persistPageTreeSidebarWidth()
         root.persistWindowGeometry()
@@ -5840,6 +5908,8 @@ ApplicationWindow {
     function restoreEditorTabLayoutIfEnabled() {
         if (root.editorTabLayoutRestored) return false
         root.editorTabLayoutRestored = true
+        // A New Window starts on one page; the saved layout belongs to the hosting window.
+        if (!root.hostsAppServices) return false
         if (!GeneralPreferences.saveEditorTabLayoutOnClose) return false
         const raw = DataStore.editorTabLayout()
         if (!raw || raw === "") return false
@@ -6182,7 +6252,8 @@ ApplicationWindow {
         if (!pages || pages.length === 0) return
         startupPageAppliedDesktop = true
         if (root.restoreEditorTabLayoutIfEnabled()) return
-        const startupId = DataStore ? DataStore.resolveStartupPageId(pages) : ""
+        const opened = root.initialPageId !== "" && root.pageById(root.initialPageId) ? root.initialPageId : ""
+        const startupId = opened || (DataStore ? DataStore.resolveStartupPageId(pages) : "")
         if (DataStore && DataStore.resolveStartupCursorHint) {
             root.pendingStartupCursorHint = DataStore.resolveStartupCursorHint(startupId)
         }
@@ -6245,6 +6316,7 @@ ApplicationWindow {
         target: DataStore
 
         function onPagesMovedToTrashBySync(count, deviceName) {
+            if (!root.hostsAppServices) return
             pageLinkNotice.show(deviceName
                 ? qsTr("%n page(s) moved to Trash by %1", "", count).arg(deviceName)
                 : qsTr("%n page(s) moved to Trash by a paired device", "", count))
@@ -6308,7 +6380,7 @@ ApplicationWindow {
         }
 
         function onPageConflictDetected(conflict) {
-            root.showSyncConflict(conflict)
+            if (root.hostsAppServices) root.showSyncConflict(conflict)
         }
 
         function onPageConflictsChanged() {
@@ -6335,8 +6407,10 @@ ApplicationWindow {
         }
     }
 
+    // Peer requests and discovery updates are handled once, by the hosting window.
     Connections {
         target: appSyncController
+        enabled: root.hostsAppServices
 
         function onPeerDiscovered(deviceId, deviceName, host, port) {
             if (!DataStore) return
@@ -6633,7 +6707,7 @@ ApplicationWindow {
 
     Connections {
         target: appSyncController
-        enabled: appSyncController !== null
+        enabled: appSyncController !== null && root.hostsAppServices
 
         function onSyncingChanged() {
             if (root.debugSyncUi) console.log("SYNCUI: syncingChanged syncing=", appSyncController.syncing)
@@ -6661,6 +6735,7 @@ ApplicationWindow {
     }
 
     function tryStartSync() {
+        if (!root.hostsAppServices) return
         if (root.workspaceChanging) return
         if (!root.databaseActive) return
         if (root.syncDisabled) return
@@ -6675,6 +6750,9 @@ ApplicationWindow {
             return
         }
 
+        // Pairing in another window also holds the shared session.
+        if (appSyncController.pairingFlowActive) return
+
         // Always configured: a device without saved sync settings gets them now.
         if (appSyncController.tryAutoStart("Zinc Device")) {
             console.log("SYNC: auto-started from settings")
@@ -6686,7 +6764,7 @@ ApplicationWindow {
         id: syncReconnectTimer
         interval: 5000
         repeat: true
-        running: !root.syncDisabled
+        running: !root.syncDisabled && root.hostsAppServices
         onTriggered: {
             if (root.pairingFlowActive) {
                 if (root.debugSyncUi) {
