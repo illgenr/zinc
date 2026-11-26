@@ -6,6 +6,8 @@
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 
 #include <condition_variable>
 #include <mutex>
@@ -112,9 +114,10 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
 
     QElapsedTimer timer;
     timer.start();
-    const QJSValue run = engine.evaluate(program, QStringLiteral("zinc-scheme-runtime.js"));
+    const QJSValue runtime = engine.evaluate(program, QStringLiteral("zinc-scheme-runtime.js"));
+    const QJSValue run = runtime.property(QStringLiteral("run"));
     s.bootstrapMs = timer.restart();
-    if (run.isError() || !run.isCallable()) {
+    if (runtime.isError() || !run.isCallable()) {
         watchdog.stop();
         if (watchdog.fired()) {
             s.timedOut = true;
@@ -122,8 +125,8 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
         }
         return errorReply(codes::kRuntimeUnavailable,
                           QStringLiteral("Scheme runtime failed to start: %1 (line %2)")
-                              .arg(run.toString())
-                              .arg(run.property(QStringLiteral("lineNumber")).toInt()));
+                              .arg(runtime.toString())
+                              .arg(runtime.property(QStringLiteral("lineNumber")).toInt()));
     }
 
     const QJsonObject runtimeRequest{
@@ -152,6 +155,82 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
                           QStringLiteral("Scheme runtime failed: %1").arg(reply.toString()));
     }
     return reply.toString().toUtf8();
+}
+
+SchemeRepl::SchemeRepl() : engine_(std::make_unique<QJSEngine>()) {
+    const QString program = runtimeProgram();
+    if (program.isEmpty()) {
+        startError_ = QStringLiteral("embedded Scheme runtime is missing");
+        return;
+    }
+    const QJSValue runtime = engine_->evaluate(program, QStringLiteral("zinc-scheme-runtime.js"));
+    const QJSValue start = runtime.property(QStringLiteral("startRepl"));
+    if (runtime.isError() || !start.isCallable()) {
+        startError_ = QStringLiteral("Scheme runtime failed to start: %1").arg(runtime.toString());
+        return;
+    }
+    const QJsonObject options{
+        // In UTF-16 units, each at most 3 UTF-8 bytes.
+        {QStringLiteral("outputLimit"), static_cast<int>(limits::kMaxReplOutputBytes / 3)},
+        {QStringLiteral("valueLimit"), static_cast<int>(limits::kMaxReplValueBytes / 3)},
+    };
+    const QJSValue evaluate = start.call(
+        {QJSValue(QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact)))});
+    if (evaluate.isError() || !evaluate.isCallable()) {
+        startError_ = QStringLiteral("Scheme REPL failed to start: %1").arg(evaluate.toString());
+        return;
+    }
+    evaluate_ = evaluate;
+}
+
+SchemeRepl::~SchemeRepl() {
+    evaluate_ = QJSValue();
+}
+
+ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats) {
+    const auto failed = [&request](const QString& code, const QString& message) {
+        ReplReply reply;
+        reply.id = request.id;
+        reply.error = ExtensionError{code, message.left(1024), {}, 0};
+        return reply;
+    };
+    if (ended_) {
+        return failed(codes::kTimeout, QStringLiteral("the session ended after a timeout"));
+    }
+    if (!isReady()) {
+        return failed(codes::kRuntimeUnavailable, startError_);
+    }
+
+    QElapsedTimer timer;
+    timer.start();
+    Watchdog watchdog(*engine_, request.timeoutMs);
+    const QJSValue result = evaluate_.call({QJSValue(request.source)});
+    watchdog.stop();
+    if (stats) {
+        stats->runMs = timer.elapsed();
+        stats->timedOut = watchdog.fired();
+    }
+
+    if (watchdog.fired()) {
+        ended_ = true;
+        return failed(codes::kTimeout, QStringLiteral("evaluation did not finish within %1 ms")
+                                           .arg(request.timeoutMs));
+    }
+    if (result.isError() || !result.isString()) {
+        return failed(codes::kSchemeError,
+                      QStringLiteral("Scheme runtime failed: %1").arg(result.toString()));
+    }
+    // The bootstrap's reply has the wire reply's shape minus protocol and id; parse it with the
+    // same validation the app applies.
+    QJsonParseError parseError;
+    QJsonObject object = QJsonDocument::fromJson(result.toString().toUtf8(), &parseError).object();
+    object.insert(QStringLiteral("protocol"), kProtocolVersion);
+    object.insert(QStringLiteral("id"), static_cast<double>(request.id));
+    auto parsed = parseReplReply(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    if (parsed.is_err()) {
+        return failed(codes::kSchemeError, parsed.unwrap_err().message);
+    }
+    return std::move(parsed).unwrap();
 }
 
 }  // namespace zinc::extensions

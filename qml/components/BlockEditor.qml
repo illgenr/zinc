@@ -654,6 +654,7 @@ FocusScope {
     function slashCommandTransformsBlock(command) {
         if (!command || !("type" in command)) return false
         return command.type === "paragraph" ||
+               command.type === "repl" ||
                command.type === "heading" ||
                command.type === "bulleted" ||
                command.type === "numbered" ||
@@ -685,6 +686,13 @@ FocusScope {
     function transformBlockFromSlashCommand(blockIndex, command, content) {
         if (blockIndex < 0 || blockIndex >= blockModel.count || !command) return
         const type = command.type || "paragraph"
+        if (type === "repl") {
+            // A Scheme REPL cell is a code block with the reserved language "zinc-repl".
+            blockModel.setProperty(blockIndex, "blockType", "code")
+            blockModel.setProperty(blockIndex, "language", "zinc-repl")
+            blockModel.setProperty(blockIndex, "content", content || "")
+            return
+        }
         const nextType = type === "numbered" ? "paragraph" : type
         const markerlessContent = root.contentWithoutLeadingListMarker(content || "")
         const nextContent = type === "bulleted"
@@ -1772,6 +1780,11 @@ FocusScope {
     }
 
     onPageIdChanged: {
+        // REPL sessions belong to the page they ran on.
+        schemeRepl.releaseAll()
+        replLayouts = ({})
+        _replCellOrder = []
+        _replCellPageId = pageId
         if (remoteMergeCoalesceTimer.running) {
             remoteMergeCoalesceTimer.stop()
             _remoteMergeScheduled = false
@@ -1886,6 +1899,78 @@ FocusScope {
     }
 
     property alias blocksModel: blockModel
+
+    // Scheme REPL cells (plan/scheme-repl.md): "zinc-repl" code blocks. Sessions and transcripts
+    // live in replController, output placements in replLayouts, both keyed by block ID, so they
+    // survive delegate recreation and row moves. They are released when their block goes away
+    // and when the page changes; nothing runs when a page opens.
+    readonly property alias replController: schemeRepl
+    property var replLayouts: ({})
+    property var _replCellOrder: []
+    property string _replCellPageId: ""
+
+    function replLayoutFor(cellId) {
+        return cellId && replLayouts[cellId] ? replLayouts[cellId] : null
+    }
+
+    function setReplLayout(cellId, layout) {
+        if (!cellId) return
+        const next = Object.assign({}, replLayouts)
+        next[cellId] = layout
+        replLayouts = next
+    }
+
+    function replCellIds() {
+        const ids = []
+        for (let i = 0; i < blockModel.count; i++) {
+            const row = blockModel.get(i)
+            if (row.blockType === "code" && row.language === "zinc-repl") ids.push(row.blockId)
+        }
+        return ids
+    }
+
+    // After a reload (Markdown stores no block IDs, so every block gets a new one), the n-th REPL
+    // cell keeps the n-th cell's session when the count is unchanged. Otherwise, and for cells
+    // that left the page, sessions are released.
+    function syncReplCells(reloaded) {
+        const ids = replCellIds()
+        if (root.pageId !== root._replCellPageId) {
+            schemeRepl.releaseAll()
+            replLayouts = ({})
+            root._replCellPageId = root.pageId
+        } else if (reloaded && ids.length === root._replCellOrder.length) {
+            const layouts = Object.assign({}, replLayouts)
+            for (let i = 0; i < ids.length; i++) {
+                const from = root._replCellOrder[i]
+                if (from !== ids[i] && schemeRepl.renameCell(from, ids[i]) && layouts[from]) {
+                    layouts[ids[i]] = layouts[from]
+                    delete layouts[from]
+                }
+            }
+            replLayouts = layouts
+        }
+        schemeRepl.retainOnly(ids)
+        root._replCellOrder = ids
+    }
+
+    SchemeReplController {
+        id: schemeRepl
+    }
+
+    Timer {
+        id: replCellSyncTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.syncReplCells(false)
+    }
+
+    Connections {
+        target: blockModel
+        function onModelReset() { root.syncReplCells(true) }
+        function onRowsInserted() { replCellSyncTimer.restart() }
+        function onRowsRemoved() { replCellSyncTimer.restart() }
+        function onDataChanged() { replCellSyncTimer.restart() }
+    }
 
     property int searchHighlightBlockIndex: -1
 
@@ -3082,6 +3167,7 @@ FocusScope {
             blockIndex: index
             editor: root
             enabled: !root.readOnly
+            blockId: model.blockId
             blockType: model.blockType
             content: model.content
             depth: model.depth
@@ -3497,6 +3583,7 @@ FocusScope {
     SlashMenu {
         id: slashMenu
         objectName: "slashMenu"
+        replAvailable: schemeRepl.available && !root.readOnly
         
         onCommandSelected: function(command) {
             let idx = slashMenu.currentBlockIndex

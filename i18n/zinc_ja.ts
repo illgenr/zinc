@@ -4540,6 +4540,71 @@ Use Open Workspace to choose an available folder.</source>
     </message>
 </context>
 <context>
+    <name>ReplBlock</name>
+    <message>
+        <source>Scheme REPL</source>
+        <extracomment>Title of a Scheme REPL cell in the editor</extracomment>
+        <translation>Scheme REPL</translation>
+    </message>
+    <message>
+        <source>Beside</source>
+        <translation>横</translation>
+    </message>
+    <message>
+        <source>Pop Out</source>
+        <translation>別ウィンドウ</translation>
+    </message>
+    <message>
+        <source>Below</source>
+        <translation>下</translation>
+    </message>
+    <message>
+        <source>Output placement</source>
+        <translation>出力の位置</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>クリア</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Run</source>
+        <translation>実行</translation>
+    </message>
+    <message>
+        <source>Stop the running evaluation</source>
+        <translation>実行中の評価を停止</translation>
+    </message>
+    <message>
+        <source>Run the input (Ctrl+Return)</source>
+        <translation>入力を実行 (Ctrl+Return)</translation>
+    </message>
+    <message>
+        <source>; Scheme, e.g. (define radius 3)</source>
+        <extracomment>Placeholder of a Scheme REPL cell&apos;s input</extracomment>
+        <translation>; Scheme（例: (define radius 3)）</translation>
+    </message>
+    <message>
+        <source>Scheme output</source>
+        <extracomment>Title of the pop-out window showing a Scheme REPL cell&apos;s output</extracomment>
+        <translation>Scheme の出力</translation>
+    </message>
+</context>
+<context>
+    <name>ReplOutputPane</name>
+    <message>
+        <source>Running…</source>
+        <translation>実行中…</translation>
+    </message>
+    <message>
+        <source>Run the input (Ctrl+Return) to see its output here.</source>
+        <translation>入力を実行 (Ctrl+Return) すると、ここに出力が表示されます。</translation>
+    </message>
+</context>
+<context>
     <name>ScrollableTabStrip</name>
     <message>
         <source>Scroll tabs left</source>
@@ -5205,6 +5270,14 @@ This will delete all your notes.</source>
         <translation>コードブロック</translation>
     </message>
     <message>
+        <source>Scheme REPL</source>
+        <translation>Scheme REPL</translation>
+    </message>
+    <message>
+        <source>Run Scheme code and see the results</source>
+        <translation>Scheme のコードを実行して結果を表示</translation>
+    </message>
+    <message>
         <source>Quote</source>
         <translation>引用</translation>
     </message>
@@ -5366,6 +5439,10 @@ This will delete all your notes.</source>
     <message>
         <source>snippet</source>
         <translation>こーど コード スニペット</translation>
+    </message>
+    <message>
+        <source>scheme lisp eval interpreter</source>
+        <translation>すきーむ スキーム りすぷ リスプ 評価 インタプリタ</translation>
     </message>
     <message>
         <source>blockquote</source>
@@ -6897,6 +6974,39 @@ This will delete all your notes.</source>
     <message>
         <source>Shared Notebook</source>
         <translation>共有ノートブック</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::ui::SchemeReplController</name>
+    <message>
+        <source>Scheme is not available: the zinc-extension-host helper is missing.</source>
+        <translation>Scheme を使用できません: zinc-extension-host ヘルパーが見つかりません。</translation>
+    </message>
+    <message>
+        <source>Session ended. Definitions from earlier runs are gone; the next run starts fresh.</source>
+        <translation>セッションが終了しました。これまでの定義は失われ、次の実行は新しいセッションで始まります。</translation>
+    </message>
+    <message>
+        <source>Too many Scheme sessions are open (%1). Stop a session or close a page with a REPL cell, then run again.</source>
+        <translation>開いている Scheme セッションが多すぎます（%1）。セッションを停止するか、REPL セルのあるページを閉じてから、もう一度実行してください。</translation>
+    </message>
+    <message numerus="yes">
+        <source>Stopped: the run took longer than %n second(s).</source>
+        <translation>
+            <numerusform>停止しました: 実行が %n 秒を超えました。</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Stopped.</source>
+        <translation>停止しました。</translation>
+    </message>
+    <message>
+        <source>Line %1: %2</source>
+        <translation>%1 行目: %2</translation>
+    </message>
+    <message>
+        <source>Output was cut off at its size limit.</source>
+        <translation>出力がサイズの上限で切り詰められました。</translation>
     </message>
 </context>
 <context>

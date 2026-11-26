@@ -13,6 +13,7 @@
 #include "ui/FontUtils.hpp"
 #include "ui/PlatformInfo.hpp"
 #include "ui/ExtensionRegistry.hpp"
+#include "ui/SchemeReplController.hpp"
 #include "ui/LocaleManager.hpp"
 #include "ui/TextAnalysis.hpp"
 #include "ui/WindowManager.hpp"
@@ -65,6 +66,7 @@ void registerQmlTypes() {
             QQmlEngine::setObjectOwnership(manager, QQmlEngine::CppOwnership);
             return manager;
         });
+	qmlRegisterType<SchemeReplController>("zinc", 1, 0, "SchemeReplController");
 	qmlRegisterType<SpellingUnderline>("zinc", 1, 0, "SpellingUnderline");
 	qmlRegisterType<InlineRichTextHighlighter>("zinc", 1, 0, "InlineRichTextHighlighter");
 	    

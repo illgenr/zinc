@@ -16,6 +16,11 @@ Item {
     property bool checked: false
     property bool collapsed: false
     property string language: ""
+    property string blockId: ""
+    // A "zinc-repl" code block is a Scheme REPL cell where the editor can run Scheme; elsewhere
+    // (mobile, builds without the helper) it shows as an ordinary code block with its source.
+    readonly property bool isReplCell: blockType === "code" && language === "zinc-repl" &&
+                                       !!editor && !!editor.replController && editor.replController.available
     property int headingLevel: 1
     property bool debugKanban: false
     property var editor: null
@@ -206,7 +211,7 @@ Item {
                     case "recurring": return recurringComponent
                     case "calendar": return calendarComponent
                     case "chat": return chatComponent
-                    case "code": return codeComponent
+                    case "code": return root.isReplCell ? replComponent : codeComponent
                     case "quote": return quoteComponent
                     case "divider": return dividerComponent
                     case "toggle": return toggleComponent
@@ -599,6 +604,23 @@ Item {
             blockSelected: root.rangeSelected
             content: root.content
             codeLanguage: root.language
+            editor: root.editor
+            blockIndex: root.blockIndex
+            multiBlockSelectionActive: root.editor ? root.editor.hasCrossBlockSelection : false
+            onContentEdited: (newContent) => root.contentEdited(newContent)
+            onLanguageEdited: (newLanguage) => root.languageEdited(newLanguage)
+            onEnterPressed: root.blockEnterPressed()
+            onBlockFocused: root.blockFocused()
+        }
+    }
+
+    Component {
+        id: replComponent
+        ReplBlock {
+            blockSelected: root.rangeSelected
+            content: root.content
+            codeLanguage: root.language
+            cellId: root.blockId
             editor: root.editor
             blockIndex: root.blockIndex
             multiBlockSelectionActive: root.editor ? root.editor.hasCrossBlockSelection : false

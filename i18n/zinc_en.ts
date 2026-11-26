@@ -112,4 +112,14 @@
         </translation>
     </message>
 </context>
+<context>
+    <name>zinc::ui::SchemeReplController</name>
+    <message numerus="yes">
+        <source>Stopped: the run took longer than %n second(s).</source>
+        <translation>
+            <numerusform>Stopped: the run took longer than %n second.</numerusform>
+            <numerusform>Stopped: the run took longer than %n seconds.</numerusform>
+        </translation>
+    </message>
+</context>
 </TS>

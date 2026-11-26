@@ -3,11 +3,12 @@
 // SchemeRuntime.cpp concatenates third_party/biwascheme/biwascheme-core.js and this file
 // inside one function scope, so everything the core declares (BiwaScheme, CoreEnv, TopEnv,
 // define_libfunc, Interpreter, Parser, Port, ...) is visible here and nothing leaks into the
-// engine's global object. The final `return` of this file is that function's value: a single
-// `run(source, entryName, requestJson)` function that returns a JSON string.
+// engine's global object. The final `return` of this file is that function's value: an object
+// with `run(source, entryName, requestJson)`, which runs one extension command and returns a
+// JSON string, and `startRepl(optionsJson)`, which prepares the engine for a REPL session.
 //
-// Extension source and input are never evaluated as JavaScript: they reach the interpreter
-// only as string arguments of `run`.
+// Extension source, REPL input and command input are never evaluated as JavaScript: they reach
+// the interpreter only as string arguments.
 
 const ZINC_API_VERSION = 1;
 
@@ -15,45 +16,64 @@ const ZINC_API_VERSION = 1;
 // timers, console, file and process access, `load`, `eval`, ports reading stdin) is removed
 // before extension code runs. An allowlist keeps an interpreter upgrade from silently adding
 // reach; tests/extensions/test_scheme_runtime.cpp checks the denied names.
-const ZINC_ALLOWED_CORE = new Set((
-    "define begin quote lambda if set! cond case and or let let* letrec letrec* let-values "
-  + "let*-values when unless do case-lambda quasiquote unquote unquote-splicing let1 receive "
-  + "define-record-type _define-record-type record-type-descriptor _record-type-descriptor "
-  + "record-constructor-descriptor _record-constructor-descriptor define-enumeration "
-  + "define-macro gensym delay delay-force force promise? make-promise make-parameter "
-  + "parameterize dynamic-wind call-with-current-continuation values call-with-values apply "
-  + "identity raise "
-  + "eqv? eq? equal? procedure? not boolean? boolean=? "
-  + "number? complex? real? rational? integer? exact? inexact? = < > <= >= zero? positive? "
-  + "negative? odd? even? finite? infinite? nan? max min + * - / abs div-and-mod div mod "
-  + "div0-and-mod0 div0 mod0 floor/ floor-quotient floor-remainder truncate/ "
-  + "truncate-quotient truncate-remainder quotient remainder modulo numerator denominator "
-  + "floor ceiling truncate round exp log sin cos tan asin acos atan sqrt exact-integer-sqrt "
-  + "expt number->string string->number random-integer random-real "
-  + "bitwise-not bitwise-and bitwise-ior bitwise-xor "
-  + "pair? cons car cdr set-car! set-cdr! caar cadr cdar cddr caaar caadr cadar caddr cdaar "
-  + "cdadr cddar cdddr null? list? list length append reverse list-tail list-ref list-copy "
-  + "map for-each find for-all exists filter partition fold-left fold-right remp remove remv "
-  + "remq memp member memv memq assp assoc assv assq cons* iota list-sort vector-sort "
-  + "vector-sort! list-sort/comp vector-sort/comp vector-sort/comp! map-with-index dotimes "
-  + "intersperse inc! dec! "
-  + "symbol? symbol->string symbol=? string->symbol "
-  + "char? char->integer integer->char char=? char<? char>? char<=? char>=? "
-  + "string? make-string string string-length string-ref string=? string<? string>? "
-  + "string<=? string>=? substring string-append string->list list->string string-for-each "
-  + "string-copy string-upcase string-downcase string-ci=? string-ci<? string-ci>? "
-  + "string-ci<=? string-ci>=? string-concat string-split string-join format "
-  + "write-to-string read-from-string "
-  + "string->regexp regexp? regexp->string regexp-exec regexp-replace-all "
-  + "vector? make-vector vector vector-length vector-ref vector-set! vector->list "
-  + "list->vector vector-fill! vector-map vector-for-each vector-append vector-copy "
-  + "vector-push! "
-  + "make-eq-hashtable make-eqv-hashtable make-hashtable hashtable? hashtable-size "
-  + "hashtable-ref hashtable-set! hashtable-delete! hashtable-contains? hashtable-update! "
-  + "hashtable-copy hashtable-clear! hashtable-keys hashtable-entries hashtable-mutable? "
-  + "equal-hash string-hash string-ci-hash symbol-hash "
-  + "display write newline write-char write-shared write-simple"
-).split(/\s+/).filter(function (name) { return name.length > 0; }));
+// Grouped by topic so (help) in the REPL can list them.
+const ZINC_CORE_GROUPS = [
+  ["Syntax",
+   "define begin quote lambda if set! cond case and or let let* letrec letrec* let-values "
+   + "let*-values when unless do case-lambda quasiquote unquote unquote-splicing let1 receive "
+   + "define-record-type _define-record-type record-type-descriptor _record-type-descriptor "
+   + "record-constructor-descriptor _record-constructor-descriptor define-enumeration "
+   + "define-macro gensym delay delay-force force promise? make-promise make-parameter "
+   + "parameterize dynamic-wind call-with-current-continuation values call-with-values apply "
+   + "identity raise"],
+  ["Equality and booleans", "eqv? eq? equal? procedure? not boolean? boolean=?"],
+  ["Numbers",
+   "number? complex? real? rational? integer? exact? inexact? = < > <= >= zero? positive? "
+   + "negative? odd? even? finite? infinite? nan? max min + * - / abs div-and-mod div mod "
+   + "div0-and-mod0 div0 mod0 floor/ floor-quotient floor-remainder truncate/ "
+   + "truncate-quotient truncate-remainder quotient remainder modulo numerator denominator "
+   + "floor ceiling truncate round exp log sin cos tan asin acos atan sqrt exact-integer-sqrt "
+   + "expt number->string string->number random-integer random-real "
+   + "bitwise-not bitwise-and bitwise-ior bitwise-xor"],
+  ["Pairs and lists",
+   "pair? cons car cdr set-car! set-cdr! caar cadr cdar cddr caaar caadr cadar caddr cdaar "
+   + "cdadr cddar cdddr null? list? list length append reverse list-tail list-ref list-copy "
+   + "map for-each find for-all exists filter partition fold-left fold-right remp remove remv "
+   + "remq memp member memv memq assp assoc assv assq cons* iota list-sort vector-sort "
+   + "vector-sort! list-sort/comp vector-sort/comp vector-sort/comp! map-with-index dotimes "
+   + "intersperse inc! dec!"],
+  ["Symbols and characters",
+   "symbol? symbol->string symbol=? string->symbol "
+   + "char? char->integer integer->char char=? char<? char>? char<=? char>=?"],
+  ["Strings",
+   "string? make-string string string-length string-ref string=? string<? string>? "
+   + "string<=? string>=? substring string-append string->list list->string string-for-each "
+   + "string-copy string-upcase string-downcase string-ci=? string-ci<? string-ci>? "
+   + "string-ci<=? string-ci>=? string-concat string-split string-join format "
+   + "write-to-string read-from-string "
+   + "string->regexp regexp? regexp->string regexp-exec regexp-replace-all"],
+  ["Vectors",
+   "vector? make-vector vector vector-length vector-ref vector-set! vector->list "
+   + "list->vector vector-fill! vector-map vector-for-each vector-append vector-copy "
+   + "vector-push!"],
+  ["Hashtables",
+   "make-eq-hashtable make-eqv-hashtable make-hashtable hashtable? hashtable-size "
+   + "hashtable-ref hashtable-set! hashtable-delete! hashtable-contains? hashtable-update! "
+   + "hashtable-copy hashtable-clear! hashtable-keys hashtable-entries hashtable-mutable? "
+   + "equal-hash string-hash string-ci-hash symbol-hash"],
+  ["Output", "display write newline write-char write-shared write-simple print error"],
+].map(function (group) {
+  return [group[0], group[1].split(/\s+/).filter(function (name) { return name.length > 0; })];
+});
+
+// Procedures and syntax the extension may use. Everything else the core defines (JS interop,
+// timers, console, file and process access, `load`, `eval`, ports reading stdin) is removed
+// before extension code runs. An allowlist keeps an interpreter upgrade from silently adding
+// reach; tests/extensions/test_scheme_runtime.cpp checks the denied names. `print` and `error`
+// are listed for (help) but replaced by Zinc's own definitions after the removal.
+const ZINC_ALLOWED_CORE = new Set([].concat.apply([], ZINC_CORE_GROUPS.map(function (group) {
+  return group[1];
+})));
 
 const zincRemoveDisallowed = function () {
   Object.keys(CoreEnv).forEach(function (name) {
@@ -145,12 +165,27 @@ class ZincCapabilityError extends BiwaError {
   }
 }
 
-const zincInstallLibrary = function (state) {
+const zincInstallError = function () {
   define_libfunc("error", 1, null, function (ar) {
     const parts = [ar[0] instanceof Object && ar[0].to_write ? to_display(ar[0]) : String(ar[0])];
     for (let i = 1; i < ar.length; i++) parts.push(to_write(ar[i]));
     throw new UserError(parts.join(" "));
   });
+};
+
+// The core's `print` writes to the JavaScript console, which the sandbox drops. This one
+// displays its arguments to the current output port, then a newline (Gauche-style).
+const zincInstallPrint = function () {
+  define_libfunc("print", 0, null, function (ar) {
+    ar.forEach(function (item) { Port.current_output.put_string(to_display(item)); });
+    Port.current_output.put_string("\n");
+    return undef;
+  });
+};
+
+const zincInstallLibrary = function (state) {
+  zincInstallError();
+  zincInstallPrint();
   define_libfunc("define-command", 2, 2, function (ar) {
     assert_string(ar[0]);
     assert_closure(ar[1]);
@@ -250,7 +285,7 @@ const zincCodeOf = function (e, fallback) {
 
 // run(source, entryName, requestJson) -> JSON reply string.
 // requestJson carries {apiVersion, command, capabilities, input, logLimit}.
-return function run(source, entryName, requestJson) {
+const zincRun = function (source, entryName, requestJson) {
   const request = JSON.parse(requestJson);
   if (request.apiVersion !== ZINC_API_VERSION)
     return zincErrorReply("unsupported-api", "unsupported extension API version", null, 0, "");
@@ -312,3 +347,148 @@ return function run(source, entryName, requestJson) {
   if (state.log) reply.log = state.log;
   return JSON.stringify(reply);
 };
+
+const ZINC_REPL_HELP_INTRO = [
+  "Zinc Scheme REPL",
+  "",
+  "Write Scheme in the cell and press Run (Ctrl+Return). Every form runs in order; text from",
+  "display, write and print appears first, then the value of the last form.",
+  "Definitions persist between runs of the same cell until a timeout (10 s), Stop or crash.",
+  "The cell cannot read files, the network, the note or JavaScript.",
+  "",
+  "  (help)          this overview",
+  "  (help 'name)    whether name is available, and what it is",
+  "",
+  "Examples:",
+  "  (define (square x) (* x x))",
+  "  (map square (iota 5))      => (0 1 4 9 16)",
+  "  (print \"sum: \" (+ 2 2))  prints sum: 4",
+  "  (string-append \"zi\" \"nc\")  => \"zinc\"",
+  "",
+  "Available names:",
+].join("\n");
+
+// Wraps names into lines no wider than `width`, each indented by two spaces.
+const zincWrapNames = function (names, width) {
+  return names.reduce(function (lines, name) {
+    const last = lines[lines.length - 1];
+    if (last.length > 2 && last.length + 1 + name.length > width) return lines.concat(["  " + name]);
+    lines[lines.length - 1] = last.length > 2 ? last + " " + name : last + name;
+    return lines;
+  }, ["  "]).join("\n");
+};
+
+const zincHelpOverview = function () {
+  return ZINC_REPL_HELP_INTRO + "\n" + ZINC_CORE_GROUPS.map(function (group) {
+    const shown = group[1].filter(function (name) { return name[0] !== "_"; });
+    return group[0] + ":\n" + zincWrapNames(shown, 88);
+  }).join("\n") + "\n";
+};
+
+const zincDescribeName = function (name) {
+  if (name === "help") return "help: built-in procedure. (help) or (help 'name).";
+  if (TopEnv.hasOwnProperty(name)) {
+    const value = TopEnv[name];
+    if (value instanceof Syntax) return name + ": macro defined in this cell.";
+    if (value instanceof Closure) return name + ": procedure defined in this cell.";
+    return name + ": variable defined in this cell, currently " + to_write(value) + ".";
+  }
+  if (CoreEnv.hasOwnProperty(name)) {
+    const group = ZINC_CORE_GROUPS.find(function (g) { return g[1].indexOf(name) >= 0; });
+    const kind = CoreEnv[name] instanceof Syntax ? "built-in syntax" : "built-in procedure";
+    return name + ": " + kind + (group ? " (" + group[0].toLowerCase() + ")" : "") + ".";
+  }
+  return name + ": not available in Zinc. Run (help) for the list of names.";
+};
+
+const zincInstallHelp = function () {
+  define_libfunc("help", 0, 1, function (ar) {
+    let text;
+    if (ar.length === 0) {
+      text = zincHelpOverview();
+    } else if (ar[0] instanceof BiwaSymbol) {
+      text = zincDescribeName(ar[0].name) + "\n";
+    } else if (typeof ar[0] === "string") {
+      text = zincDescribeName(ar[0]) + "\n";
+    } else {
+      throw new BiwaError("help: expected a symbol such as 'car", ar[0]);
+    }
+    Port.current_output.put_string(text);
+    return undef;
+  });
+};
+
+// REPL mode (plan/scheme-repl.md). startRepl(optionsJson) prepares this engine once and returns
+// evaluate(source) -> JSON string {ok, output, value?, error?: {code, message, line?},
+// truncated?}. optionsJson carries {outputLimit, valueLimit} in UTF-16 units. Definitions live
+// in the interpreter's top-level environment, so they survive successive evaluations. The
+// extension library (define-command, selection, ...) is not installed: a REPL cell is not a
+// command and has no note to read or change.
+const zincStartRepl = function (optionsJson) {
+  const options = JSON.parse(optionsJson);
+  const outputLimit = options.outputLimit || 0;
+  const valueLimit = options.valueLimit || 0;
+  const state = { output: "", truncated: false };
+
+  zincRemoveDisallowed();
+  zincInstallFastSorts();
+  zincInstallError();
+  zincInstallPrint();
+  zincInstallHelp();
+  Port.current_output = new Port.CustomOutput(function (str) {
+    const text = String(str);
+    const room = outputLimit - state.output.length;
+    if (text.length > room) state.truncated = true;
+    if (room > 0) state.output += text.slice(0, room);
+  });
+  Port.current_input = new Port.NullInput();
+
+  const reply = function (fields) {
+    const out = Object.assign({ output: state.output }, fields);
+    if (state.truncated) out.truncated = true;
+    return JSON.stringify(out);
+  };
+  const failed = function (code, message, line) {
+    const error = { code: code, message: String(message).slice(0, 1024) };
+    if (line) error.line = line;
+    return reply({ ok: false, error: error });
+  };
+
+  return function evaluate(source) {
+    state.output = "";
+    state.truncated = false;
+
+    let forms;
+    try {
+      forms = zincSplitForms(source);
+    } catch (e) {
+      return failed("syntax-error", zincMessageOf(e),
+                    zincLineAt(source, e && e.zincOffset ? e.zincOffset : 0));
+    }
+
+    let failure = null;
+    let value = undef;
+    const intp = new Interpreter(function (e) { failure = e; return undef; });
+    for (const form of forms) {
+      failure = null;
+      try {
+        value = intp.evaluate(source.slice(form.start, form.end));
+      } catch (e) {
+        failure = e;
+      }
+      if (failure !== null)
+        return failed(zincCodeOf(failure, "scheme-error"), zincMessageOf(failure),
+                      zincLineAt(source, form.start));
+    }
+
+    if (value === undef || value === undefined) return reply({ ok: true });
+    let written = to_write(value);
+    if (written.length > valueLimit) {
+      written = written.slice(0, valueLimit);
+      state.truncated = true;
+    }
+    return reply({ ok: true, value: written });
+  };
+};
+
+return { run: zincRun, startRepl: zincStartRepl };

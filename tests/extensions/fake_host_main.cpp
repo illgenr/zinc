@@ -23,12 +23,55 @@ void drainStdin() {
     }
 }
 
+// Reads one frame from stdin; false on EOF.
+bool readFrame() {
+    unsigned char header[4];
+    if (std::fread(header, 1, 4, stdin) != 4) {
+        return false;
+    }
+    const size_t length = (size_t(header[0]) << 24) | (size_t(header[1]) << 16)
+                          | (size_t(header[2]) << 8) | size_t(header[3]);
+    std::string payload(length, '\0');
+    return std::fread(payload.data(), 1, length, stdin) == length;
+}
+
+// --repl modes: answer the first eval frame badly (or not at all), never draining stdin.
+int runRepl(const std::string& mode) {
+    using namespace zinc::extensions;
+    if (!readFrame()) {
+        return 0;
+    }
+    if (mode == "crash") {
+        std::abort();
+    }
+    if (mode == "hang") {
+        for (;;) {
+            QThread::sleep(1);
+        }
+    }
+    if (mode == "garbage") {
+        writeAll(encodeFrame("this is not json"));
+    } else if (mode == "wrong-id") {
+        writeAll(encodeFrame(R"({"protocol":1,"id":999,"ok":true,"output":""})"));
+    } else if (mode == "oversize-header") {
+        writeAll(QByteArray(4, '\xff'));
+    } else if (mode == "exit") {
+        return 0;
+    }
+    for (;;) {
+        QThread::sleep(1);
+    }
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
     using namespace zinc::extensions;
     const char* env = std::getenv("ZINC_FAKE_HOST_MODE");
     const std::string mode = env ? env : "";
+    if (argc > 1 && std::string(argv[1]) == "--repl") {
+        return runRepl(mode);
+    }
     drainStdin();
 
     if (mode == "crash") {

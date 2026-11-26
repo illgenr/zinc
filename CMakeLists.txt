@@ -286,6 +286,8 @@ add_library(zinc_ui STATIC
     src/ui/PlatformInfo.cpp
     src/ui/ExtensionRegistry.hpp
     src/ui/ExtensionRegistry.cpp
+    src/ui/SchemeReplController.hpp
+    src/ui/SchemeReplController.cpp
     src/ui/Clipboard.hpp
     src/ui/Clipboard.cpp
     src/ui/AttachmentAsyncImageProvider.hpp
@@ -540,6 +542,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/ImeGuard.js
 	    qml/components/blocks/ToggleContent.js
 	    qml/components/blocks/InputTriggers.js
+	    qml/components/blocks/ReplTranscript.js
 	    qml/components/TextPosition.js
 	    qml/components/blocks/LinkHoverToolTip.qml
 	    qml/components/blocks/HeadingBlock.qml
@@ -555,6 +558,8 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/CalendarBlock.qml
 	    qml/components/blocks/ChatBlock.qml
 	    qml/components/blocks/CodeBlock.qml
+	    qml/components/blocks/ReplBlock.qml
+	    qml/components/blocks/ReplOutputPane.qml
 	    qml/components/blocks/QuoteBlock.qml
 	    qml/components/blocks/DividerBlock.qml
 	    qml/components/blocks/ToggleBlock.qml
@@ -737,6 +742,10 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
         src/extensions/ExtensionScan.cpp
         src/extensions/ExtensionHostClient.hpp
         src/extensions/ExtensionHostClient.cpp
+        src/extensions/ReplProtocol.hpp
+        src/extensions/ReplProtocol.cpp
+        src/extensions/SchemeReplSession.hpp
+        src/extensions/SchemeReplSession.cpp
     )
     target_link_libraries(zinc_extensions PUBLIC zinc_core Qt6::Core)
 
@@ -1221,6 +1230,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_endpoint_edit_qml.cpp
                     tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_extensions_settings_qml.cpp
+                    tests/qml/test_scheme_repl_qml.cpp
                     tests/qml/test_settings_dialog_dark_theme_qml.cpp
                     tests/qml/test_settings_combo_box_theme_qml.cpp
                     tests/qml/test_settings_check_box_theme_qml.cpp
@@ -1379,6 +1389,12 @@ if(ZINC_BUILD_TESTS)
         ZINC_EXTENSION_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/extensions/fixtures"
     )
     
+    if(TARGET zinc_extension_host AND ZINC_EXTENSIONS)
+        target_compile_definitions(zinc_qml_tests PRIVATE
+            ZINC_EXTENSION_HOST_PATH="$<TARGET_FILE:zinc_extension_host>")
+        add_dependencies(zinc_qml_tests zinc_extension_host)
+    endif()
+
     if(TARGET zinc_extension_host)
         add_executable(zinc_extension_fake_host tests/extensions/fake_host_main.cpp)
         target_link_libraries(zinc_extension_fake_host PRIVATE zinc_extensions)
@@ -1391,6 +1407,7 @@ if(ZINC_BUILD_TESTS)
             tests/extensions/test_scan.cpp
             tests/extensions/test_scheme_runtime.cpp
             tests/extensions/test_host_client.cpp
+            tests/extensions/test_repl.cpp
         )
         target_link_libraries(zinc_extension_tests PRIVATE
             zinc_extensions_runtime

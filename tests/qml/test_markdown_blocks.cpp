@@ -507,3 +507,28 @@ TEST_CASE("MarkdownBlocks: an unclosed details element is not swallowed", "[mark
     REQUIRE(parsed.size() >= 2);
     CHECK(parsed.last().toMap().value("content").toString().contains(QStringLiteral("loose text")));
 }
+
+// plan/scheme-repl.md step 1: a REPL cell is a code block with the reserved language
+// `zinc-repl`. Pages sync as Markdown, so this round trip is what an older client (which
+// knows nothing of REPL cells and keeps it as an ordinary code block) also performs.
+TEST_CASE("MarkdownBlocks: a zinc-repl cell round-trips as a fenced code block", "[qml][markdown][repl]") {
+    zinc::ui::MarkdownBlocks codec;
+    const QString source = QStringLiteral("(define radius 3)\n\n(* radius radius) ; \"area\"\n  (display \"λ 😀\")");
+    QVariantList blocks;
+    blocks.append(block("paragraph", "Before"));
+    blocks.append(block("code", source, 0, false, false, "zinc-repl"));
+    blocks.append(block("code", "(+ 1 2)", 0, false, false, "scheme"));
+
+    const QString markdown = codec.serialize(blocks);
+    REQUIRE(markdown.contains("```zinc-repl\n" + source + "\n```"));
+    REQUIRE(markdown.contains("```scheme\n(+ 1 2)\n```"));
+
+    const QVariantList parsed = codec.parse(markdown);
+    REQUIRE(parsed.size() == 3);
+    CHECK(parsed[1].toMap().value("blockType").toString() == "code");
+    CHECK(parsed[1].toMap().value("language").toString() == "zinc-repl");
+    CHECK(parsed[1].toMap().value("content").toString() == source);
+    CHECK(parsed[2].toMap().value("language").toString() == "scheme");
+    // A second pass (an older client saving the page again) changes nothing.
+    CHECK(codec.serialize(parsed) == markdown);
+}

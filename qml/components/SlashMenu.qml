@@ -75,6 +75,9 @@ Popup {
           keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "year annual yearly") },
         { type: "code", label: QT_TR_NOOP("Code"), description: QT_TR_NOOP("Code block"), icon: "💻",
           keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "snippet") },
+        // `repl` (the type) always matches as a search term, untranslated.
+        { type: "repl", label: QT_TR_NOOP("Scheme REPL"), description: QT_TR_NOOP("Run Scheme code and see the results"), icon: "λ",
+          keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "scheme lisp eval interpreter") },
         { type: "quote", label: QT_TR_NOOP("Quote"), description: QT_TR_NOOP("Block quote"), icon: "❝",
           keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "blockquote") },
         { type: "divider", label: QT_TR_NOOP("Divider"), description: QT_TR_NOOP("Horizontal line"), icon: "—",
@@ -96,10 +99,13 @@ Popup {
     ]
     // Workspace file commands need an open workspace folder.
     readonly property bool workspaceFilesAvailable: !!DataStore && DataStore.workspaceFolder.toString().length > 0
+    // Scheme REPL cells need the desktop helper (SchemeReplController.available).
+    property bool replAvailable: false
     // Editors that cannot run some commands (e.g. the Markdown editor) hide them by type.
     property var excludedCommandTypes: []
     readonly property var availableCommands: commands.filter(cmd =>
-        (cmd.type !== "workspaceFile" || workspaceFilesAvailable) && excludedCommandTypes.indexOf(cmd.type) < 0)
+        (cmd.type !== "workspaceFile" || workspaceFilesAvailable) && (cmd.type !== "repl" || replAvailable) &&
+        excludedCommandTypes.indexOf(cmd.type) < 0)
     
     property var filteredCommands: availableCommands
 

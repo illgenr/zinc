@@ -14,12 +14,16 @@ Rectangle {
     property bool multiBlockSelectionActive: false
     property bool blockSelected: false
     property bool copyFeedbackVisible: false
+    // A Scheme REPL cell's input (ReplBlock): Ctrl+Return asks to run instead of adding a line.
+    property bool runnable: false
+    property string placeholderText: qsTr("// Enter code here")
     readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     
     signal contentEdited(string newContent)
     signal languageEdited(string newLanguage)
     signal blockFocused()
     signal enterPressed()
+    signal runRequested()
     
     implicitHeight: Math.max(codeEdit.contentHeight + 60, 80)
     
@@ -202,7 +206,7 @@ Rectangle {
 
             // Placeholder
             Text {
-                text: qsTr("// Enter code here")
+                text: root.placeholderText
                 color: ThemeManager.textPlaceholder
                 font: parent.font
                 visible: parent.text.length === 0 && !parent.activeFocus
@@ -227,7 +231,9 @@ Rectangle {
 
             function insertNewline(event) {
                 event.accepted = true
-                if ((event.modifiers & Qt.ShiftModifier) && root.editor &&
+                if (root.runnable && (event.modifiers & Qt.ControlModifier)) {
+                    root.runRequested()
+                } else if ((event.modifiers & Qt.ShiftModifier) && root.editor &&
                     cursorPosition === text.length && selectionStart === selectionEnd) {
                     root.enterPressed()
                 } else {

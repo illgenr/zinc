@@ -15,6 +15,7 @@ prebuilt library, so the two build types time the same).
 | Helper executable `zinc-extension-host` | `src/extensions/host_main.cpp` |
 | Scheme runtime: fresh `QJSEngine` per run, sandbox allowlist, Zinc library | `src/extensions/SchemeRuntime.*`, `src/extensions/runtime/*.js` |
 | Interpreter | `third_party/biwascheme/` (BiwaScheme 0.8.3 core, see its README) |
+| REPL mode (`--repl`): one long-lived engine per helper, successive eval frames, per-evaluation watchdog and CPU limit; app-side session with Stop, timeout and crash handling | `src/extensions/ReplProtocol.*`, `src/extensions/SchemeReplSession.*`, `SchemeRepl` in `SchemeRuntime.*` |
 | Reference extensions and protocol fixtures | `tests/extensions/fixtures/` |
 | Tests (ctest `zinc_extension_tests`) | `tests/extensions/` |
 
