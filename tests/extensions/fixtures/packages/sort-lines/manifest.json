@@ -1,0 +1,10 @@
+{
+  "id": "org.example.sort-lines",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "name": "Line tools",
+  "entry": "main.scm",
+  "commands": [
+    {"id": "sort", "title": "Sort selected lines", "capabilities": ["selection.read", "selection.replace"]}
+  ]
+}

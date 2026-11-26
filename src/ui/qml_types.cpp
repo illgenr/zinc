@@ -12,6 +12,7 @@
 #include "ui/SpellingUnderline.hpp"
 #include "ui/FontUtils.hpp"
 #include "ui/PlatformInfo.hpp"
+#include "ui/ExtensionRegistry.hpp"
 #include "ui/LocaleManager.hpp"
 #include "ui/TextAnalysis.hpp"
 #include "ui/WindowManager.hpp"
@@ -49,6 +50,7 @@ void registerQmlTypes() {
 	qmlRegisterSingletonType<InlineRichText>("zinc", 1, 0, "InlineRichText", InlineRichText::create);
 	qmlRegisterSingletonType<FontUtils>("zinc", 1, 0, "FontUtils", FontUtils::create);
 	qmlRegisterSingletonType<PlatformInfo>("zinc", 1, 0, "PlatformInfo", PlatformInfo::create);
+    qmlRegisterSingletonType<ExtensionRegistry>("zinc", 1, 0, "ExtensionRegistry", ExtensionRegistry::create);
 	qmlRegisterSingletonType<TextAnalysis>("zinc", 1, 0, "TextAnalysis", TextAnalysis::create);
     qmlRegisterSingletonType<graph::PageGraphController>("zinc", 1, 0, "PageGraphController", graph::PageGraphController::create);
 	qmlRegisterSingletonType<SpellChecker>("zinc", 1, 0, "SpellChecker",

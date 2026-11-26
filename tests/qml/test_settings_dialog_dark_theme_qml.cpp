@@ -175,7 +175,7 @@ TEST_CASE("QML: SettingsDialog text is readable in dark mode on every page", "[q
     auto* stack = host->root->findChild<QQuickItem*>(QStringLiteral("settingsPageStack"));
     REQUIRE(stack);
     const int pageCount = stack->property("count").toInt();
-    REQUIRE(pageCount == 11);
+    REQUIRE(pageCount == host->dialog->property("tabModel").toList().size());
 
     QSet<QString> unreadable;
     for (int page = 0; page < pageCount; ++page) {

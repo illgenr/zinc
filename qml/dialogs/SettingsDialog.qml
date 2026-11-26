@@ -827,7 +827,11 @@ SettingsPages.ThemedDialog {
         { key: "data", label: qsTr("Data"), icon: "💾" },
         { key: "developer", label: qsTr("Developer"), icon: "🛠️" },
         { key: "about", label: qsTr("About"), icon: "ℹ️" }
-    ]
+    ].concat(ExtensionRegistry.available
+             // Last, so builds without extensions (mobile) drop the tab without shifting the
+             // others; both page stacks end with ExtensionsSettingsPage, unused there.
+             ? [{ key: "extensions", label: qsTr("Extensions"), icon: "🧩" }]
+             : [])
     
     contentItem: Item {
         // Desktop layout: sidebar + content
@@ -1030,6 +1034,7 @@ SettingsPages.ThemedDialog {
                     }
                 }
                 SettingsPages.AboutSettingsPage {}
+                SettingsPages.ExtensionsSettingsPage {}
             }
         }
         
@@ -1166,6 +1171,7 @@ SettingsPages.ThemedDialog {
                     }
                 }
                 SettingsPages.AboutSettingsPage {}
+                SettingsPages.ExtensionsSettingsPage {}
             }
         }
 

@@ -164,7 +164,9 @@ TEST_CASE("QML: SettingsDialog sidebar can be widened and its tab labels wrap", 
     QCoreApplication::processEvents();
 
     const auto labels = findVisualItems(host->window->contentItem(), QStringLiteral("settingsTabLabel"));
-    REQUIRE(labels.size() == 11);
+    const auto tabCount = host->dialog->property("tabModel").toList().size();
+    REQUIRE(tabCount >= 11);
+    REQUIRE(labels.size() == tabCount);
     // English labels fit at the minimum width; a long translation must wrap.
     labels.first()->setProperty("text", QStringLiteral("キーボードショートカットの設定"));
     QCoreApplication::processEvents();
@@ -190,7 +192,7 @@ TEST_CASE("QML: SettingsDialog tab icons use the theme text color", "[qml][setti
 
     const auto icons = findVisualItems(host->window->contentItem(), QStringLiteral("settingsTabIcon"));
     // Desktop sidebar and mobile menu list each have one icon per tab.
-    REQUIRE(icons.size() == 22);
+    REQUIRE(icons.size() == 2 * host->dialog->property("tabModel").toList().size());
     for (auto* icon : icons) {
         INFO(icon->property("text").toString().toStdString());
         CHECK(icon->property("color").value<QColor>() == expectedColor);

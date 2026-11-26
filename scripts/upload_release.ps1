@@ -159,8 +159,11 @@ if ($Installer) {
 }
 if ($Zip) {
     $binDir = Join-Path $BuildDir "bin"
-    if (-not (Test-Path -LiteralPath (Join-Path $binDir "zinc.exe"))) {
-        throw "Missing release build: $binDir\zinc.exe (run scripts/build_windows_release.ps1)."
+    # The portable zip ships the app and the desktop extension helper.
+    foreach ($exe in "zinc.exe", "zinc-extension-host.exe") {
+        if (-not (Test-Path -LiteralPath (Join-Path $binDir $exe))) {
+            throw "Missing release build: $binDir\$exe (run scripts/build_windows_release.ps1)."
+        }
     }
     $zipDir = Join-Path $repoRoot "build/windows"
     $zipPath = Join-Path $zipDir "Zinc-$version-windows-x64.zip"

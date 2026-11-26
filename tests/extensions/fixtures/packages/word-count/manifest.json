@@ -1,0 +1,10 @@
+{
+  "id": "org.example.word-count",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "name": "Word count",
+  "entry": "main.scm",
+  "commands": [
+    {"id": "count", "title": "Count selected words", "capabilities": ["selection.read"]}
+  ]
+}

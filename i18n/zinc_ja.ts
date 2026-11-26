@@ -1064,6 +1064,77 @@
     </message>
 </context>
 <context>
+    <name>ExtensionsSettingsPage</name>
+    <message>
+        <source>Reads the selection</source>
+        <translation>選択範囲を読み取る</translation>
+    </message>
+    <message>
+        <source>Replaces the selection</source>
+        <translation>選択範囲を置き換える</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1（%2）</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <translation>、</translation>
+    </message>
+    <message>
+        <source>Extensions</source>
+        <translation>拡張機能</translation>
+    </message>
+    <message>
+        <source>Extensions add commands to Zinc. They are kept on this device and never sync to other devices.</source>
+        <translation>拡張機能は Zinc にコマンドを追加します。拡張機能はこのデバイスに保存され、他のデバイスと同期されることはありません。</translation>
+    </message>
+    <message>
+        <source>Extensions are not available in this version of Zinc.</source>
+        <translation>このバージョンの Zinc では拡張機能を利用できません。</translation>
+    </message>
+    <message>
+        <source>Extensions are turned off for this session (ZINC_DISABLE_EXTENSIONS is set).</source>
+        <translation>このセッションでは拡張機能がオフになっています（ZINC_DISABLE_EXTENSIONS が設定されています）。</translation>
+    </message>
+    <message>
+        <source>Extensions Folder</source>
+        <translation>拡張機能フォルダー</translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation>フォルダーを開く</translation>
+    </message>
+    <message>
+        <source>Reload</source>
+        <translation>再読み込み</translation>
+    </message>
+    <message>
+        <source>Installed Extensions</source>
+        <translation>インストール済みの拡張機能</translation>
+    </message>
+    <message>
+        <source>No extensions installed. To add one, copy its folder (with manifest.json and main.scm) into the extensions folder.</source>
+        <translation>拡張機能はインストールされていません。追加するには、拡張機能のフォルダー（manifest.json と main.scm を含む）を拡張機能フォルダーにコピーしてください。</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>• %1</source>
+        <translation>• %1</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Enable %1</source>
+        <translation>%1 を有効にする</translation>
+    </message>
+</context>
+<context>
     <name>GeneralSettingsPage</name>
     <message>
         <source>Add spelling dictionary</source>
@@ -4654,6 +4725,10 @@ Use Open Workspace to choose an available folder.</source>
     <message>
         <source>About</source>
         <translation>情報</translation>
+    </message>
+    <message>
+        <source>Extensions</source>
+        <translation>拡張機能</translation>
     </message>
     <message>
         <source>No settings match “%1”</source>

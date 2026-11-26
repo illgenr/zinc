@@ -22,6 +22,8 @@ metainfo_file="${appdir}/usr/share/metainfo/${app_id}.metainfo.xml"
 icon_png="${repo_root}/src/assets/icon.png"
 icon_svg="${repo_root}/src/assets/icon.svg"
 executable="${appdir}/usr/bin/zinc"
+# Desktop extension helper, installed beside zinc (src/extensions/host_main.cpp).
+extension_host="${appdir}/usr/bin/zinc-extension-host"
 
 if [[ -z "${appimage_builder_bin}" ]] && command -v appimage-builder >/dev/null 2>&1; then
   appimage_builder_bin="$(command -v appimage-builder)"
@@ -121,11 +123,16 @@ else
   cmake -S "${repo_root}" -B "${build_dir}" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="${cmake_prefix_path}" \
-    -DZINC_BUILD_TESTS=OFF
+    -DZINC_BUILD_TESTS=OFF \
+    -DZINC_EXTENSIONS=ON
 
   cmake --build "${build_dir}" --parallel
   cmake --install "${build_dir}" --prefix "${appdir}/usr"
   validate_installed_metadata
+  if [[ ! -x "${extension_host}" ]]; then
+    echo "Missing ${extension_host}; the release build must ship the extension helper." >&2
+    exit 1
+  fi
 fi
 
 if [[ "${backend}" == "linuxdeploy" ]]; then
@@ -143,6 +150,7 @@ if [[ "${backend}" == "linuxdeploy" ]]; then
     --icon-file "${icon_png}" \
     --icon-file "${icon_svg}" \
     --executable "${executable}" \
+    --executable "${extension_host}" \
     --plugin qt \
     --output appimage
 elif [[ "${backend}" == "linuxdeployqt" ]]; then
@@ -151,10 +159,15 @@ elif [[ "${backend}" == "linuxdeployqt" ]]; then
   "${linuxdeployqt_bin}" "${desktop_file}" \
     -qmldir="${repo_root}/qml" \
     -executable="${executable}" \
+    -executable="${extension_host}" \
     -appimage
 fi
 
 find "${repo_root}" -maxdepth 1 -type f -name 'Zinc*.AppImage' -exec mv -f {} "${output_dir}/" \;
 find "${repo_root}" -maxdepth 1 -type f -name 'zinc*.AppImage' -exec mv -f {} "${output_dir}/" \;
 find "${appimage_builder_workdir}" -maxdepth 1 -type f -name '*.AppImage' -exec mv -f {} "${output_dir}/" \; 2>/dev/null || true
+if [[ ! -x "${extension_host}" ]]; then
+  echo "AppDir is missing ${extension_host}; extensions would not run from the AppImage." >&2
+  exit 1
+fi
 find "${output_dir}" -maxdepth 1 -type f -name '*.AppImage' -print

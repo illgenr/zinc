@@ -68,6 +68,7 @@ verify_final_bundle() {
   codesign --verify --deep --strict --verbose=2 "${app_path}"
   assert_developer_id_signature "${app_path}"
   assert_developer_id_signature "${app_path}/Contents/MacOS/zinc"
+  assert_developer_id_signature "${app_path}/Contents/MacOS/zinc-extension-host"
 }
 
 run_notarytool_submit() {
@@ -209,11 +210,15 @@ fi
 cmake -S "${repo_root}" -B "${build_dir}" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="${cmake_prefix_path}" \
-  -DZINC_BUILD_TESTS=OFF
+  -DZINC_BUILD_TESTS=OFF \
+  -DZINC_EXTENSIONS=ON
 
 cmake --build "${build_dir}" --parallel
 
 [[ -d "${source_app}" ]] || die "expected app bundle was not produced: ${source_app}"
+# Desktop extension helper (src/extensions), built into the bundle beside zinc.
+[[ -x "${source_app}/Contents/MacOS/zinc-extension-host" ]] \
+  || die "expected extension helper was not produced: ${source_app}/Contents/MacOS/zinc-extension-host"
 
 mkdir -p "${output_dir}"
 rm -rf "${signed_app}" "${zip_path}"
@@ -222,6 +227,7 @@ ditto "${source_app}" "${signed_app}"
 deploy_args=(
   "${signed_app}"
   "-qmldir=${repo_root}/qml"
+  "-executable=${signed_app}/Contents/MacOS/zinc-extension-host"
   -always-overwrite
   -appstore-compliant
   -verbose=1

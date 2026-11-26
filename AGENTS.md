@@ -106,6 +106,20 @@ ninja -C ./build/build-debug zinc_android_locales_check zinc_apple_localizations
 cmake --build ./build/build-release --target zinc_linux_metadata_check
 ```
 
+## Desktop extensions (preview)
+
+Plan: `plan/desktop-extensions.md`; engine findings and measurements: `src/extensions/RUNTIME_FINDINGS.md`. Extension commands run in `zinc-extension-host`, a helper process started per command (`src/extensions/`): the app sends one length-prefixed JSON request on its stdin and reads one response on its stdout (`ExtensionProtocol.hpp`). The helper evaluates `main.scm` with the vendored BiwaScheme core (`third_party/biwascheme/`, regenerate only with `scripts/vendor_biwascheme.sh`) in a fresh `QJSEngine`, after `src/extensions/runtime/zinc_scheme_bootstrap.js` removes every procedure not on its allowlist. The app never links the Scheme runtime. No menu runs extension commands yet.
+- `ZINC_EXTENSIONS` (default ON on desktop, always OFF on Android and iOS) adds Settings › Extensions (🧩, the last tab) and builds and installs the helper beside `zinc` (`zinc.app/Contents/MacOS` on macOS). With it OFF the tab is left out. Test builds (`-DZINC_BUILD_TESTS=ON`) build the helper either way. A build dir configured before the default changed keeps `ZINC_EXTENSIONS=OFF` in its cache: pass `-DZINC_EXTENSIONS=ON` once.
+- Installed packages are folders (each with `manifest.json` and its entry `.scm`) in `<AppLocalDataLocation>/extensions/` (Linux: `~/.local/share/Zinc/Zinc/extensions/`), or `ZINC_EXTENSIONS_DIR`. `src/ui/ExtensionRegistry.cpp` (QML singleton `ExtensionRegistry`) lists them from their manifests via `src/extensions/ExtensionScan.cpp`, never running their code; links, missing or oversized files and repeated IDs are listed with their problem. Settings › Extensions switches a package off; the off list is `extensions/disabled` in `extensions.ini` in that folder, on this device only (it never syncs). Packages are on until switched off. `ZINC_DISABLE_EXTENSIONS=1` skips discovery (recovery switch).
+- Packaging: `scripts/build_appimage.sh` (all three backends), `scripts/build_macos_release.sh` (`macdeployqt -executable=` for the helper, which the bundle signing loop signs with the hardened runtime and `verify_final_bundle` checks) and the Windows scripts (`Invoke-ZincWindowsBuild` runs `windeployqt` on `zinc.exe` and `zinc-extension-host.exe`; the installer payload and portable zip require both) build with `-DZINC_EXTENSIONS=ON` and fail when the helper is missing. Manual Windows deploy: `windeployqt ... .\build\build-release\bin\zinc.exe .\build\build-release\bin\zinc-extension-host.exe`.
+- Overrides: `ZINC_EXTENSION_HOST` (helper path), `ZINC_EXTENSIONS_DIR` (packages folder), `ZINC_EXTENSION_MEMORY_MB` (Linux address-space cap, default 1024), `ZINC_EXTENSION_HOST_STATS=1` (helper prints timings to stderr).
+- Tests (reference extensions and protocol fixtures in `tests/extensions/fixtures/`):
+  ```bash
+  ninja -C ./build-tests zinc_extension_tests zinc_qml_tests
+  scripts/run_capped.sh ctest --test-dir ./build-tests -R zinc_extension_tests --output-on-failure
+  QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ./build-tests/zinc_qml_tests -# "[#test_extensions_settings_qml]"
+  ```
+
 ## Linux AppImage
 
 Prerequisites:

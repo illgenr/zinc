@@ -284,6 +284,8 @@ add_library(zinc_ui STATIC
     src/ui/FontUtils.cpp
     src/ui/PlatformInfo.hpp
     src/ui/PlatformInfo.cpp
+    src/ui/ExtensionRegistry.hpp
+    src/ui/ExtensionRegistry.cpp
     src/ui/Clipboard.hpp
     src/ui/Clipboard.cpp
     src/ui/AttachmentAsyncImageProvider.hpp
@@ -592,6 +594,7 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/DataSettingsPage.qml
     qml/dialogs/settings/DeveloperSettingsPage.qml
     qml/dialogs/settings/AboutSettingsPage.qml
+    qml/dialogs/settings/ExtensionsSettingsPage.qml
     qml/dialogs/PagePickerDialog.qml
     qml/dialogs/AboutDialog.qml
     qml/dialogs/ShortcutsDialog.qml
@@ -710,6 +713,74 @@ if(NOT ANDROID)
     set_target_properties(appzinc PROPERTIES OUTPUT_NAME zinc)
     # Avoid clashing with generated QML directories like `${CMAKE_CURRENT_BINARY_DIR}/zinc/`.
     set_target_properties(appzinc PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin)
+endif()
+
+# Desktop extensions (plan/desktop-extensions.md, src/extensions/RUNTIME_FINDINGS.md).
+# ZINC_EXTENSIONS adds Settings > Extensions and ships the zinc-extension-host helper with the
+# app. Tests build the helper either way. Never built for Android or iOS.
+if(ANDROID OR IOS)
+    set(ZINC_EXTENSIONS OFF CACHE BOOL "Desktop extensions: settings page and helper" FORCE)
+else()
+    option(ZINC_EXTENSIONS "Desktop extensions: settings page and helper" ON)
+endif()
+
+if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
+    find_package(Qt6 REQUIRED COMPONENTS Qml)
+
+    # Protocol, manifest validation and the app-side process runner (no script engine).
+    add_library(zinc_extensions STATIC
+        src/extensions/ExtensionProtocol.hpp
+        src/extensions/ExtensionProtocol.cpp
+        src/extensions/ExtensionManifest.hpp
+        src/extensions/ExtensionManifest.cpp
+        src/extensions/ExtensionScan.hpp
+        src/extensions/ExtensionScan.cpp
+        src/extensions/ExtensionHostClient.hpp
+        src/extensions/ExtensionHostClient.cpp
+    )
+    target_link_libraries(zinc_extensions PUBLIC zinc_core Qt6::Core)
+
+    # Scheme runtime; linked only into the helper, never into the app.
+    add_library(zinc_extensions_runtime STATIC
+        src/extensions/SchemeRuntime.hpp
+        src/extensions/SchemeRuntime.cpp
+    )
+    target_link_libraries(zinc_extensions_runtime PUBLIC zinc_extensions Qt6::Qml)
+    set_source_files_properties(third_party/biwascheme/biwascheme-core.js
+        PROPERTIES QT_RESOURCE_ALIAS biwascheme-core.js)
+    set_source_files_properties(src/extensions/runtime/zinc_scheme_bootstrap.js
+        PROPERTIES QT_RESOURCE_ALIAS zinc_scheme_bootstrap.js)
+    set_source_files_properties(src/extensions/runtime/zinc_es_polyfills.js
+        PROPERTIES QT_RESOURCE_ALIAS zinc_es_polyfills.js)
+    qt_add_resources(zinc_extensions_runtime zinc_extensions_runtime_js
+        PREFIX "/zinc/extensions"
+        FILES
+            src/extensions/runtime/zinc_es_polyfills.js
+            third_party/biwascheme/biwascheme-core.js
+            src/extensions/runtime/zinc_scheme_bootstrap.js
+    )
+
+    add_executable(zinc_extension_host src/extensions/host_main.cpp)
+    target_link_libraries(zinc_extension_host PRIVATE zinc_extensions_runtime)
+    set_target_properties(zinc_extension_host PROPERTIES OUTPUT_NAME zinc-extension-host)
+    # Beside the app executable, where ExtensionHostClient::defaultHelperProgram() looks.
+    if(APPLE)
+        set_target_properties(zinc_extension_host PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "$<TARGET_BUNDLE_CONTENT_DIR:appzinc>/MacOS")
+    else()
+        set_target_properties(zinc_extension_host PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin)
+    endif()
+
+    if(ZINC_EXTENSIONS)
+        target_link_libraries(zinc_ui PRIVATE zinc_extensions)
+        target_compile_definitions(zinc_ui PRIVATE ZINC_HAS_EXTENSIONS)
+        include(GNUInstallDirs)
+        add_dependencies(appzinc zinc_extension_host)
+        if(NOT APPLE)
+            install(TARGETS zinc_extension_host RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        endif()
+    endif()
 endif()
 
 # FindICU only exposes MinGW import libraries, so copy the matching ICU runtime
@@ -1149,6 +1220,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_path_pickings_qml.cpp
                     tests/qml/test_settings_dialog_endpoint_edit_qml.cpp
                     tests/qml/test_settings_dialog_geometry_qml.cpp
+                    tests/qml/test_extensions_settings_qml.cpp
                     tests/qml/test_settings_dialog_dark_theme_qml.cpp
                     tests/qml/test_settings_combo_box_theme_qml.cpp
                     tests/qml/test_settings_check_box_theme_qml.cpp
@@ -1303,12 +1375,46 @@ if(ZINC_BUILD_TESTS)
     target_include_directories(zinc_qml_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
+    target_compile_definitions(zinc_qml_tests PRIVATE
+        ZINC_EXTENSION_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/extensions/fixtures"
+    )
     
+    if(TARGET zinc_extension_host)
+        add_executable(zinc_extension_fake_host tests/extensions/fake_host_main.cpp)
+        target_link_libraries(zinc_extension_fake_host PRIVATE zinc_extensions)
+
+        add_executable(zinc_extension_tests
+            tests/extensions/test_main.cpp
+            tests/extensions/fixtures.hpp
+            tests/extensions/test_protocol.cpp
+            tests/extensions/test_manifest.cpp
+            tests/extensions/test_scan.cpp
+            tests/extensions/test_scheme_runtime.cpp
+            tests/extensions/test_host_client.cpp
+        )
+        target_link_libraries(zinc_extension_tests PRIVATE
+            zinc_extensions_runtime
+            Catch2::Catch2
+        )
+        target_include_directories(zinc_extension_tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/extensions
+        )
+        target_compile_definitions(zinc_extension_tests PRIVATE
+            ZINC_EXTENSION_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/extensions/fixtures"
+            ZINC_EXTENSION_HOST_PATH="$<TARGET_FILE:zinc_extension_host>"
+            ZINC_EXTENSION_FAKE_HOST_PATH="$<TARGET_FILE:zinc_extension_fake_host>"
+        )
+        add_dependencies(zinc_extension_tests zinc_extension_host zinc_extension_fake_host)
+    endif()
+
     include(CTest)
     include(Catch)
     catch_discover_tests(zinc_tests)
     catch_discover_tests(zinc_property_tests)
     catch_discover_tests(zinc_integration_tests)
+    if(TARGET zinc_extension_tests)
+        add_test(NAME zinc_extension_tests COMMAND $<TARGET_FILE:zinc_extension_tests>)
+    endif()
     add_test(NAME zinc_qml_tests
         COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests.db $<TARGET_FILE:zinc_qml_tests>
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}

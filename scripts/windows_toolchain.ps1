@@ -150,7 +150,23 @@ function Invoke-ZincNative {
     }
 }
 
-# Configures, builds and windeployqt-deploys zinc.exe; returns its path.
+# Paths of the executables a Windows build ships in bin/: the app and the desktop extension
+# helper (src/extensions/host_main.cpp), which needs the same Qt and MinGW DLLs beside it. Pure.
+function Get-ZincShippedExecutables([string]$BinDir) {
+    return @(@("zinc.exe", "zinc-extension-host.exe") | ForEach-Object { Join-Path $BinDir $_ })
+}
+
+# Throws unless every shipped executable is in $BinDir.
+function Assert-ZincShippedExecutables([string]$BinDir, [string]$Hint) {
+    foreach ($exe in Get-ZincShippedExecutables $BinDir) {
+        if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "No $(Split-Path -Leaf $exe) in $BinDir; $Hint"
+        }
+    }
+}
+
+# Configures, builds and windeployqt-deploys zinc.exe and the extension helper; returns
+# zinc.exe's path.
 function Invoke-ZincWindowsBuild {
     param(
         [Parameter(Mandatory = $true)] $Toolchain,
@@ -182,6 +198,7 @@ function Invoke-ZincWindowsBuild {
         "-DCMAKE_PREFIX_PATH=$qtDir",
         "-DQt6_DIR=$qtDir/lib/cmake/Qt6",
         "-DZINC_BUILD_TESTS=OFF",
+        "-DZINC_EXTENSIONS=ON",
         "-DICU_ROOT=$($Toolchain.IcuRoot.Replace('\', '/'))",
         "-DCMAKE_C_COMPILER:FILEPATH=$mingwDir/bin/gcc.exe",
         "-DCMAKE_CXX_COMPILER:FILEPATH=$mingwDir/bin/g++.exe"
@@ -189,14 +206,15 @@ function Invoke-ZincWindowsBuild {
 
     Invoke-ZincNative $Toolchain.Ninja @("-C", $BuildDir)
 
-    $zincExe = Join-Path $BuildDir "bin/zinc.exe"
+    $binDir = Join-Path $BuildDir "bin"
+    Assert-ZincShippedExecutables $binDir "the build did not produce it (is ZINC_EXTENSIONS ON?)."
+    $zincExe = Join-Path $binDir "zinc.exe"
     $deployArgs = @()
     if ($Config -eq "Release") { $deployArgs += "--release" }
     Invoke-ZincNative (Join-Path $Toolchain.QtDir "bin/windeployqt.exe") ($deployArgs + @(
         "--no-translations",
-        "--qmldir=$(Join-Path $RepoRoot 'qml')",
-        $zincExe
-    ))
+        "--qmldir=$(Join-Path $RepoRoot 'qml')"
+    ) + (Get-ZincShippedExecutables $binDir))
     return $zincExe
 }
 
@@ -244,9 +262,7 @@ function Get-ZincInstallerPlan {
 function Copy-ZincInstallerPayload {
     param([Parameter(Mandatory = $true)] $Plan)
 
-    if (-not (Test-Path -LiteralPath (Join-Path $Plan.SourceDir "zinc.exe") -PathType Leaf)) {
-        throw "No zinc.exe in $($Plan.SourceDir); build the release first (scripts/build_windows_release.ps1)."
-    }
+    Assert-ZincShippedExecutables $Plan.SourceDir "build the release first (scripts/build_windows_release.ps1)."
     # robocopy exit codes below 8 mean success.
     & robocopy $Plan.SourceDir $Plan.DataDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Host
     if ($LASTEXITCODE -ge 8) {
