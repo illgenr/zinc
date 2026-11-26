@@ -2,7 +2,10 @@
 
 #include "core/types.hpp"
 #include <QString>
+#include <QRegularExpression>
 #include <QStringList>
+
+#include <optional>
 
 namespace zinc::network {
 
@@ -42,6 +45,7 @@ enum class HelloDecisionKind {
     DisconnectSelf,
     DisconnectIdentityMismatch,
     DisconnectSchemaMismatch,
+    DisconnectClientVersionIncompatible,
 };
 
 // What an accepted Hello lets the connection do. Approval of trusted inbound connections that
@@ -58,6 +62,58 @@ struct HelloDecision {
     QString reason;
 };
 
+// Zinc versions are MAJOR.MINOR.PATCH (CMakeLists.txt `project(zinc VERSION ...)`). Between two
+// devices: a patch difference syncs silently, a minor difference syncs with a warning, and a
+// major difference blocks sync. A version that cannot be read is Unknown (sync with a warning).
+// See "Version numbers and sync compatibility" in AGENTS.md.
+enum class ClientVersionCompatibility {
+    Same,
+    PatchDifference,
+    MinorDifference,
+    MajorDifference,
+    Unknown,
+};
+
+struct ClientVersion {
+    int major = 0;
+    int minor = 0;
+    int patch = 0;
+};
+
+// Accepts "2.4.1", "2.4" (patch 0), a leading "v", and a "-..." or "+..." suffix (ignored).
+[[nodiscard]] inline std::optional<ClientVersion> parse_client_version(const QString& text) {
+    auto core = text.trimmed();
+    if (core.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) core.remove(0, 1);
+    const auto suffix = core.indexOf(QRegularExpression(QStringLiteral("[-+]")));
+    if (suffix >= 0) core.truncate(suffix);
+    const auto parts = core.split(QLatin1Char('.'));
+    if (parts.size() < 2 || parts.size() > 3) return std::nullopt;
+    int numbers[3] = {0, 0, 0};
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        bool ok = false;
+        numbers[i] = parts.at(i).toInt(&ok);
+        if (!ok || numbers[i] < 0 || parts.at(i).startsWith(QLatin1Char('+'))) return std::nullopt;
+    }
+    return ClientVersion{numbers[0], numbers[1], numbers[2]};
+}
+
+[[nodiscard]] inline ClientVersionCompatibility client_version_compatibility(const QString& local_client_version,
+                                                                             const QString& remote_client_version) {
+    const auto local = parse_client_version(local_client_version);
+    const auto remote = parse_client_version(remote_client_version);
+    if (!local || !remote) return ClientVersionCompatibility::Unknown;
+    if (local->major != remote->major) return ClientVersionCompatibility::MajorDifference;
+    if (local->minor != remote->minor) return ClientVersionCompatibility::MinorDifference;
+    if (local->patch != remote->patch) return ClientVersionCompatibility::PatchDifference;
+    return ClientVersionCompatibility::Same;
+}
+
+// Whether to tell the user that the peer runs a different (or unreadable) Zinc version.
+[[nodiscard]] inline bool client_version_needs_warning(ClientVersionCompatibility compatibility) {
+    return compatibility == ClientVersionCompatibility::MinorDifference ||
+           compatibility == ClientVersionCompatibility::Unknown;
+}
+
 // Trust is per device (the paired list); workspace names play no part. A trusted peer's Hello is
 // accepted whatever name it carries, and whether or not it sent `pairedTrust`.
 [[nodiscard]] inline HelloDecision decide_hello(const Uuid& local_device_id,
@@ -67,7 +123,9 @@ struct HelloDecision {
                                                 const Uuid& remote_device_id,
                                                 int remote_db_schema_version,
                                                 bool remote_is_trusted,
-                                                bool pairing_only) {
+                                                bool pairing_only,
+                                                const QString& local_client_version,
+                                                const QString& remote_client_version) {
     if (remote_device_id == local_device_id) {
         return {HelloDecisionKind::DisconnectSelf, HelloAccess::Sync, QStringLiteral("Hello from self")};
     }
@@ -80,6 +138,12 @@ struct HelloDecision {
     // Pairing exchanges metadata only, so it works across schema versions; sync does not.
     if (pairing_only) {
         return {HelloDecisionKind::Accept, HelloAccess::PairingOnly, {}};
+    }
+
+    if (client_version_compatibility(local_client_version, remote_client_version) ==
+        ClientVersionCompatibility::MajorDifference) {
+        return {HelloDecisionKind::DisconnectClientVersionIncompatible, HelloAccess::Sync,
+                QStringLiteral("Incompatible Zinc major version")};
     }
 
     if (local_db_schema_version > 0 &&
@@ -129,12 +193,6 @@ enum class HelloWorkspaceReason {
             return own;
     }
     return own;
-}
-
-[[nodiscard]] inline bool client_versions_match(const QString& local_client_version,
-                                                const QString& remote_client_version) {
-    return !local_client_version.trimmed().isEmpty() &&
-           local_client_version.trimmed() == remote_client_version.trimmed();
 }
 
 } // namespace zinc::network

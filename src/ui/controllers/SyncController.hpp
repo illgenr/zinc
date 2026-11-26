@@ -183,6 +183,12 @@ signals:
                             const QString& deviceName,
                             const QString& host,
                             int port);
+    void peerClientVersionIncompatible(const QString& deviceId,
+                                       const QString& remoteClientVersion,
+                                       const QString& localClientVersion,
+                                       const QString& deviceName,
+                                       const QString& host,
+                                       int port);
     void peerClientVersionMismatch(const QString& deviceId,
                                    const QString& remoteClientVersion,
                                    const QString& localClientVersion,

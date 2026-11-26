@@ -645,6 +645,21 @@ SyncController::SyncController(QObject* parent)
                     host,
                     static_cast<int>(port));
             });
+    connect(sync_manager_.get(), &network::SyncManager::peerClientVersionIncompatible,
+            this, [this](const Uuid& device_id,
+                         const QString& remote_client_version,
+                         const QString& local_client_version,
+                         const QString& device_name,
+                         const QString& host,
+                         uint16_t port) {
+                emit peerClientVersionIncompatible(
+                    QString::fromStdString(device_id.to_string()),
+                    remote_client_version,
+                    local_client_version,
+                    device_name,
+                    host,
+                    static_cast<int>(port));
+            });
     connect(sync_manager_.get(), &network::SyncManager::peerClientVersionMismatch,
             this, [this](const Uuid& device_id,
                          const QString& remote_client_version,

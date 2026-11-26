@@ -6463,6 +6463,31 @@ ApplicationWindow {
             repairRequiredDialog.open()
         }
 
+        function onPeerClientVersionIncompatible(deviceId, remoteClientVersion, localClientVersion, deviceName, host, port) {
+            console.log("SYNCUI: peerClientVersionIncompatible", deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)
+            if (!deviceId || deviceId === "") return
+            blockedReconnectUntilByDeviceId[deviceId] = Date.now() + 60000
+
+            const promptKey = "client-version:" + deviceId
+            const promptedUntil = repairPromptedUntilByDeviceId[promptKey]
+            if (promptedUntil && Date.now() < promptedUntil) return
+            repairPromptedUntilByDeviceId[promptKey] = Date.now() + 60000
+
+            repairRequiredDialog.pairedDeviceId = ""
+            repairRequiredDialog.titleText = qsTr("Sync Blocked")
+            repairRequiredDialog.canRemovePairing = false
+            //: %1 is the peer (device ID and name), %2 and %3 app versions, %4:%5 the host and port
+            repairRequiredDialog.details = qsTr("Sync was blocked because the devices are running different major versions of Zinc.\n\n"
+                                                + "Peer: %1\n"
+                                                + "Peer version: %2\n"
+                                                + "This version: %3\n"
+                                                + "Endpoint: %4:%5\n\n"
+                                                + "Update both devices to the same major version of Zinc before syncing.")
+                .arg(root.peerLabel(deviceId, deviceName)).arg(remoteClientVersion || root.unknownValueLabel())
+                .arg(localClientVersion || root.unknownValueLabel()).arg(host || root.unknownValueLabel()).arg(port || 0)
+            repairRequiredDialog.open()
+        }
+
         function onPeerClientVersionMismatch(deviceId, remoteClientVersion, localClientVersion, deviceName, host, port) {
             console.log("SYNCUI: peerClientVersionMismatch", deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)
             if (!deviceId || deviceId === "") return

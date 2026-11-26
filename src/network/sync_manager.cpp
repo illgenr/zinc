@@ -1304,7 +1304,9 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
                                        remoteId,
                                        remoteDbSchemaVersion,
                                        remoteTrusted,
-                                       pairingOnly);
+                                       pairingOnly,
+                                       client_version_,
+                                       remoteClientVersion);
     switch (decision.kind) {
         case HelloDecisionKind::DisconnectSelf: {
             if (sync_debug_enabled()) {
@@ -1351,6 +1353,25 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             conn.disconnect();
             return;
         }
+        case HelloDecisionKind::DisconnectClientVersionIncompatible: {
+            qInfo() << "SYNC: Hello Zinc major version mismatch; disconnecting"
+                    << "remote_id=" << QString::fromStdString(remoteId.to_string())
+                    << "remote_client_version=" << remoteClientVersion
+                    << "local_client_version=" << client_version_
+                    << "remote_name=" << name
+                    << "endpoint=" << helloHostStr
+                    << "port=" << helloPeerPort;
+            QMetaObject::invokeMethod(this, [this, generation = session_generation_, remoteId, remoteClientVersion, localClientVersion = client_version_, name, hostStr = helloHostStr, peerPort = helloPeerPort]() {
+                if (session_generation_ != generation) return;
+                emit peerClientVersionIncompatible(remoteId, remoteClientVersion, localClientVersion, name, hostStr, peerPort);
+                emit error(tr("Sync blocked: %1 is running Zinc %2 while this device is running Zinc %3. Devices with different major versions cannot sync; update both devices to the same major version.")
+                               .arg(name.isEmpty() ? QString::fromStdString(remoteId.to_string()) : name,
+                                    remoteClientVersion,
+                                    localClientVersion));
+            }, Qt::QueuedConnection);
+            conn.disconnect();
+            return;
+        }
         case HelloDecisionKind::Accept:
             break;
     }
@@ -1369,7 +1390,8 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     }
 
     const bool remoteSchemaVersionMissing = remoteDbSchemaVersion <= 0;
-    if (!client_versions_match(client_version_, remoteClientVersion) || remoteSchemaVersionMissing) {
+    const auto versionCompatibility = client_version_compatibility(client_version_, remoteClientVersion);
+    if (client_version_needs_warning(versionCompatibility) || remoteSchemaVersionMissing) {
         qInfo() << "SYNC: Hello compatibility warning; allowing"
                 << "remote_id=" << QString::fromStdString(remoteId.to_string())
                 << "remote_client_version=" << remoteClientVersion

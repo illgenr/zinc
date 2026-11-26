@@ -263,6 +263,15 @@ signals:
                             const QString& device_name,
                             const QString& host,
                             uint16_t port);
+    // The peer runs a different Zinc major version: sync was refused and the connection dropped.
+    void peerClientVersionIncompatible(const Uuid& device_id,
+                                       const QString& remote_client_version,
+                                       const QString& local_client_version,
+                                       const QString& device_name,
+                                       const QString& host,
+                                       uint16_t port);
+    // The peer runs a different Zinc minor version (or did not report a readable one), or sent no
+    // schema metadata: sync continues. Patch differences are not reported.
     void peerClientVersionMismatch(const Uuid& device_id,
                                    const QString& remote_client_version,
                                    const QString& local_client_version,

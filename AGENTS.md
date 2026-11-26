@@ -438,6 +438,22 @@ bash scripts/build_macos_release.sh
 - The version comes from `project(zinc VERSION ...)` in `CMakeLists.txt`; change it on every platform with `scripts/update_version.sh X.Y.Z [YYYY-MM-DD]`, which also sets the release date (default: today) in the Windows installer `<ReleaseDate>` and the Linux metainfo `<release>` entry.
 - Check the script wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`
 
+### Version numbers and sync compatibility
+Devices exchange their Zinc version (`project(zinc VERSION ...)`) in the sync Hello, and `client_version_compatibility` in `src/network/hello_policy.hpp` compares them as `MAJOR.MINOR.PATCH`:
+- **Patch** difference (2.4.1 ↔ 2.4.3): fully compatible; sync with no warning.
+- **Minor** difference (2.4.x ↔ 2.5.x): compatible; sync continues, but each side shows the "Sync Warning" dialog (`peerClientVersionMismatch`). A version that cannot be read (missing or not `X.Y[.Z]`) is treated the same way.
+- **Major** difference (2.x ↔ 3.x): incompatible; the Hello is refused, the connection dropped, and the "Sync Blocked" dialog shown (`peerClientVersionIncompatible`). Pairing still works, as it does across schema versions.
+
+The database schema check (`DataStore::kCurrentSchemaVersion`) is separate and blocks sync on any difference, whatever the version numbers say.
+
+Bump the version with `scripts/update_version.sh X.Y.Z` according to what the release changes between two devices:
+- **Patch** (Z): bug fixes and changes that do not affect what a peer sends or expects. A patch release must sync with every other release of the same `X.Y` with no change in behavior, so it must not change the sync protocol, message formats or the database schema.
+- **Minor** (Y, reset Z): additive or tolerant changes. Older and newer clients of the same major can still sync, though one side may ignore or lack a feature (new optional message fields, new optional message types old clients skip, UI features).
+- **Major** (X, reset Y and Z): breaking changes, where a peer of the previous major could corrupt or lose data or fail to sync (removed or changed message fields, incompatible protocol or conflict-resolution rules).
+- A database schema change never goes in a patch release: the schema check blocks sync between the old and new schema whatever the version numbers say, so it needs at least a minor bump.
+
+Tests: `zinc_qml_tests "[hello-policy]"` (policy) and `"[sync]"` (handshake behavior).
+
 ### Uploading releases
 `scripts/upload_release.sh` (Linux/macOS, `scp`; the server needs no rsync) and `scripts/upload_release.ps1` (Windows, the built-in OpenSSH `scp`) upload the built artifacts to `<dir>/v<version>/` on the download server, where `<dir>` is the site's `releases/` folder (served at `https://zincnotes.com/release/v<version>/<file>`). Never upload into the site's `_site/` folder: it is build output and gets wiped, and the scripts refuse such a path.
 - Files go first into the hidden staging folder `<dir>/.v<version>.partial/` (not served, skipped by the site scripts), which is then renamed to `v<version>`; if that folder already exists (another platform's build), each file replaces its namesake by rename. A published file is never edited in place.

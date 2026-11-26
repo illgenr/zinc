@@ -138,6 +138,8 @@ TEST_CASE("QML: Main warns on sync compatibility mismatches", "[qml][sync][devic
     REQUIRE(main.contains(QStringLiteral("function onPeerClientVersionMismatch(deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)")));
     REQUIRE(main.contains(QStringLiteral("repairRequiredDialog.titleText = qsTr(\"Sync Warning\")")));
     REQUIRE(main.contains(QStringLiteral("Sync will continue, but behavior may differ.")));
+    REQUIRE(main.contains(QStringLiteral("function onPeerClientVersionIncompatible(deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)")));
+    REQUIRE(main.contains(QStringLiteral("Update both devices to the same major version of Zinc before syncing.")));
 }
 
 TEST_CASE("QML: Main coalesces incoming snapshots before applying", "[qml][sync][performance]") {

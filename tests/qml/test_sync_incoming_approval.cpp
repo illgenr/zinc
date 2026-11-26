@@ -236,6 +236,115 @@ TEST_CASE("SyncManager: database schema mismatch blocks handshake", "[qml][sync]
     REQUIRE(b.connectedPeerCount() == 0);
 }
 
+TEST_CASE("SyncManager: Zinc major version difference blocks handshake", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+    a.setCompatibilityInfo(QStringLiteral("3.0.0"), 16);
+    b.setCompatibilityInfo(QStringLiteral("2.4.1"), 16);
+    a.setTrustedPeerIds({deviceB});
+    b.setTrustedPeerIds({deviceA});
+
+    a.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device B"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool incompatible = false;
+    bool peerConnected = false;
+    QString remoteVersion;
+    QString localVersion;
+    QObject::connect(&b, &zinc::network::SyncManager::peerClientVersionIncompatible,
+                     &b, [&](const zinc::Uuid& deviceId,
+                             const QString& remoteClientVersion,
+                             const QString& localClientVersion,
+                             const QString&,
+                             const QString&,
+                             uint16_t) {
+                         incompatible = deviceId == deviceA;
+                         remoteVersion = remoteClientVersion;
+                         localVersion = localClientVersion;
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
+                     &b, [&](const zinc::Uuid&) { peerConnected = true; });
+    QSignalSpy mismatchWarnings(&b, &zinc::network::SyncManager::peerClientVersionMismatch);
+
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+
+    REQUIRE(spinUntil([&]() { return incompatible; }, 5000));
+    REQUIRE(remoteVersion == QStringLiteral("3.0.0"));
+    REQUIRE(localVersion == QStringLiteral("2.4.1"));
+    REQUIRE_FALSE(peerConnected);
+    REQUIRE(b.connectedPeerCount() == 0);
+    REQUIRE(mismatchWarnings.isEmpty());
+}
+
+namespace {
+
+// Connects two trusted managers with the given versions; returns how many version warnings B
+// raised once the peer connected.
+int versionWarningsAfterConnect(const QString& versionA, const QString& versionB) {
+    const auto workspaceName = QStringLiteral("Shared Notes");
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+    a.setCompatibilityInfo(versionA, 16);
+    b.setCompatibilityInfo(versionB, 16);
+    a.setTrustedPeerIds({deviceB});
+    b.setTrustedPeerIds({deviceA});
+
+    a.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device A"), deviceA);
+    b.initialize(zinc::crypto::generate_keypair(), workspaceName, QStringLiteral("Device B"), deviceB);
+
+    if (!a.start(0) || !b.start(0) || b.listeningPort() == 0) return -1;
+
+    bool connected = false;
+    QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
+                     &b, [&](const zinc::Uuid& deviceId) { connected = deviceId == deviceA; });
+    QObject::connect(&b, &zinc::network::SyncManager::peerApprovalRequired,
+                     &b, [&](const zinc::Uuid& deviceId, const QString&, const QString&, uint16_t) {
+                         b.approvePeer(deviceId, true);
+                     });
+    QSignalSpy mismatchWarnings(&b, &zinc::network::SyncManager::peerClientVersionMismatch);
+    QSignalSpy incompatible(&b, &zinc::network::SyncManager::peerClientVersionIncompatible);
+
+    a.connectToEndpoint(deviceB, QStringLiteral("localhost"), b.listeningPort());
+    if (!spinUntil([&]() { return connected; }, 5000)) return -2;
+    // Warnings are queued; let them arrive.
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 200) QCoreApplication::processEvents(QEventLoop::AllEvents, 25);
+    return incompatible.isEmpty() ? static_cast<int>(mismatchWarnings.count()) : -3;
+}
+
+} // namespace
+
+TEST_CASE("SyncManager: Zinc patch version difference syncs without a warning", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+    const auto warnings = versionWarningsAfterConnect(QStringLiteral("2.4.3"), QStringLiteral("2.4.1"));
+    if (warnings == -1) SKIP("TCP listen/connect not permitted in this environment");
+    REQUIRE(warnings == 0);
+}
+
+TEST_CASE("SyncManager: Zinc minor version difference syncs with a warning", "[qml][sync]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+    const auto warnings = versionWarningsAfterConnect(QStringLiteral("2.5.0"), QStringLiteral("2.4.1"));
+    if (warnings == -1) SKIP("TCP listen/connect not permitted in this environment");
+    REQUIRE(warnings == 1);
+}
+
 TEST_CASE("SyncManager: missing remote schema metadata warns without blocking", "[qml][sync]") {
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
@@ -246,8 +355,9 @@ TEST_CASE("SyncManager: missing remote schema metadata warns without blocking", 
 
     zinc::network::SyncManager a;
     zinc::network::SyncManager b;
+    // Same Zinc version on both sides, so only the missing schema metadata warns.
     a.setCompatibilityInfo(QString{}, -1);
-    b.setCompatibilityInfo(QStringLiteral("1.1.0"), 16);
+    b.setCompatibilityInfo(QString{}, 16);
     a.setTrustedPeerIds({deviceB});
     b.setTrustedPeerIds({deviceA});
 

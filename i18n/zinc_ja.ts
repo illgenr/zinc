@@ -2111,6 +2111,25 @@ To sync again, remove this device from Blocked Devices in that device&apos;s Set
 再び同期するには、相手のデバイスの「設定 → デバイス」で「ブロック中のデバイス」からこのデバイスを削除してから、もう一度ペアリングしてください。</translation>
     </message>
     <message>
+        <source>Sync was blocked because the devices are running different major versions of Zinc.
+
+Peer: %1
+Peer version: %2
+This version: %3
+Endpoint: %4:%5
+
+Update both devices to the same major version of Zinc before syncing.</source>
+        <extracomment>%1 is the peer (device ID and name), %2 and %3 app versions, %4:%5 the host and port</extracomment>
+        <translation>デバイス間で Zinc のメジャーバージョンが異なるため、同期を停止しました。
+
+相手: %1
+相手のバージョン: %2
+このバージョン: %3
+接続先: %4:%5
+
+同期する前に、両方のデバイスを同じメジャーバージョンの Zinc に更新してください。</translation>
+    </message>
+    <message>
         <source>Sync Warning</source>
         <translation>同期の警告</translation>
     </message>
@@ -5836,6 +5855,10 @@ This will delete all your notes.</source>
     <message>
         <source>Sync blocked: database schema mismatch with %1. Local schema v%2, peer schema v%3. Update both devices before syncing.</source>
         <translation>同期を停止しました: %1 とデータベースのスキーマが一致しません。このデバイスはスキーマ v%2、相手はスキーマ v%3 です。同期する前に両方のデバイスを更新してください。</translation>
+    </message>
+    <message>
+        <source>Sync blocked: %1 is running Zinc %2 while this device is running Zinc %3. Devices with different major versions cannot sync; update both devices to the same major version.</source>
+        <translation>同期を停止しました: %1 は Zinc %2、このデバイスは Zinc %3 を実行しています。メジャーバージョンが異なるデバイス間では同期できません。両方のデバイスを同じメジャーバージョンに更新してください。</translation>
     </message>
     <message>
         <source>unknown</source>

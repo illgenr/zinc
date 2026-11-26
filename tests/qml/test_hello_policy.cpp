@@ -6,7 +6,8 @@ using zinc::Uuid;
 using zinc::network::HelloAccess;
 using zinc::network::HelloDecisionKind;
 using zinc::network::HelloWorkspaceReason;
-using zinc::network::client_versions_match;
+using zinc::network::ClientVersionCompatibility;
+using zinc::network::client_version_compatibility;
 using zinc::network::decide_hello;
 using zinc::network::generate_legacy_workspace_name;
 using zinc::network::hello_workspace_for_peer;
@@ -23,11 +24,14 @@ struct HelloArgs {
     int remote_schema = 16;
     bool trusted = true;
     bool pairing_only = false;
+    QString local_version = QStringLiteral("2.4.1");
+    QString remote_version = QStringLiteral("2.4.1");
 };
 
 zinc::network::HelloDecision decide(const HelloArgs& a) {
     return decide_hello(a.local, a.local_schema, a.expected, a.allow_rekey,
-                        a.remote, a.remote_schema, a.trusted, a.pairing_only);
+                        a.remote, a.remote_schema, a.trusted, a.pairing_only,
+                        a.local_version, a.remote_version);
 }
 
 } // namespace
@@ -96,10 +100,56 @@ TEST_CASE("HelloPolicy: missing schema metadata does not block sync", "[qml][syn
     REQUIRE(decide(args).kind == HelloDecisionKind::Accept);
 }
 
-TEST_CASE("HelloPolicy: client version mismatch is detectable without blocking decision", "[qml][sync][hello-policy]") {
-    REQUIRE(client_versions_match(QStringLiteral("1.1.0"), QStringLiteral(" 1.1.0 ")));
-    REQUIRE_FALSE(client_versions_match(QStringLiteral("1.1.0"), QStringLiteral("1.2.0")));
-    REQUIRE_FALSE(client_versions_match(QStringLiteral("1.1.0"), QString()));
+TEST_CASE("HelloPolicy: client versions compare by semantic version part", "[qml][sync][hello-policy]") {
+    const auto compat = [](const char* local, const char* remote) {
+        return client_version_compatibility(QString::fromLatin1(local), QString::fromLatin1(remote));
+    };
+    REQUIRE(compat("2.4.1", " 2.4.1 ") == ClientVersionCompatibility::Same);
+    REQUIRE(compat("2.4.1", "2.4.0") == ClientVersionCompatibility::PatchDifference);
+    REQUIRE(compat("2.4.1", "2.4.17") == ClientVersionCompatibility::PatchDifference);
+    REQUIRE(compat("2.4.1", "2.3.9") == ClientVersionCompatibility::MinorDifference);
+    REQUIRE(compat("2.4.1", "2.5.0") == ClientVersionCompatibility::MinorDifference);
+    REQUIRE(compat("2.4.1", "3.0.0") == ClientVersionCompatibility::MajorDifference);
+    REQUIRE(compat("2.4.1", "1.9.9") == ClientVersionCompatibility::MajorDifference);
+    // Missing patch, a "v" prefix and pre-release/build suffixes still parse.
+    REQUIRE(compat("2.4", "2.4.0") == ClientVersionCompatibility::Same);
+    REQUIRE(compat("v2.4.1", "2.4.1-rc1") == ClientVersionCompatibility::Same);
+    REQUIRE(compat("2.4.1", "2.4.2+build7") == ClientVersionCompatibility::PatchDifference);
+}
+
+TEST_CASE("HelloPolicy: unreadable client versions are unknown", "[qml][sync][hello-policy]") {
+    REQUIRE(client_version_compatibility(QStringLiteral("2.4.1"), QString()) == ClientVersionCompatibility::Unknown);
+    REQUIRE(client_version_compatibility(QString(), QStringLiteral("2.4.1")) == ClientVersionCompatibility::Unknown);
+    REQUIRE(client_version_compatibility(QStringLiteral("2.4.1"), QStringLiteral("dev")) == ClientVersionCompatibility::Unknown);
+    REQUIRE(client_version_compatibility(QStringLiteral("2.4.1"), QStringLiteral("2")) == ClientVersionCompatibility::Unknown);
+    REQUIRE(client_version_compatibility(QStringLiteral("2.4.1"), QStringLiteral("2.x.1")) == ClientVersionCompatibility::Unknown);
+    REQUIRE(client_version_compatibility(QStringLiteral("2.4.1"), QStringLiteral("2.4.1.3")) == ClientVersionCompatibility::Unknown);
+}
+
+TEST_CASE("HelloPolicy: patch and minor version differences still sync", "[qml][sync][hello-policy]") {
+    for (const auto* remote : {"2.4.0", "2.4.9", "2.3.0", "2.9.0", "", "unknown"}) {
+        HelloArgs args;
+        args.remote_version = QString::fromLatin1(remote);
+        const auto decision = decide(args);
+        REQUIRE(decision.kind == HelloDecisionKind::Accept);
+        REQUIRE(decision.access == HelloAccess::Sync);
+    }
+}
+
+TEST_CASE("HelloPolicy: major version difference blocks sync", "[qml][sync][hello-policy]") {
+    for (const auto* remote : {"3.0.0", "1.9.9"}) {
+        HelloArgs args;
+        args.remote_version = QString::fromLatin1(remote);
+        REQUIRE(decide(args).kind == HelloDecisionKind::DisconnectClientVersionIncompatible);
+    }
+}
+
+TEST_CASE("HelloPolicy: major version difference does not block pairing", "[qml][sync][hello-policy]") {
+    HelloArgs args;
+    args.remote_version = QStringLiteral("3.0.0");
+    args.pairing_only = true;
+    REQUIRE(decide(args).kind == HelloDecisionKind::Accept);
+    REQUIRE(decide(args).access == HelloAccess::PairingOnly);
 }
 
 TEST_CASE("HelloPolicy: outbound Hello to a known device echoes its last seen legacy name", "[qml][sync][hello-policy]") {
