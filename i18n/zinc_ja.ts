@@ -4559,6 +4559,11 @@ Use Open Workspace to choose an available folder.</source>
         <translation>下</translation>
     </message>
     <message>
+        <source>Layout</source>
+        <extracomment>Button opening the menu that places a Scheme REPL cell&apos;s output (Below, Beside, Pop Out)</extracomment>
+        <translation>レイアウト</translation>
+    </message>
+    <message>
         <source>Output placement</source>
         <translation>出力の位置</translation>
     </message>

@@ -120,13 +120,13 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            ToolButton {
+            ReplToolbarButton {
                 id: placementButton
                 objectName: "replPlacementButton"
-                text: root.placement === "beside" ? qsTr("Beside")
-                    : root.placement === "window" ? qsTr("Pop Out") : qsTr("Below")
+                //: Button opening the menu that places a Scheme REPL cell's output (Below, Beside, Pop Out)
+                text: qsTr("Layout")
+                suffix: " \u25BE" // i18n-ignore: menu arrow
                 Accessible.name: qsTr("Output placement")
-                font.pixelSize: ThemeManager.fontSizeSmall
                 onClicked: placementMenu.popup(placementButton, 0, placementButton.height)
                 Menu {
                     id: placementMenu
@@ -152,20 +152,20 @@ Rectangle {
                 }
             }
 
-            ToolButton {
+            ReplToolbarButton {
+                id: clearButton
                 objectName: "replClearButton"
                 text: qsTr("Clear")
                 enabled: root.entries.length > 0
-                font.pixelSize: ThemeManager.fontSizeSmall
                 onClicked: if (root.controller) root.controller.clearTranscript(root.cellId)
             }
 
-            Button {
+            ReplToolbarButton {
                 id: runButton
                 objectName: "replRunButton"
+                kind: "primary"
                 text: root.running ? qsTr("Stop") : qsTr("Run")
                 enabled: !!root.controller && root.controller.available
-                font.pixelSize: ThemeManager.fontSizeSmall
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
                 ToolTip.text: root.running ? qsTr("Stop the running evaluation")

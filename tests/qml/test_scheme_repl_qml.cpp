@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QColor>
+#include <array>
 #include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -494,6 +496,94 @@ TEST_CASE("QML: REPL output placements share one transcript, also while running"
     REQUIRE(QMetaObject::invokeMethod(cell, "setPlacement", Q_ARG(QVariant, QStringLiteral("below"))));
     QTest::qWait(50);
     CHECK_FALSE(window->isVisible());
+}
+
+TEST_CASE("QML: REPL toolbar buttons use theme text and a fixed layout label",
+          "[repl][blockeditor][toolbar]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto host = createEditorHost(engine);
+    auto* editor = editorOf(host.get());
+    auto* cell = blockControlAt(editor, 1);
+    REQUIRE(cell);
+    auto* placementButton = cell->findChild<QObject*>(QStringLiteral("replPlacementButton"));
+    auto* clearButton = cell->findChild<QObject*>(QStringLiteral("replClearButton"));
+    REQUIRE(placementButton);
+    REQUIRE(clearButton);
+
+    const auto labelColor = [](QObject* button) {
+        auto* content = button->property("contentItem").value<QObject*>();
+        REQUIRE(content);
+        return content->property("color").value<QColor>();
+    };
+
+    // Dark theme: the labels are readable without hovering (theme text, not the
+    // style's default dark grey). Clear is muted only while there is nothing to clear.
+    evalIn(editor, "ThemeManager.setMode(ThemeManager.Mode.Dark)");
+    const QColor darkText = evalIn(editor, "ThemeManager.text").value<QColor>();
+    const QColor darkMuted = evalIn(editor, "ThemeManager.textMuted").value<QColor>();
+    CHECK(labelColor(placementButton) == darkText);
+    CHECK_FALSE(clearButton->property("enabled").toBool());
+    CHECK(labelColor(clearButton) == darkMuted);
+    cell->setProperty("entries", QVariantList{QVariantMap{{"kind", "output"}, {"text", "x"}}});
+    CHECK(clearButton->property("enabled").toBool());
+    CHECK(labelColor(clearButton) == darkText);
+
+    evalIn(editor, "ThemeManager.setMode(ThemeManager.Mode.Light)");
+    CHECK(labelColor(placementButton) == evalIn(editor, "ThemeManager.text").value<QColor>());
+    evalIn(editor, "ThemeManager.setMode(ThemeManager.Mode.Dark)");
+
+    // Every state stays readable and uses the theme's blue accent, never the
+    // platform style's white fill: flat buttons tint blue on hover/press and keep
+    // theme text; Run is filled blue with white text.
+    auto* runButton = cell->findChild<QObject*>(QStringLiteral("replRunButton"));
+    REQUIRE(runButton);
+    const QColor accent = evalIn(editor, "ThemeManager.accent").value<QColor>();
+    const QColor accentHover = evalIn(editor, "ThemeManager.accentHover").value<QColor>();
+    const auto colorsFor = [&](QObject* button, bool hovered, bool pressed, bool enabled) {
+        QVariant result;
+        QVariantMap state{{"hovered", hovered}, {"pressed", pressed}, {"enabled", enabled}};
+        REQUIRE(QMetaObject::invokeMethod(button, "colorsFor", Q_RETURN_ARG(QVariant, result),
+                                          Q_ARG(QVariant, state)));
+        const QVariantMap map = result.toMap();
+        return std::array<QColor, 3>{map.value("fill").value<QColor>(), map.value("label").value<QColor>(),
+                                     map.value("border").value<QColor>()};
+    };
+    for (const char* mode : {"Dark", "Light"}) {
+        INFO(mode);
+        evalIn(editor, QStringLiteral("ThemeManager.setMode(ThemeManager.Mode.%1)").arg(mode));
+        const QColor text = evalIn(editor, "ThemeManager.text").value<QColor>();
+        for (QObject* flat : {placementButton, clearButton}) {
+            const auto rest = colorsFor(flat, false, false, true);
+            CHECK(rest[0].alpha() == 0);
+            CHECK(rest[1] == text);
+            const auto hover = colorsFor(flat, true, false, true);
+            CHECK(hover[0].alpha() > 0);
+            CHECK(hover[0].alpha() < 255);
+            CHECK(hover[0].rgb() == accent.rgb());
+            CHECK(hover[1] == text);
+            CHECK(hover[2] == accent);
+            const auto down = colorsFor(flat, true, true, true);
+            CHECK(down[0].rgb() == accent.rgb());
+            CHECK(down[0].alpha() > hover[0].alpha());
+            CHECK(down[1] == text);
+        }
+        const auto run = colorsFor(runButton, false, false, true);
+        CHECK(run[0] == accent);
+        CHECK(run[1] == QColor(Qt::white));
+        CHECK(colorsFor(runButton, true, false, true)[0] == accentHover);
+        CHECK(colorsFor(runButton, true, false, true)[1] == QColor(Qt::white));
+    }
+    evalIn(editor, "ThemeManager.setMode(ThemeManager.Mode.Dark)");
+
+    // The placement button keeps one name whichever placement is chosen.
+    const QString label = placementButton->property("text").toString();
+    CHECK(label == QStringLiteral("Layout"));
+    for (const char* placement : {"beside", "window", "below"}) {
+        REQUIRE(QMetaObject::invokeMethod(cell, "setPlacement", Q_ARG(QVariant, QString::fromLatin1(placement))));
+        QTest::qWait(50);
+        CHECK(placementButton->property("text").toString() == label);
+    }
 }
 
 TEST_CASE("QML: changing page releases the old page's REPL sessions", "[repl][blockeditor]") {

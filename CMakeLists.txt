@@ -559,6 +559,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/ChatBlock.qml
 	    qml/components/blocks/CodeBlock.qml
 	    qml/components/blocks/ReplBlock.qml
+	    qml/components/blocks/ReplToolbarButton.qml
 	    qml/components/blocks/ReplOutputPane.qml
 	    qml/components/blocks/QuoteBlock.qml
 	    qml/components/blocks/DividerBlock.qml
