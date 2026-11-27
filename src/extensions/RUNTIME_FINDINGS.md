@@ -87,6 +87,14 @@ Windows packaging scripts build with it and include the helper.
   `ZINC_EXTENSION_MEMORY_MB`) and CPU time (`RLIMIT_CPU`, timeout + 2 s). Exceeding the memory
   cap kills the helper (`std::bad_alloc` abort or SIGSEGV in V4); the app reports
   `helper-failed` and applies nothing (test).
+- **Linux sandbox (phase 2):** after the request is read (one-shot) or the REPL is constructed,
+  the helper sets `PR_SET_NO_NEW_PRIVS` and applies a Landlock ruleset that handles every
+  filesystem right of the running ABI (plus TCP bind/connect at ABI 4, abstract UNIX sockets and
+  signals at ABI 6) with no allow rules. Measured on kernel 6.12 (ABI 6): open, create and
+  loopback connect all fail; Qt/QJSEngine needed nothing from the filesystem after startup.
+  Kernels without Landlock run unrestricted. `ZINC_EXTENSION_NO_SANDBOX=1` disables it. No
+  seccomp filter yet (it would additionally cut `socket`, `ptrace`, `execve`). Independently on
+  all platforms, frames travel on private dups of stdin/stdout and fd 0/1 point at null/stderr.
 - **Windows, macOS:** only the timeout and kill apply. A command can allocate until the OS
   refuses. Either add a Job Object memory limit (Windows) and accept the timeout as the only
   bound on macOS, or release extensions there as a trusted preview with that limitation.

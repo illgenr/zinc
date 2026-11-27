@@ -747,6 +747,8 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
         src/extensions/ReplProtocol.cpp
         src/extensions/SchemeReplSession.hpp
         src/extensions/SchemeReplSession.cpp
+        src/extensions/HostSandbox.hpp
+        src/extensions/HostSandbox.cpp
     )
     target_link_libraries(zinc_extensions PUBLIC zinc_core Qt6::Core)
 
@@ -1443,6 +1445,7 @@ if(ZINC_BUILD_TESTS)
             tests/extensions/test_scheme_runtime.cpp
             tests/extensions/test_host_client.cpp
             tests/extensions/test_repl.cpp
+            tests/extensions/test_host_sandbox.cpp
         )
         target_link_libraries(zinc_extension_tests PRIVATE
             zinc_extensions_runtime
@@ -1458,7 +1461,8 @@ if(ZINC_BUILD_TESTS)
         )
         add_dependencies(zinc_extension_tests zinc_extension_host zinc_extension_fake_host)
         if(TARGET zinc_extension_host_gambit)
-            target_sources(zinc_extension_tests PRIVATE tests/extensions/test_gambit_host.cpp)
+            target_sources(zinc_extension_tests PRIVATE tests/extensions/test_gambit_host.cpp
+                tests/extensions/test_gambit_containment.cpp)
             target_compile_definitions(zinc_extension_tests PRIVATE
                 ZINC_EXTENSION_GAMBIT_HOST_PATH="$<TARGET_FILE:zinc_extension_host_gambit>")
             add_dependencies(zinc_extension_tests zinc_extension_host_gambit)

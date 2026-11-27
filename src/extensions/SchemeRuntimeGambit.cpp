@@ -1,8 +1,10 @@
 // EXPERIMENTAL Gambit implementation of SchemeRuntime.hpp (plan/gambit-scheme.md, phase 1).
 // Linked into zinc-extension-host-gambit only (-DZINC_GAMBIT_HELPER=ON); Biwa stays the default.
 //
-// EXPERIMENTAL: not contained. The Scheme code runs in Gambit's interpreter with its whole
-// global environment (files, processes, `load`, `exit`, `##` internals). Do not ship.
+// EXPERIMENTAL (phase 2 prototype). Scheme code never reaches Gambit's `eval` or global
+// environment: zinc_gambit_runtime.scm compiles it with its own restricted evaluator and
+// gives it only an explicit allowlist of names. Gambit's own readers, ports and `##` names are
+// not reachable from it. OS-level confinement of the helper is separate (host_main.cpp).
 //
 // Gambit has one runtime per process. The helper runs one command per process (one-shot) or one
 // session per process (--repl), so the runtime is started once, lazily, and never restarted;
@@ -11,6 +13,7 @@
 // builds the same JSON the Biwa bootstrap produces. Nothing is written to stdout: Scheme's
 // current-output-port is captured into a capped buffer.
 
+#include "extensions/HostSandbox.hpp"
 #include "extensions/SchemeRuntime.hpp"
 
 #include <QElapsedTimer>
@@ -19,45 +22,30 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-#if defined(Q_OS_UNIX)
-#include <fcntl.h>
-#endif
+#include <cstdint>
 
 #define ___VERSION 409008
 extern "C" {
 #include "gambit.h"
 
 extern ___mod_or_lnk ZINC_GAMBIT_RUNTIME_LINKER(___global_state);
-// c-define'd in zinc_gambit_runtime.scm. Returned strings are allocated by Gambit's C
-// interface and released with ___release_string. Status: 0 ok, 1 error, 2 timeout.
-int zinc_gambit_run_command(char *source, char *entry, char *command, int read, int replace,
-                            char *selection, int logLimit, int timeoutMs);
+// c-define'd in zinc_gambit_runtime.scm. Text crosses as UTF-8 (address, length) pairs, never
+// as NUL-terminated strings, so NUL characters survive. Status: 0 ok, 1 error, 2 timeout.
+int zinc_gambit_run_command(uint64_t source, int sourceLen, uint64_t entry, int entryLen,
+                            uint64_t command, int commandLen, int read, int replace,
+                            uint64_t selection, int selectionLen, int logLimit, int timeoutMs);
 int zinc_gambit_repl_init(int valueLimit);
-int zinc_gambit_repl_eval(char *source, int outputLimit, int timeoutMs);
-char *zinc_gambit_field(int index);
+int zinc_gambit_repl_eval(uint64_t source, int sourceLen, int outputLimit, int timeoutMs);
+int zinc_gambit_field_size(int index);
+int zinc_gambit_field_copy(uint64_t destination);
 }
 
 namespace zinc::extensions {
 
 namespace {
 
-enum Field { Status = 0, Code, Message, Line, Kind, Text, Output, Truncated };
+enum Field { Status = 0, Code, Message, Line, Kind, Text, Output, Truncated, Ended };
 enum Status { Ok = 0, Failed = 1, TimedOut = 2 };
-
-// Gambit's console ports put stdin/stdout/stderr in non-blocking mode. The helper frames its
-// protocol with blocking C stdio on those descriptors (fread would see EAGAIN as end of input,
-// fwrite would drop part of a large reply), so they are made blocking again after setup. The
-// Scheme side never reads or writes the console ports.
-void restoreBlockingStdio() {
-#if defined(Q_OS_UNIX)
-    for (int fd = 0; fd <= 2; ++fd) {
-        const int flags = fcntl(fd, F_GETFL);
-        if (flags >= 0 && (flags & O_NONBLOCK) != 0) {
-            fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
-        }
-    }
-#endif
-}
 
 // Starts Gambit once per process and shuts it down at exit. Calling ___setup directly (not
 // ___main) means GAMBOPT, command-line options and ~/.gambini are never read.
@@ -70,13 +58,17 @@ struct GambitProcess {
         ___setup_params_reset(&params);
         params.version = ___VERSION;
         params.linker = ZINC_GAMBIT_RUNTIME_LINKER;
+        // Gambit's own heap ceiling, well below the address-space cap (RLIMIT_AS), so that
+        // exhaustion is Gambit's catchable "Heap overflow" and not a failed allocation in the
+        // collector or the reply code. The C++ side, Qt and the copying
+        // collector's spare space need room too: the ceiling is half the cap (HostSandbox.hpp).
+        params.max_heap = heapCeilingBytes(memoryLimitMb());
         const ___SCMOBJ code = ___setup(&params);
         if (code != ___FIX(___NO_ERR)) {
             error = QStringLiteral("Gambit runtime failed to start (code %1)")
                         .arg(static_cast<long long>(code));
             return;
         }
-        restoreBlockingStdio();
         ok = true;
     }
     ~GambitProcess() {
@@ -93,14 +85,20 @@ const GambitProcess& gambit() {
     return process;
 }
 
+// A field as text. The Scheme side writes valid UTF-8 (invalid scalar values already replaced
+// by U+FFFD); NUL characters are kept.
 QString field(Field index) {
-    char* raw = zinc_gambit_field(index);
-    if (!raw) {
+    const int size = zinc_gambit_field_size(index);
+    if (size <= 0) {
         return {};
     }
-    const QString value = QString::fromUtf8(raw);
-    ___release_string(raw);
-    return value;
+    QByteArray bytes(size, Qt::Uninitialized);
+    zinc_gambit_field_copy(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(bytes.data())));
+    return QString::fromUtf8(bytes);
+}
+
+uint64_t address(const QByteArray& bytes) {
+    return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(bytes.constData()));
 }
 
 // `text` cut to at most `maxBytes` of UTF-8 without splitting a character.
@@ -168,11 +166,11 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
     const QByteArray command = commandName.toUtf8();
     const QByteArray selection = request.input.value(QStringLiteral("selection")).toString().toUtf8();
     const int status = zinc_gambit_run_command(
-        const_cast<char*>(source.constData()), const_cast<char*>(entry.constData()),
-        const_cast<char*>(command.constData()),
+        address(source), static_cast<int>(source.size()), address(entry),
+        static_cast<int>(entry.size()), address(command), static_cast<int>(command.size()),
         request.capabilities.contains(kCapSelectionRead) ? 1 : 0,
-        request.capabilities.contains(kCapSelectionReplace) ? 1 : 0,
-        const_cast<char*>(selection.constData()), static_cast<int>(limits::kMaxLogBytes),
+        request.capabilities.contains(kCapSelectionReplace) ? 1 : 0, address(selection),
+        static_cast<int>(selection.size()), static_cast<int>(limits::kMaxLogBytes),
         request.timeoutMs);
     s.runMs = timer.elapsed();
 
@@ -238,7 +236,7 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
         return reply;
     };
     if (impl_->ended) {
-        return failed(codes::kTimeout, QStringLiteral("the session ended after a timeout"));
+        return failed(codes::kTimeout, QStringLiteral("the session has ended"));
     }
     if (!impl_->ready) {
         return failed(codes::kRuntimeUnavailable, impl_->startError);
@@ -247,7 +245,7 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
     QElapsedTimer timer;
     timer.start();
     const QByteArray source = request.source.toUtf8();
-    const int status = zinc_gambit_repl_eval(const_cast<char*>(source.constData()),
+    const int status = zinc_gambit_repl_eval(address(source), static_cast<int>(source.size()),
                                              static_cast<int>(limits::kMaxReplOutputBytes),
                                              request.timeoutMs);
     if (stats) {
@@ -265,7 +263,15 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
     bool cut = field(Truncated) == QLatin1String("1");
     reply.output = clampUtf8(field(Output), limits::kMaxReplOutputBytes, &cut);
     if (status == Failed) {
-        reply.error = ExtensionError{field(Code), field(Message).left(1024), {}, field(Line).toInt()};
+        QString message = field(Message);
+        if (field(Ended) == QLatin1String("1")) {
+            // The heap is (nearly) full: a session that goes on would fail again and again, and
+            // its definitions may be what fills it. The helper exits after this reply.
+            impl_->ended = true;
+            message = message.left(900)
+                      + QStringLiteral("\nout of memory: the session has ended and its definitions were lost");
+        }
+        reply.error = ExtensionError{field(Code), message.left(1024), {}, field(Line).toInt()};
     } else if (field(Kind) == QLatin1String("value")) {
         reply.value = clampUtf8(field(Text), limits::kMaxReplValueBytes, &cut);
     }

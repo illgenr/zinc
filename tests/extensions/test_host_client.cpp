@@ -225,6 +225,9 @@ TEST_CASE("an allocating command dies at the memory cap without effects", "[exte
     const RunOutcome outcome = waitFor(client, request);
     qunsetenv("ZINC_EXTENSION_MEMORY_MB");
     CHECK_FALSE(outcome.result.has_value());
-    CHECK(errorCode(outcome) == codes::kHelperFailed);
+    // Either the helper crashes, or (std::bad_alloc caught in host_main) it answers with a
+    // clean "out of memory" error; no result and no effect in both cases.
+    const QString code = errorCode(outcome);
+    CHECK((code == codes::kHelperFailed || code == codes::kSchemeError));
 }
 #endif

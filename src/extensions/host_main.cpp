@@ -10,6 +10,7 @@
 // written to stderr.
 
 #include "extensions/ExtensionProtocol.hpp"
+#include "extensions/HostSandbox.hpp"
 #include "extensions/ReplProtocol.hpp"
 #include "extensions/SchemeRuntime.hpp"
 
@@ -17,15 +18,23 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QStandardPaths>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 #if defined(Q_OS_WIN)
 #include <fcntl.h>
 #include <io.h>
+#endif
+#if !defined(Q_OS_WIN)
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #endif
 #if defined(Q_OS_LINUX)
 #include <sys/resource.h>
@@ -36,16 +45,24 @@ namespace {
 
 using namespace zinc::extensions;
 
-// Address-space cap for the helper. Enforced on Linux only; elsewhere the app's timeout and
-// kill are the only limits (see src/extensions/RUNTIME_FINDINGS.md).
-constexpr long long kDefaultMemoryLimitMb = 1024;
+// Address-space cap for the helper (memoryLimitMb(), default 1024). Enforced on Linux only;
+// elsewhere the app's timeout and kill are the only limits (see RUNTIME_FINDINGS.md).
+
+// Private frame channels (see HostSandbox.hpp); set once at the top of main().
+FrameChannels g_channels;
+
+// Applies the OS sandbox and reports the outcome when ZINC_EXTENSION_HOST_STATS is set.
+void sandboxNow() {
+    const SandboxResult result = applyOsSandbox();
+    if (qEnvironmentVariableIsSet("ZINC_EXTENSION_HOST_STATS")) {
+        std::fprintf(stderr, "zinc-extension-host: sandbox %s: %s\n",
+                     result.applied ? "on" : "off", qPrintable(result.detail));
+    }
+}
 
 void applyMemoryLimit() {
 #if defined(Q_OS_LINUX)
-    long long limitMb = kDefaultMemoryLimitMb;
-    if (const char* env = std::getenv("ZINC_EXTENSION_MEMORY_MB")) {
-        limitMb = std::max(64LL, std::atoll(env));
-    }
+    const long long limitMb = memoryLimitMb();
     const rlim_t bytes = static_cast<rlim_t>(limitMb) * 1024 * 1024;
     rlimit as{bytes, bytes};
     setrlimit(RLIMIT_AS, &as);
@@ -103,7 +120,7 @@ bool readRequestFrame(QByteArray* payload) {
         if (frame.status == FrameStatus::TooLarge) {
             return false;
         }
-        const size_t n = std::fread(chunk, 1, sizeof chunk, stdin);
+        const size_t n = std::fread(chunk, 1, sizeof chunk, g_channels.in);
         if (n == 0) {
             return false;
         }
@@ -117,7 +134,7 @@ enum class ReadResult { Frame, Eof, Invalid };
 
 ReadResult readExactFrame(QByteArray* payload, qsizetype maxPayloadBytes) {
     unsigned char header[4];
-    const size_t got = std::fread(header, 1, sizeof header, stdin);
+    const size_t got = std::fread(header, 1, sizeof header, g_channels.in);
     if (got == 0) {
         return ReadResult::Eof;
     }
@@ -131,7 +148,7 @@ ReadResult readExactFrame(QByteArray* payload, qsizetype maxPayloadBytes) {
     }
     payload->resize(length);
     if (length > 0
-        && std::fread(payload->data(), 1, static_cast<size_t>(length), stdin)
+        && std::fread(payload->data(), 1, static_cast<size_t>(length), g_channels.in)
                != static_cast<size_t>(length)) {
         return ReadResult::Invalid;
     }
@@ -140,9 +157,48 @@ ReadResult readExactFrame(QByteArray* payload, qsizetype maxPayloadBytes) {
 
 int writeResponse(const QByteArray& payload) {
     const QByteArray frame = encodeFrame(payload);
-    const size_t written = std::fwrite(frame.constData(), 1, static_cast<size_t>(frame.size()), stdout);
-    std::fflush(stdout);
+    const size_t written = std::fwrite(frame.constData(), 1, static_cast<size_t>(frame.size()), g_channels.out);
+    std::fflush(g_channels.out);
     return written == static_cast<size_t>(frame.size()) ? 0 : 3;
+}
+
+// Test hook (--selftest-sandbox): applies the sandbox, then tries to open a file, connect to
+// TCP, create a file in the temp dir and read fd 0, and replies with a JSON summary. Used by
+// tests/extensions/test_host_sandbox.cpp; never started by the app.
+int runSandboxSelfTest() {
+    const SandboxResult sandbox = applyOsSandbox();
+    QJsonObject out{{QStringLiteral("applied"), sandbox.applied},
+                    {QStringLiteral("abi"), sandbox.abi},
+                    {QStringLiteral("detail"), sandbox.detail}};
+#if !defined(Q_OS_WIN)
+    const int file = ::open("/etc/hostname", O_RDONLY);
+    out.insert(QStringLiteral("openAllowed"), file >= 0);
+    if (file >= 0) ::close(file);
+    const QByteArray tmpPath = (QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                                + QStringLiteral("/zinc-sandbox-selftest-%1").arg(getpid()))
+                                   .toUtf8();
+    const int created = ::open(tmpPath.constData(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+    out.insert(QStringLiteral("createAllowed"), created >= 0);
+    if (created >= 0) {
+        ::close(created);
+        ::unlink(tmpPath.constData());
+    }
+    const int sock = ::socket(AF_INET, SOCK_STREAM, 0);
+    bool connectAllowed = false;
+    if (sock >= 0) {
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(9);  // discard; a refused connection is not a denial
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        const int rc = ::connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof addr);
+        connectAllowed = rc == 0 || errno != EACCES;
+        ::close(sock);
+    }
+    out.insert(QStringLiteral("connectAllowed"), connectAllowed);
+    char byte = 0;
+    out.insert(QStringLiteral("fd0Eof"), ::read(0, &byte, 1) == 0);
+#endif
+    return writeResponse(QJsonDocument(out).toJson(QJsonDocument::Compact));
 }
 
 QByteArray errorResponse(const ExtensionError& error) {
@@ -160,6 +216,7 @@ QByteArray errorResponse(const ExtensionError& error) {
 int runRepl() {
     applyMemoryLimit();
     SchemeRepl repl;
+    sandboxNow();
     for (;;) {
         QByteArray payload;
         const ReadResult read = readExactFrame(&payload, limits::kMaxReplRequestFrameBytes);
@@ -182,7 +239,16 @@ int runRepl() {
         const ReplRequest request = std::move(parsed).unwrap();
         applyEvaluationCpuLimit(request.timeoutMs);
         SchemeRunStats stats;
-        const ReplReply reply = repl.evaluate(request, &stats);
+        ReplReply reply;
+        try {
+            reply = repl.evaluate(request, &stats);
+        } catch (const std::bad_alloc&) {
+            reply.id = request.id;
+            reply.error = ExtensionError{codes::kSchemeError,
+                                         QStringLiteral("out of memory: the session has ended"),
+                                         {}, 0};
+            return writeResponse(serializeReplReply(reply)) != 0 ? 3 : 0;
+        }
         if (qEnvironmentVariableIsSet("ZINC_EXTENSION_HOST_STATS")) {
             std::fprintf(stderr, "zinc-extension-host: repl eval %lld ms%s\n",
                          static_cast<long long>(stats.runMs), stats.timedOut ? ", timed out" : "");
@@ -204,6 +270,9 @@ int main(int argc, char* argv[]) {
         return 0;
     }
     setBinaryStdio();
+    g_channels = isolateStdio();
+    // Test hook: a runtime that writes to the console must not corrupt a frame.
+    const bool strayStdout = argc > 1 && std::strcmp(argv[1], "--selftest-stray-stdout") == 0;
     QCoreApplication app(argc, argv);
     // The interpreter core uses functions before their declaration (valid JavaScript); V4
     // warns about each one on stderr.
@@ -211,6 +280,16 @@ int main(int argc, char* argv[]) {
 
     if (argc > 1 && std::strcmp(argv[1], "--repl") == 0) {
         return runRepl();
+    }
+    if (argc > 1 && std::strcmp(argv[1], "--selftest-sandbox") == 0) {
+        return runSandboxSelfTest();
+    }
+    if (strayStdout) {
+        std::printf("STRAY printf output\n");
+        std::fputs("STRAY fputs output\n", stdout);
+#if !defined(Q_OS_WIN)
+        if (::write(1, "STRAY write output\n", 19) < 0) {}
+#endif
     }
 
     QByteArray payload;
@@ -224,9 +303,18 @@ int main(int argc, char* argv[]) {
     }
     const RunRequest request = std::move(parsed).unwrap();
     applyResourceLimits(request.timeoutMs);
+    // The request is read and the limits are set; nothing after this point needs the
+    // filesystem or the network.
+    sandboxNow();
 
     SchemeRunStats stats;
-    const QByteArray response = runSchemeRequest(request, &stats);
+    QByteArray response;
+    try {
+        response = runSchemeRequest(request, &stats);
+    } catch (const std::bad_alloc&) {
+        response = errorResponse(ExtensionError{codes::kSchemeError,
+                                                QStringLiteral("out of memory"), {}, 0});
+    }
     if (qEnvironmentVariableIsSet("ZINC_EXTENSION_HOST_STATS")) {
         std::fprintf(stderr, "zinc-extension-host: bootstrap %lld ms, run %lld ms%s\n",
                      static_cast<long long>(stats.bootstrapMs),
