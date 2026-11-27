@@ -1,17 +1,18 @@
 #pragma once
 
-// Runs one extension command in a fresh QJSEngine hosting the embedded Scheme interpreter.
-// Used by the helper process only: the app never evaluates extension code in its own process.
+// Runs one extension command in an embedded Scheme interpreter. Used by the helper process
+// only: the app never evaluates extension code in its own process. The header is
+// runtime-neutral; exactly one implementation is linked into a helper:
+//   SchemeRuntime.cpp        BiwaScheme on QJSEngine (default)
+//   SchemeRuntimeGambit.cpp  Gambit (experimental, ZINC_GAMBIT_HELPER)
 
 #include "extensions/ExtensionProtocol.hpp"
 #include "extensions/ReplProtocol.hpp"
 
 #include <QByteArray>
-#include <QJSValue>
+#include <QString>
 
 #include <memory>
-
-class QJSEngine;
 
 namespace zinc::extensions {
 
@@ -25,10 +26,11 @@ struct SchemeRunStats {
 // every failure becomes an error response.
 QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats = nullptr);
 
-// One REPL session: a QJSEngine hosting the interpreter, kept alive across evaluations so
-// definitions persist (plan/scheme-repl.md). Same sandbox and allowlist as runSchemeRequest,
-// without the extension command library. A timeout leaves the engine interrupted, so the
-// session is over afterwards: every later evaluate() fails with kTimeout.
+// One REPL session: an interpreter kept alive across evaluations so definitions persist
+// (plan/scheme-repl.md). Same sandbox and allowlist as runSchemeRequest, without the
+// extension command library. A timeout leaves the interpreter interrupted, so the session is
+// over afterwards: every later evaluate() fails with kTimeout. The interpreter state lives
+// behind a pimpl so this header names no engine type.
 class SchemeRepl {
 public:
     SchemeRepl();
@@ -37,18 +39,16 @@ public:
     SchemeRepl& operator=(const SchemeRepl&) = delete;
 
     // False when the embedded runtime failed to start; startError() says why.
-    bool isReady() const { return evaluate_.isCallable(); }
-    QString startError() const { return startError_; }
-    bool isEnded() const { return ended_; }
+    bool isReady() const;
+    QString startError() const;
+    bool isEnded() const;
 
     // The reply carries request.id. Never throws; failures are error replies.
     ReplReply evaluate(const ReplRequest& request, SchemeRunStats* stats = nullptr);
 
 private:
-    std::unique_ptr<QJSEngine> engine_;
-    QJSValue evaluate_;
-    QString startError_;
-    bool ended_ = false;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 // Interpreter identification recorded in diagnostics and the feasibility notes.

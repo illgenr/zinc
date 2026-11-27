@@ -157,16 +157,23 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
     return reply.toString().toUtf8();
 }
 
-SchemeRepl::SchemeRepl() : engine_(std::make_unique<QJSEngine>()) {
+struct SchemeRepl::Impl {
+    QJSEngine engine;
+    QJSValue evaluate;
+    QString startError;
+    bool ended = false;
+};
+
+SchemeRepl::SchemeRepl() : impl_(std::make_unique<Impl>()) {
     const QString program = runtimeProgram();
     if (program.isEmpty()) {
-        startError_ = QStringLiteral("embedded Scheme runtime is missing");
+        impl_->startError = QStringLiteral("embedded Scheme runtime is missing");
         return;
     }
-    const QJSValue runtime = engine_->evaluate(program, QStringLiteral("zinc-scheme-runtime.js"));
+    const QJSValue runtime = impl_->engine.evaluate(program, QStringLiteral("zinc-scheme-runtime.js"));
     const QJSValue start = runtime.property(QStringLiteral("startRepl"));
     if (runtime.isError() || !start.isCallable()) {
-        startError_ = QStringLiteral("Scheme runtime failed to start: %1").arg(runtime.toString());
+        impl_->startError = QStringLiteral("Scheme runtime failed to start: %1").arg(runtime.toString());
         return;
     }
     const QJsonObject options{
@@ -177,14 +184,26 @@ SchemeRepl::SchemeRepl() : engine_(std::make_unique<QJSEngine>()) {
     const QJSValue evaluate = start.call(
         {QJSValue(QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact)))});
     if (evaluate.isError() || !evaluate.isCallable()) {
-        startError_ = QStringLiteral("Scheme REPL failed to start: %1").arg(evaluate.toString());
+        impl_->startError = QStringLiteral("Scheme REPL failed to start: %1").arg(evaluate.toString());
         return;
     }
-    evaluate_ = evaluate;
+    impl_->evaluate = evaluate;
 }
 
 SchemeRepl::~SchemeRepl() {
-    evaluate_ = QJSValue();
+    impl_->evaluate = QJSValue();
+}
+
+bool SchemeRepl::isReady() const {
+    return impl_->evaluate.isCallable();
+}
+
+QString SchemeRepl::startError() const {
+    return impl_->startError;
+}
+
+bool SchemeRepl::isEnded() const {
+    return impl_->ended;
 }
 
 ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats) {
@@ -194,17 +213,17 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
         reply.error = ExtensionError{code, message.left(1024), {}, 0};
         return reply;
     };
-    if (ended_) {
+    if (impl_->ended) {
         return failed(codes::kTimeout, QStringLiteral("the session ended after a timeout"));
     }
     if (!isReady()) {
-        return failed(codes::kRuntimeUnavailable, startError_);
+        return failed(codes::kRuntimeUnavailable, impl_->startError);
     }
 
     QElapsedTimer timer;
     timer.start();
-    Watchdog watchdog(*engine_, request.timeoutMs);
-    const QJSValue result = evaluate_.call({QJSValue(request.source)});
+    Watchdog watchdog(impl_->engine, request.timeoutMs);
+    const QJSValue result = impl_->evaluate.call({QJSValue(request.source)});
     watchdog.stop();
     if (stats) {
         stats->runMs = timer.elapsed();
@@ -212,7 +231,7 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
     }
 
     if (watchdog.fired()) {
-        ended_ = true;
+        impl_->ended = true;
         return failed(codes::kTimeout, QStringLiteral("evaluation did not finish within %1 ms")
                                            .arg(request.timeoutMs));
     }

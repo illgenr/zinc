@@ -120,3 +120,104 @@ Adopt BiwaScheme 0.8.3 for the v1 preview. Keep the native-sort shim and polyfil
 tested, and re-run `zinc_extension_tests` (sandbox allowlist and fixtures) on every
 interpreter upgrade. Revisit a native embedded Scheme only if real extensions need
 per-character processing of large selections.
+
+## Gambit 4.9.8 trial (plan/gambit-scheme.md, phase 1)
+
+Measured 2026-11-27 on Linux x86_64 (Debian 13, AMD Ryzen AI 7 350, 16 threads, 30 GB), Qt
+6.10.1 `gcc_64`, Release build (`build/build-gambit`, `-DZINC_BUILD_TESTS=ON
+-DZINC_GAMBIT_HELPER=ON`). Biwa = `zinc-extension-host`, Gambit = `zinc-extension-host-gambit`
+(interpreted source via `eval`, as users will run it; not compiled, not contained). Both helpers
+run the same `host_main.cpp` and wire protocol. Default 1 GiB `RLIMIT_AS` for every run
+(`ZINC_EXTENSION_MEMORY_MB` unset).
+
+Reproduce (driver speaks the frame protocol directly; inputs from a fixed seed, every result
+checked; peak RSS is the child's own `ru_maxrss` from `os.wait4`):
+
+```bash
+scripts/run_capped.sh python3 -I scripts/bench_extension_hosts.py \
+  --host build/build-gambit/bin/zinc-extension-host \
+  --host build/build-gambit/bin/zinc-extension-host-gambit
+```
+
+Cold one-shot (spawn to response, median of up to 5; a run over 5 s is not repeated):
+
+| Workload | Biwa time | Biwa RSS | Gambit time | Gambit RSS |
+| --- | --- | --- | --- | --- |
+| Trivial command | 35 ms | 31 MB | 7 ms | 31 MB |
+| Sort, 44 000 lines (946 KiB) | 363 ms | 152 MB | 105 ms | 85 MB |
+| Word count, char loop, 44 KiB | 2.0 s | 106 MB | 27 ms | 31 MB |
+| Word count, char loop, 64 KiB | 3.0 s | 114 MB | 27 ms | 31 MB |
+| Word count, char loop, ~1 MB | killed (SIGSEGV at the 1 GiB cap) | 950 MB | 330 ms | 129 MB |
+| Tail-recursive loop, 100 000 | 1.9 s | 45 MB | 18 ms | 31 MB |
+| Tail-recursive loop, 10 000 000 | timeout (60 s) | 45 MB | 1.2 s | 31 MB |
+| `(length (iota 10000000))` | 2.7 s | 901 MB | 191 ms | 362 MB |
+
+REPL (`--repl`; startup = spawn to first reply; eval 1 and eval 2 are the same expression in the
+same process):
+
+| Workload | Biwa startup / eval 1 / eval 2 / RSS | Gambit startup / eval 1 / eval 2 / RSS |
+| --- | --- | --- |
+| Tail loop 100 000 | 36 ms / 1893 ms / 1705 ms / 43 MB | 8 ms / 11 ms / 12 ms / 31 MB |
+| Char loop 44 KiB | 35 ms / 1926 ms / 1927 ms / 95 MB | 7 ms / 14 ms / 14 ms / 31 MB |
+| `(define x 41)` then `(+ x 1)` | "42" | "42" |
+
+- Biwa's numbers match the baseline above (the sort row, 363 ms, includes the 20 ms bootstrap and
+  spawn; the baseline timed only the run). No warm-up effect on either engine: the second
+  evaluation costs the same as the first.
+- Gambit's char loop is 75 to 135 times faster than Biwa's (10 M tail-call iterations in 1.2 s, about
+  8 M/s; a 1 MB selection takes 0.33 s, where Biwa dies). The sort speedup is smaller (3.5
+  times) because both sort natively or in C.
+- Gambit's memory floor (31 MB) equals Biwa's trivial run (probably Qt's own footprint; not broken down).
+- The sort workload is capped at 1 MiB by the protocol (`kMaxSelectionBytes`), so 44 000 lines
+  need lines shorter than the baseline's.
+
+### Sizes
+
+| | Biwa helper | Gambit helper |
+| --- | --- | --- |
+| Unstripped | 209 752 B | 10 727 128 B |
+| Stripped | 187 800 B | 9 304 224 B |
+| Links | Qt6Core, Qt6Qml, Qt6Network (+ krb5, brotli via Network) | Qt6Core only; `libgambit.a` is static |
+
+- Gambit sits beside Biwa: +9.3 MB per platform (stripped Linux). Replacing Biwa would remove
+  its 188 KB but nothing else, since the app already ships Qt6Qml and Qt6Network. Gambit alone
+  would not need them for the helper.
+- Not measured: Windows (MinGW) and macOS sizes, compressed installer size.
+
+### Behaviour differences found (Biwa to Gambit)
+
+- Strings are Unicode code points: `(string-length "😀")` is 2 on Biwa (UTF-16 units), 1 on Gambit.
+- Missing in Gambit (Biwa built-ins), only partly shimmed: `string-split`, `string-join`, `dotimes`
+  and `print` are shims in `zinc_gambit_runtime.scm`; `format`, `let1`, `inc!`, `dec!`,
+  `map-with-index`, `intersperse`, `string-concat`, `vector-push!` and `hashtable-*` are not
+  (`(format "~a" 1)` is "Unbound variable: format").
+- `syntax-rules` and `define-values` fail on Gambit as embedded ("Module not found
+  (##get-module '_define-library/define-library-expand)" and "Identifier expected"): the
+  library modules are not linked into the helper. Both also fail on Biwa (different errors), so
+  neither is a regression.
+- Heap exhaustion is catchable on Gambit: `(length (iota 100000000))` and an unbounded cons loop
+  return a `scheme-error` "Heap overflow" and the helper survives. Biwa's helper is killed by the
+  address-space cap (EOF on the pipe, `helper-failed` in the app).
+- Error text differs: Biwa `bad 42 [error]`, `execute: unbound symbol: "foo" []`; Gambit `bad 42`,
+  `Unbound variable: foo`, `(Argument 1, pair) PAIR expected\n(car 5)`. Both carry the line of the
+  failing top-level form.
+- Gambit has no sandbox yet: `load`, files, processes, `exit` and `##` internals are reachable
+  from extension code.
+
+### Not yet verified
+
+- Relocated Windows helper and signed/hardened macOS helper (static `libgambit.a` builds,
+  notarization); sizes there.
+- Containment (allowlist, no `load`/files/processes/`exit`), the memory cap in place of
+  `RLIMIT_AS` behaviour on Windows and macOS, and per-OS timeout behaviour: phase 2.
+- Whether a compatibility layer (the missing built-ins above) is worth it for real extensions.
+- Compiled (rather than interpreted) extension code: out of scope.
+
+### Phase 1 status
+
+On Linux the Gambit helper passes the sort-lines and word-count fixtures and a persistent REPL
+cell, starts in 7 ms against 35 ms and runs per-character Scheme 75 to 135 times faster,
+which removes the char-loop limit recorded above (a 1 MB selection runs in 0.33 s). It
+costs about 9.3 MB of binary per platform and is not contained, and its Scheme dialect differs
+from Biwa's (list above). The speed and memory evidence supports continuing to phase 2; the plan
+gates any default switch on containment and compatibility, neither of which is shown here.

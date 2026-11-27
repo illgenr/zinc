@@ -793,6 +793,40 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
     endif()
 endif()
 
+# Experimental Gambit Scheme runtime (ZINC_GAMBIT_HELPER, default OFF): cmake/ZincGambit.cmake.
+include(cmake/ZincGambit.cmake)
+
+# Gambit-backed helper (experimental, not installed or packaged): the same host_main.cpp as
+# zinc-extension-host linked against SchemeRuntimeGambit.cpp instead of the Biwa runtime. Point
+# the app at it with ZINC_EXTENSION_HOST. EXPERIMENTAL: the interpreter is not contained yet.
+if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
+    zinc_gambit_add_scheme(_zinc_gambit_runtime_c
+        LINK_NAME zinc_gambit_runtime
+        SOURCES "${CMAKE_SOURCE_DIR}/src/extensions/gambit/zinc_gambit_runtime.scm")
+    add_library(zinc_extensions_runtime_gambit STATIC
+        src/extensions/SchemeRuntime.hpp
+        src/extensions/SchemeRuntimeGambit.cpp
+        ${_zinc_gambit_runtime_c}
+    )
+    # The generated C is Gambit's, not ours: no project warning flags on it.
+    set_source_files_properties(${_zinc_gambit_runtime_c} PROPERTIES
+        LANGUAGE C COMPILE_FLAGS "-w -D___LIBRARY")
+    target_compile_definitions(zinc_extensions_runtime_gambit PRIVATE
+        ZINC_GAMBIT_RUNTIME_LINKER=___LNK_zinc__gambit__runtime__)
+    target_link_libraries(zinc_extensions_runtime_gambit PUBLIC zinc_extensions zinc_gambit)
+
+    add_executable(zinc_extension_host_gambit src/extensions/host_main.cpp)
+    target_link_libraries(zinc_extension_host_gambit PRIVATE zinc_extensions_runtime_gambit)
+    set_target_properties(zinc_extension_host_gambit PROPERTIES OUTPUT_NAME zinc-extension-host-gambit)
+    if(APPLE)
+        set_target_properties(zinc_extension_host_gambit PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "$<TARGET_BUNDLE_CONTENT_DIR:appzinc>/MacOS")
+    else()
+        set_target_properties(zinc_extension_host_gambit PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin)
+    endif()
+endif()
+
 # FindICU only exposes MinGW import libraries, so copy the matching ICU runtime
 # DLLs beside zinc.exe to keep the bin directory a complete portable package.
 if(WIN32 AND NOT ANDROID)
@@ -1423,6 +1457,12 @@ if(ZINC_BUILD_TESTS)
             ZINC_EXTENSION_FAKE_HOST_PATH="$<TARGET_FILE:zinc_extension_fake_host>"
         )
         add_dependencies(zinc_extension_tests zinc_extension_host zinc_extension_fake_host)
+        if(TARGET zinc_extension_host_gambit)
+            target_sources(zinc_extension_tests PRIVATE tests/extensions/test_gambit_host.cpp)
+            target_compile_definitions(zinc_extension_tests PRIVATE
+                ZINC_EXTENSION_GAMBIT_HOST_PATH="$<TARGET_FILE:zinc_extension_host_gambit>")
+            add_dependencies(zinc_extension_tests zinc_extension_host_gambit)
+        endif()
     endif()
 
     include(CTest)
