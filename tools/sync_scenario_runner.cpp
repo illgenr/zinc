@@ -127,7 +127,6 @@ private:
             connect(controller_.get(), &zinc::ui::SyncController::peerHelloReceived,
                     this, [this](const QString& deviceId,
                                   const QString& deviceName,
-                                  const QString&,
                                   const QString& host,
                                   int port) {
                         if (!store_) return;
