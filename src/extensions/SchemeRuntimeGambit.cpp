@@ -26,6 +26,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonParseError>
 
 #include <cstdint>
 #include <string>
@@ -39,7 +40,8 @@ extern ___mod_or_lnk ZINC_GAMBIT_RUNTIME_LINKER(___global_state);
 // as NUL-terminated strings, so NUL characters survive. Status: 0 ok, 1 error, 2 timeout.
 int zinc_gambit_run_command(uint64_t source, int sourceLen, uint64_t entry, int entryLen,
                             uint64_t command, int commandLen, int read, int replace,
-                            uint64_t selection, int selectionLen, int logLimit, int timeoutMs);
+                            uint64_t selection, int selectionLen, int logLimit, int timeoutMs,
+                            uint64_t caps, int capsLen, uint64_t dialog, int dialogLen);
 int zinc_gambit_run_init(uint64_t source, int sourceLen, uint64_t path, int pathLen,
                          int outputLimit);
 int zinc_gambit_repl_init(int valueLimit);
@@ -239,6 +241,22 @@ ReplInitReply loadInitFile(const QString& path, SchemeRunStats* stats) {
     return reply;
 }
 
+// {button, values} as "button;id|s|hex;id|b|1": text values hex-encoded, so no character of a
+// value can be mistaken for a separator. Empty when there is no dialog answer.
+QByteArray encodeDialogAnswer(const QJsonObject& answer) {
+    if (answer.isEmpty()) {
+        return {};
+    }
+    QStringList records{answer.value(QStringLiteral("button")).toString()};
+    const QJsonObject values = answer.value(QStringLiteral("values")).toObject();
+    for (auto it = values.begin(); it != values.end(); ++it) {
+        records.append(it.value().isBool()
+                           ? QStringLiteral("%1|b|%2").arg(it.key(), it.value().toBool() ? QStringLiteral("1") : QStringLiteral("0"))
+                           : QStringLiteral("%1|s|%2").arg(it.key(), QString::fromLatin1(it.value().toString().toUtf8().toHex())));
+    }
+    return records.join(QLatin1Char(';')).toUtf8();
+}
+
 }  // namespace
 
 QString schemeRuntimeStartError() {
@@ -274,13 +292,16 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
     const QString commandName = request.input.value(QStringLiteral("command")).toString();
     const QByteArray command = commandName.toUtf8();
     const QByteArray selection = request.input.value(QStringLiteral("selection")).toString().toUtf8();
+    const QByteArray caps = request.capabilities.join(QLatin1Char(' ')).toUtf8();
+    const QByteArray dialog = encodeDialogAnswer(request.input.value(QStringLiteral("dialog")).toObject());
     const int status = zinc_gambit_run_command(
         address(source), static_cast<int>(source.size()), address(entry),
         static_cast<int>(entry.size()), address(command), static_cast<int>(command.size()),
         request.capabilities.contains(kCapSelectionRead) ? 1 : 0,
         request.capabilities.contains(kCapSelectionReplace) ? 1 : 0, address(selection),
         static_cast<int>(selection.size()), static_cast<int>(limits::kMaxLogBytes),
-        request.timeoutMs);
+        request.timeoutMs, address(caps), static_cast<int>(caps.size()), address(dialog),
+        static_cast<int>(dialog.size()));
     s.runMs = timer.elapsed();
 
     bool cut = false;
@@ -295,11 +316,21 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
     if (status != Ok) {
         return errorReply(field(Code), field(Message), request.entry, field(Line).toInt(), log);
     }
+    // A declarative UI result arrives as the JSON text of its wire object (kind "wire").
+    QJsonObject resultObject{{QStringLiteral("kind"), field(Kind)}, {QStringLiteral("text"), field(Text)}};
+    if (field(Kind) == QLatin1String("wire")) {
+        QJsonParseError parseError;
+        const QJsonDocument doc = QJsonDocument::fromJson(field(Text).toUtf8(), &parseError);
+        if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+            return errorReply(codes::kInvalidResult, QStringLiteral("the command returned malformed UI data"),
+                              request.entry, 0, log);
+        }
+        resultObject = doc.object();
+    }
     QJsonObject reply{
         {QStringLiteral("protocol"), kProtocolVersion},
         {QStringLiteral("ok"), true},
-        {QStringLiteral("result"), QJsonObject{{QStringLiteral("kind"), field(Kind)},
-                                               {QStringLiteral("text"), field(Text)}}},
+        {QStringLiteral("result"), resultObject},
     };
     if (!log.isEmpty()) {
         reply.insert(QStringLiteral("log"), log);

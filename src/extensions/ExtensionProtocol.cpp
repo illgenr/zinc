@@ -1,5 +1,7 @@
 #include "extensions/ExtensionProtocol.hpp"
 
+#include "extensions/UiSchema.hpp"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -57,15 +59,34 @@ std::optional<ResultKind> parseResultKind(const QString& kind) {
     if (kind == QLatin1String("replaceSelection")) {  // i18n-ignore: protocol text
         return ResultKind::ReplaceSelection;
     }
+    if (kind == QLatin1String("showDialog")) {  // i18n-ignore: protocol text
+        return ResultKind::ShowDialog;
+    }
+    if (kind == QLatin1String("updatePanel")) {  // i18n-ignore: protocol text
+        return ResultKind::UpdatePanel;
+    }
+    if (kind == QLatin1String("setStatus")) {  // i18n-ignore: protocol text
+        return ResultKind::SetStatus;
+    }
+    if (kind == QLatin1String("effects")) {  // i18n-ignore: protocol text
+        return ResultKind::Effects;
+    }
     return std::nullopt;
 }
 
 std::optional<QString> requiredCapability(ResultKind kind) {
     switch (kind) {
     case ResultKind::Message:
+    case ResultKind::Effects:  // each part is checked on its own
         return std::nullopt;
     case ResultKind::ReplaceSelection:
         return kCapSelectionReplace;
+    case ResultKind::ShowDialog:
+        return kCapUiDialog;
+    case ResultKind::UpdatePanel:
+        return kCapUiPanel;
+    case ResultKind::SetStatus:
+        return kCapUiStatusBar;
     }
     return std::nullopt;
 }
@@ -78,31 +99,109 @@ RunOutcome malformed(const QString& message) {
     return failure(codes::kMalformedResult, message);
 }
 
+using Parsed = Result<CommandResult, ExtensionError>;
+
+Parsed parsedError(const QString& code, const QString& message) {
+    return Parsed::err(ExtensionError{code, message, {}, 0});
+}
+
+// A result that already passed validation, as a CommandResult.
+CommandResult makeResult(ResultKind kind, const QJsonObject& object) {
+    CommandResult result;
+    result.kind = kind;
+    if (kind == ResultKind::Message || kind == ResultKind::ReplaceSelection) {
+        result.text = object.value(QStringLiteral("text")).toString();
+    } else {
+        result.payload = object;
+    }
+    return result;
+}
+
+std::optional<QString> validateUiKind(ResultKind kind, const QJsonObject& object) {
+    switch (kind) {
+    case ResultKind::ShowDialog:
+        return validateShowDialog(object);
+    case ResultKind::UpdatePanel:
+        return validateUpdatePanel(object);
+    case ResultKind::SetStatus:
+        return validateSetStatus(object);
+    default:
+        return std::nullopt;
+    }
+}
+
+Parsed parseResultObject(const QJsonObject& result, const QStringList& granted, bool nested) {
+    const auto kind = result.value(QStringLiteral("kind")).isString()
+        ? parseResultKind(result.value(QStringLiteral("kind")).toString())
+        : std::nullopt;
+    if (!kind) {
+        return parsedError(codes::kMalformedResult, QStringLiteral("unknown result kind"));
+    }
+    if (*kind == ResultKind::Effects) {
+        if (nested) {
+            return parsedError(codes::kMalformedResult, QStringLiteral("effects cannot be nested"));
+        }
+        const QJsonValue list = result.value(QStringLiteral("effects"));
+        if (!hasOnlyKeys(result, {QStringLiteral("kind"), QStringLiteral("effects")}) || !list.isArray()
+            || list.toArray().isEmpty() || list.toArray().size() > limits::kMaxEffects) {
+            return parsedError(codes::kMalformedResult,
+                               QStringLiteral("effects must be a list of 1 to %1 results").arg(limits::kMaxEffects));
+        }
+        QSet<ResultKind> singles;
+        for (const QJsonValue& item : list.toArray()) {
+            if (!item.isObject()) {
+                return parsedError(codes::kMalformedResult, QStringLiteral("every effect must be an object"));
+            }
+            auto part = parseResultObject(item.toObject(), granted, true);
+            if (part.is_err()) {
+                return part;
+            }
+            const ResultKind partKind = part.unwrap().kind;
+            if (partKind == ResultKind::ShowDialog) {
+                return parsedError(codes::kMalformedResult, QStringLiteral("a dialog cannot be one of several effects"));
+            }
+            if ((partKind == ResultKind::Message || partKind == ResultKind::ReplaceSelection)
+                && singles.contains(partKind)) {
+                return parsedError(codes::kMalformedResult, QStringLiteral("at most one message and one replacement"));
+            }
+            singles.insert(partKind);
+        }
+        CommandResult out;
+        out.kind = ResultKind::Effects;
+        out.payload = result;
+        return Parsed::ok(out);
+    }
+    if (*kind == ResultKind::Message || *kind == ResultKind::ReplaceSelection) {
+        if (!hasOnlyKeys(result, {QStringLiteral("kind"), QStringLiteral("text")})
+            || !result.value(QStringLiteral("text")).isString()) {
+            return parsedError(codes::kMalformedResult,
+                               QStringLiteral("result must be {kind, text} with string values"));
+        }
+        if (utf8Size(result.value(QStringLiteral("text")).toString()) > maxTextBytes(*kind)) {
+            return parsedError(codes::kMalformedResult, QStringLiteral("result text exceeds the size limit"));
+        }
+    } else if (const auto problem = validateUiKind(*kind, result)) {
+        return parsedError(codes::kMalformedResult, *problem);
+    }
+    if (const auto needed = requiredCapability(*kind); needed && !granted.contains(*needed)) {
+        return parsedError(codes::kUnauthorizedResult,
+                           QStringLiteral("result needs the %1 capability").arg(*needed));
+    }
+    return Parsed::ok(makeResult(*kind, result));
+}
+
 RunOutcome parseSuccess(const QJsonObject& root, const QStringList& granted, const QString& log) {
     const QJsonValue resultValue = root.value(QStringLiteral("result"));
     if (!resultValue.isObject() || root.contains(QStringLiteral("error"))) {
         return malformed(QStringLiteral("successful response needs exactly one result object"));
     }
-    const QJsonObject result = resultValue.toObject();
-    if (!hasOnlyKeys(result, {QStringLiteral("kind"), QStringLiteral("text")})
-        || !result.value(QStringLiteral("kind")).isString()
-        || !result.value(QStringLiteral("text")).isString()) {
-        return malformed(QStringLiteral("result must be {kind, text} with string values"));
-    }
-    const auto kind = parseResultKind(result.value(QStringLiteral("kind")).toString());
-    if (!kind) {
-        return malformed(QStringLiteral("unknown result kind"));
-    }
-    const QString text = result.value(QStringLiteral("text")).toString();
-    if (utf8Size(text) > maxTextBytes(*kind)) {
-        return malformed(QStringLiteral("result text exceeds the size limit"));
-    }
-    if (const auto needed = requiredCapability(*kind); needed && !granted.contains(*needed)) {
-        return failure(codes::kUnauthorizedResult,
-                       QStringLiteral("result needs the %1 capability").arg(*needed));
+    auto parsed = parseResultObject(resultValue.toObject(), granted, false);
+    if (parsed.is_err()) {
+        const ExtensionError& error = parsed.unwrap_err();
+        return failure(error.code, error.message);
     }
     RunOutcome outcome;
-    outcome.result = CommandResult{*kind, text};
+    outcome.result = parsed.unwrap();
     outcome.log = log;
     return outcome;
 }
@@ -159,10 +258,13 @@ FrameRead decodeFrame(const QByteArray& buffer, qsizetype maxPayloadBytes) {
 }
 
 QJsonObject buildCommandInput(const QString& command, const QStringList& capabilities,
-                              const QString& selection) {
+                              const QString& selection, const QJsonObject& dialog) {
     QJsonObject input{{QStringLiteral("command"), command}};
     if (capabilities.contains(kCapSelectionRead)) {
         input.insert(QStringLiteral("selection"), selection);
+    }
+    if (!dialog.isEmpty()) {
+        input.insert(QStringLiteral("dialog"), dialog);
     }
     return input;
 }
@@ -279,8 +381,30 @@ RunOutcome parseResponse(const QByteArray& json, const QStringList& grantedCapab
 }
 
 QString resultKindName(ResultKind kind) {
-    return kind == ResultKind::Message ? QStringLiteral("message")
-                                       : QStringLiteral("replaceSelection");
+    switch (kind) {
+    case ResultKind::Message: return QStringLiteral("message");
+    case ResultKind::ReplaceSelection: return QStringLiteral("replaceSelection");
+    case ResultKind::ShowDialog: return QStringLiteral("showDialog");
+    case ResultKind::UpdatePanel: return QStringLiteral("updatePanel");
+    case ResultKind::SetStatus: return QStringLiteral("setStatus");
+    case ResultKind::Effects: return QStringLiteral("effects");
+    }
+    return QStringLiteral("message");
+}
+
+QList<CommandResult> resultParts(const CommandResult& result) {
+    if (result.kind != ResultKind::Effects) {
+        return {result};
+    }
+    QList<CommandResult> parts;
+    for (const QJsonValue& item : result.payload.value(QStringLiteral("effects")).toArray()) {
+        const QJsonObject object = item.toObject();
+        const auto kind = parseResultKind(object.value(QStringLiteral("kind")).toString());
+        if (kind) {
+            parts.append(makeResult(*kind, object));
+        }
+    }
+    return parts;
 }
 
 QByteArray serializeReadyFrame() {

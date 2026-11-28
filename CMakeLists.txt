@@ -287,6 +287,8 @@ add_library(zinc_ui STATIC
     src/ui/ExtensionRegistry.hpp
     src/ui/ExtensionRegistry.cpp
     src/ui/SchemeReplController.hpp
+    src/ui/ExtensionCommandController.hpp
+    src/ui/ExtensionCommandController.cpp
     src/ui/SchemeReplController.cpp
     src/ui/Clipboard.hpp
     src/ui/Clipboard.cpp
@@ -508,6 +510,13 @@ set(ZINC_QML_FILES
     qml/preferences/ShortcutPreferences.qml
     qml/components/SpellCheckHighlighter.qml
     qml/components/SpellCheckMenu.qml
+    qml/components/ExtensionsMenu.qml
+    qml/components/ExtensionCommandNotice.qml
+    qml/components/ExtensionToolbar.qml
+    qml/components/ExtensionStatusBar.qml
+    qml/components/ExtensionPanel.qml
+    qml/components/ExtensionDialog.qml
+    qml/components/ExtensionContextItems.qml
     qml/components/MarkdownEditor.qml
     qml/components/BlockEditor.qml
     qml/components/TableDesignatorsMenu.qml
@@ -745,6 +754,10 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
         src/extensions/ExtensionScan.cpp
         src/extensions/ExtensionHostClient.hpp
         src/extensions/ExtensionHostClient.cpp
+        src/extensions/CommandRun.hpp
+        src/extensions/CommandRun.cpp
+        src/extensions/UiSchema.hpp
+        src/extensions/UiSchema.cpp
         src/extensions/ReplProtocol.hpp
         src/extensions/ReplProtocol.cpp
         src/extensions/SchemeReplSession.hpp
@@ -1295,6 +1308,8 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_extensions_settings_qml.cpp
                     tests/qml/test_scheme_repl_qml.cpp
+                    tests/qml/test_extension_commands_qml.cpp
+                    tests/qml/test_extension_ui_qml.cpp
                     tests/qml/test_settings_dialog_dark_theme_qml.cpp
                     tests/qml/test_settings_combo_box_theme_qml.cpp
                     tests/qml/test_settings_check_box_theme_qml.cpp
@@ -1473,6 +1488,8 @@ if(ZINC_BUILD_TESTS)
             tests/extensions/fixtures.hpp
             tests/extensions/test_protocol.cpp
             tests/extensions/test_manifest.cpp
+            tests/extensions/test_command_run.cpp
+            tests/extensions/test_ui_results.cpp
             tests/extensions/test_runtime.cpp
             tests/extensions/test_scan.cpp
             tests/extensions/test_scheme_runtime.cpp

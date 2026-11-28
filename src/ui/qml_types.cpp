@@ -14,6 +14,7 @@
 #include "ui/PlatformInfo.hpp"
 #include "ui/ExtensionRegistry.hpp"
 #include "ui/SchemeReplController.hpp"
+#include "ui/ExtensionCommandController.hpp"
 #include "ui/LocaleManager.hpp"
 #include "ui/TextAnalysis.hpp"
 #include "ui/WindowManager.hpp"
@@ -67,6 +68,7 @@ void registerQmlTypes() {
             return manager;
         });
 	qmlRegisterType<SchemeReplController>("zinc", 1, 0, "SchemeReplController");
+	qmlRegisterType<ExtensionCommandController>("zinc", 1, 0, "ExtensionCommandController");
 	qmlRegisterType<SpellingUnderline>("zinc", 1, 0, "SpellingUnderline");
 	qmlRegisterType<InlineRichTextHighlighter>("zinc", 1, 0, "InlineRichTextHighlighter");
 	    

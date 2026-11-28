@@ -39,6 +39,17 @@ Windows packaging scripts build with it and include the helper.
 - `(message text)` → result shown as plain text.
 - `(replace-selection text)` → result; needs `selection.replace`.
 - `(command-name)`, `(error msg irritant ...)`, `(zinc-result? x)`.
+- Declarative UI (both runtimes, same names and same wire data; see "Declarative UI" in
+  `plan/desktop-extensions.md`): `(show-dialog title element ...)`, `(update-panel 'panel element ...)`,
+  `(set-status 'item text)`, `(effects result ...)`; elements `ui-text ui-heading ui-code ui-list
+  ui-table ui-button ui-input ui-textarea ui-choice ui-checkbox ui-submit`; answers
+  `(dialog-button)`, `(dialog-input)`, `(dialog-value 'id)`. They only build data: the host
+  validates every result again and draws it. Procedures that make a result check the matching
+  `ui.*` capability (`capability-denied`). Differences: Biwa builds the wire object in
+  JavaScript; Gambit builds it in Scheme (`zinc-obj` records, a small JSON writer) and returns
+  its JSON text as a `wire` result, which the helper parses back; dialog answers reach Gambit as
+  `button;id|s|hex(value);id|b|1` (text hex-encoded so any character survives). Parity tests:
+  `zinc_extension_tests "[ui]"`.
 - `display`/`write` go to a log capped at 16 KiB, returned beside the result, never to the note.
 - The command must return a result; anything else is `invalid-result`.
 

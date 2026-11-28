@@ -29,6 +29,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <QList>
+
 #include <optional>
 
 namespace zinc::extensions {
@@ -39,6 +41,13 @@ inline constexpr int kApiVersion = 1;       // extension-facing contract (manife
 // Capabilities a v1 command may declare.
 inline const QString kCapSelectionRead = QStringLiteral("selection.read");
 inline const QString kCapSelectionReplace = QStringLiteral("selection.replace");
+// Declarative UI (plan/desktop-extensions.md, "Declarative UI"): a command may contribute only
+// what it declares. Zinc draws every element itself; extension code only returns data.
+inline const QString kCapUiToolbar = QStringLiteral("ui.toolbar");        // may be a toolbar button
+inline const QString kCapUiContextMenu = QStringLiteral("ui.contextMenu");  // may be a context menu entry
+inline const QString kCapUiStatusBar = QStringLiteral("ui.statusBar");    // may return setStatus; owns status items
+inline const QString kCapUiPanel = QStringLiteral("ui.panel");            // may return updatePanel; owns panels
+inline const QString kCapUiDialog = QStringLiteral("ui.dialog");          // may return showDialog
 
 namespace limits {
 // Decoded content limits, in UTF-8 bytes.
@@ -48,6 +57,23 @@ inline constexpr qsizetype kMaxResultTextBytes = 1024 * 1024;
 inline constexpr qsizetype kMaxMessageBytes = 4 * 1024;
 inline constexpr qsizetype kMaxLogBytes = 16 * 1024;
 inline constexpr qsizetype kMaxErrorMessageBytes = 4 * 1024;
+// Declarative UI results (src/extensions/UiSchema.hpp). Strings in UTF-8 bytes.
+inline constexpr qsizetype kMaxUiIdBytes = 64;
+inline constexpr qsizetype kMaxUiTitleBytes = 200;
+inline constexpr qsizetype kMaxUiLabelBytes = 200;
+inline constexpr qsizetype kMaxUiTextBytes = 64 * 1024;  // text, code and input values
+inline constexpr qsizetype kMaxUiCellBytes = 1024;       // list items, table cells, options
+inline constexpr qsizetype kMaxStatusTextBytes = 200;
+inline constexpr int kMaxDialogElements = 24;
+inline constexpr int kMaxDialogButtons = 4;
+inline constexpr int kMaxChoiceOptions = 64;
+inline constexpr int kMaxPanelElements = 200;
+inline constexpr int kMaxListItems = 500;
+inline constexpr int kMaxTableColumns = 12;
+inline constexpr int kMaxTableRows = 500;
+inline constexpr int kMaxEffects = 8;
+// Serialized size of one UI result (all its elements together).
+inline constexpr qsizetype kMaxUiResultBytes = 256 * 1024;
 // Frame limits. JSON escaping can grow text up to six times (\uXXXX), so frames allow it.
 inline constexpr qsizetype kMaxRequestFrameBytes = 6 * (kMaxSourceBytes + kMaxSelectionBytes) + 64 * 1024;
 inline constexpr qsizetype kMaxResponseFrameBytes = 6 * (kMaxResultTextBytes + kMaxLogBytes) + 64 * 1024;
@@ -132,8 +158,10 @@ struct RunRequest {
 };
 
 // The input object a command receives: its ID plus only the data its capabilities allow.
+// `dialog` is the answer to a showDialog this command returned earlier ({button, values}, see
+// buildDialogInput()); empty for an ordinary run.
 QJsonObject buildCommandInput(const QString& command, const QStringList& capabilities,
-                              const QString& selection);
+                              const QString& selection, const QJsonObject& dialog = {});
 
 QJsonObject requestToJson(const RunRequest& request);
 QByteArray serializeRequest(const RunRequest& request);
@@ -141,11 +169,15 @@ Result<RunRequest, ExtensionError> parseRequest(const QByteArray& json);
 
 // ---- Response ---------------------------------------------------------------------------
 
-enum class ResultKind { Message, ReplaceSelection };
+// Message and ReplaceSelection carry `text`. The declarative UI kinds carry their validated
+// wire object in `payload` (the same object the helper returned, "kind" included): ShowDialog,
+// UpdatePanel and SetStatus. Effects carries {"effects": [payload, ...]}; use resultParts().
+enum class ResultKind { Message, ReplaceSelection, ShowDialog, UpdatePanel, SetStatus, Effects };
 
 struct CommandResult {
     ResultKind kind = ResultKind::Message;
     QString text;
+    QJsonObject payload;
 
     bool operator==(const CommandResult&) const = default;
 };
@@ -167,6 +199,9 @@ RunOutcome failure(const QString& code, const QString& message);
 RunOutcome parseResponse(const QByteArray& json, const QStringList& grantedCapabilities);
 
 QString resultKindName(ResultKind kind);
+
+// The results `result` stands for: itself, or each of an Effects result's parts, in order.
+QList<CommandResult> resultParts(const CommandResult& result);
 
 // ---- Control frames -------------------------------------------------------------------------
 

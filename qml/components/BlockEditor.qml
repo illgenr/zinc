@@ -79,6 +79,98 @@ FocusScope {
     property bool debugUi: Qt.application.arguments.indexOf("--debug-ui") !== -1
     property bool debugKanban: Qt.application.arguments.indexOf("--debug-kanban") !== -1
     property var textEditContextTarget: null
+    // Extension commands (src/ui/ExtensionCommandController); see MarkdownEditor for the model.
+    // The installed-extensions registry; tests inject their own.
+    property var extensionRegistry: ExtensionRegistry
+    property var extensionContextTarget: null
+    property int extensionGeneration: 0
+    readonly property alias extensionCommands: extCommands
+    signal extensionSettingsRequested()
+
+    ExtensionCommandController {
+        id: extCommands
+        registry: root.extensionRegistry
+        onReplaceReady: function(target, text, command) { root.applyExtensionReplace(target, text, command) }
+    }
+
+    ExtensionCommandNotice {
+        controller: extCommands
+        onRerunRequested: function(packageId, commandId) { root.runExtensionCommand(packageId, commandId) }
+    }
+
+    ExtensionDialog {
+        controller: extCommands
+    }
+
+    Connections {
+        target: blockModel
+        function onBlocksLoaded() { root.extensionGeneration++ }
+    }
+
+    Connections {
+        target: root
+        function onPageIdChanged() { root.extensionGeneration++; extCommands.cancelAll() }
+    }
+
+    // The target of an extension command: the selection of block `blockIndex` (default: the
+    // current block). Cross-block selections are not sent; only the one block's own selection.
+    function captureExtensionTarget(blockIndex, textControl) {
+        const index = blockIndex === undefined ? currentBlockIndex : blockIndex
+        const tc = textControl || (index >= 0 ? ensureBlockTextControl(blockItemAt(index)) : null)
+        const row = tc && index >= 0 && index < blockModel.count ? blockModel.get(index) : null
+        const hasSel = tc && ("selectionStart" in tc)
+        const start = hasSel ? Math.min(tc.selectionStart, tc.selectionEnd) : 0
+        const end = hasSel ? Math.max(tc.selectionStart, tc.selectionEnd) : 0
+        return {
+            pageId: root.pageId,
+            anchorId: row ? (row.blockId || "") : "",
+            text: tc && ("text" in tc) ? (tc.text || "").substring(start, end) : "", // i18n-ignore: property name
+            start: start,
+            end: end,
+            editable: !!row && !root.readOnly && !root.isFilePage && root.pageId !== "",
+            generation: root.extensionGeneration
+        }
+    }
+
+    function extensionBlockIndex(blockId) {
+        for (let i = 0; i < blockModel.count; i++) {
+            if (blockModel.get(i).blockId === blockId) return i
+        }
+        return -1
+    }
+
+    function liveExtensionTarget(captured) {
+        const index = extensionBlockIndex(captured.anchorId)
+        const item = index >= 0 ? blockItemAt(index) : null
+        const tc = item && item.textControl ? item.textControl : null
+        const row = index >= 0 ? blockModel.get(index) : null
+        const text = tc && ("text" in tc) ? (tc.text || "") : (row ? (row.content || "") : "")
+        return {
+            pageId: root.pageId,
+            anchorId: row ? row.blockId : "",
+            textAtRange: text.substring(captured.start, captured.end),
+            selectionStart: tc && ("selectionStart" in tc) ? Math.min(tc.selectionStart, tc.selectionEnd) : 0,
+            editable: index >= 0 && !root.readOnly && !root.isFilePage && root.pageId !== "",
+            generation: root.extensionGeneration
+        }
+    }
+
+    // `target` was captured when the menu opened; without one the current block's selection is used.
+    function runExtensionCommand(packageId, commandId, target) {
+        return extCommands.run(packageId, commandId, target || root.captureExtensionTarget())
+    }
+
+    function applyExtensionReplace(target, text, command) {
+        const reason = extCommands.verifyTarget(target, root.liveExtensionTarget(target))
+        if (reason !== "") {
+            extCommands.rejectReplace(command, reason)
+            return false
+        }
+        // The block editor's own edit path: one undo macro, then autosave.
+        const index = extensionBlockIndex(target.anchorId)
+        root.replaceBlockContentRange(index, target.start, target.end, text)
+        return true
+    }
     readonly property var contextMenuTextControl: textEditContextMenu.visible ? root.textEditContextTarget : null
     property int textEditContextBlockIndex: -1
 
@@ -1133,6 +1225,7 @@ FocusScope {
 
         spellingMenu.prepare(tc, localX !== undefined && localY !== undefined
                              ? tc.positionAt(localX, localY) : tc.cursorPosition)
+        extensionContextTarget = captureExtensionTarget(blockIndex, tc)
 
         if (localX !== undefined && localY !== undefined && "mapToItem" in tc) {
             const p = tc.mapToItem(root, localX, localY)
@@ -3611,6 +3704,34 @@ FocusScope {
                 }
             }
         }
+
+        MenuSeparator {
+            id: blockExtensionsSeparator
+            visible: root.extensionRegistry.available
+            height: visible ? implicitHeight : 0
+        }
+
+        ExtensionContextItems {
+            menu: textEditContextMenu
+            marker: blockExtensionsSeparator
+            registry: root.extensionRegistry
+            hasSelection: !!root.extensionContextTarget && root.extensionContextTarget.text !== ""
+            onCommandTriggered: function(packageId, commandId) {
+                root.runExtensionCommand(packageId, commandId, root.extensionContextTarget)
+            }
+        }
+
+        ExtensionsMenu {
+            id: blockExtensionsMenu
+            registry: root.extensionRegistry
+            objectName: "blockExtensionsMenu"
+            onCommandTriggered: function(packageId, commandId) {
+                root.runExtensionCommand(packageId, commandId, root.extensionContextTarget)
+            }
+            onManageRequested: root.extensionSettingsRequested()
+        }
+
+        onAboutToShow: blockExtensionsMenu.syncEntryVisibility(textEditContextMenu)
     }
     
     // Slash command menu

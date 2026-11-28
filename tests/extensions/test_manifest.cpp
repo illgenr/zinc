@@ -1,4 +1,5 @@
 #include "extensions/ExtensionManifest.hpp"
+#include "extensions/ExtensionProtocol.hpp"
 #include "fixtures.hpp"
 
 #include <QJsonArray>
@@ -129,4 +130,127 @@ TEST_CASE("manifest runtime rejects unknown values", "[extensions][manifest][run
         m["runtime"] = bad;
         CHECK(hasIssue(issuesFor(m), "unsupported-runtime", "$.runtime"));
     }
+}
+
+// ---- Contribution points ("contributes") ---------------------------------------------------------
+
+namespace {
+
+QJsonObject uiManifest(const QJsonObject& contributes,
+                       const QJsonArray& capabilities = {kCapUiToolbar, kCapUiContextMenu, kCapUiStatusBar,
+                                                         kCapUiPanel, kCapUiDialog}) {
+    QJsonObject m = validManifest();
+    m["commands"] = QJsonArray{QJsonObject{{"id", "go"}, {"title", "Go"}, {"capabilities", capabilities}},
+                               QJsonObject{{"id", "plain"}, {"title", "Plain"}, {"capabilities", QJsonArray{}}}};
+    m["contributes"] = contributes;
+    return m;
+}
+
+zinc::Result<Manifest, ManifestIssues> parseObject(const QJsonObject& m) {
+    return parseManifest(QJsonDocument(m).toJson());
+}
+
+}  // namespace
+
+TEST_CASE("manifest without contributes has none", "[extensions][manifest][contributes]") {
+    const auto parsed = parseManifest(readFixture("packages/sort-lines/manifest.json"));
+    REQUIRE(parsed.is_ok());
+    CHECK(parsed.unwrap().contributes.empty());
+}
+
+TEST_CASE("manifest parses every contribution point", "[extensions][manifest][contributes]") {
+    const auto parsed = parseObject(uiManifest(QJsonObject{
+        {"toolbar", QJsonArray{QJsonObject{{"command", "go"}, {"icon", "star"}, {"tooltip", "Do it"}},
+                               QJsonObject{{"command", "go"}, {"icon", "Σ"}}}},
+        {"contextMenu", QJsonArray{QJsonObject{{"command", "go"}, {"when", "selection"}},
+                                   QJsonObject{{"command", "go"}}}},
+        {"statusBar", QJsonArray{QJsonObject{{"id", "count"}, {"text", "0 words"}, {"command", "go"}}}},
+        {"panels", QJsonArray{QJsonObject{{"id", "side"}, {"title", "Side"}, {"icon", "list"}}}}}));
+    REQUIRE(parsed.is_ok());
+    const Contributions& c = parsed.unwrap().contributes;
+    CHECK(c.toolbar == QList<ToolbarContribution>{{"go", "star", "Do it"}, {"go", "Σ", ""}});
+    CHECK(c.contextMenu == QList<ContextMenuContribution>{{"go", "selection"}, {"go", "always"}});
+    CHECK(c.statusBar == QList<StatusBarContribution>{{"count", "0 words", "go"}});
+    CHECK(c.panels == QList<PanelContribution>{{"side", "Side", "list"}});
+    CHECK_FALSE(c.empty());
+}
+
+TEST_CASE("manifest rejects bad contributions with zero effect", "[extensions][manifest][contributes]") {
+    const auto toolbar = [](const QJsonObject& item) {
+        return uiManifest(QJsonObject{{"toolbar", QJsonArray{item}}});
+    };
+    // Unknown fields, wrong types, unknown commands.
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"widgets", QJsonArray{}}})), "unknown-field",
+                   "$.contributes.widgets"));
+    CHECK(hasIssue(issuesFor(toolbar({{"command", "go"}, {"onClick", "x"}})), "unknown-field",
+                   "$.contributes.toolbar[0].onClick"));
+    CHECK(hasIssue(issuesFor(toolbar({{"command", 7}})), "wrong-type", "$.contributes.toolbar[0].command"));
+    CHECK(hasIssue(issuesFor(toolbar({{"command", "nope"}})), "unknown-command",
+                   "$.contributes.toolbar[0].command"));
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"toolbar", 3}})), "wrong-type", "$.contributes.toolbar"));
+    // Icons are glyphs or fixed names, never paths or URLs.
+    for (const QString icon : {"icons/x.png", "https://x.test/i.png", "C:\\x.ico", "unknown-name", "ABCDE", "file.png"}) {
+        INFO(icon.toStdString());
+        CHECK(hasIssue(issuesFor(toolbar({{"command", "go"}, {"icon", icon}})), "invalid-icon",
+                       "$.contributes.toolbar[0].icon"));
+    }
+    // when
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"contextMenu", QJsonArray{QJsonObject{{"command", "go"}, {"when", "never"}}}}})),
+                   "invalid-when", "$.contributes.contextMenu[0].when"));
+    // Counts
+    QJsonArray many;
+    for (int i = 0; i < kMaxToolbarItems + 1; ++i) many.append(QJsonObject{{"command", "go"}});
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"toolbar", many}})), "too-many", "$.contributes.toolbar"));
+    // Duplicate ids, bad ids
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"panels", QJsonArray{QJsonObject{{"id", "a"}, {"title", "A"}},
+                                                                          QJsonObject{{"id", "a"}, {"title", "B"}}}}})),
+                   "duplicate-id", "$.contributes.panels[1].id"));
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"statusBar", QJsonArray{QJsonObject{{"id", "Bad Id"}, {"text", "x"}}}}})),
+                   "invalid-id", "$.contributes.statusBar[0].id"));
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"statusBar", QJsonArray{QJsonObject{{"id", "s"}, {"text", QString(500, 'x')}}}}})),
+                   "too-long", "$.contributes.statusBar[0].text"));
+}
+
+TEST_CASE("manifest gates contributions behind ui capabilities", "[extensions][manifest][contributes][capabilities]") {
+    CHECK(knownCapabilities().contains(kCapUiToolbar));
+    CHECK(knownCapabilities().contains(kCapUiDialog));
+    const QJsonArray none;  // the command declares no ui capability
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"toolbar", QJsonArray{QJsonObject{{"command", "plain"}}}}}, none)),
+                   "capability-missing", "$.contributes.toolbar[0].command"));
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"contextMenu", QJsonArray{QJsonObject{{"command", "plain"}}}}}, none)),
+                   "capability-missing", "$.contributes.contextMenu[0].command"));
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"statusBar", QJsonArray{QJsonObject{{"id", "s"}, {"text", "x"}, {"command", "plain"}}}}}, none)),
+                   "capability-missing", "$.contributes.statusBar[0].command"));
+    // A status item or panel needs some command with ui.statusBar / ui.panel to ever update it.
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"statusBar", QJsonArray{QJsonObject{{"id", "s"}, {"text", "x"}}}}}, none)),
+                   "capability-missing", "$.contributes.statusBar[0]"));
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{{"panels", QJsonArray{QJsonObject{{"id", "p"}, {"title", "P"}}}}}, none)),
+                   "capability-missing", "$.contributes.panels[0]"));
+    // Unknown capability names are still rejected.
+    CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{}, QJsonArray{"ui.everything"})), "unknown-capability",
+                   "$.commands[0].capabilities[0]"));
+}
+
+TEST_CASE("manifest icon rules", "[extensions][manifest][contributes]") {
+    CHECK(iconGlyph("star") == "★");
+    CHECK(iconGlyph("Σ") == "Σ");
+    CHECK(iconGlyph("🧩") == "🧩");
+    CHECK(iconGlyph("icons/x.png").isEmpty());
+    CHECK(iconGlyph("nope").isEmpty());
+    CHECK(iconGlyph("").isEmpty());
+    for (const QString& name : knownIconNames()) CHECK_FALSE(iconGlyph(name).isEmpty());
+    CHECK(isValidContributionId("side-panel"));
+    CHECK_FALSE(isValidContributionId("Side"));
+}
+
+TEST_CASE("the ui-demo reference package is valid", "[extensions][manifest][contributes]") {
+    const auto parsed = parseManifest(readFixture("packages/ui-demo/manifest.json"));
+    REQUIRE(parsed.is_ok());
+    const Manifest& m = parsed.unwrap();
+    CHECK(m.id == "org.example.ui-demo");
+    CHECK(m.contributes.toolbar.size() == 1);
+    CHECK(m.contributes.contextMenu.front().when == "selection");
+    CHECK(m.contributes.statusBar.front().id == "words");
+    CHECK(m.contributes.panels.front().id == "stats");
+    CHECK(m.commands.size() == 3);
 }

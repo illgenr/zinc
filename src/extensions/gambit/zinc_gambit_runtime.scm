@@ -268,7 +268,30 @@
     (command-name . "(command-name): the name of the command being run. Extension runs only.")
     (selection . "(selection): the selected text; needs the selection.read capability. Extension runs only.")
     (replace-selection . "(replace-selection text): a command result that replaces the selection; needs the selection.replace capability. Extension runs only.")
-    (message . "(message text): a command result that shows text to the user. Extension runs only.")))
+    (message . "(message text): a command result that shows text to the user. Extension runs only.")
+    (show-dialog . "(show-dialog title element ...): a command result that asks the user in a Zinc dialog; needs ui.dialog. Elements: ui-text, ui-input, ui-textarea, ui-choice, ui-checkbox, and ui-submit buttons (default: OK). Zinc then runs the command again with (dialog-button) and (dialog-value 'id). Extension runs only.")
+    (update-panel . "(update-panel 'panel-id element ...): a command result that replaces the content of one of the package's panels; needs ui.panel. Elements: ui-heading, ui-text, ui-list, ui-table, ui-code, ui-button. Extension runs only.")
+    (set-status . "(set-status 'item-id text): a command result that sets one of the package's status bar items; needs ui.statusBar. Extension runs only.")
+    (effects . "(effects result ...): one command result made of several (for example update-panel and set-status). Extension runs only.")
+    (ui-text . "(ui-text text): a paragraph of plain text, for dialogs and panels.")
+    (ui-heading . "(ui-heading text): a panel heading.")
+    (ui-code . "(ui-code text): monospace plain text for a panel.")
+    (ui-list . "(ui-list '(\"item\" ...)): a bulleted list for a panel.")
+    (ui-table . "(ui-table '(\"column\" ...) '((\"cell\" ...) ...)): a table for a panel; every row needs one string per column.")
+    (ui-button . "(ui-button label 'command): a panel button that runs another command of the same package.")
+    (ui-input . "(ui-input 'id label [default]): a one-line text field in a dialog.")
+    (ui-textarea . "(ui-textarea 'id label [default]): a multi-line text field in a dialog.")
+    (ui-choice . "(ui-choice 'id label '(\"option\" ...) [default]): a drop-down in a dialog.")
+    (ui-checkbox . "(ui-checkbox 'id label [#t]): a check box in a dialog.")
+    (ui-submit . "(ui-submit label 'id): a dialog button; (dialog-button) returns its id on the next run.")
+    (dialog-button . "(dialog-button): the id of the dialog button the user pressed, or #f when the command was not run from a dialog. Extension runs only.")
+    (dialog-input . "(dialog-input): an alist of (id . value) for the dialog the user submitted, or #f. Extension runs only.")
+    (dialog-value . "(dialog-value 'id): what the user entered for that element (a string, or #t/#f for a check box), or #f. Extension runs only.")))
+
+(define zinc-extension-names
+  '(define-command command-name selection replace-selection message show-dialog update-panel set-status
+    effects ui-text ui-heading ui-code ui-list ui-table ui-button ui-input ui-textarea ui-choice
+    ui-checkbox ui-submit dialog-button dialog-input dialog-value))
 
 (define zinc-commands-installed #f)
 
@@ -277,7 +300,7 @@
          (display "Zinc Scheme REPL: Gambit with full access to this computer.\n")
          (display "Zinc adds: print, help, string-split, string-join")
          (if zinc-commands-installed
-             (display ", define-command, command-name, selection, replace-selection, message"))
+             (for-each (lambda (n) (display ", ") (display n)) zinc-extension-names))
          (newline)
          (display "Everything else is Gambit Scheme; see ")
          (display zinc-help-url)
@@ -309,10 +332,106 @@
 
 ;; ---- Extension command library (one-shot runs only) -----------------------------------------
 (define-record-type zinc-result
-  (make-zinc-result kind text)
+  (make-zinc-result kind text wire)
   zinc-result?
   (kind zinc-result-kind)
-  (text zinc-result-text))
+  (text zinc-result-text)
+  (wire zinc-result-wire))   ; #f, or the zinc-obj of a declarative UI result
+
+;; ---- Declarative UI (data only; the host validates and draws it) -------------------------------
+;; JSON objects are zinc-obj records (an alist), arrays are lists, strings and booleans as usual.
+(define-record-type zinc-obj
+  (make-zinc-obj pairs)
+  zinc-obj?
+  (pairs zinc-obj-pairs))
+
+(define (zinc-o . kvs)
+  (make-zinc-obj
+   (let loop ((l kvs))
+     (if (null? l) '() (cons (cons (car l) (cadr l)) (loop (cddr l)))))))
+
+;; A UI element: role is one of dialog, panel, both, submit; obj is its wire object.
+(define-record-type zinc-element
+  (make-zinc-element role obj)
+  zinc-element?
+  (role zinc-element-role)
+  (obj zinc-element-obj))
+
+(define (zinc-json-write-string s port)
+  (write-char #\" port)
+  (string-for-each
+   (lambda (c)
+     (let ((n (char->integer c)))
+       (cond ((char=? c #\") (write-string "\\\"" port))
+             ((char=? c #\\) (write-string "\\\\" port))
+             ((< n 32)
+              (write-string "\\u00" port)
+              (if (< n 16) (write-char #\0 port))
+              (write-string (number->string n 16) port))
+             (else (write-char c port)))))
+   s)
+  (write-char #\" port))
+
+(define (zinc-json-write v port)
+  (cond ((string? v) (zinc-json-write-string v port))
+        ((eq? v #t) (write-string "true" port))
+        ((eq? v #f) (write-string "false" port))
+        ((zinc-obj? v)
+         (write-char #\{ port)
+         (let loop ((l (zinc-obj-pairs v)) (first #t))
+           (if (pair? l)
+               (begin
+                 (if (not first) (write-char #\, port))
+                 (zinc-json-write-string (caar l) port)
+                 (write-char #\: port)
+                 (zinc-json-write (cdar l) port)
+                 (loop (cdr l) #f))))
+         (write-char #\} port))
+        ((list? v)
+         (write-char #\[ port)
+         (let loop ((l v) (first #t))
+           (if (pair? l)
+               (begin
+                 (if (not first) (write-char #\, port))
+                 (zinc-json-write (car l) port)
+                 (loop (cdr l) #f))))
+         (write-char #\] port))
+        (else (error "internal: cannot write as JSON" v))))
+
+(define (zinc-json v)
+  (call-with-output-string "" (lambda (port) (zinc-json-write v port))))
+
+;; The wire object of a result.
+(define (zinc-result-object r)
+  (or (zinc-result-wire r)
+      (zinc-o "kind" (zinc-result-kind r) "text" (zinc-result-text r))))
+
+;; The answer to this command's own earlier dialog. The host passes it as
+;; button;id|s|hex(value);id|b|1 ... (text values hex-encoded so any character survives).
+(define zinc-dialog-button #f)
+(define zinc-dialog-values '())
+(define zinc-caps '())
+
+(define (zinc-unhex s)
+  (let* ((n (quotient (string-length s) 2))
+         (v (make-u8vector n 0)))
+    (do ((i 0 (+ i 1))) ((= i n) (utf8->string v))
+      (u8vector-set! v i (string->number (substring s (* 2 i) (+ 2 (* 2 i))) 16)))))
+
+(define (zinc-set-dialog! str)
+  (set! zinc-dialog-button #f)
+  (set! zinc-dialog-values '())
+  (if (> (string-length str) 0)
+      (let ((records (zinc-string-split str ";")))
+        (set! zinc-dialog-button (string->symbol (car records)))
+        (set! zinc-dialog-values
+              (map (lambda (r)
+                     (let ((f (zinc-string-split r "|")))
+                       (cons (string->symbol (car f))
+                             (if (string=? (cadr f) "b")
+                                 (string=? (caddr f) "1")
+                                 (zinc-unhex (caddr f))))))
+                   (cdr records))))))
 
 (define zinc-commands (make-table test: equal?))   ; name -> (proc . line of its define-command)
 (define zinc-cap-read #f)
@@ -320,6 +439,48 @@
 (define zinc-input-command "")
 (define zinc-input-selection "")
 (define zinc-current-line 0)
+
+
+(define (zinc-need-cap! who capability)
+  (if (not (member capability zinc-caps))
+      (raise (make-zinc-capability-error
+              (string-append (symbol->string who) ": command lacks the " capability " capability")))))
+
+(define (zinc-ui-string who v)
+  (if (not (string? v)) (error (string-append (symbol->string who) ": expected a string") v))
+  v)
+
+(define (zinc-ui-name who v)
+  (cond ((symbol? v) (symbol->string v))
+        ((string? v) v)
+        (else (error (string-append (symbol->string who) ": expected a symbol or string") v))))
+
+(define (zinc-ui-strings who v)
+  (if (not (list? v)) (error (string-append (symbol->string who) ": expected a list of strings") v))
+  (map (lambda (x) (zinc-ui-string who x)) v))
+
+(define (zinc-ui-element role obj) (make-zinc-element role obj))
+
+(define (zinc-ui-input who id label rest multiline?)
+  (zinc-ui-element
+   'dialog
+   (apply zinc-o
+          (append (list "type" "input" "id" (zinc-ui-name who id) "label" (zinc-ui-string who label))
+                  (if (pair? rest) (list "default" (zinc-ui-string who (car rest))) '())
+                  (if multiline? (list "multiline" #t) '())))))
+
+;; Elements given one by one or as lists of them; `roles` says which may appear here.
+(define (zinc-ui-elements who items roles)
+  (let loop ((items items) (acc '()))
+    (cond ((null? items) (reverse acc))
+          ((zinc-element? (car items))
+           (if (not (memq (zinc-element-role (car items)) roles))
+               (error (string-append (symbol->string who) ": element not allowed here")
+                      (zinc-element-obj (car items))))
+           (loop (cdr items) (cons (car items) acc)))
+          ((list? (car items))
+           (loop (append (car items) (cdr items)) acc))
+          (else (error (string-append (symbol->string who) ": expected a ui-... element") (car items))))))
 
 (define (zinc-install-library!)
   (set! zinc-commands-installed #t)
@@ -340,17 +501,94 @@
                 (raise (make-zinc-capability-error
                         "selection: command lacks the selection.read capability")))
             zinc-input-selection))
+    (cons 'ui-text (lambda (t) (zinc-ui-element 'both (zinc-o "type" "text" "text" (zinc-ui-string 'ui-text t)))))
+    (cons 'ui-heading (lambda (t) (zinc-ui-element 'panel (zinc-o "type" "heading" "text" (zinc-ui-string 'ui-heading t)))))
+    (cons 'ui-code (lambda (t) (zinc-ui-element 'panel (zinc-o "type" "code" "text" (zinc-ui-string 'ui-code t)))))
+    (cons 'ui-list (lambda (items) (zinc-ui-element 'panel (zinc-o "type" "list" "items" (zinc-ui-strings 'ui-list items)))))
+    (cons 'ui-table
+          (lambda (columns rows)
+            (if (not (list? rows)) (error "ui-table: expected a list of rows" rows))
+            (zinc-ui-element 'panel
+                             (zinc-o "type" "table"
+                                     "columns" (zinc-ui-strings 'ui-table columns)
+                                     "rows" (map (lambda (row) (zinc-ui-strings 'ui-table row)) rows)))))
+    (cons 'ui-button
+          (lambda (label command)
+            (zinc-ui-element 'panel (zinc-o "type" "button" "label" (zinc-ui-string 'ui-button label)
+                                            "command" (zinc-ui-name 'ui-button command)))))
+    (cons 'ui-input (lambda (id label . rest) (zinc-ui-input 'ui-input id label rest #f)))
+    (cons 'ui-textarea (lambda (id label . rest) (zinc-ui-input 'ui-textarea id label rest #t)))
+    (cons 'ui-choice
+          (lambda (id label options . rest)
+            (zinc-ui-element
+             'dialog
+             (apply zinc-o
+                    (append (list "type" "choice" "id" (zinc-ui-name 'ui-choice id)
+                                  "label" (zinc-ui-string 'ui-choice label)
+                                  "options" (zinc-ui-strings 'ui-choice options))
+                            (if (pair? rest) (list "default" (zinc-ui-string 'ui-choice (car rest))) '()))))))
+    (cons 'ui-checkbox
+          (lambda (id label . rest)
+            (if (and (pair? rest) (not (boolean? (car rest)))) (error "ui-checkbox: expected #t or #f" (car rest)))
+            (zinc-ui-element
+             'dialog
+             (apply zinc-o
+                    (append (list "type" "checkbox" "id" (zinc-ui-name 'ui-checkbox id)
+                                  "label" (zinc-ui-string 'ui-checkbox label))
+                            (if (pair? rest) (list "default" (car rest)) '()))))))
+    (cons 'ui-submit
+          (lambda (label id)
+            (zinc-ui-element 'submit (zinc-o "id" (zinc-ui-name 'ui-submit id)
+                                             "label" (zinc-ui-string 'ui-submit label)))))
+    (cons 'show-dialog
+          (lambda (title . items)
+            (zinc-need-cap! 'show-dialog "ui.dialog")
+            (let* ((parts (zinc-ui-elements 'show-dialog items '(dialog both submit)))
+                   (buttons (map zinc-element-obj
+                                 (filter (lambda (e) (eq? (zinc-element-role e) 'submit)) parts)))
+                   (body (map zinc-element-obj
+                              (filter (lambda (e) (not (eq? (zinc-element-role e) 'submit))) parts))))
+              (make-zinc-result
+               "showDialog" ""
+               (zinc-o "kind" "showDialog" "title" (zinc-ui-string 'show-dialog title)
+                       "elements" body
+                       "buttons" (if (null? buttons) (list (zinc-o "id" "ok" "label" "OK")) buttons))))))
+    (cons 'update-panel
+          (lambda (panel . items)
+            (zinc-need-cap! 'update-panel "ui.panel")
+            (make-zinc-result
+             "updatePanel" ""
+             (zinc-o "kind" "updatePanel" "panel" (zinc-ui-name 'update-panel panel)
+                     "content" (map zinc-element-obj (zinc-ui-elements 'update-panel items '(panel both)))))))
+    (cons 'set-status
+          (lambda (item text)
+            (zinc-need-cap! 'set-status "ui.statusBar")
+            (make-zinc-result "setStatus" ""
+                              (zinc-o "kind" "setStatus" "item" (zinc-ui-name 'set-status item)
+                                      "text" (zinc-ui-string 'set-status text)))))
+    (cons 'effects
+          (lambda results
+            (for-each (lambda (r) (if (not (zinc-result? r)) (error "effects: expected command results" r)))
+                      results)
+            (make-zinc-result "effects" ""
+                              (zinc-o "kind" "effects" "effects" (map zinc-result-object results)))))
+    (cons 'dialog-button (lambda () zinc-dialog-button))
+    (cons 'dialog-input (lambda () (if zinc-dialog-button zinc-dialog-values #f)))
+    (cons 'dialog-value
+          (lambda (id)
+            (let ((entry (assq (if (string? id) (string->symbol id) id) zinc-dialog-values)))
+              (if entry (cdr entry) #f))))
     (cons 'message
           (lambda (text)
             (if (not (string? text)) (error "message: expected a string" text))
-            (make-zinc-result "message" text)))
+            (make-zinc-result "message" text #f)))
     (cons 'replace-selection
           (lambda (text)
             (if (not (string? text)) (error "replace-selection: expected a string" text))
             (if (not zinc-cap-replace)
                 (raise (make-zinc-capability-error
                         "replace-selection: command lacks the selection.replace capability")))
-            (make-zinc-result "replaceSelection" text))))))
+            (make-zinc-result "replaceSelection" text #f))))))
 
 ;; Evaluates every form, finds the command, runs it and checks its result. Sets zinc-fields.
 ;; An error inside the command reports the line of its define-command form.
@@ -382,8 +620,11 @@
                         (cond ((eq? (car r) 'err) (zinc-fail! (cadr r) (cdr entry-cmd)))
                               ((zinc-result? (cadr r))
                                (zinc-set-field! 0 "ok")
-                               (zinc-set-field! 4 (zinc-result-kind (cadr r)))
-                               (zinc-set-field! 5 (zinc-result-text (cadr r))))
+                               (if (zinc-result-wire (cadr r))
+                                   (begin (zinc-set-field! 4 "wire")
+                                          (zinc-set-field! 5 (zinc-json (zinc-result-wire (cadr r)))))
+                                   (begin (zinc-set-field! 4 (zinc-result-kind (cadr r)))
+                                          (zinc-set-field! 5 (zinc-result-text (cadr r))))))
                               (else
                                (zinc-set-error!
                                 "invalid-result"
@@ -480,8 +721,10 @@
                 1)))
 
 (c-define (zinc-gambit-run-command source source-len entry entry-len command command-len
-                                   read? replace? selection selection-len log-limit timeout-ms)
-  (unsigned-int64 int unsigned-int64 int unsigned-int64 int int int unsigned-int64 int int int)
+                                   read? replace? selection selection-len log-limit timeout-ms
+                                   caps caps-len dialog dialog-len)
+  (unsigned-int64 int unsigned-int64 int unsigned-int64 int int int unsigned-int64 int int int
+   unsigned-int64 int unsigned-int64 int)
   int "zinc_gambit_run_command" ""
   (zinc-entry
    (lambda ()
@@ -490,7 +733,11 @@
      (let ((source (zinc-in-string source source-len))
            (entry (zinc-in-string entry entry-len))
            (command (zinc-in-string command command-len))
-           (selection (zinc-in-string selection selection-len)))
+           (selection (zinc-in-string selection selection-len))
+           (caps (zinc-in-string caps caps-len))
+           (dialog (zinc-in-string dialog dialog-len)))
+       (set! zinc-caps (zinc-string-split caps " "))
+       (zinc-set-dialog! dialog)
        (set! zinc-cap-read (not (= read? 0)))
        (set! zinc-cap-replace (not (= replace? 0)))
        (set! zinc-input-command command)

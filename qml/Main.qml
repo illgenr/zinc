@@ -156,6 +156,31 @@ ApplicationWindow {
     }
 
     property int editorMode: 0 // 0=hybrid, 1=plaintext markdown
+
+    // Extension commands from the Zinc menu run on the active editor, with the selection captured
+    // when the menu opened ({editor, target}); see ExtensionCommandController.
+    property var extensionMenuTarget: ({ editor: null, target: null })
+    function captureExtensionMenuTarget() {
+        const editor = root.editorMode === 0 ? root.blockEditor : root.markdownEditor
+        extensionMenuTarget = editor && editor.captureExtensionTarget
+            ? { editor: editor, target: editor.captureExtensionTarget() }
+            : { editor: null, target: null }
+    }
+    // Toolbar buttons, status items and panel buttons: the active editor's selection is captured
+    // when they are clicked.
+    function runExtensionFromChrome(packageId, commandId) {
+        root.captureExtensionMenuTarget()
+        return root.runExtensionMenuCommand(packageId, commandId)
+    }
+    function runExtensionMenuCommand(packageId, commandId) {
+        const captured = extensionMenuTarget
+        if (!captured.editor) return false
+        return captured.editor.runExtensionCommand(packageId, commandId, captured.target)
+    }
+    function openExtensionsSettings() {
+        settingsDialog.open()
+        if (settingsDialog.item && settingsDialog.item.openExtensionsTab) settingsDialog.item.openExtensionsTab()
+    }
     property var fullWidthPageIds: ({})
     readonly property var blockEditor: desktopBlockEditorCache.activeEditor
     readonly property var markdownEditor: desktopMarkdownEditorCache.activeEditor
@@ -1584,6 +1609,7 @@ ApplicationWindow {
 
                     editorComponent: Component {
                         BlockEditor {
+                            onExtensionSettingsRequested: root.openExtensionsSettings()
                             filesController: root.activeFilesPane
                             id: mobileBlockEditor
                             property var tabPage: null
@@ -1821,7 +1847,11 @@ ApplicationWindow {
                     palette.highlightedText: ThemeManager.text
 
                     // View only toggles the formatting bar and page tree, which mobile controls elsewhere.
+                    // The Extensions submenu exists only where extensions do (never on mobile). The
+                    // editor's selection is captured here, before the menu takes focus.
                     onAboutToShow: {
+                        zincExtensionsMenu.syncEntryVisibility(zincMenu)
+                        root.captureExtensionMenuTarget()
                         for (let i = 0; i < count; i++) {
                             const entry = itemAt(i)
                             if (!entry || entry.subMenu !== zincViewMenu) continue
@@ -1946,6 +1976,20 @@ ApplicationWindow {
                                 root.sidebarCollapsed = !root.sidebarCollapsed
                                 if (!root.sidebarCollapsed) sidebar.forceActiveFocus()
                             }
+                        }
+                    }
+                    ExtensionsMenu {
+                        id: zincExtensionsMenu
+                        objectName: "zincExtensionsMenu"
+                        Material.theme: zincMenu.Material.theme
+                        Material.background: zincMenu.Material.background
+                        Material.foreground: zincMenu.Material.foreground
+                        Material.accent: zincMenu.Material.accent
+                        onCommandTriggered: function(packageId, commandId) { root.runExtensionMenuCommand(packageId, commandId) }
+                        onManageRequested: root.openExtensionsSettings()
+                        onPanelRequested: function(packageId, panelId) {
+                            if (ExtensionRegistry.isPanelOpen(packageId, panelId)) ExtensionRegistry.closePanel()
+                            else ExtensionRegistry.openPanel(packageId, panelId)
                         }
                     }
                     MenuItem {
@@ -2702,6 +2746,13 @@ ApplicationWindow {
                     anchors.fill: parent
                     spacing: 0
 
+                    ExtensionToolbar {
+                        id: desktopExtensionToolbar
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: implicitHeight
+                        onCommandRequested: function(packageId, commandId) { root.runExtensionFromChrome(packageId, commandId) }
+                    }
+
                     StackLayout {
                         id: editorStack
                         Layout.fillWidth: true
@@ -2720,6 +2771,7 @@ ApplicationWindow {
                             currentPage: root.currentPage
                             editorComponent: Component {
                                 BlockEditor {
+                                    onExtensionSettingsRequested: root.openExtensionsSettings()
                                     filesController: root.activeFilesPane
                                     id: blockEditor
                                     property var tabPage: null
@@ -2867,6 +2919,7 @@ ApplicationWindow {
                         currentPage: root.currentPage
                         editorComponent: Component {
                             MarkdownEditor {
+                                onExtensionSettingsRequested: root.openExtensionsSettings()
                                 filesController: root.activeFilesPane
                                 id: markdownEditor
                                 property var tabPage: null
@@ -2953,6 +3006,13 @@ ApplicationWindow {
                             })
                         }
                     }
+
+                    ExtensionStatusBar {
+                        id: desktopExtensionStatusBar
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: implicitHeight
+                        onCommandRequested: function(packageId, commandId) { root.runExtensionFromChrome(packageId, commandId) }
+                    }
                 }
                 }
 
@@ -2978,6 +3038,16 @@ ApplicationWindow {
                 onPopOutRequested: function(popOut) { root.developerConsolePoppedOut = popOut }
                 onCloseRequested: root.developerConsoleVisible = false
             }
+        }
+
+        // Side pane of the extension panel the user opened from Zinc > Extensions.
+        ExtensionPanel {
+            id: desktopExtensionPanel
+            SplitView.preferredWidth: 320
+            SplitView.minimumWidth: 200
+            SplitView.maximumWidth: 600
+            onCommandRequested: function(packageId, commandId) { root.runExtensionFromChrome(packageId, commandId) }
+            onCloseRequested: ExtensionRegistry.closePanel()
         }
     }
 
@@ -3477,6 +3547,7 @@ ApplicationWindow {
                             currentPage: poppedEditorWindow.activeTab ? root.currentPageFromPage(root.pageById(poppedEditorWindow.activeTab.pageId), poppedEditorWindow.activeTab.pageId) : null
                             editorComponent: Component {
                                 BlockEditor {
+                                    onExtensionSettingsRequested: root.openExtensionsSettings()
                                     filesController: root.activeFilesPane
                                     id: poppedBlockEditor
                                     property var tabPage: null
@@ -3535,6 +3606,7 @@ ApplicationWindow {
                             currentPage: poppedEditorWindow.activeTab ? root.currentPageFromPage(root.pageById(poppedEditorWindow.activeTab.pageId), poppedEditorWindow.activeTab.pageId) : null
                             editorComponent: Component {
                                 MarkdownEditor {
+                                    onExtensionSettingsRequested: root.openExtensionsSettings()
                                     filesController: root.activeFilesPane
                                     id: poppedMarkdownEditor
                                     property var tabPage: null

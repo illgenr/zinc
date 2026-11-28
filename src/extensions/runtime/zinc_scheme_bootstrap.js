@@ -148,13 +148,30 @@ const zincInstallFastSorts = function () {
        });
 };
 
+// A command result: kind plus either text (message, replaceSelection) or the wire object of a
+// declarative UI result (showDialog, updatePanel, setStatus, effects).
 class ZincResult {
-  constructor(kind, text) {
+  constructor(kind, text, wire) {
     this.kind = kind;
     this.text = text;
+    this.wire = wire;
     Object.freeze(this);
   }
+  toWire() { return this.wire ? this.wire : { kind: this.kind, text: this.text }; }
   to_write() { return "#<zinc-result " + this.kind + ">"; }
+  toString() { return this.to_write(); }
+}
+
+// A declarative UI element (ui-text, ui-input, ...). `role` says where it may appear: "dialog",
+// "panel", "both" or "submit" (a dialog button). `json` is its wire object. Only data: Zinc
+// validates and draws it.
+class ZincElement {
+  constructor(role, json) {
+    this.role = role;
+    this.json = json;
+    Object.freeze(this);
+  }
+  to_write() { return "#<zinc-ui " + this.json.type + ">"; }
   toString() { return this.to_write(); }
 }
 
@@ -180,6 +197,152 @@ const zincInstallPrint = function () {
     ar.forEach(function (item) { Port.current_output.put_string(to_display(item)); });
     Port.current_output.put_string("\n");
     return undef;
+  });
+};
+
+// Declarative UI (plan/desktop-extensions.md): constructors for elements and the results that
+// carry them. Everything is data; the host validates it again and draws it.
+const zincInstallUi = function (state) {
+  const needCapability = function (who, capability) {
+    if (!state.capabilities.has(capability))
+      throw new ZincCapabilityError(who + ": command lacks the " + capability + " capability");
+  };
+  const text = function (who, value) { assert_string(value); return value; };
+  // An ID or command name, as a symbol or a string.
+  const name = function (who, value) {
+    if (value instanceof BiwaSymbol) return value.name;
+    if (typeof value === "string") return value;
+    throw new BiwaError(who + ": expected a symbol or string", value);
+  };
+  const strings = function (who, value) {
+    if (!isList(value)) throw new BiwaError(who + ": expected a list of strings", value);
+    return value.to_array().map(function (item) { return text(who, item); });
+  };
+  const element = function (who, role, json) { return new ZincElement(role, json); };
+  const optionalBool = function (who, value) {
+    if (typeof value !== "boolean") throw new BiwaError(who + ": expected #t or #f", value);
+    return value;
+  };
+
+  define_libfunc("ui-text", 1, 1, function (ar) {
+    return element("ui-text", "both", { type: "text", text: text("ui-text", ar[0]) });
+  });
+  define_libfunc("ui-heading", 1, 1, function (ar) {
+    return element("ui-heading", "panel", { type: "heading", text: text("ui-heading", ar[0]) });
+  });
+  define_libfunc("ui-code", 1, 1, function (ar) {
+    return element("ui-code", "panel", { type: "code", text: text("ui-code", ar[0]) });
+  });
+  define_libfunc("ui-list", 1, 1, function (ar) {
+    return element("ui-list", "panel", { type: "list", items: strings("ui-list", ar[0]) });
+  });
+  define_libfunc("ui-table", 2, 2, function (ar) {
+    if (!isList(ar[1])) throw new BiwaError("ui-table: expected a list of rows", ar[1]);
+    return element("ui-table", "panel", {
+      type: "table",
+      columns: strings("ui-table", ar[0]),
+      rows: ar[1].to_array().map(function (row) { return strings("ui-table", row); }),
+    });
+  });
+  define_libfunc("ui-button", 2, 2, function (ar) {
+    return element("ui-button", "panel",
+                   { type: "button", label: text("ui-button", ar[0]), command: name("ui-button", ar[1]) });
+  });
+  const inputElement = function (who, multiline) {
+    return function (ar) {
+      const json = { type: "input", id: name(who, ar[0]), label: text(who, ar[1]) };
+      if (ar.length > 2) json.default = text(who, ar[2]);
+      if (multiline) json.multiline = true;
+      return element(who, "dialog", json);
+    };
+  };
+  define_libfunc("ui-input", 2, 3, inputElement("ui-input", false));
+  define_libfunc("ui-textarea", 2, 3, inputElement("ui-textarea", true));
+  define_libfunc("ui-choice", 3, 4, function (ar) {
+    const json = { type: "choice", id: name("ui-choice", ar[0]), label: text("ui-choice", ar[1]),
+                   options: strings("ui-choice", ar[2]) };
+    if (ar.length > 3) json.default = text("ui-choice", ar[3]);
+    return element("ui-choice", "dialog", json);
+  });
+  define_libfunc("ui-checkbox", 2, 3, function (ar) {
+    const json = { type: "checkbox", id: name("ui-checkbox", ar[0]), label: text("ui-checkbox", ar[1]) };
+    if (ar.length > 2) json.default = optionalBool("ui-checkbox", ar[2]);
+    return element("ui-checkbox", "dialog", json);
+  });
+  define_libfunc("ui-submit", 2, 2, function (ar) {
+    return element("ui-submit", "submit", { id: name("ui-submit", ar[1]), label: text("ui-submit", ar[0]) });
+  });
+
+  // Elements given one by one or as lists of them.
+  const elementsOf = function (who, args, roles) {
+    const out = [];
+    const add = function (item) {
+      if (item instanceof ZincElement) {
+        if (roles.indexOf(item.role) < 0)
+          throw new BiwaError(who + ": " + item.json.type + " is not allowed here", item);
+        out.push(item);
+      } else if (isList(item)) {
+        item.to_array().forEach(add);
+      } else {
+        throw new BiwaError(who + ": expected a ui-... element", item);
+      }
+    };
+    args.forEach(add);
+    return out;
+  };
+
+  define_libfunc("show-dialog", 1, null, function (ar) {
+    needCapability("show-dialog", "ui.dialog");
+    const parts = elementsOf("show-dialog", ar.slice(1), ["dialog", "both", "submit"]);
+    const buttons = parts.filter(function (e) { return e.role === "submit"; })
+                         .map(function (e) { return e.json; });
+    return new ZincResult("showDialog", undefined, {
+      kind: "showDialog",
+      title: text("show-dialog", ar[0]),
+      elements: parts.filter(function (e) { return e.role !== "submit"; })
+                     .map(function (e) { return e.json; }),
+      buttons: buttons.length ? buttons : [{ id: "ok", label: "OK" }],
+    });
+  });
+  define_libfunc("update-panel", 1, null, function (ar) {
+    needCapability("update-panel", "ui.panel");
+    const parts = elementsOf("update-panel", ar.slice(1), ["panel", "both"]);
+    return new ZincResult("updatePanel", undefined, {
+      kind: "updatePanel",
+      panel: name("update-panel", ar[0]),
+      content: parts.map(function (e) { return e.json; }),
+    });
+  });
+  define_libfunc("set-status", 2, 2, function (ar) {
+    needCapability("set-status", "ui.statusBar");
+    return new ZincResult("setStatus", undefined,
+                          { kind: "setStatus", item: name("set-status", ar[0]), text: text("set-status", ar[1]) });
+  });
+  define_libfunc("effects", 1, null, function (ar) {
+    ar.forEach(function (r) {
+      if (!(r instanceof ZincResult)) throw new BiwaError("effects: expected command results", r);
+    });
+    return new ZincResult("effects", undefined,
+                          { kind: "effects", effects: ar.map(function (r) { return r.toWire(); }) });
+  });
+
+  // The answer to this command's own earlier dialog: #f for an ordinary run.
+  const answer = function () { return state.input.dialog || null; };
+  define_libfunc("dialog-input", 0, 0, function () {
+    const a = answer();
+    if (!a) return false;
+    return array_to_list(Object.keys(a.values).map(function (id) {
+      return new Pair(Sym(id), a.values[id]);
+    }));
+  });
+  define_libfunc("dialog-button", 0, 0, function () {
+    const a = answer();
+    return a ? Sym(a.button) : false;
+  });
+  define_libfunc("dialog-value", 1, 1, function (ar) {
+    const a = answer();
+    const id = name("dialog-value", ar[0]);
+    return a && Object.prototype.hasOwnProperty.call(a.values, id) ? a.values[id] : false;
   });
 };
 
@@ -217,6 +380,7 @@ const zincInstallLibrary = function (state) {
   define_libfunc("zinc-result?", 1, 1, function (ar) {
     return ar[0] instanceof ZincResult;
   });
+  zincInstallUi(state);
   // Output from display/write goes to a capped log returned beside the result, never into
   // the note.
   Port.current_output = new Port.CustomOutput(function (str) {
@@ -361,7 +525,7 @@ const zincRun = function (source, entryName, requestJson) {
                             + " instead of (message ...) or (replace-selection ...)",
                           entryName, 0, state.log);
 
-  const reply = { protocol: 1, ok: true, result: { kind: value.kind, text: value.text } };
+  const reply = { protocol: 1, ok: true, result: value.toWire() };
   if (state.log) reply.log = state.log;
   return JSON.stringify(reply);
 };

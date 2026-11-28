@@ -343,6 +343,10 @@ SettingsPages.ThemedDialog {
         settingsTabs.currentIndex = tabIndexByKey("devices")
     }
 
+    function openExtensionsTab() {
+        settingsTabs.currentIndex = tabIndexByKey("extensions")
+    }
+
     function tabIndexByKey(key) {
         for (let i = 0; i < tabModel.length; i++) {
             if (tabModel[i].key === key) return i

@@ -7069,3 +7069,35 @@ TEST_CASE("Data settings show the database size on disk", "[workspace][qml][data
     REQUIRE(QMetaObject::invokeMethod(settings.get(), "refreshDatabaseSize"));
     REQUIRE(settings->property("databaseSizeBytes").toLongLong() == store->databaseSizeBytes());
 }
+
+TEST_CASE("Main shell: the Zinc menu carries an Extensions submenu that opens its settings",
+          "[extension-commands][menu][workspace-shell]") {
+    zinc::ui::registerQmlTypes();
+    LocalStateEnvironment stateEnvironment;
+    WorkspaceEnvironment environment;
+    QTemporaryDir a;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("gammaRaySafeMode", true);
+    auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    REQUIRE(store);
+    REQUIRE(store->openAndRememberWorkspace(QUrl::fromLocalFile(a.path())));
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport zinc\nMain {}", QUrl());
+    REQUIRE(component.isReady());
+    std::unique_ptr<QObject> window(component.create());
+    REQUIRE(window);
+    auto* menu = window->findChild<QObject*>("zincExtensionsMenu");
+    REQUIRE(menu);
+    CHECK(menu->property("title").toString() == "Extensions");
+    CHECK(window->findChild<QObject*>("extensionsManageItem")->property("text").toString()
+          == "Manage Extensions…");
+    // Without an active editor target a menu run does nothing.
+    QVariant ran;
+    REQUIRE(QMetaObject::invokeMethod(window.get(), "runExtensionMenuCommand", Q_RETURN_ARG(QVariant, ran),
+                                      Q_ARG(QVariant, "org.example.missing"), Q_ARG(QVariant, "x")));
+    CHECK_FALSE(ran.toBool());
+    REQUIRE(QMetaObject::invokeMethod(window.get(), "openExtensionsSettings"));
+    auto* settings = window->findChild<QObject*>("settingsDialogLoader");
+    REQUIRE(settings);
+    CHECK(settings->property("item").value<QObject*>() != nullptr);
+}

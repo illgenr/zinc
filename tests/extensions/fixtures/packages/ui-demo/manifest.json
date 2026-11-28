@@ -1,0 +1,21 @@
+{
+  "id": "org.example.ui-demo",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "name": "UI demo",
+  "description": "Reference package for the declarative UI: toolbar, context menu, status bar, panel and dialog.",
+  "entry": "main.scm",
+  "contributes": {
+    "toolbar": [{"command": "stats", "icon": "table", "tooltip": "Show selection statistics"}],
+    "contextMenu": [{"command": "shout", "when": "selection"}],
+    "statusBar": [{"id": "words", "text": "Words: -", "command": "stats"}],
+    "panels": [{"id": "stats", "title": "Statistics", "icon": "table"}]
+  },
+  "commands": [
+    {"id": "stats", "title": "Selection statistics",
+     "capabilities": ["selection.read", "ui.toolbar", "ui.statusBar", "ui.panel"]},
+    {"id": "shout", "title": "Shout selection",
+     "capabilities": ["selection.read", "selection.replace", "ui.contextMenu", "ui.dialog"]},
+    {"id": "reset", "title": "Reset statistics", "capabilities": ["ui.panel", "ui.statusBar"]}
+  ]
+}

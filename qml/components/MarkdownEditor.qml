@@ -57,6 +57,87 @@ Item {
     // Main's WorkspaceFilesPane: pickers and confirmations for the File/Folder slash commands.
     property var filesController: null
     signal cursorMoved(int blockIndex, int cursorPos)
+    // Extensions > Manage Extensions… in a context menu: Main opens Settings > Extensions.
+    signal extensionSettingsRequested()
+
+    // Extension commands (src/ui/ExtensionCommandController): the target is captured when a menu
+    // opens, before it takes focus; a result is applied only if the page, the content load and
+    // the selected text are still the same.
+    // The installed-extensions registry; tests inject their own.
+    property var extensionRegistry: ExtensionRegistry
+    property var extensionContextTarget: null
+    property int extensionGeneration: 0
+    readonly property alias extensionCommands: extCommands
+
+    Connections {
+        target: root
+        function onLoadingContentChanged() { if (root.loadingContent) root.extensionGeneration++ }
+    }
+
+    ExtensionCommandController {
+        id: extCommands
+        registry: root.extensionRegistry
+        onReplaceReady: function(target, text, command) { root.applyExtensionReplace(target, text, command) }
+    }
+
+    ExtensionCommandNotice {
+        controller: extCommands
+        onRerunRequested: function(packageId, commandId) { root.runExtensionCommand(packageId, commandId) }
+    }
+
+    ExtensionDialog {
+        controller: extCommands
+    }
+
+    function captureExtensionTarget() {
+        const start = Math.min(editor.selectionStart, editor.selectionEnd)
+        const end = Math.max(editor.selectionStart, editor.selectionEnd)
+        return {
+            pageId: root.pageId,
+            anchorId: "",
+            text: editor.text.substring(start, end),
+            start: start,
+            end: end,
+            editable: !root.readOnly && !root.isFilePage && root.pageId !== "",
+            generation: root.extensionGeneration
+        }
+    }
+
+    function liveExtensionTarget(captured) {
+        return {
+            pageId: root.pageId,
+            anchorId: "",
+            textAtRange: editor.text.substring(captured.start, captured.end),
+            selectionStart: Math.min(editor.selectionStart, editor.selectionEnd),
+            editable: !root.readOnly && !root.isFilePage && root.pageId !== "",
+            generation: root.extensionGeneration
+        }
+    }
+
+    // `target` was captured when the menu opened; without one the current selection is used.
+    function runExtensionCommand(packageId, commandId, target) {
+        return extCommands.run(packageId, commandId, target || root.captureExtensionTarget())
+    }
+
+    function applyExtensionReplace(target, text, command) {
+        const reason = extCommands.verifyTarget(target, root.liveExtensionTarget(target))
+        if (reason !== "") {
+            extCommands.rejectReplace(command, reason)
+            return false
+        }
+        // One edit in the text area's own undo stack; its change handlers do the dirty/save work.
+        if (!extCommands.replaceRange(editor.textDocument, target.start, target.end, target.text, text)) {
+            extCommands.rejectReplace(command, "selection-changed")
+            return false
+        }
+        editor.cursorPosition = target.start + text.length
+        return true
+    }
+
+    Connections {
+        target: root
+        function onPageIdChanged() { extCommands.cancelAll() }
+    }
 
     property var blockSpans: []
     property int draggingBlockIndex: -1
@@ -754,6 +835,7 @@ Item {
                         if (position < editor.selectionStart || position >= editor.selectionEnd)
                             editor.cursorPosition = Math.max(0, position)
                         markdownSpellingMenu.prepare(editor, position)
+                        root.extensionContextTarget = root.captureExtensionTarget()
                         markdownContextMenu.popup(x, y)
                     }
 
@@ -795,6 +877,30 @@ Item {
                         MenuItem { text: qsTr("Paste"); enabled: !editor.readOnly; onTriggered: editor.paste() }
                         MenuSeparator {}
                         MenuItem { text: qsTr("Select all"); onTriggered: editor.selectAll() }
+                        MenuSeparator {
+                            id: markdownExtensionsSeparator
+                            visible: root.extensionRegistry.available
+                            height: visible ? implicitHeight : 0
+                        }
+                        ExtensionContextItems {
+                            menu: markdownContextMenu
+                            marker: markdownExtensionsSeparator
+                            registry: root.extensionRegistry
+                            hasSelection: !!root.extensionContextTarget && root.extensionContextTarget.text !== ""
+                            onCommandTriggered: function(packageId, commandId) {
+                                root.runExtensionCommand(packageId, commandId, root.extensionContextTarget)
+                            }
+                        }
+                        ExtensionsMenu {
+                            id: markdownExtensionsMenu
+                            registry: root.extensionRegistry
+                            objectName: "markdownExtensionsMenu"
+                            onCommandTriggered: function(packageId, commandId) {
+                                root.runExtensionCommand(packageId, commandId, root.extensionContextTarget)
+                            }
+                            onManageRequested: root.extensionSettingsRequested()
+                        }
+                        onAboutToShow: markdownExtensionsMenu.syncEntryVisibility(markdownContextMenu)
                     }
 
                     Component.onCompleted: ensureEditorPadding()
@@ -849,6 +955,7 @@ Item {
                         }
                         if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
                             markdownSpellingMenu.prepare(editor, editor.cursorPosition)
+                            root.extensionContextTarget = root.captureExtensionTarget()
                             markdownContextMenu.popup(editor.cursorRectangle.x, editor.cursorRectangle.y + editor.cursorRectangle.height)
                             event.accepted = true
                             return

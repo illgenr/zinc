@@ -1064,6 +1064,62 @@
     </message>
 </context>
 <context>
+    <name>ExtensionCommandNotice</name>
+    <message>
+        <source>Running “%1”…</source>
+        <translation>「%1」を実行中…</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>キャンセル</translation>
+    </message>
+    <message>
+        <source>Run again</source>
+        <translation>もう一度実行</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>閉じる</translation>
+    </message>
+</context>
+<context>
+    <name>ExtensionDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>キャンセル</translation>
+    </message>
+</context>
+<context>
+    <name>ExtensionPanel</name>
+    <message>
+        <source>Close panel</source>
+        <translation>パネルを閉じる</translation>
+    </message>
+    <message>
+        <source>Nothing to show yet.</source>
+        <translation>まだ表示するものはありません。</translation>
+    </message>
+</context>
+<context>
+    <name>ExtensionsMenu</name>
+    <message>
+        <source>Extensions</source>
+        <translation>拡張機能</translation>
+    </message>
+    <message>
+        <source>No extension commands</source>
+        <translation>拡張機能のコマンドはありません</translation>
+    </message>
+    <message>
+        <source>Panel: %1</source>
+        <translation>パネル: %1</translation>
+    </message>
+    <message>
+        <source>Manage Extensions…</source>
+        <translation>拡張機能を管理…</translation>
+    </message>
+</context>
+<context>
     <name>ExtensionsSettingsPage</name>
     <message>
         <source>Reads the selection</source>
@@ -7025,6 +7081,61 @@ This will delete all your notes.</source>
     <message>
         <source>Failed to delete the page permanently</source>
         <translation>ページを完全に削除できませんでした</translation>
+    </message>
+</context>
+<context>
+    <name>zinc::ui::ExtensionCommandController</name>
+    <message>
+        <source>“%1” took too long and was stopped.</source>
+        <translation>「%1」に時間がかかりすぎたため、停止しました。</translation>
+    </message>
+    <message>
+        <source>“%1” could not run because the extension helper is not available.</source>
+        <translation>拡張機能ヘルパーが利用できないため、「%1」を実行できませんでした。</translation>
+    </message>
+    <message>
+        <source>“%1” returned a result Zinc cannot use. Nothing was changed.</source>
+        <translation>「%1」が Zinc で使用できない結果を返しました。何も変更されていません。</translation>
+    </message>
+    <message>
+        <source>“%1” cannot run on a selection this large.</source>
+        <translation>「%1」はこれほど大きな選択範囲では実行できません。</translation>
+    </message>
+    <message>
+        <source>Too many extension commands are running. Try again in a moment.</source>
+        <translation>実行中の拡張機能コマンドが多すぎます。しばらくしてからもう一度お試しください。</translation>
+    </message>
+    <message>
+        <source>“%1” failed. Nothing was changed.</source>
+        <translation>「%1」は失敗しました。何も変更されていません。</translation>
+    </message>
+    <message>
+        <source>“%1” failed: %2</source>
+        <translation>「%1」は失敗しました: %2</translation>
+    </message>
+    <message>
+        <source>That extension command is no longer available.</source>
+        <translation>その拡張機能コマンドは利用できなくなりました。</translation>
+    </message>
+    <message>
+        <source>“%1” is still running.</source>
+        <translation>「%1」はまだ実行中です。</translation>
+    </message>
+    <message>
+        <source>its script could not be read</source>
+        <translation>スクリプトを読み込めませんでした</translation>
+    </message>
+    <message>
+        <source>“%1” could not use that answer. Nothing was changed.</source>
+        <translation>「%1」はその入力を使用できませんでした。何も変更されていません。</translation>
+    </message>
+    <message>
+        <source>This page cannot be edited, so “%1” changed nothing.</source>
+        <translation>このページは編集できないため、「%1」は何も変更しませんでした。</translation>
+    </message>
+    <message>
+        <source>The text changed while “%1” was running, so its result was not applied. Run it again?</source>
+        <translation>「%1」の実行中にテキストが変更されたため、結果は適用されませんでした。もう一度実行しますか？</translation>
     </message>
 </context>
 <context>

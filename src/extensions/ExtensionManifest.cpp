@@ -7,7 +7,10 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QRegularExpression>
+#include <QPair>
 #include <QSet>
+
+#include <algorithm>
 
 namespace zinc::extensions {
 
@@ -144,10 +147,251 @@ QList<ManifestCommand> parseCommands(Checker& c, const QJsonValue& value) {
     return out;
 }
 
+
+constexpr qsizetype kMaxTooltipLength = 120;
+constexpr qsizetype kMaxStatusTextLength = 200;
+
+const ManifestCommand* findCommand(const QList<ManifestCommand>& commands, const QString& id) {
+    for (const auto& c : commands) {
+        if (c.id == id) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+bool anyCommandHas(const QList<ManifestCommand>& commands, const QString& capability) {
+    return std::any_of(commands.cbegin(), commands.cend(),
+                       [&](const ManifestCommand& c) { return c.capabilities.contains(capability); });
+}
+
+// The array at `key` as objects (each element checked), or nothing when absent or malformed.
+QList<QPair<QJsonObject, QString>> contributionObjects(Checker& c, const QJsonObject& parent,
+                                                      const QString& key, int maxCount) {
+    QList<QPair<QJsonObject, QString>> out;
+    const QJsonValue value = parent.value(key);
+    const QString path = QStringLiteral("$.contributes.") + key;
+    if (value.isUndefined()) {
+        return out;
+    }
+    if (!value.isArray()) {
+        c.issue(QStringLiteral("wrong-type"), path, QStringLiteral("expected an array"));
+        return out;
+    }
+    const QJsonArray array = value.toArray();
+    if (array.size() > maxCount) {
+        c.issue(QStringLiteral("too-many"), path,
+                QStringLiteral("at most %1 entries are allowed").arg(maxCount));
+        return out;
+    }
+    for (qsizetype i = 0; i < array.size(); ++i) {
+        const QString at = QStringLiteral("%1[%2]").arg(path).arg(i);
+        if (!array.at(i).isObject()) {
+            c.issue(QStringLiteral("wrong-type"), at, QStringLiteral("expected an object"));
+            continue;
+        }
+        out.append({array.at(i).toObject(), at});
+    }
+    return out;
+}
+
+QString optionalIcon(Checker& c, const QJsonObject& object, const QString& at) {
+    const QJsonValue value = object.value(QStringLiteral("icon"));
+    if (value.isUndefined()) {
+        return {};
+    }
+    const QString path = at + QStringLiteral(".icon");
+    if (!value.isString()) {
+        c.issue(QStringLiteral("wrong-type"), path, QStringLiteral("expected a string"));
+        return {};
+    }
+    if (iconGlyph(value.toString()).isEmpty()) {
+        c.issue(QStringLiteral("invalid-icon"), path,
+                QStringLiteral("use a short glyph such as an emoji, or one of: %1")
+                    .arg(knownIconNames().join(QStringLiteral(", "))));
+        return {};
+    }
+    return value.toString();
+}
+
+// The `command` field: a string naming a command of this package that declares `capability`.
+QString commandRef(Checker& c, const QJsonObject& object, const QString& at,
+                   const QList<ManifestCommand>& commands, const QString& capability, bool required) {
+    const QJsonValue value = object.value(QStringLiteral("command"));
+    const QString path = at + QStringLiteral(".command");
+    if (value.isUndefined()) {
+        if (required) {
+            c.issue(QStringLiteral("missing-field"), path, QStringLiteral("expected a string"));
+        }
+        return {};
+    }
+    if (!value.isString()) {
+        c.issue(QStringLiteral("wrong-type"), path, QStringLiteral("expected a string"));
+        return {};
+    }
+    const ManifestCommand* command = findCommand(commands, value.toString());
+    if (!command) {
+        c.issue(QStringLiteral("unknown-command"), path,
+                QStringLiteral("this package declares no command \"%1\"").arg(value.toString()));
+    } else if (!command->capabilities.contains(capability)) {
+        c.issue(QStringLiteral("capability-missing"), path,
+                QStringLiteral("command \"%1\" must declare the %2 capability").arg(command->id, capability));
+    }
+    return value.toString();
+}
+
+QString contributionId(Checker& c, const QJsonObject& object, const QString& at, QSet<QString>& seen) {
+    const QString id = c.text(object, QStringLiteral("id"), at, kMaxCommandIdLength);
+    c.matches(id, kCommandIdPattern, QStringLiteral("invalid-id"), at + QStringLiteral(".id"),
+              QStringLiteral("use lowercase letters, digits and single hyphens"));
+    if (!id.isEmpty() && seen.contains(id)) {
+        c.issue(QStringLiteral("duplicate-id"), at + QStringLiteral(".id"), QStringLiteral("ID used twice"));
+    }
+    seen.insert(id);
+    return id;
+}
+
+Contributions parseContributions(Checker& c, const QJsonValue& value, const QList<ManifestCommand>& commands) {
+    Contributions out;
+    if (value.isUndefined()) {
+        return out;
+    }
+    if (!value.isObject()) {
+        c.issue(QStringLiteral("wrong-type"), QStringLiteral("$.contributes"), QStringLiteral("expected an object"));
+        return out;
+    }
+    const QJsonObject root = value.toObject();
+    c.unknownKeys(root, {QStringLiteral("toolbar"), QStringLiteral("contextMenu"),
+                         QStringLiteral("statusBar"), QStringLiteral("panels")},
+                  QStringLiteral("$.contributes"));
+
+    for (const auto& [object, at] : contributionObjects(c, root, QStringLiteral("toolbar"), kMaxToolbarItems)) {
+        c.unknownKeys(object, {QStringLiteral("command"), QStringLiteral("icon"), QStringLiteral("tooltip")}, at);
+        ToolbarContribution item;
+        item.command = commandRef(c, object, at, commands, kCapUiToolbar, true);
+        item.icon = optionalIcon(c, object, at);
+        item.tooltip = c.text(object, QStringLiteral("tooltip"), at, kMaxTooltipLength, false);
+        out.toolbar.append(item);
+    }
+
+    for (const auto& [object, at] :
+         contributionObjects(c, root, QStringLiteral("contextMenu"), kMaxContextMenuItems)) {
+        c.unknownKeys(object, {QStringLiteral("command"), QStringLiteral("when")}, at);
+        ContextMenuContribution item;
+        item.command = commandRef(c, object, at, commands, kCapUiContextMenu, true);
+        item.when = QStringLiteral("always");
+        if (const QJsonValue when = object.value(QStringLiteral("when")); !when.isUndefined()) {
+            if (!when.isString()) {
+                c.issue(QStringLiteral("wrong-type"), at + QStringLiteral(".when"), QStringLiteral("expected a string"));
+            } else if (when.toString() != QLatin1String("selection") && when.toString() != QLatin1String("always")) {
+                c.issue(QStringLiteral("invalid-when"), at + QStringLiteral(".when"),
+                        QStringLiteral("expected \"selection\" or \"always\""));
+            } else {
+                item.when = when.toString();
+            }
+        }
+        out.contextMenu.append(item);
+    }
+
+    QSet<QString> statusIds;
+    for (const auto& [object, at] : contributionObjects(c, root, QStringLiteral("statusBar"), kMaxStatusItems)) {
+        c.unknownKeys(object, {QStringLiteral("id"), QStringLiteral("text"), QStringLiteral("command")}, at);
+        StatusBarContribution item;
+        item.id = contributionId(c, object, at, statusIds);
+        item.text = c.text(object, QStringLiteral("text"), at, kMaxStatusTextLength);
+        item.command = commandRef(c, object, at, commands, kCapUiStatusBar, false);
+        if (!anyCommandHas(commands, kCapUiStatusBar)) {
+            c.issue(QStringLiteral("capability-missing"), at,
+                    QStringLiteral("a status item needs a command with the %1 capability").arg(kCapUiStatusBar));
+        }
+        out.statusBar.append(item);
+    }
+
+    QSet<QString> panelIds;
+    for (const auto& [object, at] : contributionObjects(c, root, QStringLiteral("panels"), kMaxPanels)) {
+        c.unknownKeys(object, {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("icon")}, at);
+        PanelContribution item;
+        item.id = contributionId(c, object, at, panelIds);
+        item.title = c.text(object, QStringLiteral("title"), at, kMaxTitleLength);
+        item.icon = optionalIcon(c, object, at);
+        if (!anyCommandHas(commands, kCapUiPanel)) {
+            c.issue(QStringLiteral("capability-missing"), at,
+                    QStringLiteral("a panel needs a command with the %1 capability").arg(kCapUiPanel));
+        }
+        out.panels.append(item);
+    }
+    return out;
+}
+
 }  // namespace
 
 QStringList knownCapabilities() {
-    return {kCapSelectionRead, kCapSelectionReplace};
+    return {kCapSelectionRead, kCapSelectionReplace, kCapUiToolbar,
+            kCapUiContextMenu,  kCapUiStatusBar,     kCapUiPanel,
+            kCapUiDialog};
+}
+
+namespace {
+
+struct NamedIcon {
+    const char* name;
+    const char16_t* glyph;
+};
+
+// Drawn by Zinc as text; there is no image loading from extensions.
+const NamedIcon kIcons[] = {
+    {"extension", u"\U0001F9E9"}, {"run", u"\u25B6"},   {"edit", u"\u270E"},   {"list", u"\u2630"},
+    {"table", u"\u25A6"},     {"search", u"\U0001F50D"}, {"info", u"\u2139"}, {"star", u"\u2605"},
+    {"tag", u"\U0001F3F7"},   {"code", u"</>"},        {"settings", u"\u2699"}, {"check", u"\u2713"},
+    {"sort", u"\u21C5"},      {"calc", u"\u2211"},
+};
+
+bool looksLikeName(const QString& icon) {
+    static const QRegularExpression pattern(QStringLiteral("^[a-z][a-z0-9-]*$"));
+    return pattern.match(icon).hasMatch();
+}
+
+}  // namespace
+
+QStringList knownIconNames() {
+    QStringList names;
+    for (const auto& icon : kIcons) {
+        names.append(QString::fromLatin1(icon.name));
+    }
+    return names;
+}
+
+QString iconGlyph(const QString& icon) {
+    if (icon.isEmpty()) {
+        return {};
+    }
+    if (looksLikeName(icon)) {
+        for (const auto& known : kIcons) {
+            if (icon == QLatin1String(known.name)) {
+                return QString::fromUtf16(known.glyph);
+            }
+        }
+        return {};
+    }
+    // A short glyph: not a path, a URL or a file name, and (nearly) no ASCII letters or digits.
+    if (icon.size() > 8 || icon.contains(QLatin1Char('/')) || icon.contains(QLatin1Char('\\'))
+        || icon.contains(QLatin1Char(':')) || icon.contains(QLatin1Char('.'))) {
+        return {};
+    }
+    qsizetype ascii = 0;
+    for (const QChar c : icon) {
+        if (c.unicode() < 0x20 || c.unicode() == 0x7F) {
+            return {};
+        }
+        if (c.unicode() < 0x80 && c.isLetterOrNumber()) {
+            ++ascii;
+        }
+    }
+    return ascii <= 2 ? icon : QString();
+}
+
+bool isValidContributionId(const QString& id) {
+    return id.size() <= kMaxCommandIdLength && kCommandIdPattern.match(id).hasMatch();
 }
 
 QString qualifiedCommandId(const QString& packageId, const QString& commandId) {
@@ -193,7 +437,8 @@ Result<Manifest, ManifestIssues> parseManifest(const QByteArray& json) {
     c.unknownKeys(root, {QStringLiteral("id"), QStringLiteral("version"),
                          QStringLiteral("apiVersion"), QStringLiteral("name"),
                          QStringLiteral("description"), QStringLiteral("entry"),
-                         QStringLiteral("commands"), QStringLiteral("runtime")},
+                         QStringLiteral("commands"), QStringLiteral("runtime"),
+                         QStringLiteral("contributes")},
                   at);
 
     Manifest manifest;
@@ -224,6 +469,8 @@ Result<Manifest, ManifestIssues> parseManifest(const QByteArray& json) {
               QStringLiteral("$.entry"), QStringLiteral("must name a .scm file in the package folder"));
     manifest.runtime = parseRuntime(c, root.value(QStringLiteral("runtime")));
     manifest.commands = parseCommands(c, root.value(QStringLiteral("commands")));
+    manifest.contributes =
+        parseContributions(c, root.value(QStringLiteral("contributes")), manifest.commands);
 
     if (!c.issues.isEmpty()) {
         return R::err(c.issues);

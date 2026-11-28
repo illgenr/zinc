@@ -8,6 +8,7 @@
 
 #include "extensions/ExtensionHostClient.hpp"
 #include "extensions/SchemeReplSession.hpp"
+#include "extensions/UiSchema.hpp"
 #include "fixtures.hpp"
 
 #include <QEventLoop>
@@ -420,4 +421,164 @@ TEST_CASE("parity: files, processes and network are denied in Biwa and open in G
         CHECK(tcp.startsWith("ERR "));
         CHECK(isUnbound(tcp));
     }
+}
+
+// ---- Declarative UI (plan/desktop-extensions.md): same data from both runtimes -----------------
+
+namespace {
+
+RunRequest uiRequest(const QString& command, const QString& selection, const QJsonObject& dialog = {}) {
+    RunRequest request = fixtureRequest("packages/ui-demo", command, selection);
+    request.input = buildCommandInput(command, request.capabilities, selection, dialog);
+    request.timeoutMs = 10000;
+    return request;
+}
+
+QJsonObject obj(const char* json) {
+    return QJsonDocument::fromJson(QByteArray(json)).object();
+}
+
+const QStringList kUiCaps{kCapUiDialog, kCapUiPanel, kCapUiStatusBar};
+
+RunOutcome runUiSource(const Helper& h, const QString& body, const QStringList& caps = kUiCaps,
+                       const QJsonObject& dialog = {}) {
+    RunRequest request = sourceRequest("(define-command \"c\" (lambda () " + body + "))", "c", caps, "sel");
+    request.input = buildCommandInput("c", caps, "sel", dialog);
+    request.timeoutMs = 5000;
+    return runRequest(h, request);
+}
+
+}  // namespace
+
+TEST_CASE("parity: ui-demo stats returns a panel and a status item", "[extensions][parity][ui]") {
+    FOR_EACH_HELPER(h);
+    const RunOutcome outcome = runRequest(h, uiRequest("stats", "one two  three\nfour"));
+    INFO((outcome.error ? outcome.error->message.toStdString() : std::string()));
+    REQUIRE(outcome.ok());
+    REQUIRE(outcome.result->kind == ResultKind::Effects);
+    const QList<CommandResult> parts = resultParts(*outcome.result);
+    REQUIRE(parts.size() == 2);
+    CHECK(parts[0].payload
+          == obj(R"j({"kind":"updatePanel","panel":"stats","content":[
+                {"type":"heading","text":"Selection"},
+                {"type":"table","columns":["Metric","Value"],
+                 "rows":[["Words","3"],["Lines","2"],["Characters","19"]]},
+                {"type":"button","label":"Reset","command":"reset"}]})j"));
+    CHECK(parts[1].payload == obj(R"j({"kind":"setStatus","item":"words","text":"Words: 3"})j"));
+}
+
+TEST_CASE("parity: ui-demo shout asks in a dialog, then replaces on submit", "[extensions][parity][ui]") {
+    FOR_EACH_HELPER(h);
+    const RunOutcome first = runRequest(h, uiRequest("shout", "hello"));
+    REQUIRE(first.ok());
+    REQUIRE(first.result->kind == ResultKind::ShowDialog);
+    CHECK(first.result->payload
+          == obj(R"j({"kind":"showDialog","title":"Shout",
+                "elements":[{"type":"text","text":"Add a suffix to the selected text."},
+                            {"type":"input","id":"suffix","label":"Suffix","default":"!"},
+                            {"type":"checkbox","id":"upper","label":"Uppercase","default":true}],
+                "buttons":[{"id":"go","label":"Shout"}]})j"));
+
+    const auto answer = buildDialogInput(first.result->payload, "go", obj(R"j({"suffix":"?","upper":true})j"));
+    REQUIRE(answer.is_ok());
+    const RunOutcome second = runRequest(h, uiRequest("shout", "hello", answer.unwrap()));
+    REQUIRE(second.ok());
+    CHECK(*second.result == CommandResult{ResultKind::ReplaceSelection, "HELLO?", {}});
+
+    const auto lower = buildDialogInput(first.result->payload, "go", obj(R"j({"suffix":"","upper":false})j"));
+    const RunOutcome third = runRequest(h, uiRequest("shout", "Hello", lower.unwrap()));
+    REQUIRE(third.ok());
+    CHECK(third.result->text == "Hello");
+}
+
+TEST_CASE("parity: dialog values keep every character", "[extensions][parity][ui]") {
+    FOR_EACH_HELPER(h);
+    const QString tricky = QStringLiteral("é\n\"q\"\\ ;|\t😀 \x01");
+    const QJsonObject dialog{{"button", "go"}, {"values", QJsonObject{{"t", tricky}, {"b", true}, {"e", ""}}}};
+    const RunOutcome outcome = runUiSource(
+        h, "(replace-selection (string-append (dialog-value 't) (if (dialog-value 'b) \"Y\" \"N\") "
+           "\"[\" (dialog-value 'e) \"]\"))",
+        {kCapSelectionReplace}, dialog);
+    REQUIRE(outcome.ok());
+    CHECK(outcome.result->text == tricky + "Y[]");
+}
+
+TEST_CASE("parity: dialog accessors without a dialog answer", "[extensions][parity][ui]") {
+    FOR_EACH_HELPER(h);
+    const RunOutcome outcome = runUiSource(
+        h, "(message (if (or (dialog-input) (dialog-button) (dialog-value 'x)) \"some\" \"none\"))", {});
+    REQUIRE(outcome.ok());
+    CHECK(outcome.result->text == "none");
+    const RunOutcome withAnswer = runUiSource(
+        h, "(message (string-append (symbol->string (dialog-button)) \":\" (number->string (length (dialog-input)))))",
+        {}, QJsonObject{{"button", "go"}, {"values", QJsonObject{{"a", "1"}, {"b", false}}}});
+    REQUIRE(withAnswer.ok());
+    CHECK(withAnswer.result->text == "go:2");
+}
+
+TEST_CASE("parity: text in UI elements is data and is escaped on the wire", "[extensions][parity][ui]") {
+    FOR_EACH_HELPER(h);
+    const RunOutcome outcome = runUiSource(
+        h, "(update-panel 'p (ui-code \"a\\tb \\\"q\\\" \\\\ <b>x</b> é\") (ui-list '()) (ui-table '(\"c\") '()))");
+    REQUIRE(outcome.ok());
+    CHECK(outcome.result->payload
+          == obj(R"j({"kind":"updatePanel","panel":"p","content":[
+                {"type":"code","text":"a\tb \"q\" \\ <b>x</b> é"},
+                {"type":"list","items":[]},
+                {"type":"table","columns":["c"],"rows":[]}]})j"));
+}
+
+TEST_CASE("parity: element lists and strings as ids", "[extensions][parity][ui]") {
+    FOR_EACH_HELPER(h);
+    const RunOutcome outcome = runUiSource(
+        h, "(show-dialog \"T\" (list (ui-text \"a\") (ui-textarea \"n\" \"Notes\")) "
+           "(ui-choice 'c \"C\" '(\"x\" \"y\") \"y\") (ui-checkbox 'k \"K\") (ui-submit \"Go\" 'go) (ui-submit \"No\" \"no\"))");
+    REQUIRE(outcome.ok());
+    CHECK(outcome.result->payload
+          == obj(R"j({"kind":"showDialog","title":"T","elements":[
+                {"type":"text","text":"a"},
+                {"type":"input","id":"n","label":"Notes","multiline":true},
+                {"type":"choice","id":"c","label":"C","options":["x","y"],"default":"y"},
+                {"type":"checkbox","id":"k","label":"K"}],
+                "buttons":[{"id":"go","label":"Go"},{"id":"no","label":"No"}]})j"));
+    // No ui-submit: Zinc's default OK button.
+    const RunOutcome plain = runUiSource(h, "(show-dialog \"T\" (ui-text \"a\"))");
+    REQUIRE(plain.ok());
+    CHECK(plain.result->payload.value("buttons").toArray().first().toObject().value("id") == "ok");
+}
+
+TEST_CASE("parity: UI procedures need their capability and the right elements", "[extensions][parity][ui]") {
+    FOR_EACH_HELPER(h);
+    for (const QString& body : {QStringLiteral("(show-dialog \"T\" (ui-text \"a\"))"),
+                                QStringLiteral("(update-panel 'p (ui-text \"a\"))"),
+                                QStringLiteral("(set-status 's \"x\")")}) {
+        INFO(body.toStdString());
+        const RunOutcome denied = runUiSource(h, body, {});
+        REQUIRE_FALSE(denied.ok());
+        CHECK(denied.error->code == codes::kCapabilityDenied);
+    }
+    // An element that does not belong, or a non-element, is an ordinary Scheme error.
+    for (const QString& body : {QStringLiteral("(show-dialog \"T\" (ui-heading \"a\"))"),
+                                QStringLiteral("(update-panel 'p (ui-input 'i \"I\"))"),
+                                QStringLiteral("(update-panel 'p \"text\")"),
+                                QStringLiteral("(ui-text 5)"),
+                                QStringLiteral("(effects \"x\")"),
+                                QStringLiteral("(ui-choice 'c \"C\" \"notalist\")")}) {
+        INFO(body.toStdString());
+        const RunOutcome bad = runUiSource(h, body);
+        REQUIRE_FALSE(bad.ok());
+        CHECK(bad.error->code == codes::kSchemeError);
+    }
+}
+
+TEST_CASE("parity: the host rejects UI data the runtime could not check", "[extensions][parity][ui]") {
+    FOR_EACH_HELPER(h);
+    // The runtimes pass data through; the host's strict parser has the last word.
+    const RunOutcome tooMany = runUiSource(
+        h, "(set-status 's (make-string 300 #\\x))");
+    REQUIRE_FALSE(tooMany.ok());
+    CHECK(tooMany.error->code == codes::kMalformedResult);
+    const RunOutcome badId = runUiSource(h, "(set-status 'Bad_Id \"x\")");
+    REQUIRE_FALSE(badId.ok());
+    CHECK(badId.error->code == codes::kMalformedResult);
 }
