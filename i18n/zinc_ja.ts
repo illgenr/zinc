@@ -4957,6 +4957,14 @@ Use Open Workspace to choose an available folder.</source>
         <source>Run the input (Ctrl+Return) to see its output here.</source>
         <translation>入力を実行 (Ctrl+Return) すると、ここに出力が表示されます。</translation>
     </message>
+    <message>
+        <source>Copy</source>
+        <translation>コピー</translation>
+    </message>
+    <message>
+        <source>Select All</source>
+        <translation>すべて選択</translation>
+    </message>
 </context>
 <context>
     <name>ScrollableTabStrip</name>

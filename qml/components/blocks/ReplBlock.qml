@@ -298,6 +298,8 @@ Rectangle {
                 height: body.beside ? body.height : implicitHeight
                 entries: root.entries
                 running: root.running
+                onFocusInputRequested: input.textControl.forceActiveFocus()
+                onNewBlockRequested: root.enterPressed()
             }
         }
     }
@@ -325,6 +327,8 @@ Rectangle {
             anchors.margins: ThemeManager.spacingSmall
             entries: root.entries
             running: root.running
+            onFocusInputRequested: input.textControl.forceActiveFocus()
+            onNewBlockRequested: root.enterPressed()
         }
     }
 }

@@ -1,8 +1,12 @@
 // Scheme REPL cells in the block editor (plan/scheme-repl.md).
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/catch_approx.hpp>
 
+#include <QClipboard>
 #include <QColor>
+#include <QWheelEvent>
 #include <array>
 #include <QGuiApplication>
 #include <QQmlComponent>
@@ -1693,3 +1697,172 @@ TEST_CASE("Extension install: the user picks an interpreter; the choice is part 
 #endif
 
 #endif  // install
+
+
+namespace {
+
+// A page tall enough to scroll, with a REPL cell "r" (Below) whose output overflows its pane.
+struct OutputFixture {
+    std::unique_ptr<QObject> host;
+    QObject* editor = nullptr;
+    QObject* cell = nullptr;
+    QObject* pane = nullptr;
+    QQuickItem* flick = nullptr;
+    QQuickItem* page = nullptr;
+    QQuickWindow* window = nullptr;
+};
+
+OutputFixture makeOutputFixture(QQmlEngine& engine) {
+    OutputFixture f;
+    f.host = createEditorHost(engine);
+    f.editor = editorOf(f.host.get());
+    for (int i = 0; i < 40; ++i)
+        evalIn(f.editor, QStringLiteral("blocksModel.append({blockId: 'p%1', blockType: 'paragraph', content: 'line %1'})").arg(i));
+    evalIn(f.editor, "setReplLayout('r', {placement: 'below', dockedPlacement: 'below'})");
+    f.cell = blockControlAt(f.editor, 1);
+    REQUIRE(f.cell);
+    REQUIRE(QMetaObject::invokeMethod(f.cell, "loadLayout"));
+    QVariantList entries;
+    for (int i = 0; i < 80; ++i)
+        entries.append(QVariantMap{{"kind", "output"}, {"text", QStringLiteral("row %1").arg(i)}});
+    f.cell->setProperty("entries", entries);
+    QTest::qWait(200);
+    f.pane = f.cell->findChild<QObject*>(QStringLiteral("replDockedOutput"));
+    REQUIRE(f.pane);
+    f.flick = f.pane->property("flickable").value<QQuickItem*>();
+    f.page = f.editor->findChild<QQuickItem*>(QStringLiteral("blockEditorFlickable"));
+    REQUIRE(f.flick);
+    REQUIRE(f.page);
+    f.window = qobject_cast<QQuickWindow*>(f.host.get());
+    return f;
+}
+
+void wheel(OutputFixture& f, int angle, QPointF at = QPointF(-1, -1)) {
+    auto* paneItem = qobject_cast<QQuickItem*>(f.pane);
+    const QPointF local = at.x() >= 0 ? at : paneItem->mapToScene(QPointF(20, 20));
+    QWheelEvent ev(local, f.window->mapToGlobal(local), QPoint(), QPoint(0, angle), Qt::NoButton,
+                   Qt::NoModifier, Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized);
+    QCoreApplication::sendEvent(f.window, &ev);
+    QTest::qWait(30);
+}
+
+QPoint paneCenter(OutputFixture& f) {
+    auto* paneItem = qobject_cast<QQuickItem*>(f.pane);
+    return paneItem->mapToScene(QPointF(30, 10)).toPoint();
+}
+
+}  // namespace
+
+TEST_CASE("QML: REPL output wheel scrolls the output first, then the page",
+          "[repl][blockeditor][output-pane]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto f = makeOutputFixture(engine);
+    REQUIRE(f.flick->property("contentHeight").toReal() > f.flick->height() + 50);
+    f.page->setProperty("contentY", 0.0);
+    REQUIRE(f.page->property("contentHeight").toReal() > f.page->height() + 200);
+
+    // Sanity: the page itself scrolls from the wheel away from the output.
+    wheel(f, -120, QPointF(300, 650));
+    REQUIRE(f.page->property("contentY").toReal() > 0.0);
+    f.page->setProperty("contentY", 0.0);
+
+    // Middle of the output: only the output moves.
+    f.flick->setProperty("contentY", 60.0);
+    const qreal pageY0 = f.page->property("contentY").toReal();
+    wheel(f, -120);
+    CHECK(f.flick->property("contentY").toReal() > 60.0);
+    CHECK(f.page->property("contentY").toReal() == pageY0);
+
+    // Bottom of the output scrolling down: the page moves, the output stays.
+    const qreal maxY = f.flick->property("contentHeight").toReal() - f.flick->height();
+    f.flick->setProperty("contentY", maxY);
+    wheel(f, -120);
+    CHECK(f.flick->property("contentY").toReal() == Catch::Approx(maxY));
+    CHECK(f.page->property("contentY").toReal() > pageY0);
+
+    // Top of the output scrolling up: the page moves back up.
+    const qreal pageY1 = f.page->property("contentY").toReal();
+    f.flick->setProperty("contentY", 0.0);
+    wheel(f, 120);
+    CHECK(f.flick->property("contentY").toReal() == 0.0);
+    CHECK(f.page->property("contentY").toReal() < pageY1);
+}
+
+TEST_CASE("QML: REPL output context menu copies the selection and keeps it",
+          "[repl][blockeditor][output-pane]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto f = makeOutputFixture(engine);
+    auto* text = f.pane->property("textControl").value<QObject*>();
+    auto* copy = f.pane->findChild<QObject*>(QStringLiteral("replOutputCopyItem"));
+    REQUIRE(text);
+    REQUIRE(copy);
+    CHECK_FALSE(copy->property("enabled").toBool());
+
+    QMetaObject::invokeMethod(text, "select", Q_ARG(int, 0), Q_ARG(int, 5));
+    const QString selected = text->property("selectedText").toString();
+    REQUIRE_FALSE(selected.isEmpty());
+    CHECK(copy->property("enabled").toBool());
+
+    QTest::mouseClick(f.window, Qt::RightButton, Qt::NoModifier, paneCenter(f));
+    QTest::qWait(100);
+    CHECK(text->property("selectedText").toString() == selected);
+    auto* menu = f.pane->property("contextMenu").value<QObject*>();
+    REQUIRE(menu);
+    CHECK(menu->property("visible").toBool());
+
+    QGuiApplication::clipboard()->clear();
+    REQUIRE(QMetaObject::invokeMethod(copy, "triggered"));
+    CHECK(QGuiApplication::clipboard()->text() == selected);
+}
+
+TEST_CASE("QML: REPL output takes keyboard focus; Tab returns to the input, Return adds a block",
+          "[repl][blockeditor][output-pane]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto f = makeOutputFixture(engine);
+    auto* text = f.pane->property("textControl").value<QObject*>();
+    auto* input = f.cell->property("textControl").value<QObject*>();
+    REQUIRE(text);
+    REQUIRE(input);
+    const int blocks = evalIn(f.editor, "blocksModel.count").toInt();
+
+    QTest::mouseClick(f.window, Qt::LeftButton, Qt::NoModifier, paneCenter(f));
+    QTest::qWait(50);
+    CHECK(text->property("activeFocus").toBool());
+    const int caret = text->property("cursorPosition").toInt();
+    const int inputCaret = input->property("cursorPosition").toInt();
+    const QString inputText = input->property("text").toString();
+
+    // Arrows move the output's caret; Shift extends a selection; the input is untouched.
+    QTest::keyClick(f.window, Qt::Key_Down);
+    CHECK(text->property("cursorPosition").toInt() > caret);
+    QTest::keyClick(f.window, Qt::Key_Right, Qt::ShiftModifier);
+    CHECK_FALSE(text->property("selectedText").toString().isEmpty());
+    QTest::keyClick(f.window, Qt::Key_End, Qt::ControlModifier);
+    CHECK(text->property("cursorPosition").toInt() == text->property("length").toInt());
+    CHECK(f.flick->property("contentY").toReal() > 0.0);
+    QTest::keyClick(f.window, Qt::Key_PageUp);
+    CHECK(text->property("cursorPosition").toInt() < text->property("length").toInt());
+    QTest::keyClick(f.window, Qt::Key_Home, Qt::ControlModifier);
+    CHECK(text->property("cursorPosition").toInt() == 0);
+    CHECK(input->property("cursorPosition").toInt() == inputCaret);
+    CHECK(input->property("text").toString() == inputText);
+    CHECK(text->property("activeFocus").toBool());
+
+    QTest::keyClick(f.window, Qt::Key_Tab);
+    QTest::qWait(30);
+    CHECK(input->property("activeFocus").toBool());
+    CHECK_FALSE(text->property("activeFocus").toBool());
+
+    QTest::mouseClick(f.window, Qt::LeftButton, Qt::NoModifier, paneCenter(f));
+    QTest::qWait(50);
+    REQUIRE(text->property("activeFocus").toBool());
+    QTest::keyClick(f.window, Qt::Key_Return);
+    QTest::qWait(300);
+    CHECK(evalIn(f.editor, "blocksModel.count").toInt() == blocks + 1);
+    CHECK(evalIn(f.editor, "blocksModel.get(2).blockType").toString() == "paragraph");
+    CHECK(evalIn(f.editor, "blocksModel.get(2).blockId").toString() != "c");
+    CHECK(evalIn(f.editor, "blocksModel.get(1).content").toString() == inputText);
+}
