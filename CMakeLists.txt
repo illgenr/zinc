@@ -321,6 +321,10 @@ add_library(zinc_ui STATIC
     src/ui/SpellChecker.hpp
     src/ui/SpellChecker.cpp
     src/ui/InlineRichTextHighlighter.hpp
+    src/ui/CodeHighlighter.hpp
+    src/ui/CodeHighlighter.cpp
+    src/ui/CodeTokenizer.hpp
+    src/ui/CodeTokenizer.cpp
     src/ui/InlineRichTextHighlighter.cpp
     src/ui/models/BlockModel.hpp
     src/ui/models/BlockModel.cpp
@@ -569,6 +573,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/CodeBlock.qml
 	    qml/components/blocks/ReplBlock.qml
 	    qml/components/blocks/ReplToolbarButton.qml
+	    qml/components/blocks/CodeAssist.qml
 	    qml/components/blocks/ReplOutputPane.qml
 	    qml/components/blocks/QuoteBlock.qml
 	    qml/components/blocks/DividerBlock.qml
@@ -748,6 +753,16 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
         src/extensions/ExtensionProtocol.cpp
         src/extensions/ExtensionRuntime.hpp
         src/extensions/ExtensionRuntime.cpp
+        src/extensions/EditorAssist.hpp
+        src/extensions/EditorAssist.cpp
+        src/extensions/SchemeCatalogue.hpp
+        src/extensions/SchemeCatalogue.cpp
+        src/extensions/ReplProviders.hpp
+        src/extensions/ReplProviders.cpp
+        src/extensions/PackageTrust.hpp
+        src/extensions/PackageTrust.cpp
+        src/extensions/PackageInstall.hpp
+        src/extensions/PackageInstall.cpp
         src/extensions/ExtensionManifest.hpp
         src/extensions/ExtensionManifest.cpp
         src/extensions/ExtensionScan.hpp
@@ -760,6 +775,16 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
         src/extensions/UiSchema.cpp
         src/extensions/ReplProtocol.hpp
         src/extensions/ReplProtocol.cpp
+        src/extensions/ProviderProtocol.hpp
+        src/extensions/ProviderProtocol.cpp
+        src/extensions/LanguageServiceProtocol.hpp
+        src/extensions/LanguageServiceProtocol.cpp
+        src/extensions/LanguageServices.hpp
+        src/extensions/LanguageServices.cpp
+        src/extensions/LanguageServiceHost.hpp
+        src/extensions/LanguageServiceHost.cpp
+        src/extensions/LanguageServiceManager.hpp
+        src/extensions/LanguageServiceManager.cpp
         src/extensions/SchemeReplSession.hpp
         src/extensions/SchemeReplSession.cpp
         src/extensions/HostSandbox.hpp
@@ -770,6 +795,21 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
         src/extensions/GambitInit.cpp
     )
     target_link_libraries(zinc_extensions PUBLIC zinc_core Qt6::Core)
+    # Static Scheme names for completion and hover (src/extensions/SchemeCatalogue.hpp). The Biwa
+    # list is parsed from the runtime's own bootstrap so it cannot drift from the REPL's allowlist.
+    set_source_files_properties(src/extensions/assist/scheme_signatures.txt
+        PROPERTIES QT_RESOURCE_ALIAS scheme_signatures.txt)
+    set_source_files_properties(src/extensions/assist/gambit_catalogue.txt
+        PROPERTIES QT_RESOURCE_ALIAS gambit_catalogue.txt)
+    set_source_files_properties(src/extensions/runtime/zinc_scheme_bootstrap.js
+        PROPERTIES QT_RESOURCE_ALIAS zinc_scheme_bootstrap.js)
+    qt_add_resources(zinc_extensions zinc_extensions_assist
+        PREFIX "/zinc/assist"
+        FILES
+            src/extensions/assist/scheme_signatures.txt
+            src/extensions/assist/gambit_catalogue.txt
+            src/extensions/runtime/zinc_scheme_bootstrap.js
+    )
 
     # Scheme runtime; linked only into the helper, never into the app.
     add_library(zinc_extensions_runtime STATIC
@@ -845,6 +885,11 @@ if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
         set(ZINC_GAMBIT_STAGED_DIR "${CMAKE_CURRENT_BINARY_DIR}/bin/gambit")
     endif()
     zinc_gambit_stage_resources("${ZINC_GAMBIT_STAGED_DIR}")
+    if(ZINC_EXTENSIONS AND TARGET zinc_ui)
+        # The build tree's Gambit install: the fallback of ZINC_GAMBIT_DIR / ZINC_GAMBIT_GSI for
+        # language services when no gambit/ folder sits beside the app (GambitDir.hpp).
+        target_compile_definitions(zinc_ui PRIVATE ZINC_GAMBIT_BUILD_DIR="${ZINC_GAMBIT_INSTALL}")
+    endif()
 
     add_executable(zinc_extension_host_gambit src/extensions/host_main.cpp)
     add_dependencies(zinc_extension_host_gambit zinc_gambit_resources)
@@ -858,7 +903,8 @@ if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
     if(ZINC_EXTENSIONS AND NOT APPLE)
         include(GNUInstallDirs)
         install(TARGETS zinc_extension_host_gambit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-        install(DIRECTORY "${ZINC_GAMBIT_STAGED_DIR}" DESTINATION ${CMAKE_INSTALL_BINDIR})
+        install(DIRECTORY "${ZINC_GAMBIT_STAGED_DIR}" DESTINATION ${CMAKE_INSTALL_BINDIR}
+            USE_SOURCE_PERMISSIONS)  # keeps gambit/bin/gsi executable
     endif()
     if(APPLE)
         set_target_properties(zinc_extension_host_gambit PROPERTIES
@@ -1308,6 +1354,8 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_extensions_settings_qml.cpp
                     tests/qml/test_scheme_repl_qml.cpp
+                    tests/qml/test_repl_assist_qml.cpp
+                    tests/qml/test_language_service_qml.cpp
                     tests/qml/test_extension_commands_qml.cpp
                     tests/qml/test_extension_ui_qml.cpp
                     tests/qml/test_settings_dialog_dark_theme_qml.cpp
@@ -1491,6 +1539,14 @@ if(ZINC_BUILD_TESTS)
             tests/extensions/test_command_run.cpp
             tests/extensions/test_ui_results.cpp
             tests/extensions/test_runtime.cpp
+            tests/extensions/test_repl_providers.cpp
+            tests/extensions/test_editor_assist.cpp
+            tests/extensions/test_scheme_catalogue.cpp
+            tests/extensions/test_repl_assist.cpp
+            tests/extensions/test_external_assist.cpp
+            tests/extensions/test_package_install.cpp
+            tests/extensions/test_provider_protocol.cpp
+            tests/extensions/test_external_repl.cpp
             tests/extensions/test_scan.cpp
             tests/extensions/test_scheme_runtime.cpp
             tests/extensions/test_host_client.cpp
@@ -1499,6 +1555,7 @@ if(ZINC_BUILD_TESTS)
             tests/extensions/test_host_sandbox.cpp
             tests/extensions/test_helper_control.cpp
             tests/extensions/test_session_lifecycle.cpp
+            tests/extensions/test_language_service.cpp
         )
         target_link_libraries(zinc_extension_tests PRIVATE
             zinc_extensions_runtime

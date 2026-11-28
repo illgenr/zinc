@@ -46,4 +46,27 @@ inline QString resolveGambitDir(const GambitDirInputs& in) {
     return in.noBuildFallback ? QString() : in.buildDefault;
 }
 
+// Zinc's own Gambit interpreter, for language services (ZINC_GAMBIT_GSI): <gambitDir>/bin/gsi
+// (gsi.exe on Windows) when it exists, else the build tree's install dir's, unless the build
+// fallback is off. Empty when there is none. A gsi found in the build tree's install dir finds its
+// own library; a relocated one needs `-:~~=<gambit dir>` as its first argument (services get the
+// folder in ZINC_GAMBIT_DIR).
+inline QString resolveGambitGsi(const QString& gambitDir, const QString& buildDefault, bool noBuildFallback) {
+#if defined(Q_OS_WIN)
+    const QString name = QStringLiteral("gsi.exe");
+#else
+    const QString name = QStringLiteral("gsi");
+#endif
+    for (const QString& dir : {gambitDir, noBuildFallback ? QString() : buildDefault}) {
+        if (dir.isEmpty()) {
+            continue;
+        }
+        const QFileInfo info(QDir(dir).filePath(QStringLiteral("bin/") + name));
+        if (info.isFile() && info.isExecutable()) {
+            return info.absoluteFilePath();
+        }
+    }
+    return {};
+}
+
 }  // namespace zinc::extensions

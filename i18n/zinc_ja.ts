@@ -313,6 +313,13 @@
     </message>
 </context>
 <context>
+    <name>CodeAssist</name>
+    <message>
+        <source>Completion suggestions</source>
+        <translation>入力候補</translation>
+    </message>
+</context>
+<context>
     <name>CodeBlock</name>
     <message>
         <source>language</source>
@@ -1122,6 +1129,42 @@
 <context>
     <name>ExtensionsSettingsPage</name>
     <message>
+        <source>This extension cannot be trusted yet: it needs an interpreter that can be found. Choose one first.</source>
+        <translation>この拡張機能はまだ信頼できません。見つかるインタープリタが必要です。先にインタープリタを選択してください。</translation>
+    </message>
+    <message>
+        <source>Trusted</source>
+        <translation>信頼済み</translation>
+    </message>
+    <message>
+        <source>Changed since you trusted it</source>
+        <translation>信頼した後に変更されました</translation>
+    </message>
+    <message>
+        <source>Too large to verify</source>
+        <translation>大きすぎて検証できません</translation>
+    </message>
+    <message>
+        <source>Needs an interpreter</source>
+        <translation>インタープリタが必要です</translation>
+    </message>
+    <message>
+        <source>Not trusted yet</source>
+        <translation>まだ信頼されていません</translation>
+    </message>
+    <message>
+        <source>Interpreter: %1 (your choice)</source>
+        <translation>インタープリタ: %1(選択したもの)</translation>
+    </message>
+    <message>
+        <source>Interpreter: %1</source>
+        <translation>インタープリタ: %1</translation>
+    </message>
+    <message>
+        <source>%1 was not found. Choose an interpreter below.</source>
+        <translation>%1 が見つかりません。下でインタープリタを選択してください。</translation>
+    </message>
+    <message>
         <source>Reads the selection</source>
         <translation>選択範囲を読み取る</translation>
     </message>
@@ -1136,6 +1179,38 @@
     <message>
         <source>, </source>
         <translation>、</translation>
+    </message>
+    <message>
+        <source>Extension: %1</source>
+        <translation>拡張機能: %1</translation>
+    </message>
+    <message>
+        <source>Folder: %1</source>
+        <translation>フォルダー: %1</translation>
+    </message>
+    <message>
+        <source>Scheme REPL</source>
+        <translation>Scheme REPL</translation>
+    </message>
+    <message>
+        <source>Scheme REPL (Gambit)</source>
+        <translation>Scheme REPL (Gambit)</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>実行中</translation>
+    </message>
+    <message>
+        <source>Starting</source>
+        <translation>起動中</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失敗</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>停止中</translation>
     </message>
     <message>
         <source>Extensions</source>
@@ -1164,6 +1239,10 @@
     <message>
         <source>Reload</source>
         <translation>再読み込み</translation>
+    </message>
+    <message>
+        <source>Install from Folder…</source>
+        <translation>フォルダーからインストール…</translation>
     </message>
     <message>
         <source>Gambit Scheme</source>
@@ -1218,12 +1297,130 @@
         <translation>制限しない場合、Gambit セルは終了するか「停止」を押すまで実行されます。</translation>
     </message>
     <message>
+        <source>Language Services</source>
+        <translation>言語サービス</translation>
+    </message>
+    <message>
+        <source>A language service helps you write code in a REPL cell: completions and hover text. It starts the first time you ask for help in a cell it supports, and never runs your code.</source>
+        <translation>言語サービスは、REPL セルでのコード作成を補助します（入力補完とホバー表示）。対応するセルで初めて補助を求めたときに起動し、コードを実行することはありません。</translation>
+    </message>
+    <message>
+        <source>Language services</source>
+        <translation>言語サービス</translation>
+    </message>
+    <message>
+        <source>Turning this off stops running services and keeps them from starting.</source>
+        <translation>オフにすると、実行中のサービスが停止し、新たに起動しなくなります。</translation>
+    </message>
+    <message>
         <source>Installed Extensions</source>
         <translation>インストール済みの拡張機能</translation>
     </message>
     <message>
-        <source>No extensions installed. To add one, copy its folder (with manifest.json and main.scm) into the extensions folder.</source>
-        <translation>拡張機能はインストールされていません。追加するには、拡張機能のフォルダー（manifest.json と main.scm を含む）を拡張機能フォルダーにコピーしてください。</translation>
+        <source>No extensions installed. Use Install from Folder to add one, or copy its folder (with manifest.json) into the extensions folder.</source>
+        <translation>拡張機能はインストールされていません。「フォルダーからインストール」で追加するか、フォルダー(manifest.json を含む)を拡張機能フォルダーにコピーしてください。</translation>
+    </message>
+    <message>
+        <source>• Language service: %1</source>
+        <translation>• 言語サービス: %1</translation>
+    </message>
+    <message>
+        <source>Helps in: %1</source>
+        <translation>対象: %1</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>再試行</translation>
+    </message>
+    <message>
+        <source>A language service runs a program on your computer, as you, while you work in the cells it supports.</source>
+        <translation>言語サービスは、対応するセルで作業している間、お使いのコンピューター上であなたの権限でプログラムを実行します。</translation>
+    </message>
+    <message>
+        <source>Copy Details</source>
+        <translation>詳細をコピー</translation>
+    </message>
+    <message>
+        <source>Install Extension from Folder</source>
+        <translation>フォルダーから拡張機能をインストール</translation>
+    </message>
+    <message>
+        <source>Choose Interpreter</source>
+        <translation>インタープリタを選択</translation>
+    </message>
+    <message>
+        <source>That file cannot be used as an interpreter. Choose an executable program.</source>
+        <translation>そのファイルはインタープリタとして使用できません。実行可能なプログラムを選択してください。</translation>
+    </message>
+    <message>
+        <source>Install Extension</source>
+        <translation>拡張機能をインストール</translation>
+    </message>
+    <message>
+        <source>Trust Extension</source>
+        <translation>拡張機能を信頼</translation>
+    </message>
+    <message>
+        <source>This replaces the installed version %1. You will be asked to trust the new files again.</source>
+        <translation>インストール済みのバージョン %1 を置き換えます。新しいファイルをもう一度信頼するかどうか確認されます。</translation>
+    </message>
+    <message numerus="yes">
+        <source>Adds %n command(s) to the Extensions menu.</source>
+        <translation>
+            <numerusform>拡張機能メニューに %n 個のコマンドを追加します。</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>REPL language: %1</source>
+        <translation>REPL 言語: %1</translation>
+    </message>
+    <message>
+        <source>Has no launch for this system and cannot run here.</source>
+        <translation>このシステム用の起動方法がないため、ここでは実行できません。</translation>
+    </message>
+    <message>
+        <source>Needs an interpreter. Found: %1</source>
+        <translation>インタープリタが必要です。見つかったもの: %1</translation>
+    </message>
+    <message>
+        <source>Needs an interpreter. %1 was not found; you can choose one after installing.</source>
+        <translation>インタープリタが必要です。%1 が見つかりません。インストール後に選択できます。</translation>
+    </message>
+    <message>
+        <source>Language service: %1</source>
+        <translation>言語サービス: %1</translation>
+    </message>
+    <message>
+        <source>This extension starts programs on your computer with your privileges: it can read and change your files and use the network, like any program you run yourself. Zinc does not restrict it. Only continue if you trust where it came from.</source>
+        <translation>この拡張機能は、あなたの権限でコンピューター上のプログラムを起動します。自分で実行するプログラムと同様に、ファイルの読み取りや変更、ネットワークの利用が可能です。Zinc はこれを制限しません。入手元を信頼できる場合のみ続行してください。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>キャンセル</translation>
+    </message>
+    <message>
+        <source>Install and Trust</source>
+        <translation>インストールして信頼</translation>
+    </message>
+    <message>
+        <source>Trust and Enable</source>
+        <translation>信頼して有効にする</translation>
+    </message>
+    <message>
+        <source>Remove Extension</source>
+        <translation>拡張機能を削除</translation>
+    </message>
+    <message>
+        <source>Remove %1? Its folder is deleted from this device, along with the trust you gave it. Notes that use it keep their text.</source>
+        <translation>%1 を削除しますか? このデバイスからフォルダーと、与えた信頼が削除されます。これを使うノートの本文は残ります。</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>削除</translation>
+    </message>
+    <message>
+        <source>The extension could not be removed.</source>
+        <translation>拡張機能を削除できませんでした。</translation>
     </message>
     <message>
         <source>%1 %2</source>
@@ -1232,6 +1429,38 @@
     <message>
         <source>• %1</source>
         <translation>• %1</translation>
+    </message>
+    <message>
+        <source>• REPL language: %1</source>
+        <translation>• REPL 言語: %1</translation>
+    </message>
+    <message>
+        <source>Runs: %1</source>
+        <translation>実行: %1</translation>
+    </message>
+    <message>
+        <source>No launch for this system.</source>
+        <translation>このシステム用の起動方法がありません。</translation>
+    </message>
+    <message>
+        <source>Choose Interpreter…</source>
+        <translation>インタープリタを選択…</translation>
+    </message>
+    <message>
+        <source>Use PATH</source>
+        <translation>PATH を使用</translation>
+    </message>
+    <message>
+        <source>A REPL language runs a program on your computer, as you.</source>
+        <translation>REPL 言語は、あなたの権限でコンピューター上のプログラムを実行します。</translation>
+    </message>
+    <message>
+        <source>Trust and Enable…</source>
+        <translation>信頼して有効にする…</translation>
+    </message>
+    <message>
+        <source>Remove…</source>
+        <translation>削除…</translation>
     </message>
     <message>
         <source>%1: %2</source>
@@ -4668,7 +4897,6 @@ Use Open Workspace to choose an available folder.</source>
     </message>
     <message>
         <source>Gambit</source>
-        <extracomment>Label of a Scheme REPL cell that runs on the experimental Gambit runtime</extracomment>
         <translation>Gambit</translation>
     </message>
     <message>
@@ -4699,6 +4927,14 @@ Use Open Workspace to choose an available folder.</source>
     <message>
         <source>Run the input (Ctrl+Return)</source>
         <translation>入力を実行 (Ctrl+Return)</translation>
+    </message>
+    <message>
+        <source>%1 cannot run yet: %2</source>
+        <translation>%1 はまだ実行できません: %2</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>設定を開く</translation>
     </message>
     <message>
         <source>; Scheme, e.g. (define radius 3)</source>
@@ -7139,6 +7375,69 @@ This will delete all your notes.</source>
     </message>
 </context>
 <context>
+    <name>zinc::ui::ExtensionRegistry</name>
+    <message>
+        <source>That is not a folder.</source>
+        <translation>フォルダーではありません。</translation>
+    </message>
+    <message>
+        <source>A package cannot contain links (%1).</source>
+        <translation>パッケージにリンクを含めることはできません(%1)。</translation>
+    </message>
+    <message>
+        <source>A package can only contain regular files and folders (%1).</source>
+        <translation>パッケージには通常のファイルとフォルダーのみ含めることができます(%1)。</translation>
+    </message>
+    <message>
+        <source>The folder has too many files to be an extension.</source>
+        <translation>フォルダーのファイル数が多すぎて拡張機能にできません。</translation>
+    </message>
+    <message>
+        <source>The folder is too large to be an extension.</source>
+        <translation>フォルダーが大きすぎて拡張機能にできません。</translation>
+    </message>
+    <message>
+        <source>%1 is too large for an extension.</source>
+        <translation>%1 は拡張機能としては大きすぎます。</translation>
+    </message>
+    <message>
+        <source>Not a valid extension: %1</source>
+        <translation>有効な拡張機能ではありません: %1</translation>
+    </message>
+    <message>
+        <source>Not a valid extension: %1 (%2)</source>
+        <translation>有効な拡張機能ではありません: %1(%2)</translation>
+    </message>
+    <message>
+        <source>This extension has nothing that runs on this system.</source>
+        <translation>この拡張機能には、このシステムで実行できるものがありません。</translation>
+    </message>
+    <message>
+        <source>The extensions folder already has a folder with this extension&apos;s name that holds something else.</source>
+        <translation>拡張機能フォルダーに、この拡張機能と同じ名前で別の内容のフォルダーが既にあります。</translation>
+    </message>
+    <message>
+        <source>The extension could not be put in place. The installed version was left as it was.</source>
+        <translation>拡張機能を配置できませんでした。インストール済みのバージョンはそのままです。</translation>
+    </message>
+    <message>
+        <source>The folder could not be copied.</source>
+        <translation>フォルダーをコピーできませんでした。</translation>
+    </message>
+    <message>
+        <source>Extensions are turned off for this session (ZINC_DISABLE_EXTENSIONS is set).</source>
+        <translation>このセッションでは拡張機能がオフになっています(ZINC_DISABLE_EXTENSIONS が設定されています)。</translation>
+    </message>
+    <message>
+        <source>Extensions are not available in this version of Zinc.</source>
+        <translation>このバージョンの Zinc では拡張機能を利用できません。</translation>
+    </message>
+    <message>
+        <source>There is no extension waiting to be installed.</source>
+        <translation>インストール待ちの拡張機能はありません。</translation>
+    </message>
+</context>
+<context>
     <name>zinc::ui::PageTreeModel</name>
     <message>
         <source>Shared</source>
@@ -7184,6 +7483,50 @@ This will delete all your notes.</source>
         <translation>初期化ファイルの読み込み中にセッションが失われました。定義は失われ、次の実行は新しいセッションで始まります。</translation>
     </message>
     <message>
+        <source>Not trusted yet</source>
+        <translation>まだ信頼されていません</translation>
+    </message>
+    <message>
+        <source>Package changed since you trusted it</source>
+        <translation>信頼した後にパッケージが変更されました</translation>
+    </message>
+    <message>
+        <source>Package is too large to verify</source>
+        <translation>パッケージが大きすぎて検証できません</translation>
+    </message>
+    <message>
+        <source>The chosen interpreter cannot be used: %1</source>
+        <translation>選択したインタープリタは使用できません: %1</translation>
+    </message>
+    <message>
+        <source>No adapter for this platform</source>
+        <translation>このプラットフォーム用のアダプターがありません</translation>
+    </message>
+    <message>
+        <source>%1 was not found. Choose an interpreter in Settings &gt; Extensions.</source>
+        <translation>%1 が見つかりません。設定 &gt; 拡張機能でインタープリタを選択してください。</translation>
+    </message>
+    <message>
+        <source>Adapter file missing: %1</source>
+        <translation>アダプターのファイルがありません: %1</translation>
+    </message>
+    <message>
+        <source>Adapter is not executable: %1</source>
+        <translation>アダプターは実行できません: %1</translation>
+    </message>
+    <message>
+        <source>The extension was changed, disabled or removed, so this session was ended.</source>
+        <translation>拡張機能が変更・無効化・削除されたため、このセッションを終了しました。</translation>
+    </message>
+    <message>
+        <source>No installed extension provides this language. It may be disabled or removed (Settings &gt; Extensions).</source>
+        <translation>この言語を提供するインストール済みの拡張機能がありません。無効化または削除された可能性があります(設定 &gt; 拡張機能)。</translation>
+    </message>
+    <message>
+        <source>%1 is not available: %2</source>
+        <translation>%1 は利用できません: %2</translation>
+    </message>
+    <message>
         <source>Too many Scheme sessions are open (%1). Stop a session or close a page with a REPL cell, then run again.</source>
         <translation>開いている Scheme セッションが多すぎます（%1）。セッションを停止するか、REPL セルのあるページを閉じてから、もう一度実行してください。</translation>
     </message>
@@ -7194,6 +7537,10 @@ This will delete all your notes.</source>
     <message>
         <source>Init file error (%1): %2</source>
         <translation>初期化ファイルのエラー（%1）: %2</translation>
+    </message>
+    <message>
+        <source>Stopped: the adapter did not start in time.</source>
+        <translation>停止しました: アダプターが時間内に起動しませんでした。</translation>
     </message>
     <message>
         <source>Stopped: the Scheme helper did not start in time.</source>

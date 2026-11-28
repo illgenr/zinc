@@ -1,0 +1,1199 @@
+procedure	->char-set	(->char-set X)	
+procedure	<	(< X1...)	These procedures take any number of arguments including no argument.
+procedure	<=	(<= X1...)	These procedures take any number of arguments including no argument.
+procedure	=	(= Z1...)	These procedures take any number of arguments including no argument.
+procedure	>	(> X1...)	These procedures take any number of arguments including no argument.
+procedure	>=	(>= X1...)	These procedures take any number of arguments including no argument.
+procedure	abandoned-mutex-exception?	(abandoned-mutex-exception? OBJ)	Abandoned-mutex-exception objects are raised when the current thread locks a mutex that was owned by a thread which terminated (see mutex-lock!).
+procedure	abort	(abort OBJ)	The procedure abort calls the current exception-handler with OBJ as the sole argument.
+procedure	acosh	(acosh X)	
+procedure	address-info-family	(address-info-family ADDRESS-INFO)	Returns the family field of the address-information record ADDRESS-INFO.
+procedure	address-info-protocol	(address-info-protocol ADDRESS-INFO)	Returns the protocol field of the address-information record ADDRESS-INFO.
+procedure	address-info-socket-info	(address-info-socket-info ADDRESS-INFO)	Returns the socket-info field of the address-information record ADDRESS-INFO.
+procedure	address-info-socket-type	(address-info-socket-type ADDRESS-INFO)	Returns the socket-type field of the address-information record ADDRESS-INFO.
+procedure	address-info?	(address-info? OBJ)	This procedure returns #t when OBJ is an address-information record and #f otherwise.
+procedure	address-infos	(address-infos [host: HOST] [service: SERVICE] [family: FAMILY] [socket-type: SOCKET-TYPE] [protocol: PROTOCOL])	This procedure is an interface to the getaddrinfo system call.
+procedure	all-bits-set?	(all-bits-set? N1 N2)	This procedure returns a boolean indicating if the bitwise and of N1 and N2 is equal to N1 or not.
+procedure	any	(any PRED CLIST1 CLIST2 ...)	
+procedure	any-bit-set?	(any-bit-set? TEST-BITS I)	
+procedure	any-bits-set?	(any-bits-set? N1 N2)	This procedure returns a boolean indicating if the bitwise and of N1 and N2 is different from zero or not.
+procedure	append!	(append! LIST...)	
+procedure	append-reverse	(append-reverse LIST TAIL)	
+procedure	append-reverse!	(append-reverse! LIST TAIL)	
+procedure	apropos	(apropos [SUBSTRING [PORT]])	The apropos procedure writes to the port PORT a report of all the global variables whose name contains SUBSTRING, a string or symbol.
+procedure	arithmetic-shift	(arithmetic-shift N1 N2)	This procedure returns N1 shifted to the left by N2 bits, that is (floor (* N1 (expt 2 N2))).
+procedure	asinh	(asinh X)	
+procedure	atanh	(atanh X)	
+procedure	balanced-quotient	(balanced-quotient N1 N2)	
+procedure	balanced-remainder	(balanced-remainder N1 N2)	
+procedure	balanced/	(balanced/ N1 N2)	
+procedure	bit-count	(bit-count N)	This procedure returns the bit count of the exact integer N.
+procedure	bit-field	(bit-field I START END)	
+procedure	bit-field-any?	(bit-field-any? I START END)	
+procedure	bit-field-clear	(bit-field-clear I START END)	
+procedure	bit-field-every?	(bit-field-every? I START END)	
+procedure	bit-field-replace	(bit-field-replace DEST SOURCE START END)	
+procedure	bit-field-replace-same	(bit-field-replace-same DEST SOURCE START END)	
+procedure	bit-field-reverse	(bit-field-reverse I START END)	
+procedure	bit-field-rotate	(bit-field-rotate N COUNT START END)	
+procedure	bit-field-set	(bit-field-set I START END)	
+procedure	bit-set?	(bit-set? N1 N2)	This procedure returns a boolean indicating if the bit at index N1 of N2 is set (i.e. equal to 1) or not.
+procedure	bit-swap	(bit-swap IND1 IND2 I)	
+procedure	bits	(bits BOOL...)	
+procedure	bits->list	(bits->list I [LEN])	
+procedure	bits->vector	(bits->vector I [LEN])	
+procedure	bitwise-and	(bitwise-and N...)	This procedure returns the bitwise "and" of the exact integers N....
+procedure	bitwise-andc1	(bitwise-andc1 N1 N2)	This procedure returns the bitwise "and" of the bitwise complement of the exact integer N1 and the exact integer N2.
+procedure	bitwise-andc2	(bitwise-andc2 N1 N2)	This procedure returns the bitwise "and" of the exact integer N1 and the bitwise complement of the exact integer N2.
+procedure	bitwise-eqv	(bitwise-eqv N...)	This procedure returns the bitwise complement of the bitwise "exclusive-or" of the exact integers N....
+procedure	bitwise-fold	(bitwise-fold PROC SEED I)	
+procedure	bitwise-for-each	(bitwise-for-each PROC I)	
+procedure	bitwise-if	(bitwise-if X Y Z)	
+procedure	bitwise-ior	(bitwise-ior N...)	This procedure returns the bitwise "inclusive-or" of the exact integers N....
+procedure	bitwise-merge	(bitwise-merge N1 N2 N3)	This procedure returns an exact integer whose bits combine the bits from N2 and N3 depending on N1.
+procedure	bitwise-nand	(bitwise-nand N1 N2)	This procedure returns the bitwise complement of the bitwise "and" of the exact integer N1 and the exact integer N2.
+procedure	bitwise-nor	(bitwise-nor N1 N2)	This procedure returns the bitwise complement of the bitwise "inclusive-or" of the exact integer N1 and the exact integer N2.
+procedure	bitwise-not	(bitwise-not N)	This procedure returns the bitwise complement of the exact integer N.
+procedure	bitwise-orc1	(bitwise-orc1 N1 N2)	This procedure returns the bitwise "inclusive-or" of the bitwise complement of the exact integer N1 and the exact integer N2.
+procedure	bitwise-orc2	(bitwise-orc2 N1 N2)	This procedure returns the bitwise "inclusive-or" of the exact integer N1 and the bitwise complement of the exact integer N2.
+procedure	bitwise-unfold	(bitwise-unfold STOP? MAPPER SUCCESSOR SEED)	
+procedure	bitwise-xor	(bitwise-xor N...)	This procedure returns the bitwise "exclusive-or" of the exact integers N....
+procedure	box	(box OBJ)	These procedures implement the “box” data type.
+procedure	box?	(box? OBJ)	These procedures implement the “box” data type.
+procedure	break	(break PROC...)	The break procedure places a breakpoint on each of the specified procedures.
+syntax	c-declare	(c-declare c-declaration)	Initially, the C file produced by gsc contains only an #include of gambit.h.
+syntax	c-define	(c-define (variable define-formals) (type1...) result-type c-name scope body)	The c-define special form makes it possible to create a C function that will act as a representative of some Scheme procedure.
+syntax	c-define-type	(c-define-type name type [c-to-scheme scheme-to-c [cleanup]])	This form associates the type identifier name to the C type type.
+syntax	c-initialize	(c-initialize c-code)	Just after the program is loaded and before control is passed to the Scheme code, each C file is initialized by calling its associated initialization function.
+syntax	c-lambda	(c-lambda (type1...) result-type c-name-or-code)	The c-lambda special form makes it possible to create a Scheme procedure that will act as a representative of some C function or C code sequence.
+procedure	call-with-current-continuation	(call-with-current-continuation PROC)	The procedure call-with-current-continuation is bound to the global variables call-with-current-continuation and call/cc.
+procedure	call-with-input-file	(call-with-input-file PATH-OR-SETTINGS PROC)	All of these procedures create a port to interface to a byte-stream device (such as a file, console, serial port, named pipe, etc) whose name is given by a path of the filesystem.
+procedure	call-with-input-process	(call-with-input-process PATH-OR-SETTINGS PROC)	All of these procedures start a new operating system process and create a bidirectional port which allows communication with that process on its standard input and standard output.
+procedure	call-with-input-string	(call-with-input-string STRING-OR-SETTINGS PROC)	String-ports represent streams of characters.
+procedure	call-with-input-u8vector	(call-with-input-u8vector U8VECTOR-OR-SETTINGS PROC)	U8vector-ports represent streams of bytes.
+procedure	call-with-input-vector	(call-with-input-vector VECTOR-OR-SETTINGS PROC)	Vector-ports represent streams of Scheme objects.
+procedure	call-with-output-file	(call-with-output-file PATH-OR-SETTINGS PROC)	All of these procedures create a port to interface to a byte-stream device (such as a file, console, serial port, named pipe, etc) whose name is given by a path of the filesystem.
+procedure	call-with-output-process	(call-with-output-process PATH-OR-SETTINGS PROC)	All of these procedures start a new operating system process and create a bidirectional port which allows communication with that process on its standard input and standard output.
+procedure	call-with-output-string	(call-with-output-string [STRING-OR-SETTINGS] PROC)	String-ports represent streams of characters.
+procedure	call-with-output-u8vector	(call-with-output-u8vector [U8VECTOR-OR-SETTINGS] PROC)	U8vector-ports represent streams of bytes.
+procedure	call-with-output-vector	(call-with-output-vector [VECTOR-OR-SETTINGS] PROC)	Vector-ports represent streams of Scheme objects.
+procedure	call/cc	(call/cc PROC)	The procedure call-with-current-continuation is bound to the global variables call-with-current-continuation and call/cc.
+procedure	car+cdr	(car+cdr PAIR)	
+syntax	case-lambda	(case-lambda ...)	
+procedure	ceiling-quotient	(ceiling-quotient N1 N2)	
+procedure	ceiling-remainder	(ceiling-remainder N1 N2)	
+procedure	ceiling/	(ceiling/ N1 N2)	
+procedure	cfun-conversion-exception-arguments	(cfun-conversion-exception-arguments EXC)	Cfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from Scheme to C.
+procedure	cfun-conversion-exception-code	(cfun-conversion-exception-code EXC)	Cfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from Scheme to C.
+procedure	cfun-conversion-exception-message	(cfun-conversion-exception-message EXC)	Cfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from Scheme to C.
+procedure	cfun-conversion-exception-procedure	(cfun-conversion-exception-procedure EXC)	Cfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from Scheme to C.
+procedure	cfun-conversion-exception?	(cfun-conversion-exception? OBJ)	Cfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from Scheme to C.
+procedure	char->integer	(char->integer CHAR)	The procedure char->integer returns the Unicode encoding of the character CHAR.
+procedure	char-ci<=?	(char-ci<=? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char-ci<?	(char-ci<? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char-ci=?	(char-ci=? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char-ci>=?	(char-ci>=? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char-ci>?	(char-ci>? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char-set	(char-set CHAR ...)	
+procedure	char-set->list	(char-set->list CHAR-SET)	
+procedure	char-set->string	(char-set->string CHAR-SET)	
+procedure	char-set-adjoin	(char-set-adjoin CHAR-SET CHAR ...)	
+procedure	char-set-adjoin!	(char-set-adjoin! CHAR-SET CHAR ...)	
+procedure	char-set-any	(char-set-any PRED CHAR-SET)	
+procedure	char-set-complement	(char-set-complement CHAR-SET)	
+procedure	char-set-complement!	(char-set-complement! CHAR-SET)	
+procedure	char-set-contains?	(char-set-contains? CHAR-SET CHAR)	
+procedure	char-set-copy	(char-set-copy CHAR-SET)	
+procedure	char-set-count	(char-set-count PRED CHAR-SET)	
+procedure	char-set-cursor	(char-set-cursor CHAR-SET)	
+procedure	char-set-cursor-next	(char-set-cursor-next CHAR-SET CURSOR)	
+procedure	char-set-delete	(char-set-delete CHAR-SET CHAR ...)	
+procedure	char-set-delete!	(char-set-delete! CHAR-SET CHAR ...)	
+procedure	char-set-diff+intersection	(char-set-diff+intersection CHAR-SET1 CHAR-SET2 ...)	
+procedure	char-set-diff+intersection!	(char-set-diff+intersection! CHAR-SET1 CHAR-SET2 ...)	
+procedure	char-set-difference	(char-set-difference CHAR-SET1 CHAR-SET2 ...)	
+procedure	char-set-difference!	(char-set-difference! CHAR-SET1 CHAR-SET2 ...)	
+procedure	char-set-every	(char-set-every PRED CHAR-SET)	
+procedure	char-set-filter	(char-set-filter PRED CHAR-SET [BASE-CS])	
+procedure	char-set-filter!	(char-set-filter! PRED CHAR-SET BASE-CS)	
+procedure	char-set-fold	(char-set-fold KONS KNIL CHAR-SET)	
+procedure	char-set-for-each	(char-set-for-each PROC CHAR-SET)	
+procedure	char-set-hash	(char-set-hash CHAR-SET [BOUND])	
+procedure	char-set-intersection	(char-set-intersection CHAR-SET ...)	
+procedure	char-set-intersection!	(char-set-intersection! CHAR-SET1 CHAR-SET2 ...)	
+procedure	char-set-map	(char-set-map PROC CHAR-SET)	
+procedure	char-set-ref	(char-set-ref CHAR-SET CURSOR)	
+procedure	char-set-size	(char-set-size CHAR-SET)	
+procedure	char-set-unfold	(char-set-unfold P F G SEED [BASE-CS])	
+procedure	char-set-unfold!	(char-set-unfold! P F G SEED BASE-CS)	
+procedure	char-set-union	(char-set-union CHAR-SET ...)	
+procedure	char-set-union!	(char-set-union! CHAR-SET1 CHAR-SET2 ...)	
+procedure	char-set-xor	(char-set-xor CHAR-SET ...)	
+procedure	char-set-xor!	(char-set-xor! CHAR-SET1 CHAR-SET2 ...)	
+procedure	char-set<=	(char-set<= CHAR-SET ...)	
+procedure	char-set=	(char-set= CHAR-SET ...)	
+procedure	char-set?	(char-set? OBJECT)	
+procedure	char<=?	(char<=? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char<?	(char<? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char=?	(char=? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char>=?	(char>=? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	char>?	(char>? CHAR1...)	These procedures take any number of arguments including no argument.
+procedure	circular-list	(circular-list X Y...)	
+procedure	circular-list?	(circular-list? S)	
+procedure	clear-bit-field	(clear-bit-field N1 N2 N3)	These procedures operate on a bit-field which is N1 bits wide starting at bit index N2.
+procedure	close-input-port	(close-input-port PORT)	The PORT argument of these procedures must be a unidirectional or a bidirectional port.
+procedure	close-output-port	(close-output-port PORT)	The PORT argument of these procedures must be a unidirectional or a bidirectional port.
+procedure	close-port	(close-port PORT)	The PORT argument of these procedures must be a unidirectional or a bidirectional port.
+procedure	command-args	(command-args)	
+procedure	command-line	(command-line)	This procedure returns a list of strings corresponding to the command line arguments, including the program file name as the first element of the list.
+procedure	command-name	(command-name)	
+procedure	compilation-target	(compilation-target)	This procedure can only be executed during the phase of the Scheme code's processing (compilation) that corresponds to macro expansion.
+procedure	compile-file	(compile-file FILE [options: OPTIONS] [output: OUTPUT] [base: BASE] [expression: EXPRESSION] [cc-options: CC-OPTIONS] [ld-options-prelude: LD-OPTIONS-PRELUDE] [ld-options: LD-OPTIONS])	The FILE, OPTIONS, OUTPUT, and EXPRESSION parameters have the same meaning as for the compile-file-to-target procedure, except that FILE may be a Scheme source file or a file possibly generated by the Gambit Scheme compiler (for example wit
+procedure	compile-file-to-target	(compile-file-to-target FILE [options: OPTIONS] [output: OUTPUT] [expression: EXPRESSION])	The FILE parameter must be a string.
+procedure	concatenate	(concatenate LIST-OF-LISTS [SEPARATOR])	
+procedure	concatenate!	(concatenate! LIST-OF-LISTS)	
+syntax	cond-expand	(cond-expand CE-CLAUSE ...)	The cond-expand expression type provides a way to statically expand different expressions depending on the presence or absence of a set of features.
+procedure	condition-variable-broadcast!	(condition-variable-broadcast! CONDITION-VARIABLE)	This procedure unblocks all the thread blocked on the CONDITION-VARIABLE and returns an unspecified value.
+procedure	condition-variable-name	(condition-variable-name CONDITION-VARIABLE)	This procedure returns the name of the CONDITION-VARIABLE.
+procedure	condition-variable-signal!	(condition-variable-signal! CONDITION-VARIABLE)	This procedure unblocks a thread blocked on the CONDITION-VARIABLE (if there is at least one) and returns an unspecified value.
+procedure	condition-variable-specific	(condition-variable-specific CONDITION-VARIABLE)	The condition-variable-specific procedure returns the content of the CONDITION-VARIABLE's specific field.
+procedure	condition-variable-specific-set!	(condition-variable-specific-set! CONDITION-VARIABLE OBJ)	The condition-variable-specific procedure returns the content of the CONDITION-VARIABLE's specific field.
+procedure	condition-variable?	(condition-variable? OBJ)	This procedure returns #t when OBJ is a condition-variable object and #f otherwise.
+procedure	configure-command-string	(configure-command-string)	
+procedure	conjugate	(conjugate X)	
+procedure	cons*	(cons* X Y...)	
+procedure	console-port	(console-port)	
+procedure	continuation-capture	(continuation-capture PROC)	These procedures provide access to internal first-class continuations which are represented using continuation objects distinct from procedures.
+procedure	continuation-graft	(continuation-graft CONT PROC OBJ...)	These procedures provide access to internal first-class continuations which are represented using continuation objects distinct from procedures.
+procedure	continuation-return	(continuation-return CONT OBJ...)	These procedures provide access to internal first-class continuations which are represented using continuation objects distinct from procedures.
+procedure	continuation?	(continuation? OBJ)	These procedures provide access to internal first-class continuations which are represented using continuation objects distinct from procedures.
+procedure	copy-bit	(copy-bit IND I BOOL)	
+procedure	copy-bit-field	(copy-bit-field N1 N2 N3 N4)	These procedures operate on a bit-field which is N1 bits wide starting at bit index N2.
+procedure	copy-file	(copy-file SOURCE-PATH DESTINATION-PATH)	This procedure copies the file SOURCE-PATH to DESTINATION-PATH.
+procedure	cosh	(cosh X)	
+procedure	count	(count PRED CLIST1 CLIST2 ...)	
+procedure	cpu-time	(cpu-time)	The procedure process-times returns a three element f64vector containing the cpu time that has been used by the program and the real time that has elapsed since it was started.
+procedure	create-directory	(create-directory PATH-OR-SETTINGS)	These procedures create directories.
+procedure	create-fifo	(create-fifo PATH-OR-SETTINGS)	This procedure creates a FIFO.
+procedure	create-link	(create-link SOURCE-PATH DESTINATION-PATH)	This procedure creates a hard link between SOURCE-PATH and DESTINATION-PATH.
+procedure	create-symbolic-link	(create-symbolic-link SOURCE-PATH DESTINATION-PATH)	This procedure creates a symbolic link between SOURCE-PATH and DESTINATION-PATH.
+procedure	create-temporary-directory	(create-temporary-directory [PATH-OR-SETTINGS])	These procedures create directories.
+procedure	current-directory	(current-directory [NEW-CURRENT-DIRECTORY])	The procedure initial-current-directory returns the absolute “normalized path” of the current working directory of the current process when it was started.
+procedure	current-error-port	(current-error-port [NEW-VALUE])	These procedures are parameter objects which represent respectively: the current input-port, the current output-port, the current error-port, and the current readtable.
+procedure	current-exception-handler	(current-exception-handler [NEW-EXCEPTION-HANDLER])	The parameter object current-exception-handler is bound to the current exception-handler.
+procedure	current-input-port	(current-input-port [NEW-VALUE])	These procedures are parameter objects which represent respectively: the current input-port, the current output-port, the current error-port, and the current readtable.
+procedure	current-jiffy	(current-jiffy)	
+procedure	current-output-port	(current-output-port [NEW-VALUE])	These procedures are parameter objects which represent respectively: the current input-port, the current output-port, the current error-port, and the current readtable.
+procedure	current-processor	(current-processor)	
+procedure	current-readtable	(current-readtable [NEW-VALUE])	These procedures are parameter objects which represent respectively: the current input-port, the current output-port, the current error-port, and the current readtable.
+procedure	current-second	(current-second)	
+procedure	current-thread	(current-thread)	This procedure returns the current thread.
+procedure	current-time	(current-time)	The procedure current-time returns a “time object” representing the current point in real time.
+procedure	current-user-interrupt-handler	(current-user-interrupt-handler [HANDLER])	
+procedure	datum->syntax	(datum->syntax OBJ)	
+procedure	datum-parsing-exception-kind	(datum-parsing-exception-kind EXC)	Datum-parsing-exception objects are raised by the reader (i.e. the read procedure) when the input does not conform to the grammar for datum.
+procedure	datum-parsing-exception-parameters	(datum-parsing-exception-parameters EXC)	Datum-parsing-exception objects are raised by the reader (i.e. the read procedure) when the input does not conform to the grammar for datum.
+procedure	datum-parsing-exception-readenv	(datum-parsing-exception-readenv EXC)	Datum-parsing-exception objects are raised by the reader (i.e. the read procedure) when the input does not conform to the grammar for datum.
+procedure	datum-parsing-exception?	(datum-parsing-exception? OBJ)	Datum-parsing-exception objects are raised by the reader (i.e. the read procedure) when the input does not conform to the grammar for datum.
+procedure	dead-end	(dead-end)	
+procedure	deadlock-exception?	(deadlock-exception? OBJ)	Deadlock-exception objects are raised when the scheduler discovers that all threads are blocked and can make no further progress.
+syntax	declare	(declare declaration...)	This form introduces declarations to be used by the compiler (currently the interpreter ignores the declarations).
+variable	default-random-source	default-random-source	The global variable default-random-source is bound to the random source object which is used by the random-integer, random-real, random-u8vector and random-f64vector procedures.
+procedure	default-user-interrupt-handler	(default-user-interrupt-handler)	
+procedure	defer-user-interrupts	(defer-user-interrupts)	
+syntax	define	(define (variable define-formals) body)	lambda-formals = ( formal-argument-list ) | r4rs-lambda-formals define-formals = formal-argument-list | r4rs-define-formals formal-argument-list = dsssl-formal-argument-list | rest-at-end-formal-argument-list dsssl-formal-argument-list = re
+syntax	define-cond-expand-feature	(define-cond-expand-feature FEATURE-IDENTIFIER ...)	The define-cond-expand-feature form can be used to add the feature identifiers FEATURE-IDENTIFIER ... to the list of features maintained by the runtime system.
+syntax	define-library	(define-library NAME DECLARATION ...)	In a library definition NAME specifies the name of the library and DECLARATION is one of:
+syntax	define-macro	(define-macro (name define-formals) body)	Define name as a macro special form which expands into body.
+syntax	define-module-alias	(define-module-alias ...)	
+syntax	define-record-type	(define-record-type ...)	
+syntax	define-structure	(define-structure name field...)	Record data types similar to Pascal records and C struct types can be defined using the define-structure special form.
+syntax	define-syntax	(define-syntax name expander)	Define name as a macro special form whose expansion is specified by expander.
+syntax	define-type	(define-type ...)	
+syntax	define-type-of-thread	(define-type-of-thread name field...)	
+syntax	define-values	(define-values ...)	
+procedure	delete	(delete X LIST [=])	
+procedure	delete!	(delete! X LIST [=])	
+procedure	delete-directory	(delete-directory PATH)	This procedure deletes the directory PATH.
+procedure	delete-file	(delete-file PATH)	This procedure deletes the file PATH.
+procedure	delete-file-or-directory	(delete-file-or-directory PATH [RECURSIVE?])	This procedure deletes the file or directory PATH.
+procedure	directory-files	(directory-files [PATH-OR-SETTINGS])	This procedure returns the list of the files in a directory.
+procedure	display-continuation-backtrace	(display-continuation-backtrace CONT [PORT [DETAIL-LEVEL [HIGHLIGHT-SOURCE-LEVEL [DEPTH [MAX-HEAD [MAX-TAIL [LINE-NUMBERS? [CONTEXT-INNER [CONTEXT-OUTER]]]]]]]]])	The procedure display-continuation-backtrace displays the frames of the continuation corresponding to the continuation object CONT on the port PORT.
+procedure	display-continuation-dynamic-environment	(display-continuation-dynamic-environment CONT [PORT])	The procedure display-continuation-backtrace displays the frames of the continuation corresponding to the continuation object CONT on the port PORT.
+procedure	display-continuation-environment	(display-continuation-environment CONT [PORT])	The procedure display-continuation-backtrace displays the frames of the continuation corresponding to the continuation object CONT on the port PORT.
+procedure	display-exception	(display-exception EXC [PORT])	The procedure display-continuation-backtrace displays the frames of the continuation corresponding to the continuation object CONT on the port PORT.
+procedure	display-exception-in-context	(display-exception-in-context EXC CONT [PORT])	The procedure display-continuation-backtrace displays the frames of the continuation corresponding to the continuation object CONT on the port PORT.
+procedure	display-procedure-environment	(display-procedure-environment PROC [PORT])	The procedure display-continuation-backtrace displays the frames of the continuation corresponding to the continuation object CONT on the port PORT.
+procedure	divide-by-zero-exception-arguments	(divide-by-zero-exception-arguments EXC)	Divide-by-zero-exception objects are raised when a division by zero is attempted.
+procedure	divide-by-zero-exception-procedure	(divide-by-zero-exception-procedure EXC)	Divide-by-zero-exception objects are raised when a division by zero is attempted.
+procedure	divide-by-zero-exception?	(divide-by-zero-exception? OBJ)	Divide-by-zero-exception objects are raised when a division by zero is attempted.
+procedure	dotted-list?	(dotted-list? S)	
+procedure	drop	(drop X I)	
+procedure	drop-right	(drop-right FLIST I)	
+procedure	drop-right!	(drop-right! FLIST I)	
+procedure	eighth	(eighth PAIR)	
+procedure	end-of-char-set?	(end-of-char-set? CURSOR)	
+procedure	eq?-hash	(eq?-hash OBJ)	The eq?-hash procedure returns the hash number of the object OBJ.
+procedure	equal?-hash	(equal?-hash OBJ)	The equal?-hash procedure returns the hash number of the object OBJ.
+procedure	eqv?-hash	(eqv?-hash OBJ)	The eqv?-hash procedure returns the hash number of the object OBJ.
+procedure	err-code->string	(err-code->string CODE)	
+procedure	error	(error MESSAGE OBJ...)	Error-exception objects are raised when the error procedure is called.
+procedure	error-exception-message	(error-exception-message EXC)	Error-exception objects are raised when the error procedure is called.
+procedure	error-exception-parameters	(error-exception-parameters EXC)	Error-exception objects are raised when the error procedure is called.
+procedure	error-exception?	(error-exception? OBJ)	Error-exception objects are raised when the error procedure is called.
+procedure	euclidean-quotient	(euclidean-quotient N1 N2)	
+procedure	euclidean-remainder	(euclidean-remainder N1 N2)	
+procedure	euclidean/	(euclidean/ N1 N2)	
+procedure	eval	(eval EXPR [ENV])	The first parameter is a datum representing an expression.
+procedure	every	(every PRED CLIST1 CLIST2 ...)	
+procedure	every-bit-set?	(every-bit-set? TEST-BITS I)	
+procedure	executable-path	(executable-path)	This procedure returns a string representing a “normalized path” to the executable file from which the running process spawned.
+procedure	exit	(exit [STATUS])	The procedure exit causes the process to terminate with the status STATUS which must be an exact integer in the range 0 to 255 or #f.
+procedure	expression-parsing-exception-kind	(expression-parsing-exception-kind EXC)	Expression-parsing-exception objects are raised by the evaluator and compiler (i.e. the procedures eval, compile-file, etc) when the input does not conform to the grammar for expression.
+procedure	expression-parsing-exception-parameters	(expression-parsing-exception-parameters EXC)	Expression-parsing-exception objects are raised by the evaluator and compiler (i.e. the procedures eval, compile-file, etc) when the input does not conform to the grammar for expression.
+procedure	expression-parsing-exception-source	(expression-parsing-exception-source EXC)	Expression-parsing-exception objects are raised by the evaluator and compiler (i.e. the procedures eval, compile-file, etc) when the input does not conform to the grammar for expression.
+procedure	expression-parsing-exception?	(expression-parsing-exception? OBJ)	Expression-parsing-exception objects are raised by the evaluator and compiler (i.e. the procedures eval, compile-file, etc) when the input does not conform to the grammar for expression.
+procedure	extract-bit-field	(extract-bit-field N1 N2 N3)	These procedures operate on a bit-field which is N1 bits wide starting at bit index N2.
+procedure	f32vector	(f32vector INEXACT-REAL...)	For example:
+procedure	f32vector->list	(f32vector->list F32VECTOR)	For example:
+procedure	f32vector-append	(f32vector-append F32VECTOR...)	For example:
+procedure	f32vector-concatenate	(f32vector-concatenate LST [SEPARATOR])	For example:
+procedure	f32vector-copy	(f32vector-copy F32VECTOR [START [END]])	For example:
+procedure	f32vector-copy!	(f32vector-copy! DEST-F32VECTOR DEST-START F32VECTOR [START [END]])	For example:
+procedure	f32vector-fill!	(f32vector-fill! F32VECTOR FILL [START [END]])	For example:
+procedure	f32vector-length	(f32vector-length F32VECTOR)	For example:
+procedure	f32vector-ref	(f32vector-ref F32VECTOR K)	For example:
+procedure	f32vector-set	(f32vector-set F32VECTOR K INEXACT-REAL)	For example:
+procedure	f32vector-set!	(f32vector-set! F32VECTOR K INEXACT-REAL)	For example:
+procedure	f32vector-shrink!	(f32vector-shrink! F32VECTOR K)	For example:
+procedure	f32vector-swap!	(f32vector-swap! F32VECTOR I J)	For example:
+procedure	f32vector?	(f32vector? OBJ)	For example:
+procedure	f64vector	(f64vector INEXACT-REAL...)	For example:
+procedure	f64vector->list	(f64vector->list F64VECTOR)	For example:
+procedure	f64vector-append	(f64vector-append F64VECTOR...)	For example:
+procedure	f64vector-concatenate	(f64vector-concatenate LST [SEPARATOR])	For example:
+procedure	f64vector-copy	(f64vector-copy F64VECTOR [START [END]])	For example:
+procedure	f64vector-copy!	(f64vector-copy! DEST-F64VECTOR DEST-START F64VECTOR [START [END]])	For example:
+procedure	f64vector-fill!	(f64vector-fill! F64VECTOR FILL [START [END]])	For example:
+procedure	f64vector-length	(f64vector-length F64VECTOR)	For example:
+procedure	f64vector-ref	(f64vector-ref F64VECTOR K)	For example:
+procedure	f64vector-set	(f64vector-set F64VECTOR K INEXACT-REAL)	For example:
+procedure	f64vector-set!	(f64vector-set! F64VECTOR K INEXACT-REAL)	For example:
+procedure	f64vector-shrink!	(f64vector-shrink! F64VECTOR K)	For example:
+procedure	f64vector-swap!	(f64vector-swap! F64VECTOR I J)	For example:
+procedure	f64vector?	(f64vector? OBJ)	For example:
+procedure	fifth	(fifth PAIR)	
+procedure	file-attributes	(file-attributes PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-creation-time	(file-creation-time PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-device	(file-device PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-exists-exception-arguments	(file-exists-exception-arguments EXC)	File-exists-exception objects are raised by procedures which access the filesystem (such as open-output-file and create-directory) when the path specified is an existing file on the filesystem.
+procedure	file-exists-exception-procedure	(file-exists-exception-procedure EXC)	File-exists-exception objects are raised by procedures which access the filesystem (such as open-output-file and create-directory) when the path specified is an existing file on the filesystem.
+procedure	file-exists-exception?	(file-exists-exception? OBJ)	File-exists-exception objects are raised by procedures which access the filesystem (such as open-output-file and create-directory) when the path specified is an existing file on the filesystem.
+procedure	file-exists?	(file-exists? PATH [CHASE?])	The PATH argument must be a string.
+procedure	file-group	(file-group PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-info	(file-info PATH [CHASE?])	This procedure accesses the filesystem to get information about the file whose location is given by the string PATH.
+procedure	file-info-attributes	(file-info-attributes FILE-INFO)	Returns the attributes field of the file-information record FILE-INFO.
+procedure	file-info-creation-time	(file-info-creation-time FILE-INFO)	Returns the creation-time field of the file-information record FILE-INFO.
+procedure	file-info-device	(file-info-device FILE-INFO)	Returns the device field of the file-information record FILE-INFO.
+procedure	file-info-group	(file-info-group FILE-INFO)	Returns the group field of the file-information record FILE-INFO.
+procedure	file-info-inode	(file-info-inode FILE-INFO)	Returns the inode field of the file-information record FILE-INFO.
+procedure	file-info-last-access-time	(file-info-last-access-time FILE-INFO)	Returns the last-access-time field of the file-information record FILE-INFO.
+procedure	file-info-last-change-time	(file-info-last-change-time FILE-INFO)	Returns the last-change-time field of the file-information record FILE-INFO.
+procedure	file-info-last-modification-time	(file-info-last-modification-time FILE-INFO)	Returns the last-modification-time field of the file-information record FILE-INFO.
+procedure	file-info-mode	(file-info-mode FILE-INFO)	Returns the mode field of the file-information record FILE-INFO.
+procedure	file-info-number-of-links	(file-info-number-of-links FILE-INFO)	Returns the number-of-links field of the file-information record FILE-INFO.
+procedure	file-info-owner	(file-info-owner FILE-INFO)	Returns the owner field of the file-information record FILE-INFO.
+procedure	file-info-size	(file-info-size FILE-INFO)	Returns the size field of the file-information record FILE-INFO.
+procedure	file-info-type	(file-info-type FILE-INFO)	Returns the type field of the file-information record FILE-INFO.
+procedure	file-info?	(file-info? OBJ)	This procedure returns #t when OBJ is a file-information record and #f otherwise.
+procedure	file-inode	(file-inode PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-last-access-and-modification-times-set!	(file-last-access-and-modification-times-set! PATH [ATIME [MTIME]])	This procedure changes the last-access and last-modification times of the file whose location is given by the string PATH.
+procedure	file-last-access-time	(file-last-access-time PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-last-change-time	(file-last-change-time PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-last-modification-time	(file-last-modification-time PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-mode	(file-mode PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-number-of-links	(file-number-of-links PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-owner	(file-owner PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-size	(file-size PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	file-type	(file-type PATH)	These procedures combine a call to the file-info procedure and a call to a file-information record field accessor.
+procedure	filter	(filter PRED LIST)	
+procedure	filter!	(filter! PRED LIST)	
+procedure	finite?	(finite? X)	
+procedure	first	(first PAIR)	
+procedure	first-set-bit	(first-set-bit N)	This procedure returns the bit index of the least significant bit of N equal to 1 (which is also the number of 0 bits that are below the least significant 1 bit).
+procedure	fixnum->flonum	(fixnum->flonum N)	
+procedure	fixnum-overflow-exception-arguments	(fixnum-overflow-exception-arguments EXC)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fixnum-overflow-exception-procedure	(fixnum-overflow-exception-procedure EXC)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fixnum-overflow-exception?	(fixnum-overflow-exception? OBJ)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fixnum?	(fixnum? OBJ)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fl*	(fl* X1...)	
+procedure	fl+	(fl+ X1...)	
+procedure	fl+*	(fl+* X1 X2 X3)	
+procedure	fl-	(fl- X1 X2...)	
+procedure	fl/	(fl/ X1 X2)	
+procedure	fl<	(fl< X1...)	
+procedure	fl<=	(fl<= X1...)	
+procedure	fl=	(fl= X1...)	
+procedure	fl>	(fl> X1...)	
+procedure	fl>=	(fl>= X1...)	
+procedure	flabs	(flabs X)	
+procedure	flacos	(flacos X)	
+procedure	flacosh	(flacosh X)	
+procedure	flasin	(flasin X)	
+procedure	flasinh	(flasinh X)	
+procedure	flatan	(flatan X)	
+procedure	flatanh	(flatanh X)	
+procedure	flceiling	(flceiling X)	
+procedure	flcos	(flcos X)	
+procedure	flcosh	(flcosh X)	
+procedure	fldenominator	(fldenominator X)	
+procedure	fleven?	(fleven? X)	
+procedure	flexp	(flexp X)	
+procedure	flexpm1	(flexpm1 X)	
+procedure	flexpt	(flexpt X Y)	
+procedure	flfinite?	(flfinite? X)	
+procedure	flfloor	(flfloor X)	
+procedure	flhypot	(flhypot X Y)	
+procedure	flilogb	(flilogb X)	
+procedure	flinfinite?	(flinfinite? X)	
+procedure	flinteger?	(flinteger? X)	
+procedure	fllog	(fllog X)	
+procedure	fllog1p	(fllog1p X)	
+procedure	flmax	(flmax X1 X2...)	
+procedure	flmin	(flmin X1 X2...)	
+procedure	flnan?	(flnan? X)	
+procedure	flnegative?	(flnegative? X)	
+procedure	flnumerator	(flnumerator X)	
+procedure	flodd?	(flodd? X)	
+procedure	flonum?	(flonum? OBJ)	
+procedure	flpositive?	(flpositive? X)	
+procedure	flround	(flround X)	
+procedure	flscalbn	(flscalbn X)	
+procedure	flsin	(flsin X)	
+procedure	flsinh	(flsinh X)	
+procedure	flsqrt	(flsqrt X)	
+procedure	flsquare	(flsquare X)	
+procedure	fltan	(fltan X)	
+procedure	fltanh	(fltanh X)	
+procedure	fltruncate	(fltruncate X)	
+procedure	flzero?	(flzero? X)	
+procedure	fold	(fold PROC BASE LIST ...)	
+procedure	fold-right	(fold-right PROC BASE LIST ...)	
+procedure	force-output	(force-output [PORT [LEVEL]])	The procedure force-output causes the data that was written to the output-port PORT to be moved closer to its destination according to LEVEL, an exact integer in the range 0 to 2.
+procedure	foreign-address	(foreign-address FOREIGN)	
+procedure	foreign-release!	(foreign-release! FOREIGN)	
+procedure	foreign-released?	(foreign-released? FOREIGN)	
+procedure	foreign-tags	(foreign-tags FOREIGN)	
+procedure	foreign?	(foreign? OBJ)	
+procedure	fourth	(fourth PAIR)	
+syntax	future	(future EXPR)	
+procedure	fx*	(fx* N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fx+	(fx+ N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fx-	(fx- N1 N2...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fx<	(fx< N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fx<=	(fx<= N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fx=	(fx= N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fx>	(fx> N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fx>=	(fx>= N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxabs	(fxabs N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxand	(fxand N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxandc1	(fxandc1 N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxandc2	(fxandc2 N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxarithmetic-shift	(fxarithmetic-shift N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxarithmetic-shift-left	(fxarithmetic-shift-left N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxarithmetic-shift-right	(fxarithmetic-shift-right N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxbit-count	(fxbit-count N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxbit-set?	(fxbit-set? N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxeqv	(fxeqv N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxeven?	(fxeven? N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxfirst-set-bit	(fxfirst-set-bit N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxif	(fxif N1 N2 N3)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxior	(fxior N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxlength	(fxlength N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxmax	(fxmax N1 N2...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxmin	(fxmin N1 N2...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxmodulo	(fxmodulo N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxnand	(fxnand N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxnegative?	(fxnegative? N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxnor	(fxnor N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxnot	(fxnot N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxodd?	(fxodd? N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxorc1	(fxorc1 N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxorc2	(fxorc2 N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxpositive?	(fxpositive? N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxquotient	(fxquotient N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxremainder	(fxremainder N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxsquare	(fxsquare N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwrap*	(fxwrap* N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwrap+	(fxwrap+ N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwrap-	(fxwrap- N1 N2...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwrapabs	(fxwrapabs N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwraparithmetic-shift	(fxwraparithmetic-shift N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwraparithmetic-shift-left	(fxwraparithmetic-shift-left N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwraplogical-shift-right	(fxwraplogical-shift-right N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwrapquotient	(fxwrapquotient N1 N2)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxwrapsquare	(fxwrapsquare N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxxor	(fxxor N1...)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	fxzero?	(fxzero? N)	Fixnum-overflow-exception objects are raised by some of the fixnum specific procedures when the result is larger than can fit in a fixnum.
+procedure	gc-report-set!	(gc-report-set! REPORT?)	This procedure controls the generation of reports during garbage collections.
+procedure	generate-proper-tail-calls	(generate-proper-tail-calls [NEW-VALUE])	[Note: this procedure is DEPRECATED and will be removed in a future version of Gambit.
+procedure	gensym	(gensym [PREFIX])	This procedure returns a new “uninterned symbol”.
+procedure	get-environment-variable	(get-environment-variable NAME)	
+procedure	get-environment-variables	(get-environment-variables)	
+procedure	get-output-string	(get-output-string STRING-PORT)	String-ports represent streams of characters.
+procedure	get-output-u8vector	(get-output-u8vector U8VECTOR-PORT)	U8vector-ports represent streams of bytes.
+procedure	get-output-vector	(get-output-vector VECTOR-PORT)	The procedure get-output-vector takes an output vector-port or a bidirectional vector-port as parameter and removes all the objects currently on the output-side, returning them in a vector.
+procedure	getenv	(getenv NAME [DEFAULT])	The procedure getenv returns the value of the environment variable NAME of the current process.
+procedure	group-info	(group-info GROUP-NAME-OR-ID)	This procedure accesses the group database to get information about the group identified by GROUP-NAME-OR-ID, which is the group's symbolic name (string) or the group's GID (exact integer).
+procedure	group-info-gid	(group-info-gid GROUP-INFO)	Returns the group id field of the group-information record GROUP-INFO.
+procedure	group-info-members	(group-info-members GROUP-INFO)	Returns the members field of the group-information record GROUP-INFO.
+procedure	group-info-name	(group-info-name GROUP-INFO)	Returns the symbolic name field of the group-information record GROUP-INFO.
+procedure	group-info?	(group-info? OBJ)	This procedure returns #t when OBJ is a group-information record and #f otherwise.
+syntax	guard	(guard ...)	
+procedure	heap-overflow-exception?	(heap-overflow-exception? OBJ)	Heap-overflow-exception objects are raised when the allocation of an object would cause the heap to use more memory space than is available.
+procedure	help	(help [SUBJECT])	The help procedure displays the section of the Gambit manual with the definition of the procedure or special form SUBJECT, which must be a procedure or symbol.
+procedure	help-browser	(help-browser [NEW-VALUE])	The help procedure displays the section of the Gambit manual with the definition of the procedure or special form SUBJECT, which must be a procedure or symbol.
+procedure	host-info	(host-info HOST-NAME)	This procedure accesses the internet host database to get information about the machine whose name is denoted by the string HOST-NAME.
+procedure	host-info-addresses	(host-info-addresses HOST-INFO)	Returns the addresses field of the host-information record HOST-INFO.
+procedure	host-info-aliases	(host-info-aliases HOST-INFO)	Returns the aliases field of the host-information record HOST-INFO.
+procedure	host-info-name	(host-info-name HOST-INFO)	Returns the official name field of the host-information record HOST-INFO.
+procedure	host-info?	(host-info? OBJ)	This procedure returns #t when OBJ is a host-information record and #f otherwise.
+procedure	host-name	(host-name)	This procedure returns the machine's host name as a string.
+procedure	identity	(identity OBJ)	This procedure returns OBJ.
+syntax	import	(import MODULE-REF)	The ##namespace form offers a way to avoid name clashes by specifying a mapping between identifiers.
+procedure	inactive-thread-exception-arguments	(inactive-thread-exception-arguments EXC)	
+procedure	inactive-thread-exception-procedure	(inactive-thread-exception-procedure EXC)	
+procedure	inactive-thread-exception?	(inactive-thread-exception? OBJ)	
+syntax	include	(include PATH)	The path argument must be a string specifying the location of an existing file containing Scheme source code.
+procedure	infinite?	(infinite? X)	
+procedure	initial-current-directory	(initial-current-directory)	The procedure initial-current-directory returns the absolute “normalized path” of the current working directory of the current process when it was started.
+procedure	initialized-thread-exception-arguments	(initialized-thread-exception-arguments EXC)	
+procedure	initialized-thread-exception-procedure	(initialized-thread-exception-procedure EXC)	
+procedure	initialized-thread-exception?	(initialized-thread-exception? OBJ)	
+procedure	input-port-byte-position	(input-port-byte-position PORT [POSITION [WHENCE]])	When called with a single argument these procedures return the byte position where the next I/O operation would take place in the file attached to the given PORT (relative to the beginning of the file).
+procedure	input-port-bytes-buffered	(input-port-bytes-buffered PORT)	
+procedure	input-port-char-position	(input-port-char-position PORT)	
+procedure	input-port-characters-buffered	(input-port-characters-buffered PORT)	
+procedure	input-port-column	(input-port-column PORT)	The current character location of a character input-port is the location of the next character to read.
+procedure	input-port-line	(input-port-line PORT)	The current character location of a character input-port is the location of the next character to read.
+procedure	input-port-readtable	(input-port-readtable PORT)	These procedures return the readtable attached to the character-port PORT.
+procedure	input-port-readtable-set!	(input-port-readtable-set! PORT READTABLE)	These procedures change the readtable attached to the character-port PORT to the readtable READTABLE.
+procedure	input-port-timeout-set!	(input-port-timeout-set! PORT TIMEOUT [THUNK])	When a thread tries to perform an I/O operation on a port, the requested operation may not be immediately possible and the thread must wait.
+procedure	input-port?	(input-port? OBJ)	The procedure input-port? returns #t when OBJ is a unidirectional input-port or a bidirectional port and #f otherwise.
+procedure	integer->char	(integer->char N)	The procedure char->integer returns the Unicode encoding of the character CHAR.
+procedure	integer-length	(integer-length N)	This procedure returns the bit length of the exact integer N.
+procedure	integer-nth-root	(integer-nth-root N1 N2)	This procedure returns the integer part of N1 raised to the power 1/N2, where N1 is a nonnegative exact integer and N2 is a positive exact integer.
+procedure	integer-sqrt	(integer-sqrt N)	This procedure returns the integer part of the square root of the nonnegative exact integer N.
+procedure	invalid-hash-number-exception-arguments	(invalid-hash-number-exception-arguments EXC)	
+procedure	invalid-hash-number-exception-procedure	(invalid-hash-number-exception-procedure EXC)	
+procedure	invalid-hash-number-exception?	(invalid-hash-number-exception? OBJ)	
+procedure	invalid-utf8-encoding-exception-arguments	(invalid-utf8-encoding-exception-arguments EXC)	
+procedure	invalid-utf8-encoding-exception-procedure	(invalid-utf8-encoding-exception-procedure EXC)	
+procedure	invalid-utf8-encoding-exception?	(invalid-utf8-encoding-exception? OBJ)	
+procedure	iota	(iota COUNT [START [STEP]])	
+procedure	jiffies-per-second	(jiffies-per-second)	
+procedure	join-timeout-exception-arguments	(join-timeout-exception-arguments EXC)	Join-timeout-exception objects are raised when a call to the thread-join! procedure reaches its timeout before the target thread terminates and a timeout-value parameter is not specified.
+procedure	join-timeout-exception-procedure	(join-timeout-exception-procedure EXC)	Join-timeout-exception objects are raised when a call to the thread-join! procedure reaches its timeout before the target thread terminates and a timeout-value parameter is not specified.
+procedure	join-timeout-exception?	(join-timeout-exception? OBJ)	Join-timeout-exception objects are raised when a call to the thread-join! procedure reaches its timeout before the target thread terminates and a timeout-value parameter is not specified.
+procedure	keyword->string	(keyword->string KEYWORD)	These procedures implement the “keyword” data type.
+procedure	keyword-expected-exception-arguments	(keyword-expected-exception-arguments EXC)	Keyword-expected-exception objects are raised when a procedure accepting keyword arguments is called and a nonkeyword was supplied where a keyword was expected.
+procedure	keyword-expected-exception-procedure	(keyword-expected-exception-procedure EXC)	Keyword-expected-exception objects are raised when a procedure accepting keyword arguments is called and a nonkeyword was supplied where a keyword was expected.
+procedure	keyword-expected-exception?	(keyword-expected-exception? OBJ)	Keyword-expected-exception objects are raised when a procedure accepting keyword arguments is called and a nonkeyword was supplied where a keyword was expected.
+procedure	keyword-hash	(keyword-hash KEYWORD)	The keyword-hash procedure returns the hash number of the keyword KEYWORD.
+procedure	keyword?	(keyword? OBJ)	These procedures implement the “keyword” data type.
+syntax	lambda	(lambda lambda-formals body)	lambda-formals = ( formal-argument-list ) | r4rs-lambda-formals define-formals = formal-argument-list | r4rs-define-formals formal-argument-list = dsssl-formal-argument-list | rest-at-end-formal-argument-list dsssl-formal-argument-list = re
+procedure	last	(last PAIR)	
+procedure	last-pair	(last-pair PAIR)	
+procedure	length+	(length+ CLIST)	
+procedure	length-mismatch-exception-arg-id	(length-mismatch-exception-arg-id EXC)	Length-mismatch-exception objects are raised by some procedures when they are called with two or more list arguments and the lists are not of the same length.
+procedure	length-mismatch-exception-arguments	(length-mismatch-exception-arguments EXC)	Length-mismatch-exception objects are raised by some procedures when they are called with two or more list arguments and the lists are not of the same length.
+procedure	length-mismatch-exception-procedure	(length-mismatch-exception-procedure EXC)	Length-mismatch-exception objects are raised by some procedures when they are called with two or more list arguments and the lists are not of the same length.
+procedure	length-mismatch-exception?	(length-mismatch-exception? OBJ)	Length-mismatch-exception objects are raised by some procedures when they are called with two or more list arguments and the lists are not of the same length.
+procedure	link-flat	(link-flat MODULE-LIST [output: OUTPUT] [linker-name: LINKER-NAME] [warnings?: WARNINGS?])	The first parameter must be a non empty list of strings naming Scheme modules to link (the file extension may be omitted).
+procedure	link-incremental	(link-incremental MODULE-LIST [output: OUTPUT] [linker-name: LINKER-NAME] [base: BASE] [warnings?: WARNINGS?])	The first parameter must be a non empty list of strings naming Scheme modules to link (the file extension may be omitted).
+procedure	list->bits	(list->bits LIST)	
+procedure	list->char-set	(list->char-set CHAR-LIST [BASE-CS])	
+procedure	list->char-set!	(list->char-set! CHAR-LIST BASE-CS)	
+procedure	list->f32vector	(list->f32vector LIST-OF-INEXACT-REAL)	For example:
+procedure	list->f64vector	(list->f64vector LIST-OF-INEXACT-REAL)	For example:
+procedure	list->s16vector	(list->s16vector LIST-OF-EXACT-INT16)	For example:
+procedure	list->s32vector	(list->s32vector LIST-OF-EXACT-INT32)	For example:
+procedure	list->s64vector	(list->s64vector LIST-OF-EXACT-INT64)	For example:
+procedure	list->s8vector	(list->s8vector LIST-OF-EXACT-INT8)	For example:
+procedure	list->table	(list->table LIST [size: SIZE] [init: INIT] [weak-keys: WEAK-KEYS] [weak-values: WEAK-VALUES] [test: TEST] [hash: HASH] [min-load: MIN-LOAD] [max-load: MAX-LOAD])	The procedure list->table returns a new table containing the key/value bindings in the association list LIST.
+procedure	list->u16vector	(list->u16vector LIST-OF-EXACT-INT16)	For example:
+procedure	list->u32vector	(list->u32vector LIST-OF-EXACT-INT32)	For example:
+procedure	list->u64vector	(list->u64vector LIST-OF-EXACT-INT64)	For example:
+procedure	list->u8vector	(list->u8vector LIST-OF-EXACT-INT8)	For example:
+procedure	list-copy	(list-copy LIST)	
+procedure	list-set	(list-set LIST K VAL)	
+procedure	list-set!	(list-set! LIST K VAL)	
+procedure	list-sort	(list-sort PROC LIST)	
+procedure	list-sort!	(list-sort! PROC LIST)	
+procedure	list-tabulate	(list-tabulate N INIT-PROC)	
+procedure	list=	(list= ELT= LIST ...)	
+procedure	load	(load PATH)	The load procedure's PATH argument, a string, specifies the location in the file system of a file to load.
+procedure	mailbox-receive-timeout-exception-arguments	(mailbox-receive-timeout-exception-arguments EXC)	Mailbox-receive-timeout-exception objects are raised by the procedures thread-receive and thread-mailbox-next when a timeout expires before a message is available and no default value is specified.
+procedure	mailbox-receive-timeout-exception-procedure	(mailbox-receive-timeout-exception-procedure EXC)	Mailbox-receive-timeout-exception objects are raised by the procedures thread-receive and thread-mailbox-next when a timeout expires before a message is available and no default value is specified.
+procedure	mailbox-receive-timeout-exception?	(mailbox-receive-timeout-exception? OBJ)	Mailbox-receive-timeout-exception objects are raised by the procedures thread-receive and thread-mailbox-next when a timeout expires before a message is available and no default value is specified.
+procedure	main	(main ...)	
+procedure	make-bitwise-generator	(make-bitwise-generator I)	
+procedure	make-condition-variable	(make-condition-variable [NAME])	This procedure returns a new empty condition variable.
+procedure	make-f32vector	(make-f32vector K [FILL])	For example:
+procedure	make-f64vector	(make-f64vector K [FILL])	For example:
+procedure	make-list	(make-list N [FILL])	
+procedure	make-mutex	(make-mutex [NAME])	This procedure returns a new mutex in the unlocked/not-abandoned state.
+procedure	make-parameter	(make-parameter OBJ [SET-FILTER [GET-FILTER]])	The dynamic environment is composed of two parts: the “local dynamic environment” and the “global dynamic environment”.
+procedure	make-random-source	(make-random-source)	This procedure returns a new random source object initialized to a predetermined state (to initialize to a pseudo random state the procedure random-source-randomize! should be called).
+procedure	make-root-thread	(make-root-thread THUNK [NAME [THREAD-GROUP [INPUT-PORT [OUTPUT-PORT]]]])	The make-thread procedure creates and returns an initialized thread.
+procedure	make-s16vector	(make-s16vector K [FILL])	For example:
+procedure	make-s32vector	(make-s32vector K [FILL])	For example:
+procedure	make-s64vector	(make-s64vector K [FILL])	For example:
+procedure	make-s8vector	(make-s8vector K [FILL])	For example:
+procedure	make-table	(make-table [size: SIZE] [init: INIT] [weak-keys: WEAK-KEYS] [weak-values: WEAK-VALUES] [test: TEST] [hash: HASH] [min-load: MIN-LOAD] [max-load: MAX-LOAD])	The procedure make-table returns a new table.
+procedure	make-thread	(make-thread THUNK [NAME [THREAD-GROUP]])	The make-thread procedure creates and returns an initialized thread.
+procedure	make-thread-group	(make-thread-group [NAME [THREAD-GROUP]])	
+procedure	make-tls-context	(make-tls-context [OPTIONS])	This procedure requires Gambit to be compiled with TLS support, which is currently provided by OpenSSL.
+procedure	make-u16vector	(make-u16vector K [FILL])	For example:
+procedure	make-u32vector	(make-u32vector K [FILL])	For example:
+procedure	make-u64vector	(make-u64vector K [FILL])	For example:
+procedure	make-u8vector	(make-u8vector K [FILL])	For example:
+procedure	make-will	(make-will TESTATOR ACTION)	The make-will procedure creates a will object with the given TESTATOR object and ACTION procedure.
+procedure	module-not-found-exception-arguments	(module-not-found-exception-arguments EXC)	
+procedure	module-not-found-exception-procedure	(module-not-found-exception-procedure EXC)	
+procedure	module-not-found-exception?	(module-not-found-exception? OBJ)	
+procedure	module-search-order-add!	(module-search-order-add! DIR)	The list of module search directories can be modified using the procedures module-search-order-reset! and module-search-order-add! that respectively clear the list and extend the list with the directory DIR which must be a string.
+procedure	module-search-order-reset!	(module-search-order-reset!)	The list of module search directories can be modified using the procedures module-search-order-reset! and module-search-order-add! that respectively clear the list and extend the list with the directory DIR which must be a string.
+procedure	module-whitelist-add!	(module-whitelist-add! SOURCE)	When modules are installed it is done at the granularity of a “package”, which is defined as a git repository possibly containing more than one module.
+procedure	module-whitelist-reset!	(module-whitelist-reset!)	When modules are installed it is done at the granularity of a “package”, which is defined as a git repository possibly containing more than one module.
+procedure	multiple-c-return-exception?	(multiple-c-return-exception? OBJ)	Multiple-c-return-exception objects are raised by the C-interface when a C to Scheme procedure call returns and that call's stack frame is no longer on the C stack because the call has already returned, or has been removed from the C stack 
+procedure	mutex-lock!	(mutex-lock! MUTEX [TIMEOUT [THREAD]])	This procedure locks MUTEX.
+procedure	mutex-name	(mutex-name MUTEX)	Returns the name of the MUTEX.
+procedure	mutex-specific	(mutex-specific MUTEX)	The mutex-specific procedure returns the content of the MUTEX's specific field.
+procedure	mutex-specific-set!	(mutex-specific-set! MUTEX OBJ)	The mutex-specific procedure returns the content of the MUTEX's specific field.
+procedure	mutex-state	(mutex-state MUTEX)	Thos procedure returns information about the state of the MUTEX.
+procedure	mutex-unlock!	(mutex-unlock! MUTEX [CONDITION-VARIABLE [TIMEOUT]])	This procedure unlocks the MUTEX by making it unlocked/not-abandoned.
+procedure	mutex?	(mutex? OBJ)	This procedure returns #t when OBJ is a mutex object and #f otherwise.
+syntax	namespace	(namespace ...)	The ##namespace form offers a way to avoid name clashes by specifying a mapping between identifiers.
+procedure	nan?	(nan? X)	
+procedure	network-info	(network-info NETWORK-NAME-OR-ID)	This procedure accesses the network database to get information about the network identified by NETWORK-NAME-OR-ID, which is the network's symbolic name (string) or the network's number (exact integer).
+procedure	network-info-aliases	(network-info-aliases NETWORK-INFO)	Returns the aliases field of the network-information record NETWORK-INFO.
+procedure	network-info-name	(network-info-name NETWORK-INFO)	Returns the symbolic name field of the network-information record NETWORK-INFO.
+procedure	network-info-number	(network-info-number NETWORK-INFO)	Returns the network number field of the network-information record NETWORK-INFO.
+procedure	network-info?	(network-info? OBJ)	This procedure returns #t when OBJ is a network-information record and #f otherwise.
+procedure	newline	(newline [PORT])	This procedure writes an "object separator" to the output-port PORT and the value returned is unspecified.
+procedure	ninth	(ninth PAIR)	
+procedure	no-such-file-or-directory-exception-arguments	(no-such-file-or-directory-exception-arguments EXC)	No-such-file-or-directory-exception objects are raised by procedures which access the filesystem (such as open-input-file and directory-files) when the path specified can't be found on the filesystem.
+procedure	no-such-file-or-directory-exception-procedure	(no-such-file-or-directory-exception-procedure EXC)	No-such-file-or-directory-exception objects are raised by procedures which access the filesystem (such as open-input-file and directory-files) when the path specified can't be found on the filesystem.
+procedure	no-such-file-or-directory-exception?	(no-such-file-or-directory-exception? OBJ)	No-such-file-or-directory-exception objects are raised by procedures which access the filesystem (such as open-input-file and directory-files) when the path specified can't be found on the filesystem.
+procedure	noncontinuable-exception-reason	(noncontinuable-exception-reason EXC)	The procedure abort calls the current exception-handler with OBJ as the sole argument.
+procedure	noncontinuable-exception?	(noncontinuable-exception? OBJ)	The procedure abort calls the current exception-handler with OBJ as the sole argument.
+procedure	nonempty-input-port-character-buffer-exception-arguments	(nonempty-input-port-character-buffer-exception-arguments EXC)	
+procedure	nonempty-input-port-character-buffer-exception-procedure	(nonempty-input-port-character-buffer-exception-procedure EXC)	
+procedure	nonempty-input-port-character-buffer-exception?	(nonempty-input-port-character-buffer-exception? OBJ)	
+procedure	nonprocedure-operator-exception-arguments	(nonprocedure-operator-exception-arguments EXC)	Nonprocedure-operator-exception objects are raised when a procedure call is executed and the operator position is not a procedure.
+procedure	nonprocedure-operator-exception-code	(nonprocedure-operator-exception-code EXC)	Nonprocedure-operator-exception objects are raised when a procedure call is executed and the operator position is not a procedure.
+procedure	nonprocedure-operator-exception-operator	(nonprocedure-operator-exception-operator EXC)	Nonprocedure-operator-exception objects are raised when a procedure call is executed and the operator position is not a procedure.
+procedure	nonprocedure-operator-exception-rte	(nonprocedure-operator-exception-rte EXC)	Nonprocedure-operator-exception objects are raised when a procedure call is executed and the operator position is not a procedure.
+procedure	nonprocedure-operator-exception?	(nonprocedure-operator-exception? OBJ)	Nonprocedure-operator-exception objects are raised when a procedure call is executed and the operator position is not a procedure.
+procedure	not-in-compilation-context-exception-arguments	(not-in-compilation-context-exception-arguments EXC)	Not-in-compilation-context-exception objects are raised by the procedure compilation-target when it is executed outside of a compilation context.
+procedure	not-in-compilation-context-exception-procedure	(not-in-compilation-context-exception-procedure EXC)	Not-in-compilation-context-exception objects are raised by the procedure compilation-target when it is executed outside of a compilation context.
+procedure	not-in-compilation-context-exception?	(not-in-compilation-context-exception? OBJ)	Not-in-compilation-context-exception objects are raised by the procedure compilation-target when it is executed outside of a compilation context.
+procedure	not-pair?	(not-pair? X)	
+procedure	null-list?	(null-list? LIST)	
+procedure	number-of-arguments-limit-exception-arguments	(number-of-arguments-limit-exception-arguments EXC)	Number-of-arguments-limit-exception objects are raised by the apply procedure when the procedure being called is passed more than 8192 arguments.
+procedure	number-of-arguments-limit-exception-procedure	(number-of-arguments-limit-exception-procedure EXC)	Number-of-arguments-limit-exception objects are raised by the apply procedure when the procedure being called is passed more than 8192 arguments.
+procedure	number-of-arguments-limit-exception?	(number-of-arguments-limit-exception? OBJ)	Number-of-arguments-limit-exception objects are raised by the apply procedure when the procedure being called is passed more than 8192 arguments.
+procedure	object->serial-number	(object->serial-number OBJ)	All Scheme objects are uniquely identified with a serial number which is a nonnegative exact integer.
+procedure	object->string	(object->string OBJ [N])	This procedure converts the object OBJ to its external representation and returns it in a string.
+procedure	object->u8vector	(object->u8vector OBJ [ENCODER])	The procedure object->u8vector returns a u8vector that contains the sequence of bytes that encodes the object OBJ.
+procedure	open-directory	(open-directory PATH-OR-SETTINGS)	This procedure opens a directory of the filesystem for reading its entries and returns a directory-port from which the entries can be enumerated.
+procedure	open-dummy	(open-dummy)	
+procedure	open-event-queue	(open-event-queue SELECTOR)	
+procedure	open-file	(open-file PATH-OR-SETTINGS)	All of these procedures create a port to interface to a byte-stream device (such as a file, console, serial port, named pipe, etc) whose name is given by a path of the filesystem.
+procedure	open-input-file	(open-input-file PATH-OR-SETTINGS)	All of these procedures create a port to interface to a byte-stream device (such as a file, console, serial port, named pipe, etc) whose name is given by a path of the filesystem.
+procedure	open-input-process	(open-input-process PATH-OR-SETTINGS)	All of these procedures start a new operating system process and create a bidirectional port which allows communication with that process on its standard input and standard output.
+procedure	open-input-string	(open-input-string [STRING-OR-SETTINGS])	String-ports represent streams of characters.
+procedure	open-input-u8vector	(open-input-u8vector [U8VECTOR-OR-SETTINGS])	U8vector-ports represent streams of bytes.
+procedure	open-input-vector	(open-input-vector [VECTOR-OR-SETTINGS])	Vector-ports represent streams of Scheme objects.
+procedure	open-output-bytevector	(open-output-bytevector [U8VECTOR-OR-SETTINGS])	
+procedure	open-output-file	(open-output-file PATH-OR-SETTINGS)	All of these procedures create a port to interface to a byte-stream device (such as a file, console, serial port, named pipe, etc) whose name is given by a path of the filesystem.
+procedure	open-output-process	(open-output-process PATH-OR-SETTINGS)	All of these procedures start a new operating system process and create a bidirectional port which allows communication with that process on its standard input and standard output.
+procedure	open-output-string	(open-output-string [STRING-OR-SETTINGS])	String-ports represent streams of characters.
+procedure	open-output-u8vector	(open-output-u8vector [U8VECTOR-OR-SETTINGS])	U8vector-ports represent streams of bytes.
+procedure	open-output-vector	(open-output-vector [VECTOR-OR-SETTINGS])	Vector-ports represent streams of Scheme objects.
+procedure	open-process	(open-process PATH-OR-SETTINGS)	All of these procedures start a new operating system process and create a bidirectional port which allows communication with that process on its standard input and standard output.
+procedure	open-string	(open-string [STRING-OR-SETTINGS])	String-ports represent streams of characters.
+procedure	open-string-pipe	(open-string-pipe [STRING-OR-SETTINGS1 [STRING-OR-SETTINGS2]])	String-ports represent streams of characters.
+procedure	open-tcp-client	(open-tcp-client PORT-NUMBER-OR-ADDRESS-OR-SETTINGS)	This procedure opens a network connection to a socket server and returns a tcp-client-port (a subtype of device-port) that represents this connection and allows communication with that server.
+procedure	open-tcp-server	(open-tcp-server PORT-NUMBER-OR-ADDRESS-OR-SETTINGS)	This procedure sets up a socket to accept network connection requests from clients and returns a tcp-server-port from which network connections to clients are obtained.
+procedure	open-u8vector	(open-u8vector [U8VECTOR-OR-SETTINGS])	U8vector-ports represent streams of bytes.
+procedure	open-u8vector-pipe	(open-u8vector-pipe [U8VECTOR-OR-SETTINGS1 [U8VECTOR-OR-SETTINGS2]])	U8vector-ports represent streams of bytes.
+procedure	open-udp	(open-udp PORT-NUMBER-OR-ADDRESS-OR-SETTINGS)	This procedure opens a socket for doing network communication with the UDP protocol.
+procedure	open-vector	(open-vector [VECTOR-OR-SETTINGS])	Vector-ports represent streams of Scheme objects.
+procedure	open-vector-pipe	(open-vector-pipe [VECTOR-OR-SETTINGS1 [VECTOR-OR-SETTINGS2]])	The procedure open-vector-pipe creates two vector-ports and returns these two ports.
+procedure	os-exception-arguments	(os-exception-arguments EXC)	Os-exception objects are raised by procedures which access the host operating-system's services when the requested operation fails.
+procedure	os-exception-code	(os-exception-code EXC)	Os-exception objects are raised by procedures which access the host operating-system's services when the requested operation fails.
+procedure	os-exception-message	(os-exception-message EXC)	Os-exception objects are raised by procedures which access the host operating-system's services when the requested operation fails.
+procedure	os-exception-procedure	(os-exception-procedure EXC)	Os-exception objects are raised by procedures which access the host operating-system's services when the requested operation fails.
+procedure	os-exception?	(os-exception? OBJ)	Os-exception objects are raised by procedures which access the host operating-system's services when the requested operation fails.
+procedure	output-port-byte-position	(output-port-byte-position PORT [POSITION [WHENCE]])	When called with a single argument these procedures return the byte position where the next I/O operation would take place in the file attached to the given PORT (relative to the beginning of the file).
+procedure	output-port-char-position	(output-port-char-position PORT)	
+procedure	output-port-column	(output-port-column PORT)	The current character location of a character input-port is the location of the next character to read.
+procedure	output-port-line	(output-port-line PORT)	The current character location of a character input-port is the location of the next character to read.
+procedure	output-port-readtable	(output-port-readtable PORT)	These procedures return the readtable attached to the character-port PORT.
+procedure	output-port-readtable-set!	(output-port-readtable-set! PORT READTABLE)	These procedures change the readtable attached to the character-port PORT to the readtable READTABLE.
+procedure	output-port-timeout-set!	(output-port-timeout-set! PORT TIMEOUT [THUNK])	When a thread tries to perform an I/O operation on a port, the requested operation may not be immediately possible and the thread must wait.
+procedure	output-port-width	(output-port-width PORT)	This procedure returns the width, in characters, of the character output-port PORT.
+procedure	output-port?	(output-port? OBJ)	The procedure input-port? returns #t when OBJ is a unidirectional input-port or a bidirectional port and #f otherwise.
+syntax	parameterize	(parameterize ((procedure value)...) body)	The parameterize form, evaluates all procedure and value expressions in an unspecified order.
+procedure	partition	(partition PRED LIST)	
+procedure	partition!	(partition! PRED LIST)	
+procedure	path-directory	(path-directory PATH)	These procedures extract various parts of a path, which need not be a normalized path.
+procedure	path-expand	(path-expand PATH [ORIGIN-DIRECTORY])	The procedure path-expand takes the path of a file or directory and returns an expanded path, which is an absolute path when PATH or ORIGIN-DIRECTORY are absolute paths.
+procedure	path-extension	(path-extension PATH)	These procedures extract various parts of a path, which need not be a normalized path.
+procedure	path-normalize	(path-normalize PATH [ALLOW-RELATIVE? [ORIGIN-DIRECTORY]])	The procedure path-normalize takes a path of a file or directory and returns its normalized path.
+procedure	path-strip-directory	(path-strip-directory PATH)	These procedures extract various parts of a path, which need not be a normalized path.
+procedure	path-strip-extension	(path-strip-extension PATH)	These procedures extract various parts of a path, which need not be a normalized path.
+procedure	path-strip-trailing-directory-separator	(path-strip-trailing-directory-separator PATH)	These procedures extract various parts of a path, which need not be a normalized path.
+procedure	path-strip-volume	(path-strip-volume PATH)	These procedures extract various parts of a path, which need not be a normalized path.
+procedure	path-volume	(path-volume PATH)	These procedures extract various parts of a path, which need not be a normalized path.
+procedure	peek-char	(peek-char [PORT])	This procedure returns the same result as read-char but it does not advance the current character location of the input-port PORT.
+procedure	peek-u8	(peek-u8 [PORT])	These procedures read the byte input-port PORT and return the byte at the current byte location unless the PORT is already at end-of-file in which case the end-of-file object is returned.
+procedure	permission-denied-exception-arguments	(permission-denied-exception-arguments EXC)	Permission-denied-exception objects are raised by procedures which access the filesystem (such as open-file and open-directory) when the access to the specified path is not allowed, or search permission is denied for a directory in the path
+procedure	permission-denied-exception-procedure	(permission-denied-exception-procedure EXC)	Permission-denied-exception objects are raised by procedures which access the filesystem (such as open-file and open-directory) when the access to the specified path is not allowed, or search permission is denied for a directory in the path
+procedure	permission-denied-exception?	(permission-denied-exception? OBJ)	Permission-denied-exception objects are raised by procedures which access the filesystem (such as open-file and open-directory) when the access to the specified path is not allowed, or search permission is denied for a directory in the path
+procedure	poll-point	(poll-point)	
+procedure	port-io-exception-handler-set!	(port-io-exception-handler-set! PORT HANDLER)	
+procedure	port-settings-set!	(port-settings-set! PORT SETTINGS)	
+procedure	port?	(port? OBJ)	The procedure input-port? returns #t when OBJ is a unidirectional input-port or a bidirectional port and #f otherwise.
+procedure	pp	(pp OBJ [PORT])	This procedure pretty-prints OBJ on the port PORT.
+procedure	pretty-print	(pretty-print OBJ [PORT])	This procedure pretty-prints OBJ on the port PORT.
+procedure	primordial-exception-handler	(primordial-exception-handler EXC)	
+procedure	print	(print [port: PORT] OBJ...)	The print procedure writes a representation of each OBJ, from left to right, to PORT.
+procedure	println	(println [port: PORT] OBJ...)	The print procedure writes a representation of each OBJ, from left to right, to PORT.
+procedure	process-pid	(process-pid PROCESS-PORT)	This procedure returns the PID (Process Identifier) of the process of PROCESS-PORT.
+procedure	process-status	(process-status PROCESS-PORT [TIMEOUT [TIMEOUT-VAL]])	This procedure causes the current thread to wait until the process of PROCESS-PORT terminates (normally or not) or until the timeout is reached if TIMEOUT is supplied.
+procedure	process-times	(process-times)	The procedure process-times returns a three element f64vector containing the cpu time that has been used by the program and the real time that has elapsed since it was started.
+procedure	processor-id	(processor-id PROCESSOR)	
+procedure	processor?	(processor? OBJ)	
+procedure	proper-list?	(proper-list? S)	
+procedure	protocol-info	(protocol-info PROTOCOL-NAME-OR-ID)	This procedure accesses the protocol database to get information about the protocol identified by PROTOCOL-NAME-OR-ID, which is the protocol's symbolic name (string) or the protocol's number (exact integer).
+procedure	protocol-info-aliases	(protocol-info-aliases PROTOCOL-INFO)	Returns the aliases field of the protocol-information record PROTOCOL-INFO.
+procedure	protocol-info-name	(protocol-info-name PROTOCOL-INFO)	Returns the symbolic name field of the protocol-information record PROTOCOL-INFO.
+procedure	protocol-info-number	(protocol-info-number PROTOCOL-INFO)	Returns the protocol number field of the protocol-information record PROTOCOL-INFO.
+procedure	protocol-info?	(protocol-info? OBJ)	This procedure returns #t when OBJ is a protocol-information record and #f otherwise.
+syntax	r7rs-guard	(r7rs-guard ...)	
+procedure	r7rs-raise	(r7rs-raise OBJ)	
+procedure	r7rs-raise-continuable	(r7rs-raise-continuable OBJ)	
+procedure	r7rs-with-exception-handler	(r7rs-with-exception-handler HANDLER THUNK)	
+procedure	raise	(raise OBJ)	This procedure tail-calls the current exception-handler with OBJ as the sole argument.
+procedure	random-f64vector	(random-f64vector N)	This procedure returns a f64vector of length N containing pseudo random inexact reals between, but not including, 0 and 1.
+procedure	random-integer	(random-integer N)	This procedure returns a pseudo random exact integer in the range 0 to N-1.
+procedure	random-real	(random-real)	This procedure returns a pseudo random inexact real between, but not including, 0 and 1.
+procedure	random-source-make-f64vectors	(random-source-make-f64vectors RANDOM-SOURCE [PRECISION])	This procedure returns a procedure for generating pseudo random f64vectors using the random source object RANDOM-SOURCE.
+procedure	random-source-make-integers	(random-source-make-integers RANDOM-SOURCE)	This procedure returns a procedure for generating pseudo random exact integers using the random source object RANDOM-SOURCE.
+procedure	random-source-make-reals	(random-source-make-reals RANDOM-SOURCE [PRECISION])	This procedure returns a procedure for generating pseudo random inexact reals using the random source object RANDOM-SOURCE.
+procedure	random-source-make-u8vectors	(random-source-make-u8vectors RANDOM-SOURCE)	This procedure returns a procedure for generating pseudo random u8vectors using the random source object RANDOM-SOURCE.
+procedure	random-source-pseudo-randomize!	(random-source-pseudo-randomize! RANDOM-SOURCE I J)	These procedures change the state of the random source object RANDOM-SOURCE.
+procedure	random-source-randomize!	(random-source-randomize! RANDOM-SOURCE)	These procedures change the state of the random source object RANDOM-SOURCE.
+procedure	random-source-state-ref	(random-source-state-ref RANDOM-SOURCE)	The procedure random-source-state-ref extracts the state of the random source object RANDOM-SOURCE and returns a vector containing the state.
+procedure	random-source-state-set!	(random-source-state-set! RANDOM-SOURCE STATE)	The procedure random-source-state-ref extracts the state of the random source object RANDOM-SOURCE and returns a vector containing the state.
+procedure	random-source?	(random-source? OBJ)	This procedure returns #t when OBJ is a random source object and #f otherwise.
+procedure	random-u8vector	(random-u8vector N)	This procedure returns a u8vector of length N containing pseudo random exact integers in the range 0 to 255.
+procedure	range-exception-arg-id	(range-exception-arg-id EXC)	Range-exception objects are raised when a numeric parameter is not in the allowed range.
+procedure	range-exception-arguments	(range-exception-arguments EXC)	Range-exception objects are raised when a numeric parameter is not in the allowed range.
+procedure	range-exception-procedure	(range-exception-procedure EXC)	Range-exception objects are raised when a numeric parameter is not in the allowed range.
+procedure	range-exception?	(range-exception? OBJ)	Range-exception objects are raised when a numeric parameter is not in the allowed range.
+procedure	read	(read [PORT])	This procedure reads and returns the next Scheme datum from the input-port PORT.
+procedure	read-all	(read-all [PORT [READER]])	This procedure repeatedly calls the procedure READER with PORT as the sole argument and accumulates a list of each value returned up to the end-of-file object.
+procedure	read-char	(read-char [PORT])	This procedure reads the character input-port PORT and returns the character at the current character location and advances the current character location to the next character, unless the PORT is already at end-of-file in which case read-c
+procedure	read-file-string	(read-file-string PATH-OR-SETTINGS)	These procedures open the file designated by PATH-OR-SETTINGS and read the whole content.
+procedure	read-file-string-list	(read-file-string-list PATH-OR-SETTINGS)	These procedures open the file designated by PATH-OR-SETTINGS and read the whole content.
+procedure	read-file-u8vector	(read-file-u8vector PATH-OR-SETTINGS)	These procedures open the file designated by PATH-OR-SETTINGS and read the whole content.
+procedure	read-line	(read-line [PORT [SEPARATOR [INCLUDE-SEPARATOR? [MAX-LENGTH]]]])	This procedure reads characters from the character input-port PORT until a specific SEPARATOR or the end-of-file is encountered and returns a string containing the sequence of characters read.
+procedure	read-substring	(read-substring STRING START END [PORT [NEED]])	These procedures support bulk character I/O.
+procedure	read-subu8vector	(read-subu8vector U8VECTOR START END [PORT [NEED]])	These procedures support bulk byte I/O.
+procedure	read-u8	(read-u8 [PORT])	These procedures read the byte input-port PORT and return the byte at the current byte location unless the PORT is already at end-of-file in which case the end-of-file object is returned.
+procedure	readtable-case-conversion?	(readtable-case-conversion? READTABLE)	The procedure readtable-case-conversion? returns the content of the case-conversion? field of READTABLE.
+procedure	readtable-case-conversion?-set	(readtable-case-conversion?-set READTABLE NEW-VALUE)	The procedure readtable-case-conversion? returns the content of the case-conversion? field of READTABLE.
+procedure	readtable-comment-handler	(readtable-comment-handler READTABLE)	
+procedure	readtable-comment-handler-set	(readtable-comment-handler-set READTABLE NEW-VALUE)	
+procedure	readtable-eval-allowed?	(readtable-eval-allowed? READTABLE)	The procedure readtable-eval-allowed? returns the content of the eval-allowed? field of READTABLE.
+procedure	readtable-eval-allowed?-set	(readtable-eval-allowed?-set READTABLE NEW-VALUE)	The procedure readtable-eval-allowed? returns the content of the eval-allowed? field of READTABLE.
+procedure	readtable-keywords-allowed?	(readtable-keywords-allowed? READTABLE)	The procedure readtable-keywords-allowed? returns the content of the keywords-allowed? field of READTABLE.
+procedure	readtable-keywords-allowed?-set	(readtable-keywords-allowed?-set READTABLE NEW-VALUE)	The procedure readtable-keywords-allowed? returns the content of the keywords-allowed? field of READTABLE.
+procedure	readtable-max-unescaped-char	(readtable-max-unescaped-char READTABLE)	The procedure readtable-max-unescaped-char returns the content of the max-unescaped-char field of READTABLE.
+procedure	readtable-max-unescaped-char-set	(readtable-max-unescaped-char-set READTABLE NEW-VALUE)	The procedure readtable-max-unescaped-char returns the content of the max-unescaped-char field of READTABLE.
+procedure	readtable-max-write-length	(readtable-max-write-length READTABLE)	The procedure readtable-max-write-length returns the content of the max-write-length field of READTABLE.
+procedure	readtable-max-write-length-set	(readtable-max-write-length-set READTABLE NEW-VALUE)	The procedure readtable-max-write-length returns the content of the max-write-length field of READTABLE.
+procedure	readtable-max-write-level	(readtable-max-write-level READTABLE)	The procedure readtable-max-write-level returns the content of the max-write-level field of READTABLE.
+procedure	readtable-max-write-level-set	(readtable-max-write-level-set READTABLE NEW-VALUE)	The procedure readtable-max-write-level returns the content of the max-write-level field of READTABLE.
+procedure	readtable-sharing-allowed?	(readtable-sharing-allowed? READTABLE)	The procedure readtable-sharing-allowed? returns the content of the sharing-allowed? field of READTABLE.
+procedure	readtable-sharing-allowed?-set	(readtable-sharing-allowed?-set READTABLE NEW-VALUE)	The procedure readtable-sharing-allowed? returns the content of the sharing-allowed? field of READTABLE.
+procedure	readtable-start-syntax	(readtable-start-syntax READTABLE)	The procedure readtable-start-syntax returns the content of the start-syntax field of READTABLE.
+procedure	readtable-start-syntax-set	(readtable-start-syntax-set READTABLE NEW-VALUE)	The procedure readtable-start-syntax returns the content of the start-syntax field of READTABLE.
+procedure	readtable-write-cdr-read-macros?	(readtable-write-cdr-read-macros? READTABLE)	The procedure readtable-write-cdr-read-macros? returns the content of the write-cdr-read-macros? field of READTABLE.
+procedure	readtable-write-cdr-read-macros?-set	(readtable-write-cdr-read-macros?-set READTABLE NEW-VALUE)	The procedure readtable-write-cdr-read-macros? returns the content of the write-cdr-read-macros? field of READTABLE.
+procedure	readtable-write-extended-read-macros?	(readtable-write-extended-read-macros? READTABLE)	The procedure readtable-write-cdr-read-macros? returns the content of the write-cdr-read-macros? field of READTABLE.
+procedure	readtable-write-extended-read-macros?-set	(readtable-write-extended-read-macros?-set READTABLE NEW-VALUE)	The procedure readtable-write-cdr-read-macros? returns the content of the write-cdr-read-macros? field of READTABLE.
+procedure	readtable?	(readtable? OBJ)	This procedure returns #t when OBJ is a readtable and #f otherwise.
+procedure	real-time	(real-time)	The procedure process-times returns a three element f64vector containing the cpu time that has been used by the program and the real time that has elapsed since it was started.
+syntax	receive	(receive ...)	
+procedure	remove	(remove PRED LIST)	
+procedure	remove!	(remove! PRED LIST)	
+procedure	remq	(remq X LIST)	
+procedure	rename-file	(rename-file SOURCE-PATH DESTINATION-PATH [REPLACE?])	This procedure renames the file SOURCE-PATH to DESTINATION-PATH.
+procedure	repl-backtrace-detail-level	(repl-backtrace-detail-level [LEVEL])	The parameter object repl-backtrace-detail-level is bound to an exact integer that controls the amount of backtrace detail that is displayed when an exception is caught by the REPL.
+procedure	repl-error-port	(repl-error-port)	
+procedure	repl-highlight-source-level	(repl-highlight-source-level [LEVEL])	The parameter object repl-highlight-source-level is bound to an exact integer that controls when to pinpoint source code locations by displaying the relevant part of the source code with the location highlighted.
+procedure	repl-input-port	(repl-input-port)	
+procedure	repl-output-port	(repl-output-port)	
+procedure	repl-result-history-max-length-set!	(repl-result-history-max-length-set! N)	The REPL keeps a history of the last few results printed by the REPL.
+procedure	repl-result-history-ref	(repl-result-history-ref I)	The REPL keeps a history of the last few results printed by the REPL.
+procedure	replace-bit-field	(replace-bit-field N1 N2 N3 N4)	These procedures operate on a bit-field which is N1 bits wide starting at bit index N2.
+procedure	reverse!	(reverse! LIST)	
+procedure	round-quotient	(round-quotient N1 N2)	
+procedure	round-remainder	(round-remainder N1 N2)	
+procedure	round/	(round/ N1 N2)	
+procedure	rpc-remote-error-exception-arguments	(rpc-remote-error-exception-arguments EXC)	
+procedure	rpc-remote-error-exception-message	(rpc-remote-error-exception-message EXC)	
+procedure	rpc-remote-error-exception-procedure	(rpc-remote-error-exception-procedure EXC)	
+procedure	rpc-remote-error-exception?	(rpc-remote-error-exception? OBJ)	
+procedure	s16vector	(s16vector EXACT-INT16...)	For example:
+procedure	s16vector->list	(s16vector->list S16VECTOR)	For example:
+procedure	s16vector-append	(s16vector-append S16VECTOR...)	For example:
+procedure	s16vector-concatenate	(s16vector-concatenate LST [SEPARATOR])	For example:
+procedure	s16vector-copy	(s16vector-copy S16VECTOR [START [END]])	For example:
+procedure	s16vector-copy!	(s16vector-copy! DEST-S16VECTOR DEST-START S16VECTOR [START [END]])	For example:
+procedure	s16vector-fill!	(s16vector-fill! S16VECTOR FILL [START [END]])	For example:
+procedure	s16vector-length	(s16vector-length S16VECTOR)	For example:
+procedure	s16vector-ref	(s16vector-ref S16VECTOR K)	For example:
+procedure	s16vector-set	(s16vector-set S16VECTOR K EXACT-INT16)	For example:
+procedure	s16vector-set!	(s16vector-set! S16VECTOR K EXACT-INT16)	For example:
+procedure	s16vector-shrink!	(s16vector-shrink! S16VECTOR K)	For example:
+procedure	s16vector-swap!	(s16vector-swap! S16VECTOR I J)	For example:
+procedure	s16vector?	(s16vector? OBJ)	For example:
+procedure	s32vector	(s32vector EXACT-INT32...)	For example:
+procedure	s32vector->list	(s32vector->list S32VECTOR)	For example:
+procedure	s32vector-append	(s32vector-append S32VECTOR...)	For example:
+procedure	s32vector-concatenate	(s32vector-concatenate LST [SEPARATOR])	For example:
+procedure	s32vector-copy	(s32vector-copy S32VECTOR [START [END]])	For example:
+procedure	s32vector-copy!	(s32vector-copy! DEST-S32VECTOR DEST-START S32VECTOR [START [END]])	For example:
+procedure	s32vector-fill!	(s32vector-fill! S32VECTOR FILL [START [END]])	For example:
+procedure	s32vector-length	(s32vector-length S32VECTOR)	For example:
+procedure	s32vector-ref	(s32vector-ref S32VECTOR K)	For example:
+procedure	s32vector-set	(s32vector-set S32VECTOR K EXACT-INT32)	For example:
+procedure	s32vector-set!	(s32vector-set! S32VECTOR K EXACT-INT32)	For example:
+procedure	s32vector-shrink!	(s32vector-shrink! S32VECTOR K)	For example:
+procedure	s32vector-swap!	(s32vector-swap! S32VECTOR I J)	For example:
+procedure	s32vector?	(s32vector? OBJ)	For example:
+procedure	s64vector	(s64vector EXACT-INT64...)	For example:
+procedure	s64vector->list	(s64vector->list S64VECTOR)	For example:
+procedure	s64vector-append	(s64vector-append S64VECTOR...)	For example:
+procedure	s64vector-concatenate	(s64vector-concatenate LST [SEPARATOR])	For example:
+procedure	s64vector-copy	(s64vector-copy S64VECTOR [START [END]])	For example:
+procedure	s64vector-copy!	(s64vector-copy! DEST-S64VECTOR DEST-START S64VECTOR [START [END]])	For example:
+procedure	s64vector-fill!	(s64vector-fill! S64VECTOR FILL [START [END]])	For example:
+procedure	s64vector-length	(s64vector-length S64VECTOR)	For example:
+procedure	s64vector-ref	(s64vector-ref S64VECTOR K)	For example:
+procedure	s64vector-set	(s64vector-set S64VECTOR K EXACT-INT64)	For example:
+procedure	s64vector-set!	(s64vector-set! S64VECTOR K EXACT-INT64)	For example:
+procedure	s64vector-shrink!	(s64vector-shrink! S64VECTOR K)	For example:
+procedure	s64vector-swap!	(s64vector-swap! S64VECTOR I J)	For example:
+procedure	s64vector?	(s64vector? OBJ)	For example:
+procedure	s8vector	(s8vector EXACT-INT8...)	For example:
+procedure	s8vector->list	(s8vector->list S8VECTOR)	For example:
+procedure	s8vector-append	(s8vector-append S8VECTOR...)	For example:
+procedure	s8vector-concatenate	(s8vector-concatenate LST [SEPARATOR])	For example:
+procedure	s8vector-copy	(s8vector-copy S8VECTOR [START [END]])	For example:
+procedure	s8vector-copy!	(s8vector-copy! DEST-S8VECTOR DEST-START S8VECTOR [START [END]])	For example:
+procedure	s8vector-fill!	(s8vector-fill! S8VECTOR FILL [START [END]])	For example:
+procedure	s8vector-length	(s8vector-length S8VECTOR)	For example:
+procedure	s8vector-ref	(s8vector-ref S8VECTOR K)	For example:
+procedure	s8vector-set	(s8vector-set S8VECTOR K EXACT-INT8)	For example:
+procedure	s8vector-set!	(s8vector-set! S8VECTOR K EXACT-INT8)	For example:
+procedure	s8vector-shrink!	(s8vector-shrink! S8VECTOR K)	For example:
+procedure	s8vector-swap!	(s8vector-swap! S8VECTOR I J)	For example:
+procedure	s8vector?	(s8vector? OBJ)	For example:
+procedure	scheduler-exception-reason	(scheduler-exception-reason EXC)	Scheduler-exception objects are raised by the scheduler when some operation requested from the host operating system failed (e.g. checking the status of the devices in order to wake up threads waiting to perform I/O on these devices).
+procedure	scheduler-exception?	(scheduler-exception? OBJ)	Scheduler-exception objects are raised by the scheduler when some operation requested from the host operating system failed (e.g. checking the status of the devices in order to wake up threads waiting to perform I/O on these devices).
+procedure	script-directory	(script-directory)	
+procedure	script-file	(script-file)	
+procedure	second	(second PAIR)	
+procedure	seconds->time	(seconds->time X)	The procedure current-time returns a “time object” representing the current point in real time.
+procedure	serial-number->object	(serial-number->object N [DEFAULT])	All Scheme objects are uniquely identified with a serial number which is a nonnegative exact integer.
+procedure	service-info	(service-info SERVICE-NAME-OR-ID)	This procedure accesses the service database to get information about the service identified by SERVICE-NAME-OR-ID, which is the service's symbolic name (string) or the service's port number (exact integer).
+procedure	service-info-aliases	(service-info-aliases SERVICE-INFO)	Returns the aliases field of the service-information record SERVICE-INFO.
+procedure	service-info-name	(service-info-name SERVICE-INFO)	Returns the symbolic name field of the service-information record SERVICE-INFO.
+procedure	service-info-port-number	(service-info-port-number SERVICE-INFO)	Returns the service port number field of the service-information record SERVICE-INFO.
+procedure	service-info-protocol	(service-info-protocol SERVICE-INFO)	Returns the service protocol name field of the service-information record SERVICE-INFO.
+procedure	service-info?	(service-info? OBJ)	This procedure returns #t when OBJ is a service-information record and #f otherwise.
+procedure	set-box!	(set-box! BOX OBJ)	These procedures implement the “box” data type.
+procedure	setenv	(setenv NAME [NEW-VALUE])	The procedure getenv returns the value of the environment variable NAME of the current process.
+procedure	seventh	(seventh PAIR)	
+procedure	sfun-conversion-exception-arguments	(sfun-conversion-exception-arguments EXC)	Sfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from C to Scheme.
+procedure	sfun-conversion-exception-code	(sfun-conversion-exception-code EXC)	Sfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from C to Scheme.
+procedure	sfun-conversion-exception-message	(sfun-conversion-exception-message EXC)	Sfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from C to Scheme.
+procedure	sfun-conversion-exception-procedure	(sfun-conversion-exception-procedure EXC)	Sfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from C to Scheme.
+procedure	sfun-conversion-exception?	(sfun-conversion-exception? OBJ)	Sfun-conversion-exception objects are raised by the C-interface when converting between the Scheme representation and the C representation of a value during a call from C to Scheme.
+procedure	shell-command	(shell-command COMMAND [CAPTURE?])	The procedure shell-command calls up the shell to execute COMMAND which must be a string.
+procedure	sinh	(sinh X)	
+procedure	sixth	(sixth PAIR)	
+procedure	socket-info-address	(socket-info-address SOCKET-INFO)	
+procedure	socket-info-family	(socket-info-family SOCKET-INFO)	
+procedure	socket-info-port-number	(socket-info-port-number SOCKET-INFO)	
+procedure	socket-info?	(socket-info? OBJ)	
+procedure	split-at	(split-at X I)	
+procedure	split-at!	(split-at! X I)	
+procedure	stack-overflow-exception?	(stack-overflow-exception? OBJ)	Stack-overflow-exception objects are raised when the allocation of a continuation frame would cause the heap to use more memory space than is available.
+procedure	started-thread-exception-arguments	(started-thread-exception-arguments EXC)	Started-thread-exception objects are raised when the target thread of a call to the procedure thread-start! is already started.
+procedure	started-thread-exception-procedure	(started-thread-exception-procedure EXC)	Started-thread-exception objects are raised when the target thread of a call to the procedure thread-start! is already started.
+procedure	started-thread-exception?	(started-thread-exception? OBJ)	Started-thread-exception objects are raised when the target thread of a call to the procedure thread-start! is already started.
+procedure	step	(step)	The step procedure enables single-stepping mode.
+procedure	step-level-set!	(step-level-set! LEVEL)	The step procedure enables single-stepping mode.
+procedure	string->char-set	(string->char-set STRING [BASE-CS])	
+procedure	string->char-set!	(string->char-set! STRING BASE-CS)	
+procedure	string->keyword	(string->keyword STRING)	These procedures implement the “keyword” data type.
+procedure	string->uninterned-keyword	(string->uninterned-keyword NAME [HASH])	The procedure string->uninterned-keyword returns a new uninterned keyword whose name is NAME and hash is HASH.
+procedure	string->uninterned-symbol	(string->uninterned-symbol NAME [HASH])	The procedure string->uninterned-symbol returns a new uninterned symbol whose name is NAME and hash is HASH.
+procedure	string-ci<=?	(string-ci<=? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string-ci<?	(string-ci<? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string-ci=?	(string-ci=? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string-ci=?-hash	(string-ci=?-hash STRING)	The string-ci=?-hash procedure returns the hash number of the string STRING.
+procedure	string-ci>=?	(string-ci>=? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string-ci>?	(string-ci>? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string-concatenate	(string-concatenate LST [SEPARATOR])	This procedure returns a newly allocated string which is the concatenation of all the strings in the list LST.
+procedure	string-contains	(string-contains S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-contains and string-contains-ci look for the first substring of the string S1 (in a left to right traversal) that is equal to the string S1 according to string=?
+procedure	string-contains-ci	(string-contains-ci S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-contains and string-contains-ci look for the first substring of the string S1 (in a left to right traversal) that is equal to the string S1 according to string=?
+procedure	string-prefix-ci?	(string-prefix-ci? S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-prefix? and string-prefix-ci? return a boolean indicating whether the string S1 is a substring at the start of string S2 when compared with string=?
+procedure	string-prefix-length	(string-prefix-length S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-prefix-length and string-prefix-length-ci return an exact nonnegative integer indicating the length of the longest substring of the strings S1 and S2 at the start of those strings that are string=?
+procedure	string-prefix-length-ci	(string-prefix-length-ci S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-prefix-length and string-prefix-length-ci return an exact nonnegative integer indicating the length of the longest substring of the strings S1 and S2 at the start of those strings that are string=?
+procedure	string-prefix?	(string-prefix? S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-prefix? and string-prefix-ci? return a boolean indicating whether the string S1 is a substring at the start of string S2 when compared with string=?
+procedure	string-set	(string-set STRING K CHAR)	The procedure string-set returns a new copy of the string STRING with the character at index K replaced with CHAR.
+procedure	string-shrink!	(string-shrink! STRING K)	This procedure shortens the string STRING so that its new size is K.
+procedure	string-suffix-ci?	(string-suffix-ci? S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-suffix? and string-suffix-ci? return a boolean indicating whether the string S1 is a substring at the end of string S2 when compared with string=?
+procedure	string-suffix-length	(string-suffix-length S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-suffix-length and string-suffix-length-ci return an exact nonnegative integer indicating the length of the longest substring of the strings S1 and S2 at the end of those strings that are string=?
+procedure	string-suffix-length-ci	(string-suffix-length-ci S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-suffix-length and string-suffix-length-ci return an exact nonnegative integer indicating the length of the longest substring of the strings S1 and S2 at the end of those strings that are string=?
+procedure	string-suffix?	(string-suffix? S1 S2 [START1 [END1 [START2 [END2]]]])	The procedures string-suffix? and string-suffix-ci? return a boolean indicating whether the string S1 is a substring at the end of string S2 when compared with string=?
+procedure	string-swap!	(string-swap! STRING I J)	The procedure string-swap! swaps the characters at index I and index J of the string STRING.
+procedure	string<=?	(string<=? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string<?	(string<? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string=?	(string=? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string=?-hash	(string=?-hash STRING)	The string=?-hash procedure returns the hash number of the string STRING.
+procedure	string>=?	(string>=? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	string>?	(string>? STRING1...)	These procedures take any number of arguments including no argument.
+procedure	subf32vector	(subf32vector F32VECTOR START END)	For example:
+procedure	subf32vector-fill!	(subf32vector-fill! VECTOR START END FILL)	For example:
+procedure	subf32vector-move!	(subf32vector-move! SRC-F32VECTOR SRC-START SRC-END DST-F32VECTOR DST-START)	For example:
+procedure	subf64vector	(subf64vector F64VECTOR START END)	For example:
+procedure	subf64vector-fill!	(subf64vector-fill! VECTOR START END FILL)	For example:
+procedure	subf64vector-move!	(subf64vector-move! SRC-F64VECTOR SRC-START SRC-END DST-F64VECTOR DST-START)	For example:
+procedure	subs16vector	(subs16vector S16VECTOR START END)	For example:
+procedure	subs16vector-fill!	(subs16vector-fill! VECTOR START END FILL)	For example:
+procedure	subs16vector-move!	(subs16vector-move! SRC-S16VECTOR SRC-START SRC-END DST-S16VECTOR DST-START)	For example:
+procedure	subs32vector	(subs32vector S32VECTOR START END)	For example:
+procedure	subs32vector-fill!	(subs32vector-fill! VECTOR START END FILL)	For example:
+procedure	subs32vector-move!	(subs32vector-move! SRC-S32VECTOR SRC-START SRC-END DST-S32VECTOR DST-START)	For example:
+procedure	subs64vector	(subs64vector S64VECTOR START END)	For example:
+procedure	subs64vector-fill!	(subs64vector-fill! VECTOR START END FILL)	For example:
+procedure	subs64vector-move!	(subs64vector-move! SRC-S64VECTOR SRC-START SRC-END DST-S64VECTOR DST-START)	For example:
+procedure	subs8vector	(subs8vector S8VECTOR START END)	For example:
+procedure	subs8vector-fill!	(subs8vector-fill! VECTOR START END FILL)	For example:
+procedure	subs8vector-move!	(subs8vector-move! SRC-S8VECTOR SRC-START SRC-END DST-S8VECTOR DST-START)	For example:
+procedure	substring-fill!	(substring-fill! STRING START END FILL)	This procedure is like string-fill!, but fills a selected part of the given string.
+procedure	substring-move!	(substring-move! SRC-STRING SRC-START SRC-END DST-STRING DST-START)	This procedure replaces part of the contents of string DST-STRING with part of the contents of string SRC-STRING.
+procedure	subu16vector	(subu16vector U16VECTOR START END)	For example:
+procedure	subu16vector-fill!	(subu16vector-fill! VECTOR START END FILL)	For example:
+procedure	subu16vector-move!	(subu16vector-move! SRC-U16VECTOR SRC-START SRC-END DST-U16VECTOR DST-START)	For example:
+procedure	subu32vector	(subu32vector U32VECTOR START END)	For example:
+procedure	subu32vector-fill!	(subu32vector-fill! VECTOR START END FILL)	For example:
+procedure	subu32vector-move!	(subu32vector-move! SRC-U32VECTOR SRC-START SRC-END DST-U32VECTOR DST-START)	For example:
+procedure	subu64vector	(subu64vector U64VECTOR START END)	For example:
+procedure	subu64vector-fill!	(subu64vector-fill! VECTOR START END FILL)	For example:
+procedure	subu64vector-move!	(subu64vector-move! SRC-U64VECTOR SRC-START SRC-END DST-U64VECTOR DST-START)	For example:
+procedure	subu8vector	(subu8vector U8VECTOR START END)	For example:
+procedure	subu8vector-fill!	(subu8vector-fill! VECTOR START END FILL)	For example:
+procedure	subu8vector-move!	(subu8vector-move! SRC-U8VECTOR SRC-START SRC-END DST-U8VECTOR DST-START)	For example:
+procedure	subvector	(subvector VECTOR START END)	This procedure is the vector analog of the substring procedure.
+procedure	subvector-fill!	(subvector-fill! VECTOR START END FILL)	This procedure is like vector-fill!, but fills a selected part of the given vector.
+procedure	subvector-move!	(subvector-move! SRC-VECTOR SRC-START SRC-END DST-VECTOR DST-START)	This procedure replaces part of the contents of vector DST-VECTOR with part of the contents of vector SRC-VECTOR.
+procedure	symbol-hash	(symbol-hash SYMBOL)	The symbol-hash procedure returns the hash number of the symbol SYMBOL.
+syntax	syntax	(syntax ...)	
+procedure	syntax->datum	(syntax->datum STX)	
+procedure	syntax->list	(syntax->list STX)	
+procedure	syntax->vector	(syntax->vector STX)	
+syntax	syntax-case	(syntax-case ...)	
+procedure	system-stamp	(system-stamp)	
+procedure	system-type	(system-type)	
+procedure	system-type-string	(system-type-string)	
+procedure	system-version	(system-version)	
+procedure	system-version-string	(system-version-string)	
+procedure	table->list	(table->list TABLE)	The procedure table->list returns an association list containing the key/value bindings in the table TABLE.
+procedure	table-copy	(table-copy TABLE)	The procedure table-copy returns a new table containing the same key/value bindings as TABLE and the same table parameters (i.e. hash procedure, key comparison procedure, key and value weakness, etc).
+procedure	table-for-each	(table-for-each PROC TABLE)	The procedure table-for-each calls the two parameter procedure PROC for each key/value binding in the table TABLE.
+procedure	table-length	(table-length TABLE)	The procedure table-length returns the number of key/value bindings contained in the table TABLE.
+procedure	table-merge	(table-merge TABLE1 TABLE2 [TABLE2-TAKES-PRECEDENCE?])	The procedure table-merge returns a copy of TABLE1 (created with table-copy) to which the key/value bindings contained in TABLE2 have been added using table-merge!.
+procedure	table-merge!	(table-merge! TABLE1 TABLE2 [TABLE2-TAKES-PRECEDENCE?])	The procedure table-merge! returns TABLE1 after the key/value bindings contained in TABLE2 have been added to it.
+procedure	table-ref	(table-ref TABLE KEY [DEFAULT])	The procedure table-ref returns the value bound to the object KEY in the table TABLE.
+procedure	table-search	(table-search PROC TABLE)	The procedure table-search searches the table TABLE for a key/value binding for which the two parameter procedure PROC returns a non false result.
+procedure	table-set!	(table-set! TABLE KEY [VALUE])	The procedure table-set! binds the object KEY to VALUE in the table TABLE.
+procedure	table?	(table? OBJ)	The procedure table? returns #t when OBJ is a table and #f otherwise.
+procedure	take	(take X I)	
+procedure	take!	(take! X I)	
+procedure	take-right	(take-right FLIST I)	
+procedure	tanh	(tanh X)	
+procedure	tcp-client-local-socket-info	(tcp-client-local-socket-info TCP-CLIENT-PORT)	
+procedure	tcp-client-peer-socket-info	(tcp-client-peer-socket-info TCP-CLIENT-PORT)	
+procedure	tcp-client-self-socket-info	(tcp-client-self-socket-info TCP-CLIENT-PORT)	
+procedure	tcp-server-socket-info	(tcp-server-socket-info TCP-SERVER-PORT)	
+procedure	tcp-service-register!	(tcp-service-register! PORT-NUMBER-OR-ADDRESS-OR-SETTINGS THUNK [THREAD-GROUP])	The procedure tcp-service-register! sets up a socket to accept network connection requests from clients and creates a "service" thread which processes the incoming connections and returns this thread.
+procedure	tcp-service-unregister!	(tcp-service-unregister! PORT-NUMBER-OR-ADDRESS-OR-SETTINGS)	The procedure tcp-service-register! sets up a socket to accept network connection requests from clients and creates a "service" thread which processes the incoming connections and returns this thread.
+procedure	tenth	(tenth PAIR)	
+procedure	terminated-thread-exception-arguments	(terminated-thread-exception-arguments EXC)	Terminated-thread-exception objects are raised when the thread-join! procedure is called and the target thread has terminated as a result of a call to the thread-terminate! procedure.
+procedure	terminated-thread-exception-procedure	(terminated-thread-exception-procedure EXC)	Terminated-thread-exception objects are raised when the thread-join! procedure is called and the target thread has terminated as a result of a call to the thread-terminate! procedure.
+procedure	terminated-thread-exception?	(terminated-thread-exception? OBJ)	Terminated-thread-exception objects are raised when the thread-join! procedure is called and the target thread has terminated as a result of a call to the thread-terminate! procedure.
+procedure	test-bit-field?	(test-bit-field? N1 N2 N3)	These procedures operate on a bit-field which is N1 bits wide starting at bit index N2.
+procedure	third	(third PAIR)	
+syntax	this-source-file	(this-source-file)	
+procedure	thread	(thread THUNK)	The thread procedure creates, starts and returns a new thread.
+procedure	thread-base-priority	(thread-base-priority THREAD)	The procedure thread-base-priority returns a real number which corresponds to the base priority of the THREAD.
+procedure	thread-base-priority-set!	(thread-base-priority-set! THREAD PRIORITY)	The procedure thread-base-priority returns a real number which corresponds to the base priority of the THREAD.
+procedure	thread-group->thread-group-list	(thread-group->thread-group-list THREAD-GROUP)	
+procedure	thread-group->thread-group-vector	(thread-group->thread-group-vector THREAD-GROUP)	
+procedure	thread-group->thread-list	(thread-group->thread-list THREAD-GROUP)	
+procedure	thread-group->thread-vector	(thread-group->thread-vector THREAD-GROUP)	
+procedure	thread-group-name	(thread-group-name THREAD-GROUP)	
+procedure	thread-group-parent	(thread-group-parent THREAD-GROUP)	
+procedure	thread-group-resume!	(thread-group-resume! THREAD-GROUP)	
+procedure	thread-group-specific	(thread-group-specific THREAD-GROUP)	
+procedure	thread-group-specific-set!	(thread-group-specific-set! THREAD-GROUP OBJ)	
+procedure	thread-group-suspend!	(thread-group-suspend! THREAD-GROUP)	
+procedure	thread-group-terminate!	(thread-group-terminate! THREAD-GROUP)	
+procedure	thread-group?	(thread-group? OBJ)	
+procedure	thread-init!	(thread-init! THREAD THUNK [NAME [THREAD-GROUP]])	
+procedure	thread-interrupt!	(thread-interrupt! THREAD [THUNK])	
+procedure	thread-join!	(thread-join! thread [TIMEOUT [TIMEOUT-VAL]])	This procedure causes the current thread to wait until the THREAD terminates (normally or not) or until the timeout is reached if TIMEOUT is supplied.
+procedure	thread-mailbox-extract-and-rewind	(thread-mailbox-extract-and-rewind)	To allow a thread to examine the messages in its mailbox without removing them from the mailbox, each thread has a “mailbox cursor” which normally points to the last message accessed in the mailbox.
+procedure	thread-mailbox-next	(thread-mailbox-next [TIMEOUT [DEFAULT]])	To allow a thread to examine the messages in its mailbox without removing them from the mailbox, each thread has a “mailbox cursor” which normally points to the last message accessed in the mailbox.
+procedure	thread-mailbox-rewind	(thread-mailbox-rewind)	To allow a thread to examine the messages in its mailbox without removing them from the mailbox, each thread has a “mailbox cursor” which normally points to the last message accessed in the mailbox.
+procedure	thread-name	(thread-name THREAD)	This procedure returns the name of the THREAD.
+procedure	thread-priority-boost	(thread-priority-boost THREAD)	The procedure thread-priority-boost returns a real number which corresponds to the priority boost of the THREAD.
+procedure	thread-priority-boost-set!	(thread-priority-boost-set! THREAD PRIORITY-BOOST)	The procedure thread-priority-boost returns a real number which corresponds to the priority boost of the THREAD.
+procedure	thread-quantum	(thread-quantum THREAD)	The procedure thread-quantum returns a real number which corresponds to the quantum of the THREAD.
+procedure	thread-quantum-set!	(thread-quantum-set! THREAD QUANTUM)	The procedure thread-quantum returns a real number which corresponds to the quantum of the THREAD.
+procedure	thread-receive	(thread-receive [TIMEOUT [DEFAULT]])	To allow a thread to examine the messages in its mailbox without removing them from the mailbox, each thread has a “mailbox cursor” which normally points to the last message accessed in the mailbox.
+procedure	thread-resume!	(thread-resume! THREAD)	
+procedure	thread-send	(thread-send THREAD MSG)	Each thread has a mailbox which stores messages delivered to the thread in the order delivered.
+procedure	thread-sleep!	(thread-sleep! TIMEOUT)	This procedure causes the current thread to wait until the timeout is reached and returns an unspecified value.
+procedure	thread-specific	(thread-specific THREAD)	The thread-specific procedure returns the content of the THREAD's specific field.
+procedure	thread-specific-set!	(thread-specific-set! THREAD OBJ)	The thread-specific procedure returns the content of the THREAD's specific field.
+procedure	thread-start!	(thread-start! THREAD)	This procedure makes THREAD runnable and returns the THREAD.
+procedure	thread-state	(thread-state THREAD)	
+procedure	thread-state-abnormally-terminated-reason	(thread-state-abnormally-terminated-reason THREAD-STATE)	
+procedure	thread-state-abnormally-terminated?	(thread-state-abnormally-terminated? THREAD-STATE)	
+procedure	thread-state-initialized?	(thread-state-initialized? THREAD-STATE)	
+procedure	thread-state-normally-terminated-result	(thread-state-normally-terminated-result THREAD-STATE)	
+procedure	thread-state-normally-terminated?	(thread-state-normally-terminated? THREAD-STATE)	
+procedure	thread-state-running-processor	(thread-state-running-processor THREAD-STATE)	
+procedure	thread-state-running?	(thread-state-running? THREAD-STATE)	
+procedure	thread-state-uninitialized?	(thread-state-uninitialized? THREAD-STATE)	
+procedure	thread-state-waiting-for	(thread-state-waiting-for THREAD-STATE)	
+procedure	thread-state-waiting-timeout	(thread-state-waiting-timeout THREAD-STATE)	
+procedure	thread-state-waiting?	(thread-state-waiting? THREAD-STATE)	
+procedure	thread-suspend!	(thread-suspend! THREAD)	
+procedure	thread-terminate!	(thread-terminate! THREAD)	This procedure causes an abnormal termination of the THREAD.
+procedure	thread-thread-group	(thread-thread-group THREAD)	
+procedure	thread-yield!	(thread-yield!)	This procedure causes the current thread to exit the running state as if its quantum had expired and returns an unspecified value.
+procedure	thread?	(thread? OBJ)	This procedure returns #t when OBJ is a thread object and #f otherwise.
+syntax	time	(time expr [PORT])	The time special form evaluates expr and returns the result.
+procedure	time->seconds	(time->seconds TIME)	The procedure current-time returns a “time object” representing the current point in real time.
+procedure	time?	(time? OBJ)	The procedure current-time returns a “time object” representing the current point in real time.
+procedure	timeout->time	(timeout->time TIMEOUT)	
+procedure	top	(top [TIMEOUT [THREAD-GROUP [PORT]]])	
+procedure	touch	(touch OBJ)	
+procedure	trace	(trace PROC...)	The trace procedure starts tracing calls to the specified procedures.
+procedure	transcript-off	(transcript-off)	These procedures do nothing.
+procedure	transcript-on	(transcript-on FILE)	These procedures do nothing.
+procedure	tty-history	(tty-history TTY)	
+procedure	tty-history-max-length-set!	(tty-history-max-length-set! TTY N)	
+procedure	tty-history-set!	(tty-history-set! TTY HISTORY)	
+procedure	tty-mode-set!	(tty-mode-set! TTY MODE)	
+procedure	tty-paren-balance-duration-set!	(tty-paren-balance-duration-set! TTY DURATION)	
+procedure	tty-text-attributes-set!	(tty-text-attributes-set! TTY ATTRIBUTES)	
+procedure	tty-type-set!	(tty-type-set! TTY TYPE)	
+procedure	tty?	(tty? OBJ)	
+procedure	type-exception-arg-id	(type-exception-arg-id EXC)	Type-exception objects are raised when a primitive procedure is called with an argument of incorrect type (i.e. when a run time type-check fails).
+procedure	type-exception-arguments	(type-exception-arguments EXC)	Type-exception objects are raised when a primitive procedure is called with an argument of incorrect type (i.e. when a run time type-check fails).
+procedure	type-exception-procedure	(type-exception-procedure EXC)	Type-exception objects are raised when a primitive procedure is called with an argument of incorrect type (i.e. when a run time type-check fails).
+procedure	type-exception-type-id	(type-exception-type-id EXC)	Type-exception objects are raised when a primitive procedure is called with an argument of incorrect type (i.e. when a run time type-check fails).
+procedure	type-exception?	(type-exception? OBJ)	Type-exception objects are raised when a primitive procedure is called with an argument of incorrect type (i.e. when a run time type-check fails).
+procedure	u16vector	(u16vector EXACT-INT16...)	For example:
+procedure	u16vector->list	(u16vector->list U16VECTOR)	For example:
+procedure	u16vector-append	(u16vector-append U16VECTOR...)	For example:
+procedure	u16vector-concatenate	(u16vector-concatenate LST [SEPARATOR])	For example:
+procedure	u16vector-copy	(u16vector-copy U16VECTOR [START [END]])	For example:
+procedure	u16vector-copy!	(u16vector-copy! DEST-U16VECTOR DEST-START U16VECTOR [START [END]])	For example:
+procedure	u16vector-fill!	(u16vector-fill! U16VECTOR FILL [START [END]])	For example:
+procedure	u16vector-length	(u16vector-length U16VECTOR)	For example:
+procedure	u16vector-ref	(u16vector-ref U16VECTOR K)	For example:
+procedure	u16vector-set	(u16vector-set U16VECTOR K EXACT-INT16)	For example:
+procedure	u16vector-set!	(u16vector-set! U16VECTOR K EXACT-INT16)	For example:
+procedure	u16vector-shrink!	(u16vector-shrink! U16VECTOR K)	For example:
+procedure	u16vector-swap!	(u16vector-swap! U16VECTOR I J)	For example:
+procedure	u16vector?	(u16vector? OBJ)	For example:
+procedure	u32vector	(u32vector EXACT-INT32...)	For example:
+procedure	u32vector->list	(u32vector->list U32VECTOR)	For example:
+procedure	u32vector-append	(u32vector-append U32VECTOR...)	For example:
+procedure	u32vector-concatenate	(u32vector-concatenate LST [SEPARATOR])	For example:
+procedure	u32vector-copy	(u32vector-copy U32VECTOR [START [END]])	For example:
+procedure	u32vector-copy!	(u32vector-copy! DEST-U32VECTOR DEST-START U32VECTOR [START [END]])	For example:
+procedure	u32vector-fill!	(u32vector-fill! U32VECTOR FILL [START [END]])	For example:
+procedure	u32vector-length	(u32vector-length U32VECTOR)	For example:
+procedure	u32vector-ref	(u32vector-ref U32VECTOR K)	For example:
+procedure	u32vector-set	(u32vector-set U32VECTOR K EXACT-INT32)	For example:
+procedure	u32vector-set!	(u32vector-set! U32VECTOR K EXACT-INT32)	For example:
+procedure	u32vector-shrink!	(u32vector-shrink! U32VECTOR K)	For example:
+procedure	u32vector-swap!	(u32vector-swap! U32VECTOR I J)	For example:
+procedure	u32vector?	(u32vector? OBJ)	For example:
+procedure	u64vector	(u64vector EXACT-INT64...)	For example:
+procedure	u64vector->list	(u64vector->list U64VECTOR)	For example:
+procedure	u64vector-append	(u64vector-append U64VECTOR...)	For example:
+procedure	u64vector-concatenate	(u64vector-concatenate LST [SEPARATOR])	For example:
+procedure	u64vector-copy	(u64vector-copy U64VECTOR [START [END]])	For example:
+procedure	u64vector-copy!	(u64vector-copy! DEST-U64VECTOR DEST-START U64VECTOR [START [END]])	For example:
+procedure	u64vector-fill!	(u64vector-fill! U64VECTOR FILL [START [END]])	For example:
+procedure	u64vector-length	(u64vector-length U64VECTOR)	For example:
+procedure	u64vector-ref	(u64vector-ref U64VECTOR K)	For example:
+procedure	u64vector-set	(u64vector-set U64VECTOR K EXACT-INT64)	For example:
+procedure	u64vector-set!	(u64vector-set! U64VECTOR K EXACT-INT64)	For example:
+procedure	u64vector-shrink!	(u64vector-shrink! U64VECTOR K)	For example:
+procedure	u64vector-swap!	(u64vector-swap! U64VECTOR I J)	For example:
+procedure	u64vector?	(u64vector? OBJ)	For example:
+procedure	u8vector	(u8vector EXACT-INT8...)	For example:
+procedure	u8vector->list	(u8vector->list U8VECTOR)	For example:
+procedure	u8vector->object	(u8vector->object U8VECTOR [DECODER])	The procedure object->u8vector returns a u8vector that contains the sequence of bytes that encodes the object OBJ.
+procedure	u8vector-append	(u8vector-append U8VECTOR...)	For example:
+procedure	u8vector-concatenate	(u8vector-concatenate LST [SEPARATOR])	For example:
+procedure	u8vector-copy	(u8vector-copy U8VECTOR [START [END]])	For example:
+procedure	u8vector-copy!	(u8vector-copy! DEST-U8VECTOR DEST-START U8VECTOR [START [END]])	For example:
+procedure	u8vector-fill!	(u8vector-fill! U8VECTOR FILL [START [END]])	For example:
+procedure	u8vector-length	(u8vector-length U8VECTOR)	For example:
+procedure	u8vector-ref	(u8vector-ref U8VECTOR K)	For example:
+procedure	u8vector-set	(u8vector-set U8VECTOR K EXACT-INT8)	For example:
+procedure	u8vector-set!	(u8vector-set! U8VECTOR K EXACT-INT8)	For example:
+procedure	u8vector-shrink!	(u8vector-shrink! U8VECTOR K)	For example:
+procedure	u8vector-swap!	(u8vector-swap! U8VECTOR I J)	For example:
+procedure	u8vector?	(u8vector? OBJ)	For example:
+procedure	ucs-range->char-set	(ucs-range->char-set LOWER UPPER [ERROR? [BASE-CS]])	
+procedure	ucs-range->char-set!	(ucs-range->char-set! LOWER UPPER ERROR? BASE-CS)	
+procedure	udp-destination-set!	(udp-destination-set! ADDRESS PORT-NUMBER [UDP-PORT])	This procedure sets the destination address and port-number for the next datagram sent on the UDP socket designated by UDP-PORT, obtained with a call to open-udp.
+procedure	udp-local-socket-info	(udp-local-socket-info UDP-PORT)	The procedure udp-local-socket-info returns the local socket-info of the UDP socket designated by UDP-PORT.
+procedure	udp-read-subu8vector	(udp-read-subu8vector U8VECTOR START END [UDP-PORT])	These procedures receive and send datagrams on the UDP socket designated by UDP-PORT, obtained with a call to open-udp.
+procedure	udp-read-u8vector	(udp-read-u8vector [UDP-PORT])	These procedures receive and send datagrams on the UDP socket designated by UDP-PORT, obtained with a call to open-udp.
+procedure	udp-source-socket-info	(udp-source-socket-info UDP-PORT)	The procedure udp-local-socket-info returns the local socket-info of the UDP socket designated by UDP-PORT.
+procedure	udp-write-subu8vector	(udp-write-subu8vector U8VECTOR START END [UDP-PORT])	These procedures receive and send datagrams on the UDP socket designated by UDP-PORT, obtained with a call to open-udp.
+procedure	udp-write-u8vector	(udp-write-u8vector U8VECTOR [UDP-PORT])	These procedures receive and send datagrams on the UDP socket designated by UDP-PORT, obtained with a call to open-udp.
+procedure	unbound-global-exception-code	(unbound-global-exception-code EXC)	Unbound-global-exception objects are raised when an unbound global variable is accessed.
+procedure	unbound-global-exception-rte	(unbound-global-exception-rte EXC)	Unbound-global-exception objects are raised when an unbound global variable is accessed.
+procedure	unbound-global-exception-variable	(unbound-global-exception-variable EXC)	Unbound-global-exception objects are raised when an unbound global variable is accessed.
+procedure	unbound-global-exception?	(unbound-global-exception? OBJ)	Unbound-global-exception objects are raised when an unbound global variable is accessed.
+procedure	unbound-key-exception-arguments	(unbound-key-exception-arguments EXC)	Unbound-key-exception objects are raised by the procedure table-ref when the key does not have a binding in the table.
+procedure	unbound-key-exception-procedure	(unbound-key-exception-procedure EXC)	Unbound-key-exception objects are raised by the procedure table-ref when the key does not have a binding in the table.
+procedure	unbound-key-exception?	(unbound-key-exception? OBJ)	Unbound-key-exception objects are raised by the procedure table-ref when the key does not have a binding in the table.
+procedure	unbound-os-environment-variable-exception-arguments	(unbound-os-environment-variable-exception-arguments EXC)	Unbound-os-environment-variable-exception objects are raised when an unbound operating-system environment variable is accessed by the procedures getenv and setenv.
+procedure	unbound-os-environment-variable-exception-procedure	(unbound-os-environment-variable-exception-procedure EXC)	Unbound-os-environment-variable-exception objects are raised when an unbound operating-system environment variable is accessed by the procedures getenv and setenv.
+procedure	unbound-os-environment-variable-exception?	(unbound-os-environment-variable-exception? OBJ)	Unbound-os-environment-variable-exception objects are raised when an unbound operating-system environment variable is accessed by the procedures getenv and setenv.
+procedure	unbound-serial-number-exception-arguments	(unbound-serial-number-exception-arguments EXC)	Unbound-serial-number-exception objects are raised by the procedure serial-number->object when no object currently exists with that serial number.
+procedure	unbound-serial-number-exception-procedure	(unbound-serial-number-exception-procedure EXC)	Unbound-serial-number-exception objects are raised by the procedure serial-number->object when no object currently exists with that serial number.
+procedure	unbound-serial-number-exception?	(unbound-serial-number-exception? OBJ)	Unbound-serial-number-exception objects are raised by the procedure serial-number->object when no object currently exists with that serial number.
+procedure	unbox	(unbox BOX)	These procedures implement the “box” data type.
+procedure	unbreak	(unbreak PROC...)	The break procedure places a breakpoint on each of the specified procedures.
+procedure	uncaught-exception-arguments	(uncaught-exception-arguments EXC)	Uncaught-exception objects are raised when an object is raised in a thread and that thread does not handle it (i.e. the thread terminated because it did not catch an exception it raised).
+procedure	uncaught-exception-procedure	(uncaught-exception-procedure EXC)	Uncaught-exception objects are raised when an object is raised in a thread and that thread does not handle it (i.e. the thread terminated because it did not catch an exception it raised).
+procedure	uncaught-exception-reason	(uncaught-exception-reason EXC)	Uncaught-exception objects are raised when an object is raised in a thread and that thread does not handle it (i.e. the thread terminated because it did not catch an exception it raised).
+procedure	uncaught-exception?	(uncaught-exception? OBJ)	Uncaught-exception objects are raised when an object is raised in a thread and that thread does not handle it (i.e. the thread terminated because it did not catch an exception it raised).
+procedure	uninitialized-thread-exception-arguments	(uninitialized-thread-exception-arguments EXC)	
+procedure	uninitialized-thread-exception-procedure	(uninitialized-thread-exception-procedure EXC)	
+procedure	uninitialized-thread-exception?	(uninitialized-thread-exception? OBJ)	
+procedure	uninterned-keyword?	(uninterned-keyword? OBJ)	The procedure string->uninterned-keyword returns a new uninterned keyword whose name is NAME and hash is HASH.
+procedure	uninterned-symbol?	(uninterned-symbol? OBJ)	The procedure string->uninterned-symbol returns a new uninterned symbol whose name is NAME and hash is HASH.
+procedure	unknown-keyword-argument-exception-arguments	(unknown-keyword-argument-exception-arguments EXC)	Unknown-keyword-argument-exception objects are raised when a procedure accepting keyword arguments is called and one of the keywords supplied is not among those that are expected.
+procedure	unknown-keyword-argument-exception-procedure	(unknown-keyword-argument-exception-procedure EXC)	Unknown-keyword-argument-exception objects are raised when a procedure accepting keyword arguments is called and one of the keywords supplied is not among those that are expected.
+procedure	unknown-keyword-argument-exception?	(unknown-keyword-argument-exception? OBJ)	Unknown-keyword-argument-exception objects are raised when a procedure accepting keyword arguments is called and one of the keywords supplied is not among those that are expected.
+procedure	unterminated-process-exception-arguments	(unterminated-process-exception-arguments EXC)	Unterminated-process-exception objects are raised when a call to the process-status procedure reaches its timeout before the target process terminates and a timeout-value parameter is not specified.
+procedure	unterminated-process-exception-procedure	(unterminated-process-exception-procedure EXC)	Unterminated-process-exception objects are raised when a call to the process-status procedure reaches its timeout before the target process terminates and a timeout-value parameter is not specified.
+procedure	unterminated-process-exception?	(unterminated-process-exception? OBJ)	Unterminated-process-exception objects are raised when a call to the process-status procedure reaches its timeout before the target process terminates and a timeout-value parameter is not specified.
+procedure	untrace	(untrace PROC...)	The trace procedure starts tracing calls to the specified procedures.
+procedure	unzip1	(unzip1 LIST)	
+procedure	unzip2	(unzip2 LIST)	
+procedure	unzip3	(unzip3 LIST)	
+procedure	unzip4	(unzip4 LIST)	
+procedure	unzip5	(unzip5 LIST)	
+procedure	user-info	(user-info USER-NAME-OR-ID)	This procedure accesses the user database to get information about the user identified by USER-NAME-OR-ID, which is the user's symbolic name (string) or the user's UID (exact integer).
+procedure	user-info-gid	(user-info-gid USER-INFO)	Returns the group id field of the user-information record USER-INFO.
+procedure	user-info-home	(user-info-home USER-INFO)	Returns the home directory field of the user-information record USER-INFO.
+procedure	user-info-name	(user-info-name USER-INFO)	Returns the symbolic name field of the user-information record USER-INFO.
+procedure	user-info-shell	(user-info-shell USER-INFO)	Returns the shell field of the user-information record USER-INFO.
+procedure	user-info-uid	(user-info-uid USER-INFO)	Returns the user id field of the user-information record USER-INFO.
+procedure	user-info?	(user-info? OBJ)	This procedure returns #t when OBJ is a user-information record and #f otherwise.
+procedure	user-name	(user-name)	This procedure returns the user's name as a string.
+procedure	vector->bits	(vector->bits VECTOR)	
+procedure	vector-any	(vector-any PRED VEC1 VEC2 ...)	The procedure vector-any returns the first non-false value that the predicate PRED returns when applied to the elements of the vectors VEC1 VEC2 ... in order, beginning with index 0 and stopping at the length of the shortest vector argument
+procedure	vector-append	(vector-append VECTOR...)	This procedure is the vector analog of the string-append procedure.
+procedure	vector-cas!	(vector-cas! VECTOR K NEW-VALUE OLD-VALUE)	The procedure vector-cas! performs an atomic compare-and-swap operation on the element of vector VECTOR at index K.
+procedure	vector-concatenate	(vector-concatenate LST [SEPARATOR])	This procedure returns a newly allocated vector whose elements form the concatenation of all the vectors in the list LST.
+procedure	vector-copy	(vector-copy VECTOR [START [END]])	This procedure is like the procedure subvector except the parameter START defaults to 0 and the parameter END defaults to the length of the vector VECTOR.
+procedure	vector-copy!	(vector-copy! DEST-VECTOR DEST-START VECTOR [START [END]])	This procedure mutates the vector DEST-VECTOR.
+procedure	vector-cumulate	(vector-cumulate PROC KNIL VEC)	Returns a newly allocated vector NEW with the same length as VEC.
+procedure	vector-every	(vector-every PRED VEC1 VEC2 ...)	The procedure vector-every applies the predicate PRED to the elements of the vectors VEC1 VEC2 ... in order, beginning with index 0 and stopping at the length of the shortest vector argument.
+procedure	vector-fold	(vector-fold KONS KNIL VEC1 VEC2 ...)	The procedure KONS is iterated over each value in all of the vectors, stopping at the end of the shortest; KONS is applied as (KONS state (vector-ref VEC1 i) (vector-ref VEC2 i) ...), where state is the current state value--the current stat
+procedure	vector-fold-right	(vector-fold-right KONS KNIL VEC1 VEC2 ...)	Similar to vector-fold, but strictly decreasing in the index.
+procedure	vector-inc!	(vector-inc! VECTOR K [STEP])	The procedure vector-inc! performs an atomic incrementation on the element of vector VECTOR at index K, which must be a fixnum.
+procedure	vector-set	(vector-set VECTOR K OBJ)	The procedure vector-set returns a new copy of the vector VECTOR with the element at index K replaced with OBJ.
+procedure	vector-shrink!	(vector-shrink! VECTOR K)	This procedure shortens the vector VECTOR so that its new size is K.
+procedure	vector-sort	(vector-sort PROC VECT START END)	
+procedure	vector-sort!	(vector-sort! PROC VECT START END)	
+procedure	vector-swap!	(vector-swap! VECTOR I J)	The procedure vector-swap! swaps the elements at index I and index J of the vector VECTOR.
+procedure	vector-unfold	(vector-unfold PROC LEN INITIAL-SEED ...)	Returns a new vector of length LEN. vector-unfold iterates across each index K between 0 and LEN, applying PROC at each iteration to the current index and current seeds, in that order, to receive N + 1 values: first, the element to put in t
+procedure	vector-unfold-right	(vector-unfold-right PROC LEN INITIAL-SEED ...)	Like vector-unfold, but it uses PROC to generate elements from right to left, rather than left to right.
+procedure	void	(void)	This procedure returns the void object.
+procedure	will-execute!	(will-execute! WILL)	The make-will procedure creates a will object with the given TESTATOR object and ACTION procedure.
+procedure	will-testator	(will-testator WILL)	The make-will procedure creates a will object with the given TESTATOR object and ACTION procedure.
+procedure	will?	(will? OBJ)	The make-will procedure creates a will object with the given TESTATOR object and ACTION procedure.
+procedure	with-exception-catcher	(with-exception-catcher HANDLER THUNK)	Returns the result(s) of calling THUNK with no arguments.
+procedure	with-exception-handler	(with-exception-handler HANDLER THUNK)	Returns the result(s) of calling THUNK with no arguments.
+procedure	with-input-from-file	(with-input-from-file PATH-OR-SETTINGS THUNK)	All of these procedures create a port to interface to a byte-stream device (such as a file, console, serial port, named pipe, etc) whose name is given by a path of the filesystem.
+procedure	with-input-from-port	(with-input-from-port PORT THUNK)	
+procedure	with-input-from-process	(with-input-from-process PATH-OR-SETTINGS THUNK)	All of these procedures start a new operating system process and create a bidirectional port which allows communication with that process on its standard input and standard output.
+procedure	with-input-from-string	(with-input-from-string STRING-OR-SETTINGS THUNK)	String-ports represent streams of characters.
+procedure	with-input-from-u8vector	(with-input-from-u8vector U8VECTOR-OR-SETTINGS THUNK)	U8vector-ports represent streams of bytes.
+procedure	with-input-from-vector	(with-input-from-vector VECTOR-OR-SETTINGS THUNK)	Vector-ports represent streams of Scheme objects.
+procedure	with-output-to-file	(with-output-to-file PATH-OR-SETTINGS THUNK)	All of these procedures create a port to interface to a byte-stream device (such as a file, console, serial port, named pipe, etc) whose name is given by a path of the filesystem.
+procedure	with-output-to-port	(with-output-to-port PORT THUNK)	
+procedure	with-output-to-process	(with-output-to-process PATH-OR-SETTINGS THUNK)	All of these procedures start a new operating system process and create a bidirectional port which allows communication with that process on its standard input and standard output.
+procedure	with-output-to-string	(with-output-to-string [STRING-OR-SETTINGS] THUNK)	String-ports represent streams of characters.
+procedure	with-output-to-u8vector	(with-output-to-u8vector [U8VECTOR-OR-SETTINGS] THUNK)	U8vector-ports represent streams of bytes.
+procedure	with-output-to-vector	(with-output-to-vector [VECTOR-OR-SETTINGS] THUNK)	Vector-ports represent streams of Scheme objects.
+procedure	write	(write OBJ [PORT])	This procedure writes the Scheme datum OBJ to the output-port PORT and the value returned is unspecified.
+procedure	write-char	(write-char CHAR [PORT])	This procedure writes the character CHAR to the character output-port PORT and advances the current character location of that output-port.
+procedure	write-file-string	(write-file-string PATH-OR-SETTINGS STRING)	These procedures open the file designated by PATH-OR-SETTINGS and write the data specified by the second parameter.
+procedure	write-file-string-list	(write-file-string-list PATH-OR-SETTINGS STRING-LIST)	These procedures open the file designated by PATH-OR-SETTINGS and write the data specified by the second parameter.
+procedure	write-file-u8vector	(write-file-u8vector PATH-OR-SETTINGS U8VECTOR)	These procedures open the file designated by PATH-OR-SETTINGS and write the data specified by the second parameter.
+procedure	write-substring	(write-substring STRING START END [PORT])	These procedures support bulk character I/O.
+procedure	write-subu8vector	(write-subu8vector U8VECTOR START END [PORT])	These procedures support bulk byte I/O.
+procedure	write-u8	(write-u8 N [PORT])	This procedure writes the byte N to the byte output-port PORT and advances the current byte location of that output-port.
+procedure	wrong-number-of-arguments-exception-arguments	(wrong-number-of-arguments-exception-arguments EXC)	Wrong-number-of-arguments-exception objects are raised when a procedure is called with the wrong number of arguments.
+procedure	wrong-number-of-arguments-exception-procedure	(wrong-number-of-arguments-exception-procedure EXC)	Wrong-number-of-arguments-exception objects are raised when a procedure is called with the wrong number of arguments.
+procedure	wrong-number-of-arguments-exception?	(wrong-number-of-arguments-exception? OBJ)	Wrong-number-of-arguments-exception objects are raised when a procedure is called with the wrong number of arguments.
+procedure	wrong-number-of-values-exception-code	(wrong-number-of-values-exception-code EXC)	Wrong-number-of-values-exception objects are raised by the let-values and define-values forms when the number of values does not conform to the number of variables to be bound.
+procedure	wrong-number-of-values-exception-rte	(wrong-number-of-values-exception-rte EXC)	Wrong-number-of-values-exception objects are raised by the let-values and define-values forms when the number of values does not conform to the number of variables to be bound.
+procedure	wrong-number-of-values-exception-vals	(wrong-number-of-values-exception-vals EXC)	Wrong-number-of-values-exception objects are raised by the let-values and define-values forms when the number of values does not conform to the number of variables to be bound.
+procedure	wrong-number-of-values-exception?	(wrong-number-of-values-exception? OBJ)	Wrong-number-of-values-exception objects are raised by the let-values and define-values forms when the number of values does not conform to the number of variables to be bound.
+procedure	wrong-processor-c-return-exception?	(wrong-processor-c-return-exception? OBJ)	Wrong-processor-c-return-exception objects are raised by the runtime system when a C to Scheme procedure call returns and that call's stack frame was created by another processor.
+procedure	xcons	(xcons D A)	
+procedure	zip	(zip CLIST1 CLIST2 ...)	
+syntax	|six.x,y|	(|six.x,y| X Y)	
+syntax	|six.x\|=y|	(|six.x\|=y| X Y)	
+syntax	|six.x\|\|y|	(|six.x\|\|y| X Y)	
+syntax	|six.x\|y|	(|six.x\|y| X Y)	

@@ -168,7 +168,7 @@ function Get-ZincShippedExecutables([string]$BinDir, [bool]$Gambit = (Test-ZincP
     return @($names | ForEach-Object { Join-Path $BinDir $_ })
 }
 
-# Throws unless every shipped executable (and, with Gambit, its library sources) is in $BinDir.
+# Throws unless every shipped executable (and, with Gambit, its library sources and gsi.exe) is in $BinDir.
 function Assert-ZincShippedExecutables([string]$BinDir, [string]$Hint, [bool]$Gambit = (Test-ZincPackageGambit)) {
     foreach ($exe in Get-ZincShippedExecutables $BinDir $Gambit) {
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
@@ -179,6 +179,11 @@ function Assert-ZincShippedExecutables([string]$BinDir, [string]$Hint, [bool]$Ga
         $sld = Join-Path $BinDir "gambit/lib/srfi/1/1.sld"
         if (-not (Test-Path -LiteralPath $sld -PathType Leaf)) {
             throw "No Gambit library sources in $BinDir/gambit/lib (``import`` would fail); $Hint"
+        }
+        # Zinc's own Gambit interpreter, which language services run (ZINC_GAMBIT_GSI).
+        $gsi = Join-Path $BinDir "gambit/bin/gsi.exe"
+        if (-not (Test-Path -LiteralPath $gsi -PathType Leaf)) {
+            throw "No Gambit interpreter in $BinDir/gambit/bin (language services need gsi.exe); $Hint"
         }
     }
 }

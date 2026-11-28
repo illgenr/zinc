@@ -46,6 +46,7 @@ int zinc_gambit_run_init(uint64_t source, int sourceLen, uint64_t path, int path
                          int outputLimit);
 int zinc_gambit_repl_init(int valueLimit);
 int zinc_gambit_repl_eval(uint64_t source, int sourceLen, int outputLimit, int timeoutMs);
+int zinc_gambit_repl_assist(int kind, uint64_t text, int textLen, int limit);
 int zinc_gambit_field_size(int index);
 int zinc_gambit_field_copy(uint64_t destination);
 }
@@ -379,6 +380,58 @@ ReplInitReply SchemeRepl::init(const ReplInitRequest& request, SchemeRunStats* s
     reply.id = request.id;
     if (reply.error && field(Ended) == QLatin1String("1")) {
         impl_->ended = true;
+    }
+    return reply;
+}
+
+QStringList SchemeRepl::assistOps() {
+    return {kAssistOpComplete, kAssistOpHover};
+}
+
+ReplAssistReply SchemeRepl::assist(const ReplAssistRequest& request) {
+    ReplAssistReply reply;
+    reply.kind = request.kind;
+    reply.wire.id = request.id;
+    const auto failed = [&reply](const QString& code, const QString& message) {
+        reply.error = ExtensionError{code, message.left(256), {}, 0};
+        return reply;
+    };
+    if (impl_->ended || !impl_->ready) {
+        return failed(codes::kRuntimeUnavailable, QStringLiteral("the session is not available"));
+    }
+    if (!isValidOffset(request.source, request.cursor)) {
+        return failed(codes::kBadRequest, QStringLiteral("cursor is not a valid offset"));
+    }
+    const TokenRange token = identifierAt(request.source, request.cursor, TokenSyntax::Scheme);
+    const bool complete = request.kind == AssistKind::Complete;
+    const QString text = complete ? request.source.mid(token.start, request.cursor - token.start)
+                                  : request.source.mid(token.start, token.end - token.start);
+    if (!complete && text.isEmpty()) {
+        return reply;
+    }
+    const QByteArray bytes = text.toUtf8();
+    const int status = zinc_gambit_repl_assist(complete ? 0 : 1, address(bytes),
+                                               static_cast<int>(bytes.size()), limits::kMaxLiveNames);
+    if (status != Ok) {
+        return failed(codes::kSchemeError, field(Message));
+    }
+    const QStringList lines = field(Text).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    if (complete) {
+        QJsonArray items;
+        for (const QString& line : lines) {
+            const QStringList parts = line.split(QLatin1Char('\t'));
+            if (parts.size() == 2 && !parts[0].isEmpty()) {
+                items.append(QJsonObject{{QStringLiteral("label"), parts[0]},
+                                         {QStringLiteral("detail"), parts[1]}});
+            }
+        }
+        reply.wire.items = items;
+    } else if (!lines.isEmpty()) {
+        const QStringList parts = lines.first().split(QLatin1Char('\t'));
+        if (parts.size() == 2) {
+            reply.wire.contents =
+                QStringLiteral("%1: defined in this session (%2)").arg(parts[0], parts[1]);
+        }
     }
     return reply;
 }

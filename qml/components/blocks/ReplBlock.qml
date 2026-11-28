@@ -22,6 +22,13 @@ Rectangle {
     property bool blockSelected: false
 
     readonly property var controller: editor && editor.replController ? editor.replController : null
+    // What the editor can do for this cell's language (highlighter, completion); re-read when the
+    // providers change (a package added or removed).
+    readonly property var assistInfo: {
+        if (!controller) return ({})
+        controller.providers
+        return controller.assistInfo(codeLanguage) || ({})
+    }
     property bool running: false
     property var entries: []
 
@@ -112,9 +119,11 @@ Rectangle {
             }
 
             Text {
-                visible: root.codeLanguage === "zinc-repl-gambit"
-                //: Label of a Scheme REPL cell that runs on the experimental Gambit runtime
-                text: qsTr("Gambit")
+                // The provider's runtime tag ("Gambit"); the default provider has none.
+                readonly property string badge: root.controller
+                    ? (root.controller.providerForFence(root.codeLanguage).badge || "") : ""
+                visible: badge !== ""
+                text: qsTranslate("ReplBlock", badge)
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 font.italic: true
@@ -174,12 +183,43 @@ Rectangle {
                 objectName: "replRunButton"
                 kind: "primary"
                 text: root.running ? qsTr("Stop") : qsTr("Run")
-                enabled: !!root.controller && root.controller.available
+                enabled: !!root.controller && (root.controller.available || unavailableNotice.provider.external === true)
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
                 ToolTip.text: root.running ? qsTr("Stop the running evaluation")
                                            : qsTr("Run the input (Ctrl+Return)")
                 onClicked: root.running ? root.stopRun() : root.runInput()
+            }
+        }
+
+        // An extension's language that cannot run yet (not trusted, changed since, no interpreter):
+        // the cell stays editable and this says why and where to fix it.
+        RowLayout {
+            id: unavailableNotice
+            objectName: "replUnavailableNotice"
+            readonly property var provider: {
+                if (!root.controller) return ({})
+                root.controller.providers  // re-evaluate when providers or their trust change
+                return root.controller.providerForFence(root.codeLanguage)
+            }
+            visible: provider.external === true && provider.available === false
+            Layout.fillWidth: true
+            spacing: ThemeManager.spacingSmall
+
+            Text {
+                objectName: "replUnavailableText"
+                Layout.fillWidth: true
+                text: qsTr("%1 cannot run yet: %2").arg(unavailableNotice.provider.label || "")
+                          .arg(unavailableNotice.provider.unavailableReason || "")
+                color: ThemeManager.danger
+                font.pixelSize: ThemeManager.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+
+            ReplToolbarButton {
+                objectName: "replOpenSettingsButton"
+                text: qsTr("Open Settings")
+                onClicked: if (root.editor && root.editor.extensionSettingsRequested) root.editor.extensionSettingsRequested()
             }
         }
 
@@ -210,6 +250,10 @@ Rectangle {
                 multiBlockSelectionActive: root.multiBlockSelectionActive
                 blockSelected: root.blockSelected
                 runnable: true
+                assistController: root.controller
+                assistCellId: root.cellId
+                assistFence: root.codeLanguage
+                highlightLanguage: root.assistInfo.highlighter || ""
                 //: Placeholder of a Scheme REPL cell's input
                 placeholderText: qsTr("; Scheme, e.g. (define radius 3)")
                 onContentEdited: (text) => root.contentEdited(text)

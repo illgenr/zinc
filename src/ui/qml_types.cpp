@@ -13,6 +13,7 @@
 #include "ui/FontUtils.hpp"
 #include "ui/PlatformInfo.hpp"
 #include "ui/ExtensionRegistry.hpp"
+#include "ui/CodeHighlighter.hpp"
 #include "ui/SchemeReplController.hpp"
 #include "ui/ExtensionCommandController.hpp"
 #include "ui/LocaleManager.hpp"
@@ -71,6 +72,7 @@ void registerQmlTypes() {
 	qmlRegisterType<ExtensionCommandController>("zinc", 1, 0, "ExtensionCommandController");
 	qmlRegisterType<SpellingUnderline>("zinc", 1, 0, "SpellingUnderline");
 	qmlRegisterType<InlineRichTextHighlighter>("zinc", 1, 0, "InlineRichTextHighlighter");
+	qmlRegisterType<CodeHighlighter>("zinc", 1, 0, "CodeHighlighter");
 	    
 	// Platform utilities
 	qmlRegisterSingletonType<platform::AndroidUtils>("zinc", 1, 0, "AndroidUtils", platform::AndroidUtils::create);

@@ -2,11 +2,21 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QQuickTextDocument>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
+
+#include <memory>
+
+namespace zinc::extensions {
+class AssistSource;
+}
 
 namespace zinc::ui {
+
+class ExtensionRegistry;
 
 /**
  * Process-wide notifications of the REPL session store. Controllers forward the ones for their
@@ -22,6 +32,9 @@ signals:
     void runningChanged(const QString& owner, const QString& cellId, bool running);
     // The stored Gambit evaluation limit changed (Settings or any controller); live controllers follow.
     void gambitTimeoutMsChanged(int ms);
+    // A cell (or a query-only cell) of the owner is gone or was renamed: language services close
+    // the document they kept for it.
+    void assistDocReleased(const QString& owner, const QString& cellId);
 };
 
 /**
@@ -63,6 +76,16 @@ class SchemeReplController : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool gambitAvailable READ gambitAvailable CONSTANT)
+    // The registered REPL providers, in menu order: maps {id, fence, label, description,
+    // keywords, badge, available}. label, description, keywords and badge are source text for
+    // qsTranslate (contexts SlashMenu, SlashMenuKeywords, ReplBlock).
+    //   external (bool), unavailableReason (translated text, "" when available), and for external
+    //   providers also packageId, providerId. External providers come from `registry`.
+    Q_PROPERTY(QVariantList providers READ providers NOTIFY providersChanged)
+    // The ExtensionRegistry that supplies external providers (packages' "contributes.repls");
+    // optional. Its changes (a package added, disabled, removed) update `providers` and end the
+    // sessions of cells whose provider disappeared.
+    Q_PROPERTY(QObject* registry READ registry WRITE setRegistry NOTIFY registryChanged)
     Q_PROPERTY(int timeoutMs READ timeoutMs WRITE setTimeoutMs NOTIFY timeoutMsChanged)
     Q_PROPERTY(int gambitTimeoutMs READ gambitTimeoutMs WRITE setGambitTimeoutMs
                    NOTIFY gambitTimeoutMsChanged)
@@ -78,6 +101,21 @@ public:
     bool available() const;
     // The experimental Gambit helper (zinc-extension-host-gambit) is present on disk.
     bool gambitAvailable() const;
+    // Some provider's helper is present: REPL fences render as cells (Run reports what is missing).
+    Q_INVOKABLE bool anyProviderAvailable() const;
+
+    QVariantList providers() const;
+    QObject* registry() const;
+    void setRegistry(QObject* registry);
+    // The provider owning `fence` as a map (see providers), empty when it is no REPL fence.
+    Q_INVOKABLE QVariantMap providerForFence(const QString& fence) const;
+    Q_INVOKABLE bool isReplFence(const QString& fence) const;
+    // The provider a cell's live session is bound to; empty without a session.
+    Q_INVOKABLE QString cellProviderId(const QString& cellId) const;
+    // `languageByCell`: block ID -> its current language ("" when not a code block). Ends the
+    // session (like Stop; the transcript says definitions are lost) of every cell whose language
+    // now belongs to a different provider or to none.
+    Q_INVOKABLE void reconcileProviders(const QVariantMap& languageByCell);
 
     int timeoutMs() const { return timeoutMs_; }
     void setTimeoutMs(int ms);
@@ -99,6 +137,13 @@ public:
     // Adopts the cells stored under `key`. An unnamed controller first releases its own cells;
     // a named one leaves its old owner's cells to whoever releases them. Empty keys are ignored.
     void setOwnerKey(const QString& key);
+
+    // Ends the session of every cell, whatever its owner, whose external provider the registry no
+    // longer offers (package disabled, removed, discovery off), cannot run (trust revoked or
+    // lost, interpreter gone) or whose package files or launch differ from what the session was
+    // started with (replaced). A pending evaluation is cancelled and its late reply dropped. The
+    // registry calls it whenever its list changes.
+    static void retireExternalSessions(QObject* registry);
 
     // Helpers across every owner in this process.
     static int maxSessions();
@@ -132,9 +177,50 @@ public:
     // Releases every owner key of the tab: "<tabId>|<anything>". Tab or window closed.
     Q_INVOKABLE void releaseTab(const QString& tabId);
 
+    // ---- Editor assistance (plan/language-providers.md, milestone 4) ----
+    //
+    // Completion and hover for the cell's input, language-agnostic: the controller asks every
+    // assist source that handles the cell's provider (the static catalogue, the cell's live
+    // session when it is idle, and any source added with addAssistSource(), which is where a
+    // language service plugs in) and merges the answers (live > service > static, the same label
+    // once). Static answers come back from the call itself; later ones arrive as signals with the
+    // merged list so far. Typing and hovering never start a session or evaluate anything: the live
+    // source only talks to a session that is already started and idle, and a Run cancels the query
+    // in flight. Positions are UTF-16 offsets into the `text` passed to the call.
+    //
+    // A reply is applied only when the ticket still matches (owner, cell, document revision,
+    // caret, session generation): the editor reports edits and caret moves with noteDocumentState().
+    //
+    // assistInfo(fence): {language, highlighter ("scheme", "python" or ""), completion, hover}
+    // without touching a session. Empty map for a fence that is no REPL fence.
+    Q_INVOKABLE QVariantMap assistInfo(const QString& fence) const;
+    // {ticket, items, pending}; items are maps {label, detail, documentation, insertText, start, end}.
+    Q_INVOKABLE QVariantMap requestCompletions(const QString& cellId, const QString& fence,
+                                               const QString& text, int cursor, qint64 revision,
+                                               bool explicitRequest);
+    // {ticket, hover: {contents, start, end} or {}, pending}.
+    Q_INVOKABLE QVariantMap requestHover(const QString& cellId, const QString& fence,
+                                         const QString& text, int offset, qint64 revision);
+    // The editor's current document revision and caret for the cell; a query made against
+    // another one is stale and its late answers are dropped.
+    Q_INVOKABLE void noteDocumentState(const QString& cellId, qint64 revision, int cursor);
+    // Drops the query in flight (focus left, popup closed, Run pressed).
+    Q_INVOKABLE void cancelAssist(const QString& cellId);
+    // Replaces [start, end) of the editor's document with `text` as one edit (one undo step), only
+    // when that range still holds `expected`. False when it does not (the text changed).
+    Q_INVOKABLE bool replaceRange(QQuickTextDocument* document, int start, int end,
+                                  const QString& expected, const QString& text) const;
+    // More producers, process-wide. Sources are consulted in addition to the built-in ones.
+    static void addAssistSource(std::shared_ptr<extensions::AssistSource> source);
+    static void removeAssistSource(const std::shared_ptr<extensions::AssistSource>& source);
+    // Queries answered by live sessions since startup (tests).
+    static int liveAssistQueryCount();
+
     // Overrides the helpers (tests); default to the ones beside the executable.
-    void setHelperProgram(const QString& program) { helperProgram_ = program; }
-    void setGambitHelperProgram(const QString& program) { gambitHelperProgram_ = program; }
+    QString helperProgram() const { return helperProgram_; }
+    QString gambitHelperProgram() const { return gambitHelperProgram_; }
+    void setHelperProgram(const QString& program) { helperProgram_ = program; emit providersChanged(); }
+    void setGambitHelperProgram(const QString& program) { gambitHelperProgram_ = program; emit providersChanged(); }
 
 signals:
     void ownerKeyChanged();
@@ -142,8 +228,16 @@ signals:
     void runningChanged(const QString& cellId, bool running);
     void timeoutMsChanged();
     void gambitTimeoutMsChanged();
+    void providersChanged();
+    void registryChanged();
+    // Later answers of a query (see requestCompletions / requestHover): the merged result so far
+    // and whether more sources are still to answer.
+    void assistCompletions(const QString& cellId, qint64 ticket, const QVariantList& items, bool pending);
+    void assistHover(const QString& cellId, qint64 ticket, const QVariantMap& hover, bool pending);
 
 private:
+    QPointer<ExtensionRegistry> registry_;
+    bool providerAvailable(const QString& id) const;
     QString ownerKey_;
     bool ephemeral_ = true;
     QString helperProgram_;

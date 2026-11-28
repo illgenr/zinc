@@ -96,7 +96,7 @@ TEST_CASE("manifest commands are checked", "[extensions][manifest]") {
 
 TEST_CASE("unsupported API majors and bad JSON stop validation", "[extensions][manifest]") {
     QJsonObject future = validManifest();
-    future["apiVersion"] = 2;
+    future["apiVersion"] = 3;
     future["commands"] = "anything";
     const ManifestIssues issues = issuesFor(future);
     REQUIRE(issues.size() == 1);
@@ -253,4 +253,222 @@ TEST_CASE("the ui-demo reference package is valid", "[extensions][manifest][cont
     CHECK(m.contributes.statusBar.front().id == "words");
     CHECK(m.contributes.panels.front().id == "stats");
     CHECK(m.commands.size() == 3);
+}
+
+// ---- API v2: contributes.repls (plan/language-providers.md, milestone 2) ----------------------
+
+namespace {
+
+QJsonObject launch(const QString& command, const QJsonArray& args = {}) {
+    return QJsonObject{{"command", command}, {"args", args}};
+}
+
+QJsonObject pythonRepl() {
+    return QJsonObject{{"id", "python"},
+                       {"label", "Python"},
+                       {"protocol", 1},
+                       {"language", "python"},
+                       {"entry", QJsonObject{{"linux", launch("python3", {"-u", "adapter.py"})},
+                                             {"macos", launch("python3", {"-u", "adapter.py"})},
+                                             {"windows", launch("python.exe", {"adapter.py"})}}}};
+}
+
+QJsonObject providerOnly(const QJsonObject& repl = pythonRepl()) {
+    return QJsonObject{{"id", "org.example.python"},
+                       {"name", "Python REPL"},
+                       {"version", "0.1.0"},
+                       {"apiVersion", 2},
+                       {"contributes", QJsonObject{{"repls", QJsonArray{repl}}}}};
+}
+
+QJsonObject withEntry(const QString& key, const QJsonValue& value) {
+    QJsonObject repl = pythonRepl();
+    repl[key] = value;
+    return providerOnly(repl);
+}
+
+QJsonObject withLaunch(const QJsonObject& l) {
+    QJsonObject repl = pythonRepl();
+    repl["entry"] = QJsonObject{{"linux", l}};
+    return providerOnly(repl);
+}
+
+}  // namespace
+
+TEST_CASE("a provider-only v2 manifest declares a REPL without Scheme files", "[extensions][manifest][repls]") {
+    const auto parsed = parseManifest(QJsonDocument(providerOnly()).toJson());
+    REQUIRE(parsed.is_ok());
+    const Manifest m = parsed.unwrap();
+    CHECK(m.apiVersion == 2);
+    CHECK(m.entry.isEmpty());
+    CHECK(m.commands.isEmpty());
+    REQUIRE(m.contributes.repls.size() == 1);
+    const ReplContribution& r = m.contributes.repls.front();
+    CHECK(r.id == "python");
+    CHECK(r.label == "Python");
+    CHECK(r.language == "python");
+    CHECK(r.protocol == 1);
+    CHECK(r.entry.value("linux") == ReplLaunchSpec{"python3", {"-u", "adapter.py"}});
+    CHECK(r.entry.value("windows").command == "python.exe");
+    CHECK_FALSE(m.contributes.empty());
+    CHECK(externalReplFence(m.id, r.id) == "zinc-repl:org.example.python/python");
+    CHECK(qualifiedReplId(m.id, r.id) == "org.example.python/python");
+}
+
+TEST_CASE("a v2 package may combine commands and REPLs", "[extensions][manifest][repls]") {
+    QJsonObject m = validManifest();
+    m["apiVersion"] = 2;
+    m["contributes"] = QJsonObject{{"repls", QJsonArray{pythonRepl()}}};
+    const auto parsed = parseManifest(QJsonDocument(m).toJson());
+    REQUIRE(parsed.is_ok());
+    CHECK(parsed.unwrap().commands.size() == 1);
+    CHECK(parsed.unwrap().contributes.repls.size() == 1);
+}
+
+TEST_CASE("v1 manifests parse as before and cannot contribute REPLs", "[extensions][manifest][repls]") {
+    // The unchanged reference packages stay valid.
+    CHECK(parseManifest(readFixture("packages/sort-lines/manifest.json")).is_ok());
+    QJsonObject m = validManifest();
+    m["contributes"] = QJsonObject{{"repls", QJsonArray{pythonRepl()}}};
+    CHECK(hasIssue(issuesFor(m), "unknown-field", "$.contributes.repls"));
+    // v1 still requires entry and commands.
+    QJsonObject bare = providerOnly();
+    bare["apiVersion"] = 1;
+    const ManifestIssues issues = issuesFor(bare);
+    CHECK(hasIssue(issues, "missing-field", "$.entry"));
+    CHECK(hasIssue(issues, "missing-field", "$.commands"));
+}
+
+TEST_CASE("a v2 manifest must declare something to run", "[extensions][manifest][repls]") {
+    QJsonObject none = providerOnly();
+    none.remove("contributes");
+    CHECK(hasIssue(issuesFor(none), "nothing-to-run", "$"));
+    none["contributes"] = QJsonObject{{"repls", QJsonArray{}}};
+    CHECK(hasIssue(issuesFor(none), "nothing-to-run", "$"));
+    // entry and commands come together
+    QJsonObject half = providerOnly();
+    half["entry"] = "main.scm";
+    CHECK(hasIssue(issuesFor(half), "missing-field", "$.commands"));
+}
+
+TEST_CASE("provider ids are validated strictly", "[extensions][manifest][repls]") {
+    for (const char* bad : {"Python", "py thon", "py_thon", "-py", "py--thon", "py/thon", "py:thon", ""}) {
+        CAPTURE(bad);
+        QJsonObject repl = pythonRepl();
+        repl["id"] = bad;
+        const ManifestIssues issues = issuesFor(providerOnly(repl));
+        const bool flagged = hasIssue(issues, "invalid-id", "$.contributes.repls[0].id")
+                             || hasIssue(issues, "empty-field", "$.contributes.repls[0].id");
+        CHECK(flagged);
+    }
+    for (const char* ok : {"python", "py-3", "a1"}) {
+        QJsonObject repl = pythonRepl();
+        repl["id"] = ok;
+        CHECK(parseManifest(QJsonDocument(providerOnly(repl)).toJson()).is_ok());
+    }
+}
+
+TEST_CASE("package ids that would not make a safe fence are rejected", "[extensions][manifest][repls]") {
+    for (const char* bad : {"org.example python", "org.example.py/thon", "org.example.py`", "no-dot", "Org.Example.x"}) {
+        QJsonObject m = providerOnly();
+        m["id"] = bad;
+        CHECK(hasIssue(issuesFor(m), "invalid-id", "$.id"));
+    }
+}
+
+TEST_CASE("built-in provider names are reserved", "[extensions][manifest][repls]") {
+    for (const char* reserved : {"biwa", "gambit"}) {
+        QJsonObject repl = pythonRepl();
+        repl["id"] = reserved;
+        CHECK(hasIssue(issuesFor(providerOnly(repl)), "reserved-id", "$.contributes.repls[0].id"));
+    }
+    CHECK(isReservedReplFence("zinc-repl"));
+    CHECK(isReservedReplFence("zinc-repl-gambit"));
+    CHECK(isReservedReplFence("zinc-repl:org.example.python/python"));
+    CHECK_FALSE(isReservedReplFence("python"));
+    // A derived fence can never equal a built-in one.
+    CHECK(externalReplFence("org.example.p", "gambit") != "zinc-repl-gambit");
+}
+
+TEST_CASE("repl contributions are counted and checked for duplicates", "[extensions][manifest][repls]") {
+    QJsonObject m = providerOnly();
+    m["contributes"] = QJsonObject{{"repls", QJsonArray{pythonRepl(), pythonRepl()}}};
+    CHECK(hasIssue(issuesFor(m), "duplicate-id", "$.contributes.repls[1].id"));
+
+    QJsonArray many;
+    for (int i = 0; i < kMaxReplsPerPackage + 1; ++i) {
+        QJsonObject repl = pythonRepl();
+        repl["id"] = QString("lang-%1").arg(i);
+        many.append(repl);
+    }
+    m["contributes"] = QJsonObject{{"repls", many}};
+    CHECK(hasIssue(issuesFor(m), "too-many", "$.contributes.repls"));
+}
+
+TEST_CASE("repl fields are required and typed", "[extensions][manifest][repls]") {
+    QJsonObject noLabel = pythonRepl();
+    noLabel.remove("label");
+    CHECK(hasIssue(issuesFor(providerOnly(noLabel)), "missing-field", "$.contributes.repls[0].label"));
+    QJsonObject noProtocol = pythonRepl();
+    noProtocol.remove("protocol");
+    CHECK(hasIssue(issuesFor(providerOnly(noProtocol)), "missing-field", "$.contributes.repls[0].protocol"));
+    CHECK(hasIssue(issuesFor(withEntry("protocol", 2)), "unsupported-protocol", "$.contributes.repls[0].protocol"));
+    CHECK(hasIssue(issuesFor(withEntry("protocol", "1")), "wrong-type", "$.contributes.repls[0].protocol"));
+    CHECK(hasIssue(issuesFor(withEntry("entry", QJsonObject{})), "empty-field", "$.contributes.repls[0].entry"));
+    CHECK(hasIssue(issuesFor(withEntry("entry", QJsonObject{{"plan9", launch("x")}})), "unknown-field",
+                   "$.contributes.repls[0].entry.plan9"));
+    CHECK(hasIssue(issuesFor(withEntry("language", "Py Thon")), "invalid-language", "$.contributes.repls[0].language"));
+    CHECK(hasIssue(issuesFor(withEntry("surprise", 1)), "unknown-field", "$.contributes.repls[0].surprise"));
+    CHECK(hasIssue(issuesFor(withEntry("label", QString(41, 'x'))), "too-long", "$.contributes.repls[0].label"));
+}
+
+TEST_CASE("launch commands and arguments cannot escape the package or reach a shell",
+          "[extensions][manifest][repls]") {
+    const QString commandAt = "$.contributes.repls[0].entry.linux.command";
+    const QString argAt = "$.contributes.repls[0].entry.linux.args[0]";
+    for (const char* bad : {"../python", "/usr/bin/python3", "./../x", "bin/../x", "a b", "python3;ls",
+                            "python3 -u", "$(x)", "C:\\python.exe", "bin\\adapter", "..", ".", "./", "bin//x",
+                            "-python", "python3|x", "a`b`"}) {
+        CAPTURE(bad);
+        CHECK(hasIssue(issuesFor(withLaunch(launch(bad))), "invalid-command", commandAt));
+    }
+    for (const char* bad : {"../adapter.py", "/etc/passwd", "a b", "x;y", "--config=/etc/x", "-c; rm", "-",
+                            "--", "bin\\x", "~/x", "--dir=..", "$HOME", "a/../b", "./"}) {
+        CAPTURE(bad);
+        CHECK(hasIssue(issuesFor(withLaunch(launch("python3", {bad}))), "invalid-arg", argAt));
+    }
+    CHECK(hasIssue(issuesFor(withLaunch(launch("python3", {1}))), "wrong-type", argAt));
+    CHECK(hasIssue(issuesFor(withLaunch(QJsonObject{})), "missing-field",
+                   "$.contributes.repls[0].entry.linux.command"));
+    QJsonArray tooMany;
+    for (int i = 0; i <= kMaxReplArgs; ++i) tooMany.append("-u");
+    CHECK(hasIssue(issuesFor(withLaunch(launch("python3", tooMany))), "too-many",
+                   "$.contributes.repls[0].entry.linux.args"));
+}
+
+TEST_CASE("launch commands accept program names and package paths", "[extensions][manifest][repls]") {
+    CHECK(isValidReplCommand("python3"));
+    CHECK(isValidReplCommand("python.exe"));
+    CHECK(isValidReplCommand("g++"));
+    CHECK(isValidReplCommand("./adapter"));
+    CHECK(isValidReplCommand("bin/adapter.sh"));
+    CHECK(isPackageRelativeCommand("./adapter"));
+    CHECK_FALSE(isPackageRelativeCommand("python3"));
+    CHECK(isValidReplArg("-u"));
+    CHECK(isValidReplArg("--quiet"));
+    CHECK(isValidReplArg("adapter.py"));
+    CHECK(isValidReplArg("./lib/adapter.py"));
+    CHECK(normalizedPackagePath("./lib/x.py") == "lib/x.py");
+    CHECK(normalizedPackagePath("lib/../x.py").isEmpty());
+    // Args are normalised when parsed.
+    const auto parsed = parseManifest(QJsonDocument(withLaunch(launch("./run", {"./adapter.py"}))).toJson());
+    REQUIRE(parsed.is_ok());
+    CHECK(parsed.unwrap().contributes.repls.front().entry.value("linux").args == QStringList{"adapter.py"});
+}
+
+TEST_CASE("platform keys", "[extensions][manifest][repls]") {
+    CHECK(knownPlatformKeys() == QStringList{"linux", "macos", "windows"});
+#if defined(Q_OS_LINUX)
+    CHECK(currentPlatformKey() == "linux");
+#endif
 }

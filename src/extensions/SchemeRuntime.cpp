@@ -228,6 +228,49 @@ ReplInitReply SchemeRepl::init(const ReplInitRequest& request, SchemeRunStats* s
     return reply;
 }
 
+QStringList SchemeRepl::assistOps() {
+    return {kAssistOpComplete, kAssistOpHover};
+}
+
+ReplAssistReply SchemeRepl::assist(const ReplAssistRequest& request) {
+    ReplAssistReply reply;
+    reply.kind = request.kind;
+    reply.wire.id = request.id;
+    const auto failed = [&reply](const QString& code, const QString& message) {
+        reply.error = ExtensionError{code, message.left(256), {}, 0};
+        return reply;
+    };
+    if (impl_->ended || !isReady()) {
+        return failed(codes::kRuntimeUnavailable, QStringLiteral("the session is not available"));
+    }
+    if (!isValidOffset(request.source, request.cursor)) {
+        return failed(codes::kBadRequest, QStringLiteral("cursor is not a valid offset"));
+    }
+    const TokenRange token = identifierAt(request.source, request.cursor, TokenSyntax::Scheme);
+    const bool complete = request.kind == AssistKind::Complete;
+    const QString text = complete ? request.source.mid(token.start, request.cursor - token.start)
+                                  : request.source.mid(token.start, token.end - token.start);
+    if (!complete && text.isEmpty()) {
+        return reply;  // nothing under the pointer
+    }
+    const QJSValue assist = impl_->evaluate.property(QStringLiteral("assist"));
+    if (!assist.isCallable()) {
+        return failed(codes::kUnsupported, QStringLiteral("this runtime has no assist"));
+    }
+    const QJSValue result = assist.call({QJSValue(assistOpName(request.kind)), QJSValue(text),
+                                         QJSValue(limits::kMaxLiveNames)});
+    if (result.isError() || !result.isString()) {
+        return failed(codes::kSchemeError, QStringLiteral("assist failed: %1").arg(result.toString()));
+    }
+    const QJsonObject object = QJsonDocument::fromJson(result.toString().toUtf8()).object();
+    if (complete) {
+        reply.wire.items = object.value(QStringLiteral("items"));
+    } else {
+        reply.wire.contents = object.value(QStringLiteral("contents"));
+    }
+    return reply;
+}
+
 ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats) {
     const auto failed = [&request](const QString& code, const QString& message) {
         ReplReply reply;

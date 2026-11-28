@@ -7,6 +7,8 @@
 #include <QFileInfo>
 #include <QSet>
 
+#include <algorithm>
+
 namespace zinc::extensions {
 
 namespace {
@@ -63,14 +65,21 @@ ScannedExtension scanFolder(const QFileInfo& folder) {
     }
     out.manifest = std::move(parsed).unwrap();
     const QString entry = out.manifest->entry;
-    if (auto issue = checkRegularFile(QFileInfo(dir.filePath(entry)), entry,
-                                      limits::kMaxSourceBytes)) {
-        out.issues.append(*issue);
+    // A provider-only package (manifest API 2) has no Scheme entry.
+    if (!entry.isEmpty()) {
+        if (auto issue = checkRegularFile(QFileInfo(dir.filePath(entry)), entry,
+                                          limits::kMaxSourceBytes)) {
+            out.issues.append(*issue);
+        }
     }
     return out;
 }
 
 }  // namespace
+
+ScannedExtension scanExtensionFolder(const QString& folderPath) {
+    return scanFolder(QFileInfo(folderPath));
+}
 
 QList<ScannedExtension> scanExtensionsDirectory(const QString& directory) {
     const QDir dir(directory);
@@ -100,6 +109,26 @@ QList<ScannedExtension> scanExtensionsDirectory(const QString& directory) {
             seenIds.insert(id);
         }
         out.append(std::move(scanned));
+    }
+    // Two packages with one ID would derive the same provider fences, so neither may register
+    // its REPLs: the earlier folder is listed with the problem too (only when it has REPLs; a
+    // command-only package keeps working as before).
+    for (ScannedExtension& first : out) {
+        if (!first.manifest
+            || (first.manifest->contributes.repls.isEmpty() && first.manifest->contributes.languageServices.isEmpty())) {
+            continue;
+        }
+        const bool repeated = std::any_of(out.cbegin(), out.cend(), [&](const ScannedExtension& other) {
+            return &other != &first && other.manifest && other.manifest->id == first.manifest->id;
+        });
+        const bool flagged = std::any_of(first.issues.cbegin(), first.issues.cend(),
+                                         [](const ManifestIssue& i) { return i.code == QLatin1String("duplicate-id"); });
+        if (repeated && !flagged) {
+            first.issues.append(ManifestIssue{
+                QStringLiteral("duplicate-id"), QStringLiteral("$.id"),
+                QStringLiteral("another folder also provides %1; its REPL providers and language services are not registered")
+                    .arg(first.manifest->id)});
+        }
     }
     return out;
 }

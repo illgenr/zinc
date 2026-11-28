@@ -13,6 +13,12 @@
 #include "extensions/ExtensionHostClient.hpp"
 #include "extensions/GambitInit.hpp"
 #include "extensions/UiSchema.hpp"
+#else
+// ExtensionHostClient is not built without extensions, but the member's unique_ptr still needs a
+// complete type where the constructor and destructor are defined.
+namespace zinc::extensions {
+class ExtensionHostClient {};
+}  // namespace zinc::extensions
 #endif
 
 namespace zinc::ui {
@@ -300,8 +306,14 @@ void ExtensionCommandController::onRegistryChanged() {
 
 QString ExtensionCommandController::verifyTarget(const QVariantMap& captured,
                                                  const QVariantMap& live) const {
+#if defined(ZINC_HAS_EXTENSIONS)
     const auto reason = extensions::checkTarget(targetFromVariant(captured), liveFromVariant(live));
     return reason == extensions::StaleReason::Fresh ? QString() : extensions::staleReasonId(reason);
+#else
+    Q_UNUSED(captured);
+    Q_UNUSED(live);
+    return QStringLiteral("unavailable");  // nothing runs without extensions, so nothing is fresh
+#endif
 }
 
 bool ExtensionCommandController::replaceRange(QQuickTextDocument* document, int start, int end,
@@ -324,6 +336,11 @@ bool ExtensionCommandController::replaceRange(QQuickTextDocument* document, int 
 }
 
 void ExtensionCommandController::rejectReplace(const QVariantMap& command, const QString& reason) {
+#if !defined(ZINC_HAS_EXTENSIONS)
+    Q_UNUSED(command);
+    Q_UNUSED(reason);
+    return;
+#else
     const QString packageId = command.value(QStringLiteral("packageId")).toString();
     const QString commandId = command.value(QStringLiteral("commandId")).toString();
     const QString title = command.value(QStringLiteral("title")).toString();
@@ -335,6 +352,7 @@ void ExtensionCommandController::rejectReplace(const QVariantMap& command, const
                tr("The text changed while “%1” was running, so its result was not applied. Run it again?")
                    .arg(title),
                packageId, commandId);
+#endif
 }
 
 }  // namespace zinc::ui

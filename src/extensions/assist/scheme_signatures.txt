@@ -1,0 +1,226 @@
+syntax	define	(define name expr) / (define (name arg ...) body ...)	Binds a name at top level or inside a body.
+syntax	lambda	(lambda (arg ...) body ...)	Creates a procedure.
+syntax	if	(if test then [else])	Evaluates then when test is true, else otherwise.
+syntax	cond	(cond (test expr ...) ... [(else expr ...)])	Evaluates the first clause whose test is true.
+syntax	case	(case key ((datum ...) expr ...) ... [(else expr ...)])	Selects a clause by comparing key with eqv?.
+syntax	and	(and expr ...)	Evaluates left to right and stops at the first false value.
+syntax	or	(or expr ...)	Evaluates left to right and stops at the first true value.
+syntax	when	(when test expr ...)	Evaluates the expressions when test is true.
+syntax	unless	(unless test expr ...)	Evaluates the expressions when test is false.
+syntax	let	(let ((name init) ...) body ...) / (let loop ((name init) ...) body ...)	Binds names to values for the body; a named let makes a loop.
+syntax	let*	(let* ((name init) ...) body ...)	Like let, binding one name after another.
+syntax	letrec	(letrec ((name init) ...) body ...)	Like let, for mutually recursive bindings.
+syntax	letrec*	(letrec* ((name init) ...) body ...)	Like letrec, initialised in order.
+syntax	let-values	(let-values (((name ...) expr) ...) body ...)	Binds the values returned by expressions.
+syntax	let*-values	(let*-values (((name ...) expr) ...) body ...)	Like let-values, one clause after another.
+syntax	begin	(begin expr ...)	Evaluates the expressions in order and returns the last value.
+syntax	do	(do ((var init step) ...) (test result ...) body ...)	Iterates until test is true.
+syntax	set!	(set! name expr)	Assigns a new value to a bound name.
+syntax	quote	(quote datum) or 'datum	Returns datum unevaluated.
+syntax	quasiquote	(quasiquote template) or `template	Builds a structure, evaluating unquoted parts.
+syntax	case-lambda	(case-lambda (formals body ...) ...)	A procedure that dispatches on its argument count.
+syntax	parameterize	(parameterize ((param value) ...) body ...)	Rebinds parameter objects for the body.
+syntax	delay	(delay expr)	Creates a promise for expr.
+syntax	delay-force	(delay-force expr)	Creates a promise whose value is another promise's.
+syntax	define-record-type	(define-record-type name (constructor field ...) predicate (field accessor [modifier]) ...)	Defines a record type.
+syntax	define-values	(define-values (name ...) expr)	Defines names from multiple values.
+syntax	define-syntax	(define-syntax name transformer)	Defines a macro.
+syntax	syntax-rules	(syntax-rules (literal ...) (pattern template) ...)	Pattern based macro transformer.
+syntax	guard	(guard (var clause ...) body ...)	Evaluates body, handling raised objects with the clauses.
+procedure	not	(not obj)	True when obj is #f.
+procedure	eq?	(eq? a b)	Identity comparison.
+procedure	eqv?	(eqv? a b)	Equivalence of values.
+procedure	equal?	(equal? a b)	Structural equality.
+procedure	boolean?	(boolean? obj)	True for #t and #f.
+procedure	procedure?	(procedure? obj)	True for procedures.
+procedure	number?	(number? obj)	True for numbers.
+procedure	integer?	(integer? obj)	True for integers.
+procedure	rational?	(rational? obj)	True for rational numbers.
+procedure	real?	(real? obj)	True for real numbers.
+procedure	exact?	(exact? z)	True for exact numbers.
+procedure	inexact?	(inexact? z)	True for inexact numbers.
+procedure	zero?	(zero? z)	True when z is zero.
+procedure	positive?	(positive? x)	True when x is greater than zero.
+procedure	negative?	(negative? x)	True when x is less than zero.
+procedure	odd?	(odd? n)	True for odd integers.
+procedure	even?	(even? n)	True for even integers.
+procedure	max	(max x ...)	The largest argument.
+procedure	min	(min x ...)	The smallest argument.
+procedure	+	(+ z ...)	Sum of the arguments.
+procedure	-	(- z ...)	Difference, or negation with one argument.
+procedure	*	(* z ...)	Product of the arguments.
+procedure	/	(/ z ...)	Quotient, or reciprocal with one argument.
+procedure	=	(= z1 z2 ...)	True when all arguments are numerically equal.
+procedure	<	(< x1 x2 ...)	True when the arguments increase.
+procedure	>	(> x1 x2 ...)	True when the arguments decrease.
+procedure	<=	(<= x1 x2 ...)	True when the arguments do not decrease.
+procedure	>=	(>= x1 x2 ...)	True when the arguments do not increase.
+procedure	abs	(abs x)	Absolute value.
+procedure	quotient	(quotient n1 n2)	Integer division truncating toward zero.
+procedure	remainder	(remainder n1 n2)	Remainder of truncating division.
+procedure	modulo	(modulo n1 n2)	Remainder with the sign of the divisor.
+procedure	floor/	(floor/ n1 n2)	Floor division; returns quotient and remainder.
+procedure	truncate/	(truncate/ n1 n2)	Truncating division; returns quotient and remainder.
+procedure	gcd	(gcd n ...)	Greatest common divisor.
+procedure	lcm	(lcm n ...)	Least common multiple.
+procedure	numerator	(numerator q)	Numerator of a rational.
+procedure	denominator	(denominator q)	Denominator of a rational.
+procedure	floor	(floor x)	Largest integer not above x.
+procedure	ceiling	(ceiling x)	Smallest integer not below x.
+procedure	truncate	(truncate x)	Integer part of x.
+procedure	round	(round x)	Nearest integer, ties to even.
+procedure	exp	(exp z)	e raised to z.
+procedure	log	(log z [base])	Natural logarithm, or logarithm in base.
+procedure	sin	(sin z)	Sine.
+procedure	cos	(cos z)	Cosine.
+procedure	tan	(tan z)	Tangent.
+procedure	asin	(asin z)	Arc sine.
+procedure	acos	(acos z)	Arc cosine.
+procedure	atan	(atan z) / (atan y x)	Arc tangent.
+procedure	sqrt	(sqrt z)	Square root.
+procedure	exact-integer-sqrt	(exact-integer-sqrt k)	Integer square root and remainder.
+procedure	expt	(expt z1 z2)	z1 raised to z2.
+procedure	exact	(exact z)	Converts to an exact number.
+procedure	inexact	(inexact z)	Converts to an inexact number.
+procedure	number->string	(number->string z [radix])	Text of a number.
+procedure	string->number	(string->number string [radix])	Parses a number, or #f.
+procedure	pair?	(pair? obj)	True for pairs.
+procedure	cons	(cons a b)	Makes a pair.
+procedure	car	(car pair)	First element of a pair.
+procedure	cdr	(cdr pair)	Second element of a pair.
+procedure	set-car!	(set-car! pair obj)	Replaces the car of a pair.
+procedure	set-cdr!	(set-cdr! pair obj)	Replaces the cdr of a pair.
+procedure	caar	(caar pair)	(car (car pair)).
+procedure	cadr	(cadr pair)	(car (cdr pair)): the second element.
+procedure	cdar	(cdar pair)	(cdr (car pair)).
+procedure	cddr	(cddr pair)	(cdr (cdr pair)).
+procedure	caddr	(caddr pair)	The third element.
+procedure	null?	(null? obj)	True for the empty list.
+procedure	list?	(list? obj)	True for proper lists.
+procedure	make-list	(make-list k [fill])	A list of k elements.
+procedure	list	(list obj ...)	A list of the arguments.
+procedure	length	(length list)	Number of elements.
+procedure	append	(append list ...)	Concatenates lists.
+procedure	reverse	(reverse list)	The list in reverse order.
+procedure	list-tail	(list-tail list k)	The list without its first k elements.
+procedure	list-ref	(list-ref list k)	The k-th element.
+procedure	list-set!	(list-set! list k obj)	Replaces the k-th element.
+procedure	list-copy	(list-copy obj)	A copy of the list's spine.
+procedure	memq	(memq obj list)	The tail starting at obj (eq?), or #f.
+procedure	memv	(memv obj list)	The tail starting at obj (eqv?), or #f.
+procedure	member	(member obj list [compare])	The tail starting at obj (equal?), or #f.
+procedure	assq	(assq obj alist)	The pair whose car is obj (eq?), or #f.
+procedure	assv	(assv obj alist)	The pair whose car is obj (eqv?), or #f.
+procedure	assoc	(assoc obj alist [compare])	The pair whose car is obj (equal?), or #f.
+procedure	map	(map proc list1 list2 ...)	Applies proc to elements and collects the results.
+procedure	for-each	(for-each proc list1 list2 ...)	Applies proc to elements for effect.
+procedure	apply	(apply proc arg ... list)	Calls proc with arguments taken from a list.
+procedure	symbol?	(symbol? obj)	True for symbols.
+procedure	symbol=?	(symbol=? s1 s2 ...)	True when the symbols are the same.
+procedure	symbol->string	(symbol->string symbol)	The symbol's name.
+procedure	string->symbol	(string->symbol string)	The symbol with that name.
+procedure	char?	(char? obj)	True for characters.
+procedure	char=?	(char=? c1 c2 ...)	Character equality.
+procedure	char<?	(char<? c1 c2 ...)	Characters increase.
+procedure	char->integer	(char->integer char)	The code point.
+procedure	integer->char	(integer->char n)	The character with that code point.
+procedure	char-upcase	(char-upcase char)	Upper case character.
+procedure	char-downcase	(char-downcase char)	Lower case character.
+procedure	char-alphabetic?	(char-alphabetic? char)	True for letters.
+procedure	char-numeric?	(char-numeric? char)	True for digits.
+procedure	char-whitespace?	(char-whitespace? char)	True for white space.
+procedure	digit-value	(digit-value char)	Numeric value of a digit character, or #f.
+procedure	string?	(string? obj)	True for strings.
+procedure	make-string	(make-string k [char])	A string of k characters.
+procedure	string	(string char ...)	A string of the characters.
+procedure	string-length	(string-length string)	Number of characters.
+procedure	string-ref	(string-ref string k)	The k-th character.
+procedure	string-set!	(string-set! string k char)	Replaces the k-th character.
+procedure	string=?	(string=? s1 s2 ...)	String equality.
+procedure	string<?	(string<? s1 s2 ...)	Strings increase.
+procedure	string>?	(string>? s1 s2 ...)	Strings decrease.
+procedure	string-ci=?	(string-ci=? s1 s2 ...)	Case-insensitive equality.
+procedure	substring	(substring string start [end])	Part of a string.
+procedure	string-append	(string-append string ...)	Concatenates strings.
+procedure	string->list	(string->list string [start end])	The characters as a list.
+procedure	list->string	(list->string list)	A string from a list of characters.
+procedure	string-copy	(string-copy string [start end])	A copy of the string.
+procedure	string-copy!	(string-copy! to at from [start end])	Copies characters into another string.
+procedure	string-fill!	(string-fill! string char [start end])	Fills a string with a character.
+procedure	string-upcase	(string-upcase string)	Upper case copy.
+procedure	string-downcase	(string-downcase string)	Lower case copy.
+procedure	string-map	(string-map proc string1 string2 ...)	Maps proc over characters into a string.
+procedure	string-for-each	(string-for-each proc string1 string2 ...)	Applies proc to characters for effect.
+procedure	string->vector	(string->vector string [start end])	The characters as a vector.
+procedure	vector?	(vector? obj)	True for vectors.
+procedure	make-vector	(make-vector k [fill])	A vector of k elements.
+procedure	vector	(vector obj ...)	A vector of the arguments.
+procedure	vector-length	(vector-length vector)	Number of elements.
+procedure	vector-ref	(vector-ref vector k)	The k-th element.
+procedure	vector-set!	(vector-set! vector k obj)	Replaces the k-th element.
+procedure	vector->list	(vector->list vector [start end])	The elements as a list.
+procedure	list->vector	(list->vector list)	A vector from a list.
+procedure	vector->string	(vector->string vector [start end])	A string from a vector of characters.
+procedure	vector-copy	(vector-copy vector [start end])	A copy of the vector.
+procedure	vector-copy!	(vector-copy! to at from [start end])	Copies elements into another vector.
+procedure	vector-append	(vector-append vector ...)	Concatenates vectors.
+procedure	vector-fill!	(vector-fill! vector fill [start end])	Fills a vector.
+procedure	vector-map	(vector-map proc vector1 vector2 ...)	Maps proc over elements into a vector.
+procedure	vector-for-each	(vector-for-each proc vector1 vector2 ...)	Applies proc to elements for effect.
+procedure	bytevector?	(bytevector? obj)	True for bytevectors.
+procedure	make-bytevector	(make-bytevector k [byte])	A bytevector of k bytes.
+procedure	bytevector	(bytevector byte ...)	A bytevector of the arguments.
+procedure	bytevector-length	(bytevector-length bytevector)	Number of bytes.
+procedure	bytevector-u8-ref	(bytevector-u8-ref bytevector k)	The k-th byte.
+procedure	bytevector-u8-set!	(bytevector-u8-set! bytevector k byte)	Replaces the k-th byte.
+procedure	utf8->string	(utf8->string bytevector [start end])	Decodes UTF-8.
+procedure	string->utf8	(string->utf8 string [start end])	Encodes UTF-8.
+procedure	call-with-current-continuation	(call-with-current-continuation proc)	Calls proc with an escape continuation.
+procedure	call/cc	(call/cc proc)	Short name of call-with-current-continuation.
+procedure	values	(values obj ...)	Returns multiple values.
+procedure	call-with-values	(call-with-values producer consumer)	Passes the producer's values to consumer.
+procedure	dynamic-wind	(dynamic-wind before thunk after)	Runs thunk between before and after.
+procedure	make-parameter	(make-parameter init [converter])	Creates a parameter object.
+procedure	force	(force promise)	The value of a promise.
+procedure	make-promise	(make-promise obj)	A promise already holding obj.
+procedure	promise?	(promise? obj)	True for promises.
+procedure	raise	(raise obj)	Raises obj as an exception.
+procedure	raise-continuable	(raise-continuable obj)	Raises obj; the handler may return.
+procedure	with-exception-handler	(with-exception-handler handler thunk)	Runs thunk with an exception handler.
+procedure	error	(error message obj ...)	Raises an error with a message and irritants.
+procedure	error-object?	(error-object? obj)	True for error objects.
+procedure	error-object-message	(error-object-message error)	The message of an error object.
+procedure	error-object-irritants	(error-object-irritants error)	The irritants of an error object.
+procedure	display	(display obj [port])	Writes obj for people to read.
+procedure	write	(write obj [port])	Writes obj so it can be read back.
+procedure	write-string	(write-string string [port])	Writes a string.
+procedure	write-char	(write-char char [port])	Writes a character.
+procedure	newline	(newline [port])	Writes a line break.
+procedure	read	(read [port])	Reads one datum.
+procedure	read-line	(read-line [port])	Reads a line.
+procedure	read-char	(read-char [port])	Reads a character.
+procedure	peek-char	(peek-char [port])	Looks at the next character.
+procedure	eof-object	(eof-object)	The end-of-file object.
+procedure	eof-object?	(eof-object? obj)	True for the end-of-file object.
+procedure	open-input-string	(open-input-string string)	An input port reading a string.
+procedure	open-output-string	(open-output-string)	An output port collecting text.
+procedure	get-output-string	(get-output-string port)	The text collected by an output port.
+procedure	current-output-port	(current-output-port)	The default output port.
+procedure	current-input-port	(current-input-port)	The default input port.
+procedure	current-error-port	(current-error-port)	The error output port.
+procedure	flush-output-port	(flush-output-port [port])	Flushes buffered output.
+procedure	close-port	(close-port port)	Closes a port.
+procedure	call-with-output-string	(call-with-output-string proc)	Passes a string port to proc; returns its text.
+procedure	exit	(exit [obj])	Ends the program.
+procedure	eval	(eval expr [environment])	Evaluates an expression.
+procedure	void	(void)	The unspecified value.
+procedure	iota	(iota count [start step])	A list of numbers.
+procedure	list-sort	(list-sort less? list)	A sorted copy of the list.
+procedure	filter	(filter pred list)	Elements for which pred is true.
+procedure	reduce	(reduce f ridentity list)	Folds a list from the left.
+procedure	fold-left	(fold-left f init list)	Folds a list from the left.
+procedure	fold-right	(fold-right f init list)	Folds a list from the right.
+procedure	string-join	(string-join strings [separator])	Joins strings with a separator.
+procedure	string-split	(string-split string separator)	Splits a string at a separator.
+procedure	print	(print obj ...)	Zinc: displays each argument, then a newline.
+procedure	help	(help ['name])	Zinc: describes the REPL or one name.

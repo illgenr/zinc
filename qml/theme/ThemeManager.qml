@@ -207,6 +207,16 @@ Item {
     
     readonly property color codeBackground: isDark ? "#161616" : "#f5f5f5"
     readonly property color codeBorder: isDark ? "#303030" : "#ddd"
+    // Token colours of code cells (CodeHighlighter), readable on codeBackground.
+    readonly property color codeComment: isDark ? "#7f8a96" : "#6a737d"
+    readonly property color codeString: isDark ? "#8bc58b" : "#22863a"
+    readonly property color codeNumber: isDark ? "#e0a96d" : "#b35900"
+    readonly property color codeKeyword: isDark ? "#c792ea" : "#8250df"
+    readonly property color codeConstant: isDark ? "#6cb6ff" : "#0550ae"
+    readonly property var codeSyntaxColors: ({
+        "comment": codeComment, "string": codeString, "number": codeNumber, "keyword": codeKeyword,
+        "constant": codeConstant, "punctuation": codeKeyword
+    })
     
     // Typography
     // font.family takes a single name; a "Inter, SF Pro Text" string would be read as one missing family.

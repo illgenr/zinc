@@ -747,7 +747,6 @@ FocusScope {
         if (!command || !("type" in command)) return false
         return command.type === "paragraph" ||
                command.type === "repl" ||
-               command.type === "replGambit" ||
                command.type === "heading" ||
                command.type === "bulleted" ||
                command.type === "numbered" ||
@@ -779,11 +778,11 @@ FocusScope {
     function transformBlockFromSlashCommand(blockIndex, command, content) {
         if (blockIndex < 0 || blockIndex >= blockModel.count || !command) return
         const type = command.type || "paragraph"
-        if (type === "repl" || type === "replGambit") {
-            // A Scheme REPL cell is a code block with the reserved language "zinc-repl" (Biwa)
-            // or "zinc-repl-gambit".
+        if (type === "repl") {
+            // A REPL cell is a code block whose language is its provider's fence (the slash
+            // command carries it; see SchemeReplController.providers).
             blockModel.setProperty(blockIndex, "blockType", "code")
-            blockModel.setProperty(blockIndex, "language", type === "repl" ? "zinc-repl" : "zinc-repl-gambit")
+            blockModel.setProperty(blockIndex, "language", command.fence || "")
             blockModel.setProperty(blockIndex, "content", content || "")
             return
         }
@@ -1996,7 +1995,7 @@ FocusScope {
 
     property alias blocksModel: blockModel
 
-    // Scheme REPL cells (plan/scheme-repl.md): "zinc-repl" code blocks. Sessions and transcripts
+    // Scheme REPL cells (plan/scheme-repl.md): code blocks whose language is a REPL provider's fence. Sessions and transcripts
     // live in replController, output placements in replLayouts, both keyed by block ID, so they
     // survive delegate recreation and row moves. The controller's sessions belong to the page
     // instance (cursorTabId + pageId), not to this editor: a rebuilt editor for the same tab and
@@ -2039,9 +2038,20 @@ FocusScope {
         const ids = []
         for (let i = 0; i < blockModel.count; i++) {
             const row = blockModel.get(i)
-            if (row.blockType === "code" && (row.language === "zinc-repl" || row.language === "zinc-repl-gambit")) ids.push(row.blockId)
+            if (row.blockType === "code" && schemeRepl.isReplFence(row.language)) ids.push(row.blockId)
         }
         return ids
+    }
+
+    // Block ID -> language ("" for blocks that are not code), for ending the sessions of cells
+    // whose language moved to another provider or to none.
+    function replLanguages() {
+        const map = ({})
+        for (let i = 0; i < blockModel.count; i++) {
+            const row = blockModel.get(i)
+            if (row.blockId) map[row.blockId] = row.blockType === "code" ? (row.language || "") : ""
+        }
+        return map
     }
 
     // After a reload (Markdown stores no block IDs, so every block gets a new one), the n-th REPL
@@ -2071,6 +2081,7 @@ FocusScope {
             }
             replLayouts = layouts
         }
+        schemeRepl.reconcileProviders(replLanguages())
         schemeRepl.retainOnly(ids)
         schemeRepl.setCellOrder(ids)
         root._replCellOrder = ids
@@ -2080,6 +2091,8 @@ FocusScope {
 
     SchemeReplController {
         id: schemeRepl
+        // External providers (packages' contributes.repls) come from the installed extensions.
+        registry: root.extensionRegistry
         // The editor's properties are set by now: adopt the tab's sessions before anything runs.
         Component.onCompleted: root._adoptReplOwner()
     }
@@ -3738,8 +3751,7 @@ FocusScope {
     SlashMenu {
         id: slashMenu
         objectName: "slashMenu"
-        replAvailable: schemeRepl.available && !root.readOnly
-        gambitReplAvailable: schemeRepl.gambitAvailable && !root.readOnly
+        replProviders: root.readOnly ? [] : schemeRepl.providers.filter(p => p.available || p.external)
         
         onCommandSelected: function(command) {
             let idx = slashMenu.currentBlockIndex

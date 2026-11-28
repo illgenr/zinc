@@ -30,6 +30,20 @@
 // the next eval works. The reply is not a plain eval reply (it carries "op"), so use
 // parseReplInitReply, not parseReplReply.
 //
+// Assist (editor completion and hover; plan/language-providers.md, milestone 4). Optional: the
+// ready frame lists the ops a helper supports in "assist" (["complete","hover"]); an app never
+// sends one that is not listed. They are only sent to a session that is started and idle, and
+// never evaluate anything:
+//   {"protocol":1,"op":"complete"|"hover","id":N,"source":"...","cursor":N}
+//   -> {"protocol":1,"op":"complete","id":N,"ok":true,"items":[{label,detail?,documentation?,
+//       insertText?,start?,end?}]}
+//      {"protocol":1,"op":"hover","id":N,"ok":true,"contents"?:"...","start"?:N,"end"?:N}
+//      {"protocol":1,"op":"complete"|"hover","id":N,"ok":false,"error":{code,message}}
+// `cursor` is a UTF-16 offset into `source`. The helper lists only the bindings the session itself
+// defined (the built-in names are the app's static catalogue); it reads names and kinds from the
+// interpreter's environment and never calls a procedure or prints a value. A failed assist is not a
+// session error. Offsets in replies default to the identifier around the cursor.
+//
 // Request: {"protocol":1, "op":"eval", "id":N, "source":"...", "timeoutMs":N}
 // timeoutMs 0 (limits::kUnlimitedTimeoutMs) means no helper deadline (both helpers); a positive
 // value is clamped to 1..limits::kMaxTimeoutMs and ends the session when it passes.
@@ -41,6 +55,7 @@
 // cut at its limit.
 
 #include "core/result.hpp"
+#include "extensions/EditorAssist.hpp"
 #include "extensions/ExtensionProtocol.hpp"
 
 #include <QByteArray>
@@ -100,8 +115,37 @@ struct ReplReply {
 QByteArray serializeReplRequest(const ReplRequest& request);
 Result<ReplRequest, ExtensionError> parseReplRequest(const QByteArray& json);
 
-// An inbound request of either op. parseReplRequest accepts "eval" only.
-using ReplMessage = std::variant<ReplRequest, ReplInitRequest>;
+struct ReplAssistRequest {
+    quint64 id = 0;
+    AssistKind kind = AssistKind::Complete;
+    QString source;
+    int cursor = 0;
+
+    bool operator==(const ReplAssistRequest&) const = default;
+};
+
+struct ReplAssistReply {
+    AssistKind kind = AssistKind::Complete;
+    AssistWireReply wire;
+    std::optional<ExtensionError> error;  // set iff the assist failed
+
+    bool ok() const { return !error.has_value(); }
+};
+
+namespace limits {
+inline constexpr qsizetype kMaxReplAssistReplyFrameBytes = 512 * 1024;
+}
+
+QByteArray serializeReplAssistRequest(const ReplAssistRequest& request);
+QByteArray serializeReplAssistReply(const ReplAssistReply& reply);
+Result<ReplAssistReply, ExtensionError> parseReplAssistReply(const QByteArray& json);
+// The op names of the assist capabilities a ready frame lists.
+inline const QString kAssistOpComplete = QStringLiteral("complete");
+inline const QString kAssistOpHover = QStringLiteral("hover");
+QString assistOpName(AssistKind kind);
+
+// An inbound request of any op. parseReplRequest accepts "eval" only.
+using ReplMessage = std::variant<ReplRequest, ReplInitRequest, ReplAssistRequest>;
 Result<ReplMessage, ExtensionError> parseReplMessage(const QByteArray& json);
 
 QByteArray serializeReplInitRequest(const ReplInitRequest& request);

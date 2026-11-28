@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QDate>
 
+#include "ui/Cmark.hpp"
 #include "ui/MarkdownBlocks.hpp"
 
 namespace {
@@ -531,4 +532,67 @@ TEST_CASE("MarkdownBlocks: a zinc-repl cell round-trips as a fenced code block",
     CHECK(parsed[2].toMap().value("language").toString() == "scheme");
     // A second pass (an older client saving the page again) changes nothing.
     CHECK(codec.serialize(parsed) == markdown);
+}
+
+// plan/language-providers.md, milestone 2: an external provider's cell is stored as
+// "zinc-repl:<packageId>/<providerId>". The fence contains ':' and '/', so prove they survive
+// every Markdown path: parse, serialize, span parse and merge (Markdown editor mode), a second
+// pass by an older client, and cmark-gfm rendering (an old client or export shows a code block).
+TEST_CASE("MarkdownBlocks: an external provider fence round-trips", "[qml][markdown][repl][external-repl]") {
+    zinc::ui::MarkdownBlocks codec;
+    const QString fence = QStringLiteral("zinc-repl:org.example.python-repl/python");
+    const QString code = QStringLiteral("x = 41\nx + 1  # \"area\" \u03bb \U0001F600");
+    QVariantList blocks;
+    blocks.append(block("paragraph", "Before"));
+    blocks.append(block("code", code, 0, false, false, fence));
+    blocks.append(block("code", "(+ 1 2)", 0, false, false, "zinc-repl-gambit"));
+    blocks.append(block("paragraph", "After"));
+
+    const QString markdown = codec.serialize(blocks);
+    REQUIRE(markdown.contains("```" + fence + "\n" + code + "\n```"));
+
+    const QVariantList parsed = codec.parse(markdown);
+    REQUIRE(parsed.size() == 4);
+    CHECK(parsed[1].toMap().value("blockType").toString() == "code");
+    CHECK(parsed[1].toMap().value("language").toString() == fence);
+    CHECK(parsed[1].toMap().value("content").toString() == code);
+    CHECK(parsed[2].toMap().value("language").toString() == "zinc-repl-gambit");
+    // An older client saving the page again changes nothing.
+    CHECK(codec.serialize(parsed) == markdown);
+
+    // Markdown editor mode: spans keep the raw fence, and merging an unrelated edit keeps it.
+    const QVariantList spans = codec.parseWithSpans(markdown);
+    REQUIRE(spans.size() == 4);
+    CHECK(spans[1].toMap().value("language").toString() == fence);
+    const QString edited = markdown + "\n\nAppended";
+    const QString merged = codec.mergePreservingSource(markdown, edited);
+    CHECK(merged == edited);
+    CHECK(merged.contains("```" + fence + "\n"));
+}
+
+TEST_CASE("MarkdownBlocks: an external fence nobody provides stays an ordinary code block", "[qml][markdown][repl][external-repl]") {
+    // A peer without the package (or with it disabled) parses the same Markdown: the block is a
+    // code block with the fence as its language, edits keep it, and it serializes back unchanged.
+    zinc::ui::MarkdownBlocks codec;
+    const QString fence = QStringLiteral("zinc-repl:org.example.gone/lang");
+    const QString markdown = QStringLiteral("```") + fence + QStringLiteral("\nprint(1)\n```\n");
+    QVariantList parsed = codec.parse(markdown);
+    REQUIRE(parsed.size() == 1);
+    QVariantMap code = parsed[0].toMap();
+    CHECK(code.value("blockType").toString() == "code");
+    CHECK(code.value("language").toString() == fence);
+    code["content"] = "print(2)\nprint(3)";  // the user edits the source
+    parsed[0] = code;
+    const QString edited = codec.serialize(parsed);
+    CHECK(edited.contains("```" + fence + "\nprint(2)\nprint(3)\n```"));
+    CHECK(codec.parse(edited)[0].toMap().value("language").toString() == fence);
+}
+
+TEST_CASE("Cmark: an external provider fence renders as a code block", "[qml][cmark][repl][external-repl]") {
+    zinc::ui::Cmark cmark;
+    const auto html = cmark.toHtml(QStringLiteral("```zinc-repl:org.example.python-repl/python\nx = 1\n```"));
+    // Zinc's renderer drops info strings: the cell shows as a plain code block, source intact,
+    // and the fence line does not leak into the text.
+    CHECK(html.contains(QStringLiteral("<pre><code>x = 1\n</code></pre>")));
+    CHECK_FALSE(html.contains(QStringLiteral("zinc-repl")));
 }

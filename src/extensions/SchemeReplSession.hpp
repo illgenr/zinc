@@ -22,15 +22,38 @@
 // reply is delivered with the outcome. stop(), a watchdog, a crash or a protocol error in any
 // phase ends the session, and the outcome names the phase that was lost.
 //
+// External providers (docs/repl-provider-protocol.md): setAdapterLaunch() turns the session into
+// a client of an adapter process. The lifecycle is the same (one process per cell, started by
+// the first evaluate(), phases, watchdogs, process-group teardown, "definitions lost" on any
+// end); only the launch (program, arguments, working directory) and the wire format differ: the
+// adapter's hello frame plays the part of "ready", there is no init phase, requests are provider
+// "eval" frames and replies provider "result" frames (ProviderProtocol.hpp). stdout is frames
+// only; stderr is drained, capped at limits::kMaxDiagnosticsBytes, and quoted in the message
+// when the adapter dies. The evaluation deadline is the timeoutMs of evaluate().
+//
+// Editor assistance (EditorAssist.hpp, ReplProtocol.hpp "Assist", docs/repl-provider-protocol.md):
+// assist() sends one optional complete or hover query to a session that is started and idle, that
+// is, after its first evaluation has finished, and only when the helper or adapter advertised the
+// op. It never starts a process and never evaluates anything; it returns false (and does not call
+// back) when the session cannot take it. One query is in flight; a newer one replaces it (the old
+// one completes with kCancelled). evaluate() cancels the query in flight: the evaluation has
+// priority, and the helper's late reply is recognised and dropped. A query that gets no reply in
+// assistTimeoutMs completes with kTimeout (the session stays; the reply, if it still comes, is
+// dropped). A malformed assist reply completes with an error and does not end the session.
+// generation() counts helper starts, so a reply can be tied to the session it was asked of.
+//
 // Every helper runs in its own process group / job (ProcessGroup.hpp); ending a session
 // terminates the whole group without blocking: SIGTERM, then SIGKILL after terminateGraceMs.
 
 #include "extensions/ProcessGroup.hpp"
+#include "extensions/ProviderProtocol.hpp"
 #include "extensions/ReplProtocol.hpp"
 
 #include <QByteArray>
 #include <QObject>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 
 #include <algorithm>
 #include <functional>
@@ -44,6 +67,15 @@ namespace zinc::extensions {
 // Where a session was when it ended.
 enum class ReplPhase { None, Startup, Init, Evaluation };
 QString replPhaseName(ReplPhase phase);  // "startup", "init", "evaluation", "" for None
+
+// How an external provider's adapter process is started. Never a shell: `program` is run
+// directly with `arguments`.
+struct AdapterLaunch {
+    QString program;
+    QStringList arguments;
+    QString workingDirectory;
+    QString providerId;  // the provider ID its hello must name; empty: not checked
+};
 
 // What an evaluation delivers: the reply, the init reply when this evaluation started the
 // helper and ran the init file, and the phase lost when the session ended before a reply.
@@ -65,6 +97,11 @@ public:
 
     void setHelperProgram(const QString& program) { helperProgram_ = program; }
     QString helperProgram() const { return helperProgram_; }
+    // Makes this a session on an external adapter (see above); takes effect at the next start.
+    void setAdapterLaunch(const AdapterLaunch& launch) { adapter_ = launch; }
+    bool isExternal() const { return adapter_.has_value(); }
+    // The adapter's validated hello, once it has sent one.
+    std::optional<ProviderHello> adapterHello() const { return hello_; }
     // Grace period past the evaluation's own timeout before the helper is killed.
     void setKillGraceMs(int ms) { killGraceMs_ = std::max(0, ms); }
     // Absolute init file to load once per helper start, before the first evaluation (Gambit
@@ -77,6 +114,19 @@ public:
     void setTerminateGraceMs(int ms) { terminateGraceMs_ = std::max(0, ms); }
 
     ReplPhase phase() const { return phase_; }
+
+    // ---- Editor assistance ----
+    using AssistCompletion = std::function<void(const ReplAssistReply&)>;
+    // The optional ops this session's helper or adapter serves ("complete", "hover"); empty
+    // before the session starts and after it ends.
+    QStringList assistOps() const { return assistOps_; }
+    // Number of helper starts so far (0: never started).
+    quint64 generation() const { return generation_; }
+    // True when assist() would send `kind` now.
+    bool canAssist(AssistKind kind) const;
+    bool assist(AssistKind kind, const QString& source, int cursor, AssistCompletion done);
+    bool hasAssistInFlight() const { return static_cast<bool>(assistDone_); }
+    void setAssistTimeoutMs(int ms) { assistTimeoutMs_ = std::max(1, ms); }
 
     bool isStarted() const { return process_ != nullptr; }
     bool isBusy() const { return static_cast<bool>(pending_); }
@@ -123,6 +173,24 @@ private:
     int pendingTimeoutMs_ = 0;
     std::optional<ReplInitReply> initReply_;
     quint64 initId_ = 0;
+    std::optional<AdapterLaunch> adapter_;
+    std::optional<ProviderHello> hello_;
+    qsizetype pendingCodeBytes_ = 0;
+    bool onAdapterFrame(const QByteArray& payload);
+    // A frame answering an assist query (current or abandoned). True when `payload` was one.
+    bool onAssistFrame(const QByteArray& payload);
+    void abandonAssist(const QString& code, const QString& message);
+    void completeAssist(const ReplAssistReply& reply);
+    QStringList assistOps_;
+    quint64 generation_ = 0;
+    quint64 assistId_ = 0;
+    AssistCompletion assistDone_;
+    AssistKind assistKind_ = AssistKind::Complete;
+    QSet<quint64> abandonedAssists_;  // queries whose late replies must be ignored
+    QTimer* assistTimer_ = nullptr;
+    int assistTimeoutMs_ = 5000;
+    QString withDiagnostics(const QString& message) const;
+    QString subject() const;  // "Scheme helper" or "adapter"
 };
 
 }  // namespace zinc::extensions

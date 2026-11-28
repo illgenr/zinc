@@ -58,6 +58,14 @@ public:
     // Loads the init file into the session (Gambit; Biwa: "unsupported"). Never throws.
     ReplInitReply init(const ReplInitRequest& request, SchemeRunStats* stats = nullptr);
 
+    // Editor assistance (ReplProtocol.hpp, "Assist"): the names the session itself has defined
+    // that start with the identifier before the cursor (complete), or what one name is (hover).
+    // It enumerates the interpreter's top-level environment and looks at kinds only: no procedure
+    // is called, no value printed, nothing evaluated. Failures are error replies.
+    ReplAssistReply assist(const ReplAssistRequest& request);
+    // The ops this runtime serves, for the ready frame.
+    static QStringList assistOps();
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

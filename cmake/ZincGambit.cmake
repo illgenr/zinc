@@ -146,7 +146,7 @@ function(zinc_gambit_stage_resources dest)
     set(_stamp "${CMAKE_BINARY_DIR}/gambit/resources.stamp")
     add_custom_command(OUTPUT "${_stamp}"
         COMMAND ${CMAKE_COMMAND}
-            -DSRC=${ZINC_GAMBIT_INSTALL} -DDEST=${dest}
+            -DSRC=${ZINC_GAMBIT_INSTALL} -DDEST=${dest} -DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
             -DLICENSES=${CMAKE_SOURCE_DIR}/third_party/gambit
             -P "${CMAKE_SOURCE_DIR}/cmake/ZincGambitStage.cmake"
         COMMAND ${CMAKE_COMMAND} -E touch "${_stamp}"

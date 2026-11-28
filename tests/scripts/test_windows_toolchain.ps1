@@ -153,6 +153,10 @@ try {
     try { Copy-ZincInstallerPayload -Plan $plan } catch { $threw = $true }
     Assert-Equal "missing Gambit library sources throw" $threw $true
     New-FakeFile (Join-Path $plan.SourceDir "gambit/lib/srfi/1/1.sld")
+    $threw = $false
+    try { Copy-ZincInstallerPayload -Plan $plan } catch { $threw = $true }
+    Assert-Equal "missing Gambit interpreter throws" $threw $true
+    New-FakeFile (Join-Path $plan.SourceDir "gambit/bin/gsi.exe")
     New-FakeFile (Join-Path $plan.SourceDir "platforms/qwindows.dll")
     New-FakeFile (Join-Path $plan.DataDir "stale.dll")
     New-FakeFile (Join-Path $tmp "repo/LICENSES/GPL-3.0.txt")
@@ -161,6 +165,7 @@ try {
     Assert-Equal "payload has the extension helper" (Test-Path (Join-Path $plan.DataDir "zinc-extension-host.exe")) $true
     Assert-Equal "payload has the Gambit helper" (Test-Path (Join-Path $plan.DataDir "zinc-extension-host-gambit.exe")) $true
     Assert-Equal "payload has the Gambit library sources" (Test-Path (Join-Path $plan.DataDir "gambit/lib/srfi/1/1.sld")) $true
+    Assert-Equal "payload has the Gambit interpreter" (Test-Path (Join-Path $plan.DataDir "gambit/bin/gsi.exe")) $true
     Assert-Equal "payload has plugins" (Test-Path (Join-Path $plan.DataDir "platforms/qwindows.dll")) $true
     Assert-Equal "payload drops stale files" (Test-Path (Join-Path $plan.DataDir "stale.dll")) $false
     Assert-Equal "license copied" (Test-Path $plan.LicenseTarget) $true

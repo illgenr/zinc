@@ -1,0 +1,23 @@
+{
+  "id": "org.example.fake-service",
+  "version": "0.1.0",
+  "apiVersion": 2,
+  "name": "Fake Language Service",
+  "description": "Reference language service for Zinc's language service protocol v1 (Python 3, standard library only).",
+  "contributes": {
+    "languageServices": [
+      {
+        "id": "fake",
+        "label": "Fake service",
+        "description": "Echo-style completions and hover for Gambit and Biwa cells",
+        "fences": ["zinc-repl-gambit", "zinc-repl"],
+        "protocol": 1,
+        "entry": {
+          "linux": {"command": "python3", "args": ["-u", "service.py"]},
+          "macos": {"command": "python3", "args": ["-u", "service.py"]},
+          "windows": {"command": "python.exe", "args": ["-u", "service.py"]}
+        }
+      }
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 #include "extensions/ReplProtocol.hpp"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
@@ -111,9 +112,130 @@ Result<ReplInitRequest, ExtensionError> parseInitRequestObject(const QJsonObject
 
 }  // namespace
 
+QString assistOpName(AssistKind kind) {
+    return kind == AssistKind::Complete ? kAssistOpComplete : kAssistOpHover;
+}
+
+namespace {
+
+std::optional<AssistKind> assistKindOf(const QString& op) {
+    if (op == kAssistOpComplete) return AssistKind::Complete;
+    if (op == kAssistOpHover) return AssistKind::Hover;
+    return std::nullopt;
+}
+
+Result<ReplAssistRequest, ExtensionError> parseAssistRequestObject(const QJsonObject& root,
+                                                                   AssistKind kind) {
+    using R = Result<ReplAssistRequest, ExtensionError>;
+    const auto id = jsonId(root.value(QStringLiteral("id")));
+    const QJsonValue source = root.value(QStringLiteral("source"));
+    const QJsonValue cursor = root.value(QStringLiteral("cursor"));
+    if (!id || !source.isString() || !cursor.isDouble() || cursor.toDouble() < 0
+        || cursor.toDouble() != cursor.toInt()
+        || !hasOnlyKeys(root, {QStringLiteral("protocol"), QStringLiteral("op"), QStringLiteral("id"),
+                               QStringLiteral("source"), QStringLiteral("cursor")})) {
+        return R::err(error(codes::kBadRequest,
+                            QStringLiteral("assist request fields are missing or mistyped")));
+    }
+    if (utf8Size(source.toString()) > limits::kMaxReplSourceBytes) {
+        return R::err(error(codes::kBadRequest, QStringLiteral("source exceeds the size limit")));
+    }
+    return R::ok(ReplAssistRequest{*id, kind, source.toString(), cursor.toInt()});
+}
+
+}  // namespace
+
+QByteArray serializeReplAssistRequest(const ReplAssistRequest& request) {
+    return QJsonDocument(QJsonObject{{QStringLiteral("protocol"), kProtocolVersion},
+                                     {QStringLiteral("op"), assistOpName(request.kind)},
+                                     {QStringLiteral("id"), static_cast<double>(request.id)},
+                                     {QStringLiteral("source"), request.source},
+                                     {QStringLiteral("cursor"), request.cursor}})
+        .toJson(QJsonDocument::Compact);
+}
+
+QByteArray serializeReplAssistReply(const ReplAssistReply& reply) {
+    QJsonObject object{{QStringLiteral("protocol"), kProtocolVersion},
+                       {QStringLiteral("op"), assistOpName(reply.kind)},
+                       {QStringLiteral("id"), static_cast<double>(reply.wire.id)},
+                       {QStringLiteral("ok"), reply.ok()}};
+    if (reply.error) {
+        object.insert(QStringLiteral("error"),
+                      QJsonObject{{QStringLiteral("code"), reply.error->code},
+                                  {QStringLiteral("message"), reply.error->message}});
+    } else if (reply.kind == AssistKind::Complete) {
+        object.insert(QStringLiteral("items"),
+                      reply.wire.items.isUndefined() ? QJsonValue(QJsonArray()) : reply.wire.items);
+    } else {
+        for (const auto& [key, value] : {std::pair{"contents", reply.wire.contents},
+                                         std::pair{"start", reply.wire.start},
+                                         std::pair{"end", reply.wire.end}}) {
+            if (!value.isUndefined()) {
+                object.insert(QLatin1String(key), value);
+            }
+        }
+    }
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+}
+
+Result<ReplAssistReply, ExtensionError> parseReplAssistReply(const QByteArray& json) {
+    using R = Result<ReplAssistReply, ExtensionError>;
+    const auto malformed = [](const QString& message) {
+        return R::err(error(codes::kMalformedResult, message));
+    };
+    const auto root = parseObject(json);
+    if (!root || !isProtocolVersion(root->value(QStringLiteral("protocol")))) {
+        return malformed(QStringLiteral("assist reply is not a protocol 1 object"));
+    }
+    const auto kind = assistKindOf(root->value(QStringLiteral("op")).toString());
+    const auto id = jsonId(root->value(QStringLiteral("id")));
+    const QJsonValue ok = root->value(QStringLiteral("ok"));
+    if (!kind || !id || !ok.isBool()) {
+        return malformed(QStringLiteral("assist reply envelope is malformed"));
+    }
+    ReplAssistReply reply;
+    reply.kind = *kind;
+    reply.wire.id = *id;
+    if (!ok.toBool()) {
+        const auto e = hasOnlyKeys(*root, {QStringLiteral("protocol"), QStringLiteral("op"),
+                                           QStringLiteral("id"), QStringLiteral("ok"),
+                                           QStringLiteral("error")})
+                           ? parseError(root->value(QStringLiteral("error")))
+                           : std::nullopt;
+        if (!e) {
+            return malformed(QStringLiteral("assist error must be {code, message}"));
+        }
+        reply.error = *e;
+        return R::ok(std::move(reply));
+    }
+    const QSet<QString> allowed = *kind == AssistKind::Complete
+        ? QSet<QString>{QStringLiteral("protocol"), QStringLiteral("op"), QStringLiteral("id"),
+                        QStringLiteral("ok"), QStringLiteral("items")}
+        : QSet<QString>{QStringLiteral("protocol"), QStringLiteral("op"), QStringLiteral("id"),
+                        QStringLiteral("ok"), QStringLiteral("contents"), QStringLiteral("start"),
+                        QStringLiteral("end")};
+    if (!hasOnlyKeys(*root, allowed)) {
+        return malformed(QStringLiteral("assist reply has unexpected fields"));
+    }
+    reply.wire.items = root->value(QStringLiteral("items"));
+    reply.wire.contents = root->value(QStringLiteral("contents"));
+    reply.wire.start = root->value(QStringLiteral("start"));
+    reply.wire.end = root->value(QStringLiteral("end"));
+    return R::ok(std::move(reply));
+}
+
 Result<ReplMessage, ExtensionError> parseReplMessage(const QByteArray& json) {
     using R = Result<ReplMessage, ExtensionError>;
     const auto root = parseObject(json);
+    if (root && isProtocolVersion(root->value(QStringLiteral("protocol")))) {
+        if (const auto kind = assistKindOf(root->value(QStringLiteral("op")).toString())) {
+            auto assist = parseAssistRequestObject(*root, *kind);
+            if (assist.is_err()) {
+                return R::err(assist.unwrap_err());
+            }
+            return R::ok(ReplMessage{std::move(assist).unwrap()});
+        }
+    }
     if (root && isProtocolVersion(root->value(QStringLiteral("protocol")))
         && root->value(QStringLiteral("op")).toString() == QLatin1String("init")) {
         auto init = parseInitRequestObject(*root);

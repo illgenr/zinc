@@ -29,6 +29,7 @@ package_gambit="${ZINC_PACKAGE_GAMBIT:-ON}"
 case "${package_gambit}" in ON|OFF) ;; *) echo "ZINC_PACKAGE_GAMBIT must be ON or OFF" >&2; exit 1 ;; esac
 gambit_host="${appdir}/usr/bin/zinc-extension-host-gambit"
 gambit_resources="${appdir}/usr/bin/gambit"
+gambit_gsi="${gambit_resources}/bin/gsi"
 
 if [[ -z "${appimage_builder_bin}" ]] && command -v appimage-builder >/dev/null 2>&1; then
   appimage_builder_bin="$(command -v appimage-builder)"
@@ -154,15 +155,19 @@ require_gambit_package() {
     echo "Missing Gambit library sources in ${gambit_resources}/lib; \`import\` would fail." >&2
     exit 1
   fi
+  if [[ ! -x "${gambit_gsi}" ]]; then
+    echo "Missing ${gambit_gsi}; language services run Zinc's bundled Gambit interpreter." >&2
+    exit 1
+  fi
 }
 require_gambit_package
 gambit_executable_args=()
 if [[ "${package_gambit}" == "ON" ]]; then
   # linuxdeploy / linuxdeployqt collect the shared libraries the helper links.
   if [[ "${backend}" == "linuxdeployqt" ]]; then
-    gambit_executable_args=("-executable=${gambit_host}")
+    gambit_executable_args=("-executable=${gambit_host}" "-executable=${gambit_gsi}")
   else
-    gambit_executable_args=(--executable "${gambit_host}")
+    gambit_executable_args=(--executable "${gambit_host}" --executable "${gambit_gsi}")
   fi
 fi
 

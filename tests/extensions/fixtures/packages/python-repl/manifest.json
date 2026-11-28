@@ -1,0 +1,23 @@
+{
+  "id": "org.example.python-repl",
+  "version": "0.1.0",
+  "apiVersion": 2,
+  "name": "Python REPL",
+  "description": "Reference adapter for Zinc's REPL provider protocol v1 (Python 3, standard library only).",
+  "contributes": {
+    "repls": [
+      {
+        "id": "python",
+        "label": "Python",
+        "description": "Run Python 3 code and see the results",
+        "language": "python",
+        "protocol": 1,
+        "entry": {
+          "linux": {"command": "python3", "args": ["-u", "adapter.py"]},
+          "macos": {"command": "python3", "args": ["-u", "adapter.py"]},
+          "windows": {"command": "python.exe", "args": ["-u", "adapter.py"]}
+        }
+      }
+    ]
+  }
+}

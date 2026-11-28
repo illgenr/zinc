@@ -132,6 +132,48 @@ TEST_CASE("a relocated Gambit helper imports bundled libraries from its gambit/ 
     CHECK(base.value.value_or(QString()) == QStringLiteral("\"OK\""));
 }
 
+namespace {
+
+// Runs a program to completion with `env`; its stdout, or a message on failure.
+QString runToString(const QString& program, const QStringList& args, const QProcessEnvironment& env,
+                    int* exitCode = nullptr) {
+    QProcess process;
+    process.setProcessEnvironment(env);
+    process.start(program, args);
+    if (!process.waitForStarted(10000) || !process.waitForFinished(60000)) {
+        process.kill();
+        return QStringLiteral("<did not run>");
+    }
+    if (exitCode) {
+        *exitCode = process.exitCode();
+    }
+    return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+}
+
+}  // namespace
+
+// Language services run Zinc's own gsi (ZINC_GAMBIT_GSI = <gambit dir>/bin/gsi). A relocated gsi
+// does not know where its library is: it is started with `-:~~=<gambit dir>` (ZINC_GAMBIT_DIR) as
+// its first argument. The build tree's install is not hidden here (gsi's compiled-in default
+// cannot be), so the library folder is proved by asking gsi for ~~lib.
+TEST_CASE("a relocated gsi runs and imports from the relocated library", "[gambit][relocate][gsi]") {
+    Relocated pkg(true);
+    const QString gambitDir = pkg.root.filePath("pkg/gambit");
+    const QString gsi = gambitDir + "/bin/gsi";
+    REQUIRE(QFileInfo(gsi).isExecutable());
+    const QString dirArg = QStringLiteral("-:~~=") + gambitDir;
+
+    int code = -1;
+    CHECK(runToString(gsi, {dirArg, "-e", "(display (+ 1 2))"}, pkg.env, &code) == QStringLiteral("3"));
+    CHECK(code == 0);
+    CHECK(runToString(gsi, {dirArg, "-e", "(import (srfi 1)) (display (fold + 0 '(1 2 3 4)))"}, pkg.env)
+          == QStringLiteral("10"));
+    const QString lib = runToString(gsi, {dirArg, "-e", "(display (path-expand \"~~lib\"))"}, pkg.env);
+    CHECK(QDir::cleanPath(lib) == QDir::cleanPath(gambitDir + "/lib"));
+    // The fresh HOME stayed empty: nothing was installed into the user's library.
+    CHECK_FALSE(QFileInfo::exists(pkg.home + "/.gambit_userlib"));
+}
+
 TEST_CASE("without the gambit/ folder and without the build tree, import fails cleanly",
           "[gambit][relocate]") {
     Relocated pkg(false);

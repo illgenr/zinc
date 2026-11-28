@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 
 #include <catch2/catch_test_macros.hpp>
@@ -60,4 +61,30 @@ TEST_CASE("the Gambit dir resolver prefers the environment, then the bundle, the
         in.envDir = QStringLiteral("/elsewhere/gambit");
         CHECK(resolveGambitDir(in) == QStringLiteral("/elsewhere/gambit"));
     }
+}
+
+TEST_CASE("the gsi resolver looks beside the library folder, then in the build tree", "[gambit][gambit-dir][gsi]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    const auto makeGsi = [&](const QString& dir) {
+        REQUIRE(QDir().mkpath(dir + "/bin"));
+        QFile f(dir + "/bin/gsi");
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\n");
+        f.close();
+        f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    };
+    const QString bundled = tmp.filePath("app/gambit");
+    const QString build = tmp.filePath("build/install");
+#if defined(Q_OS_WIN)
+    SKIP("the stand-in gsi is a POSIX file");
+#endif
+    CHECK(resolveGambitGsi(bundled, build, false).isEmpty());  // nothing there
+    makeGsi(build);
+    CHECK(resolveGambitGsi(bundled, build, false) == QFileInfo(build + "/bin/gsi").absoluteFilePath());
+    CHECK(resolveGambitGsi(bundled, build, true).isEmpty());   // build fallback off
+    CHECK(resolveGambitGsi("", build, false) == QFileInfo(build + "/bin/gsi").absoluteFilePath());
+    makeGsi(bundled);
+    CHECK(resolveGambitGsi(bundled, build, false) == QFileInfo(bundled + "/bin/gsi").absoluteFilePath());
+    CHECK(resolveGambitGsi(bundled, build, true) == QFileInfo(bundled + "/bin/gsi").absoluteFilePath());
 }

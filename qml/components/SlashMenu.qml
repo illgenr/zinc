@@ -75,11 +75,6 @@ Popup {
           keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "year annual yearly") },
         { type: "code", label: QT_TR_NOOP("Code"), description: QT_TR_NOOP("Code block"), icon: "💻",
           keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "snippet") },
-        // `repl` (the type) always matches as a search term, untranslated.
-        { type: "repl", label: QT_TR_NOOP("Scheme REPL"), description: QT_TR_NOOP("Run Scheme code and see the results"), icon: "λ",
-          keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "scheme lisp eval interpreter") },
-        { type: "replGambit", label: QT_TR_NOOP("Scheme REPL (Gambit)"), description: QT_TR_NOOP("Run Scheme code on the experimental Gambit runtime"), icon: "λ",
-          keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "scheme lisp gambit experimental") },
         { type: "quote", label: QT_TR_NOOP("Quote"), description: QT_TR_NOOP("Block quote"), icon: "❝",
           keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "blockquote") },
         { type: "divider", label: QT_TR_NOOP("Divider"), description: QT_TR_NOOP("Horizontal line"), icon: "—",
@@ -101,18 +96,34 @@ Popup {
     ]
     // Workspace file commands need an open workspace folder.
     readonly property bool workspaceFilesAvailable: !!DataStore && DataStore.workspaceFolder.toString().length > 0
-    // Scheme REPL cells need the desktop helper (SchemeReplController.available).
-    property bool replAvailable: false
-    // Gambit REPL cells need the experimental Gambit helper (SchemeReplController.gambitAvailable).
-    property bool gambitReplAvailable: false
+    // The REPL providers that can run here (SchemeReplController.providers, already filtered by
+    // availability and editability); each becomes one `repl` command after "Code" that carries
+    // its provider ID and fence. `repl` (the type) always matches as a search term, untranslated.
+    // An external provider that cannot run yet (not trusted, interpreter missing) stays listed,
+    // greyed out, with the reason in place of its description; choosing it does nothing.
+    property var replProviders: []
+    readonly property var replCommands: replProviders.map(p => ({
+        type: "repl", providerId: p.id, fence: p.fence, label: p.label,
+        description: p.available ? p.description : (p.unavailableReason || p.description),
+        disabled: !p.available, icon: "λ", keywords: p.keywords }))
     // Editors that cannot run some commands (e.g. the Markdown editor) hide them by type.
     property var excludedCommandTypes: []
-    readonly property var availableCommands: commands.filter(cmd =>
-        (cmd.type !== "workspaceFile" || workspaceFilesAvailable) && (cmd.type !== "repl" || replAvailable) &&
-        (cmd.type !== "replGambit" || gambitReplAvailable) &&
-        excludedCommandTypes.indexOf(cmd.type) < 0)
-    
+    readonly property var availableCommands: {
+        const base = commands.filter(cmd => cmd.type !== "workspaceFile" || workspaceFilesAvailable)
+        const at = base.findIndex(cmd => cmd.type === "code")
+        const all = at < 0 ? base.concat(replCommands)
+                           : base.slice(0, at + 1).concat(replCommands, base.slice(at + 1))
+        return all.filter(cmd => excludedCommandTypes.indexOf(cmd.type) < 0)
+    }
+
     property var filteredCommands: availableCommands
+
+    // Chooses a command unless it is shown greyed out (a REPL provider that cannot run yet).
+    function choose(cmd) {
+        if (!cmd || cmd.disabled) return
+        root.commandSelected(cmd)
+        root.close()
+    }
 
     function clamp(value, minValue, maxValue) {
         return Math.max(minValue, Math.min(value, maxValue))
@@ -227,6 +238,7 @@ Popup {
 
                 RowLayout {
                     id: commandRow
+                    opacity: modelData.disabled ? 0.5 : 1.0
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -278,10 +290,7 @@ Popup {
 
                     onEntered: commandList.currentIndex = index
 
-                    onClicked: {
-                        root.commandSelected(modelData)
-                        root.close()
-                    }
+                    onClicked: root.choose(modelData)
                 }
             }
 
@@ -295,8 +304,7 @@ Popup {
 
             Keys.onReturnPressed: {
                 if (currentIndex >= 0 && currentIndex < filteredCommands.length) {
-                    root.commandSelected(filteredCommands[currentIndex])
-                    root.close()
+                    root.choose(filteredCommands[currentIndex])
                 }
             }
 
@@ -330,8 +338,7 @@ Popup {
 
             Keys.onReturnPressed: {
                 if (commandList.currentIndex >= 0 && commandList.currentIndex < filteredCommands.length) {
-                    root.commandSelected(filteredCommands[commandList.currentIndex])
-                    root.close()
+                    root.choose(filteredCommands[commandList.currentIndex])
                 }
             }
 

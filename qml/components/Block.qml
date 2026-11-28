@@ -17,14 +17,17 @@ Item {
     property bool collapsed: false
     property string language: ""
     property string blockId: ""
-    // A "zinc-repl" (Biwa) or "zinc-repl-gambit" code block is a Scheme REPL cell where the
-    // editor can run Scheme; elsewhere (mobile, builds without the helper) it shows as an
-    // ordinary code block with its source.
-    // A Gambit cell stays a cell when only the Biwa helper exists, so Run can say what is missing.
-    readonly property bool isReplCell: blockType === "code" && !!editor && !!editor.replController &&
-                                       ((language === "zinc-repl" && editor.replController.available) ||
-                                        (language === "zinc-repl-gambit" &&
-                                         (editor.replController.available || editor.replController.gambitAvailable)))
+    // A code block whose language is a registered REPL provider's fence (SchemeReplController
+    // providers: "zinc-repl", "zinc-repl-gambit", ...) is a REPL cell where some provider can
+    // run; elsewhere (mobile, builds without a helper) it shows as an ordinary code block with
+    // its source. A cell stays a cell when only another provider's helper exists, so Run can
+    // say what is missing.
+    // Reads `providers` (not the invokable lookups) so the binding follows providersChanged: a
+    // package that is disabled or removed turns its cells back into ordinary code blocks.
+    readonly property var _replProviders: !!editor && !!editor.replController ? editor.replController.providers : []
+    readonly property bool isReplCell: blockType === "code" &&
+                                       _replProviders.some(p => p.fence === language) &&
+                                       _replProviders.some(p => p.available)
     property int headingLevel: 1
     property bool debugKanban: false
     property var editor: null

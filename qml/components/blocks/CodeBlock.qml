@@ -17,6 +17,15 @@ Rectangle {
     // A Scheme REPL cell's input (ReplBlock): Ctrl+Return asks to run instead of adding a line.
     property bool runnable: false
     property string placeholderText: qsTr("// Enter code here")
+    // Editor assistance (CodeAssist.qml), used by REPL cells: a controller answering
+    // requestCompletions / requestHover, the cell it belongs to, and the language it is written in.
+    property var assistController: null
+    property string assistCellId: ""
+    property string assistFence: ""
+    property bool assistAutomatic: true
+    // Token colouring (CodeHighlighter): "scheme", "python"; empty colours nothing.
+    property string highlightLanguage: ""
+    readonly property alias assist: assistHelper
     readonly property bool _mobilePlatform: PlatformInfo.os === "android" || PlatformInfo.os === "ios"
     
     signal contentEdited(string newContent)
@@ -216,6 +225,22 @@ Rectangle {
                 if (text !== root.content) {
                     root.contentEdited(text)
                 }
+                assistHelper.documentChanged()
+            }
+
+            onCursorPositionChanged: assistHelper.caretMoved()
+
+            CodeHighlighter {
+                objectName: "codeHighlighter"
+                document: codeEdit.textDocument
+                language: root.highlightLanguage
+                colors: ThemeManager.codeSyntaxColors
+            }
+
+            HoverHandler {
+                enabled: !root._mobilePlatform && assistHelper.active
+                onPointChanged: assistHelper.pointerMoved(point.position)
+                onHoveredChanged: if (!hovered) assistHelper.pointerLeft()
             }
 
             onActiveFocusChanged: {
@@ -255,10 +280,19 @@ Rectangle {
                     event.accepted = true
                     return
                 }
+                // Ctrl+Return is Run, never "accept the suggestion".
+                if (assistHelper.popupOpen && !(event.modifiers & Qt.ControlModifier) && assistHelper.accept()) {
+                    event.accepted = true
+                    return
+                }
                 insertNewline(event)
             }
             Keys.onEnterPressed: function(event) {
                 if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
+                if (assistHelper.popupOpen && !(event.modifiers & Qt.ControlModifier) && assistHelper.accept()) {
                     event.accepted = true
                     return
                 }
@@ -279,12 +313,17 @@ Rectangle {
                     return
                 }
                 event.accepted = true
+                if (assistHelper.popupOpen && !(event.modifiers & Qt.ShiftModifier) && assistHelper.accept()) return
                 if (event.modifiers & Qt.ShiftModifier) unindentLine()
                 else insertAtCursor("\t")
             }
 
             Keys.onPressed: function(event) {
                 if (ImeGuard.ownsKey(inputMethodComposing, event.key)) {
+                    event.accepted = true
+                    return
+                }
+                if (assistHelper.handleKey(event)) {
                     event.accepted = true
                     return
                 }
@@ -325,6 +364,15 @@ Rectangle {
                 }
             }
         }
+    }
+
+    CodeAssist {
+        id: assistHelper
+        edit: codeEdit
+        controller: root.assistController
+        cellId: root.assistCellId
+        fence: root.assistFence
+        automatic: root.assistAutomatic
     }
 
     Timer {

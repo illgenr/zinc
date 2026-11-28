@@ -398,3 +398,126 @@ TEST_CASE("QML: Gambit timeout control writes the setting and live controllers f
     CHECK_FALSE(limit->property("checked").toBool());
     QSettings().remove(zinc::ui::SchemeReplController::kGambitTimeoutSettingsKey);
 }
+
+// plan/language-providers.md, milestone 3: Install from Folder, the review before anything is
+// live, trust, interpreter choice and Remove, driven through the page's own functions instead of
+// the native folder dialog.
+TEST_CASE("QML: Extensions settings page installs, reviews, trusts and removes a package",
+          "[qml][extensions-settings][extension-install]") {
+    zinc::ui::registerQmlTypes();
+    QTemporaryDir root;
+    QTemporaryDir sources;
+    ExtensionRegistry registry(root.path());
+    if (!registry.available()) SKIP("built without ZINC_EXTENSIONS");
+    const QString source = QDir(sources.path()).filePath("python-repl");
+    REQUIRE(QDir().mkpath(source));
+    for (const char* name : {"manifest.json", "adapter.py"}) {
+        REQUIRE(QFile::copy(fixture(QStringLiteral("packages/python-repl/") + name), source + "/" + name));
+    }
+
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty("testRegistry", &registry);
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import zinc\n"
+        "Window {\n"
+        "  width: 700; height: 900; visible: true\n"
+        "  ExtensionsSettingsPage { objectName: \"page\"; anchors.fill: parent; registry: testRegistry }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/ExtensionsInstallHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    std::unique_ptr<QObject> rootObject(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(rootObject.get());
+    REQUIRE(window);
+    REQUIRE(QTest::qWaitForWindowExposed(window));
+    auto* page = window->findChild<QObject*>("page");
+    REQUIRE(page);
+    auto* installButton = findItems(window->contentItem(), "extensionsInstallButton").value(0);
+    REQUIRE(installButton);
+    CHECK(installButton->isEnabled());
+
+    // A folder that is not a package is explained on the page and changes nothing.
+    QVariant started;
+    QMetaObject::invokeMethod(page, "beginInstall", Q_RETURN_ARG(QVariant, started), Q_ARG(QVariant, sources.path() + "/missing"));
+    CHECK_FALSE(started.toBool());
+    CHECK_FALSE(findItems(window->contentItem(), "extensionsInstallError").front()->property("text").toString().isEmpty());
+    CHECK(findItems(window->contentItem(), "extensionCard").isEmpty());
+
+    // A valid one opens the review: what runs, the interpreter, the privilege warning.
+    QMetaObject::invokeMethod(page, "beginInstall", Q_RETURN_ARG(QVariant, started), Q_ARG(QVariant, QUrl::fromLocalFile(source).toString()));
+    REQUIRE(started.toBool());
+    auto* dialog = page->property("reviewDialogItem").value<QObject*>();
+    REQUIRE(dialog);
+    REQUIRE(QTest::qWaitFor([&] { return dialog->property("opened").toBool(); }, 5000));
+    CHECK(findItems(window->contentItem(), "extensionsInstallError").front()->property("text").toString().isEmpty());
+    const auto textOf = [&](const char* name) {
+        const auto found = findItems(dialog->property("contentItem").value<QQuickItem*>(), name);
+        return found.isEmpty() ? QString() : found.front()->property("text").toString();
+    };
+    CHECK(textOf("reviewName") == "Python REPL 0.1.0");
+    CHECK(textOf("reviewId") == "org.example.python-repl");
+    CHECK(textOf("reviewLaunch") == "Runs: python3 -u adapter.py");
+    CHECK(textOf("reviewWarning").contains("your privileges"));
+    CHECK(dialog->findChild<QQuickItem*>("reviewConfirmButton")->property("text").toString() == "Install and Trust");
+    CHECK(findItems(window->contentItem(), "extensionCard").isEmpty());  // nothing live yet
+    CHECK(registry.extensions().isEmpty());
+
+    // Cancel discards the staged copy.
+    QMetaObject::invokeMethod(dialog->findChild<QObject*>("reviewCancelButton"), "clicked");
+    REQUIRE(QTest::qWaitFor([&] { return !dialog->property("visible").toBool(); }, 5000));
+    CHECK_FALSE(registry.installPending());
+    CHECK(registry.extensions().isEmpty());
+
+    // Install and Trust puts the package live as trusted.
+    QMetaObject::invokeMethod(page, "beginInstall", Q_RETURN_ARG(QVariant, started), Q_ARG(QVariant, source));
+    REQUIRE(started.toBool());
+    REQUIRE(QTest::qWaitFor([&] { return dialog->property("opened").toBool(); }, 5000));
+    QMetaObject::invokeMethod(dialog->findChild<QObject*>("reviewConfirmButton"), "clicked");
+    REQUIRE(QTest::qWaitFor([&] { return registry.extensions().size() == 1; }, 5000));
+    QCoreApplication::processEvents();
+    REQUIRE(findItems(window->contentItem(), "extensionCard").size() == 1);
+    CHECK(findItems(window->contentItem(), "extensionReplTitle").front()->property("text").toString()
+          == "• REPL language: Python");
+    CHECK(findItems(window->contentItem(), "extensionReplLaunch").front()->property("text").toString()
+          == "Runs: python3 -u adapter.py");
+    CHECK(findItems(window->contentItem(), "extensionReplTrust").front()->property("text").toString() == "Trusted");
+    CHECK(findItems(window->contentItem(), "extensionReplInterpreter").front()->isVisible());
+    CHECK_FALSE(findItems(window->contentItem(), "extensionTrustButton").front()->isVisible());
+
+    // An edited file: the page says so and offers Trust and Enable (a review again).
+    {
+        QFile adapter(root.path() + "/org.example.python-repl/adapter.py");
+        REQUIRE(adapter.open(QIODevice::Append));
+        adapter.write("\n# edited\n");
+    }
+    registry.reload();
+    QCoreApplication::processEvents();
+    CHECK(findItems(window->contentItem(), "extensionReplTrust").front()->property("text").toString()
+          == "Changed since you trusted it");
+    CHECK(findItems(window->contentItem(), "extensionTrustButton").front()->isVisible());
+    QVariant reviewing;
+    QMetaObject::invokeMethod(page, "beginTrust", Q_RETURN_ARG(QVariant, reviewing), Q_ARG(QVariant, QStringLiteral("org.example.python-repl")));
+    REQUIRE(reviewing.toBool());
+    REQUIRE(QTest::qWaitFor([&] { return dialog->property("opened").toBool(); }, 5000));
+    CHECK(dialog->findChild<QQuickItem*>("reviewConfirmButton")->property("text").toString() == "Trust and Enable");
+    QMetaObject::invokeMethod(dialog->findChild<QObject*>("reviewConfirmButton"), "clicked");
+    QCoreApplication::processEvents();
+    CHECK(findItems(window->contentItem(), "extensionReplTrust").front()->property("text").toString() == "Trusted");
+
+    // Remove asks first, then deletes the folder.
+    QMetaObject::invokeMethod(findItems(window->contentItem(), "extensionRemoveButton").front(), "clicked");
+    auto* removeDialog = page->property("removeDialogItem").value<QObject*>();
+    REQUIRE(removeDialog);
+    REQUIRE(QTest::qWaitFor([&] { return removeDialog->property("opened").toBool(); }, 5000));
+    QMetaObject::invokeMethod(removeDialog->findChild<QObject*>("removeCancelButton"), "clicked");
+    REQUIRE(QTest::qWaitFor([&] { return !removeDialog->property("visible").toBool(); }, 5000));
+    CHECK(QFileInfo::exists(root.path() + "/org.example.python-repl/manifest.json"));
+    QMetaObject::invokeMethod(findItems(window->contentItem(), "extensionRemoveButton").front(), "clicked");
+    REQUIRE(QTest::qWaitFor([&] { return removeDialog->property("opened").toBool(); }, 5000));
+    QMetaObject::invokeMethod(removeDialog->findChild<QObject*>("removeConfirmButton"), "clicked");
+    REQUIRE(QTest::qWaitFor([&] { return registry.extensions().isEmpty(); }, 5000));
+    CHECK_FALSE(QFileInfo::exists(root.path() + "/org.example.python-repl"));
+    QCoreApplication::processEvents();
+    CHECK(findItems(window->contentItem(), "extensionCard").isEmpty());
+}

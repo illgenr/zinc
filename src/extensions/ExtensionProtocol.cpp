@@ -407,10 +407,13 @@ QList<CommandResult> resultParts(const CommandResult& result) {
     return parts;
 }
 
-QByteArray serializeReadyFrame() {
-    return QJsonDocument(QJsonObject{{QStringLiteral("protocol"), kProtocolVersion},
-                                     {QStringLiteral("op"), QStringLiteral("ready")}})
-        .toJson(QJsonDocument::Compact);
+QByteArray serializeReadyFrame(const QStringList& assist) {
+    QJsonObject object{{QStringLiteral("protocol"), kProtocolVersion},
+                       {QStringLiteral("op"), QStringLiteral("ready")}};
+    if (!assist.isEmpty()) {
+        object.insert(QStringLiteral("assist"), QJsonArray::fromStringList(assist));
+    }
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
 
 QByteArray serializeInitDoneFrame(bool ok) {
@@ -432,10 +435,24 @@ std::optional<HelperControlFrame> parseHelperControlFrame(const QByteArray& json
     }
     const QString op = root.value(QStringLiteral("op")).toString();
     if (op == QLatin1String("ready")) {
-        if (!hasOnlyKeys(root, {QStringLiteral("protocol"), QStringLiteral("op")})) {
+        if (!hasOnlyKeys(root, {QStringLiteral("protocol"), QStringLiteral("op"),
+                                QStringLiteral("assist")})) {
             return std::nullopt;
         }
-        return HelperControlFrame{HelperControlKind::Ready, true};
+        HelperControlFrame frame{HelperControlKind::Ready, true, {}};
+        const QJsonValue assist = root.value(QStringLiteral("assist"));
+        if (!assist.isUndefined()) {
+            if (!assist.isArray() || assist.toArray().size() > 8) {
+                return std::nullopt;
+            }
+            for (const QJsonValue& op : assist.toArray()) {
+                if (!op.isString() || op.toString().isEmpty() || op.toString().size() > 32) {
+                    return std::nullopt;
+                }
+                frame.assist.append(op.toString());
+            }
+        }
+        return frame;
     }
     if (op == QLatin1String("initDone")) {
         const QJsonValue ok = root.value(QStringLiteral("ok"));
@@ -444,7 +461,7 @@ std::optional<HelperControlFrame> parseHelperControlFrame(const QByteArray& json
                                    QStringLiteral("ok")})) {
             return std::nullopt;
         }
-        return HelperControlFrame{HelperControlKind::InitDone, ok.toBool()};
+        return HelperControlFrame{HelperControlKind::InitDone, ok.toBool(), {}};
     }
     return std::nullopt;
 }

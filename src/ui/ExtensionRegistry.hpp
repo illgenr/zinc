@@ -14,6 +14,11 @@
 
 #include <optional>
 
+#if defined(ZINC_HAS_EXTENSIONS)
+#include "extensions/LanguageServices.hpp"
+#include "extensions/ReplProviders.hpp"
+#endif
+
 class QFileSystemWatcher;
 class QTimer;
 
@@ -69,6 +74,10 @@ class ExtensionRegistry : public QObject {
     // Evaluation limit of Gambit cells in ms; 0 = no limit. Shared with live SchemeReplControllers.
     Q_PROPERTY(int gambitTimeoutMs READ gambitTimeoutMs WRITE setGambitTimeoutMs
                    NOTIFY gambitTimeoutMsChanged)
+    // Settings switch for language services (QSettings extensions/languageServicesEnabled, default
+    // true). Off: no service starts and running ones stop.
+    Q_PROPERTY(bool languageServicesEnabled READ languageServicesEnabled WRITE setLanguageServicesEnabled
+                   NOTIFY languageServicesEnabledChanged)
 
 public:
     explicit ExtensionRegistry(const QString& directory, QObject* parent = nullptr);
@@ -83,6 +92,29 @@ public:
     QVariantList extensions() const { return extensions_; }
 
     QVariantList commandGroups() const;
+#if defined(ZINC_HAS_EXTENSIONS)
+    // The external REPL providers (manifest "contributes.repls") of enabled, valid packages, in
+    // package order, from metadata only: nothing is started. Follows extensionsChanged.
+    QVector<zinc::extensions::ReplProvider> replProviders() const;
+#endif
+#if defined(ZINC_HAS_EXTENSIONS)
+    // Language services (docs/language-service-protocol.md): services of enabled, valid packages,
+    // from metadata only.
+    QVector<zinc::extensions::LanguageServiceDef> languageServiceDefs() const;
+#endif
+    bool languageServicesEnabled() const;
+    void setLanguageServicesEnabled(bool enabled);
+    // {state: stopped|starting|running|failed, error, stderr, processId, startCount} of one
+    // service; follows languageServiceStatusChanged.
+    Q_INVOKABLE QVariantMap languageServiceStatus(const QString& packageId, const QString& serviceId) const;
+    // Clears a failed service so the next query starts it again.
+    Q_INVOKABLE void retryLanguageService(const QString& packageId, const QString& serviceId);
+    // Services whose process is alive (tests).
+    int runningLanguageServiceCount() const;
+    // The device-local folder holding every service's state (ZINC_EXTENSION_STATE_DIR overrides it).
+    QString serviceStateRoot() const;
+    // The manager (a zinc::extensions::LanguageServiceManager), for tests; null without extensions.
+    QObject* languageServiceManager() const;
     // The command `commandId` of package `packageId`, when that package is valid and enabled.
     std::optional<zinc::extensions::CommandSpec> commandSpec(const QString& packageId,
                                                              const QString& commandId) const;
@@ -103,6 +135,48 @@ public:
 
     // Entry source of an installed package's command, read at run time (empty on failure).
     static QString readEntrySource(const zinc::extensions::CommandSpec& spec);
+
+    // ---- Install, trust and remove (desktop; plan/language-providers.md, milestone 3) ----------
+    //
+    // Install from folder is two steps so the user sees what will run before anything is live.
+    // prepareInstall() copies the folder's regular files into a hidden staging folder inside the
+    // extensions folder, validates the staged copy and returns
+    //   {ok, error, errorCode, errorPath, preview}
+    // with preview = {id, name, version, description, commandCount, replaces, replacedVersion,
+    // providers: [{providerId, label, command, args, commandLine, hasEntry, needsInterpreter,
+    // interpreterFound, interpreterChosen}]}. confirmInstall() switches it live (the previous
+    // version of the package, if any, is replaced atomically and survives a failure), records
+    // the user's trust in exactly those files and launches, and enables the package; it returns
+    // {ok, error, errorCode}. cancelInstall() discards the staged copy. `folder` is a path or a
+    // file:// URL. Nothing here runs package code.
+    Q_INVOKABLE QVariantMap prepareInstall(const QString& folder);
+    Q_INVOKABLE QVariantMap confirmInstall();
+    Q_INVOKABLE void cancelInstall();
+    Q_INVOKABLE bool installPending() const;
+    // The same preview for an installed package (the review before "Trust and enable").
+    Q_INVOKABLE QVariantMap describeExtension(const QString& id) const;
+    // Records trust in the installed files and the launches as they resolve now, for every
+    // provider of the package, and enables it. False when a launch does not resolve (no
+    // interpreter) or the files cannot be hashed.
+    Q_INVOKABLE bool trustExtension(const QString& id);
+    // Deletes the package folder `folderName`, drops its trust records and interpreter choices
+    // and enables nothing; sessions of its providers end through extensionsChanged.
+    Q_INVOKABLE bool removeExtension(const QString& folderName);
+    // The interpreter chosen for a provider (a path or file:// URL; empty clears it). Only an
+    // executable file is accepted. Changing it invalidates the provider's trust.
+    Q_INVOKABLE bool setInterpreter(const QString& packageId, const QString& providerId,
+                                    const QString& pathOrUrl);
+    Q_INVOKABLE QString interpreter(const QString& packageId, const QString& providerId) const;
+#if defined(ZINC_HAS_EXTENSIONS)
+    // Fills the trust and interpreter hooks of `host` from this registry's records. `fresh`
+    // hashes the package files now (use it before launching); otherwise the hash from the last
+    // scan serves (menus and bindings).
+    void applyExternalHostSettings(zinc::extensions::ReplHostSettings& host, bool fresh) const;
+    // The trust key (PackageTrust.hpp) of a provider as installed and launched now; empty when
+    // the package cannot be hashed. A running session remembers it and ends when it changes.
+    QString externalLaunchKey(const zinc::extensions::ExternalBackend& backend,
+                              const zinc::extensions::ResolvedLaunch& launch, bool fresh) const;
+#endif
 
     Q_INVOKABLE void reload();
     // Only valid packages can be enabled. Returns false when nothing changed.
@@ -130,6 +204,8 @@ public:
     void setUrlOpener(std::function<bool(const QUrl&)> opener) { urlOpener_ = std::move(opener); }
 
 signals:
+    void languageServicesEnabledChanged();
+    void languageServiceStatusChanged();
     void statusItemsChanged();
     void activePanelChanged();
     void activePanelContentChanged();
@@ -149,6 +225,8 @@ private:
     void watchDirectory();
 
     bool openUrl(const QUrl& url) const;
+    void setupLanguageServices();
+    QObject* services_ = nullptr;  // a zinc::extensions::LanguageServiceManager, child of this
 
     QString gambitHelperProgram_;
     bool gambitAvailable_ = false;
@@ -156,6 +234,12 @@ private:
     std::function<bool(const QUrl&)> urlOpener_;
     QString directory_;
     bool discoveryDisabled_ = false;
+    // Device-local trust data of the packages listed by the last reload (extensions.ini); plain
+    // Qt types so the layout is the same whatever ZINC_HAS_EXTENSIONS says.
+    QHash<QString, QString> contentHashes_;   // packageId -> content hash ("" = not hashable)
+    QHash<QString, QString> trustRecords_;    // "packageId\x1fproviderId" -> recorded trust key
+    QHash<QString, QString> interpreters_;    // "packageId\x1fproviderId" -> chosen interpreter
+    QVariantMap pendingInstall_;              // the staged install awaiting confirmation
     QVariantList extensions_;
     QHash<QString, QString> statusText_;          // "packageId/itemId" -> text
     QHash<QString, QVariantList> panelContent_;   // "packageId/panelId" -> elements

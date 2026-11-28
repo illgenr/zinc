@@ -317,6 +317,73 @@
                   (display zinc-help-url)
                   (newline)))))))
 
+;; ---- Editor assistance ------------------------------------------------------------------------
+;; Names bound in the session that user code defined, for completion and hover (ReplProtocol.hpp,
+;; "Assist"). The global variable table is read with ##global-var-table-foldl, which looks at each
+;; symbol's global variable and whether it is unbound; nothing here calls a procedure of the
+;; session, forces a promise or prints a value. A baseline of the names bound when the prelude was
+;; made tells user definitions from the runtime's own (those come from the app's static catalogue).
+(define zinc-baseline-names #f)
+
+(define (zinc-bound-global-symbols)
+  (##global-var-table-foldl (lambda (acc sym) (cons sym acc)) '()))
+
+(define (zinc-snapshot-baseline!)
+  (let ((table (make-table test: eq?)))
+    (for-each (lambda (sym) (table-set! table sym #t)) (zinc-bound-global-symbols))
+    (set! zinc-baseline-names table)))
+
+(define (zinc-string-prefix? prefix str)
+  (let ((n (string-length prefix)))
+    (and (<= n (string-length str))
+         (let loop ((i 0))
+           (or (= i n)
+               (and (char=? (string-ref prefix i) (string-ref str i)) (loop (+ i 1))))))))
+
+(define (zinc-plain-name? name)
+  (let loop ((i 0))
+    (or (= i (string-length name))
+        (and (char>? (string-ref name i) #\x1f)
+             (not (char=? (string-ref name i) #\x7f))
+             (loop (+ i 1))))))
+
+(define (zinc-user-global? sym)
+  (and zinc-baseline-names
+       (not (table-ref zinc-baseline-names sym #f))
+       (let ((name (symbol->string sym)))
+         (and (not (zinc-string-prefix? "##" name)) (zinc-plain-name? name)))))
+
+(define (zinc-global-kind sym)
+  (let ((value (##global-var-ref sym)))
+    (cond ((##procedure? value) "procedure")
+          ((##promise? value) "promise")
+          (else "variable"))))
+
+;; "name TAB kind NEWLINE" per user global starting with `prefix`, at most `limit` of them.
+(define (zinc-live-completions prefix limit)
+  (call-with-output-string ""
+    (lambda (port)
+      (let loop ((syms (zinc-bound-global-symbols)) (n 0))
+        (if (and (pair? syms) (< n limit))
+            (let ((sym (car syms)))
+              (if (and (zinc-user-global? sym)
+                       (zinc-string-prefix? prefix (symbol->string sym)))
+                  (begin (write-string (symbol->string sym) port)
+                         (write-char #\tab port)
+                         (write-string (zinc-global-kind sym) port)
+                         (write-char #\newline port)
+                         (loop (cdr syms) (+ n 1)))
+                  (loop (cdr syms) n))))))))
+
+;; "name TAB kind" when `name` is a user global, else "".
+(define (zinc-live-hover name)
+  (let ((sym (string->symbol name)))
+    (if (and (##global-var? sym)
+             (not (##unbound? (##global-var-ref sym)))
+             (zinc-user-global? sym))
+        (string-append name "\t" (zinc-global-kind sym))
+        "")))
+
 (define zinc-prelude-ready #f)
 (define (zinc-ensure-prelude!)
   (if (not zinc-prelude-ready)
@@ -325,6 +392,7 @@
              (zinc-define-global! 'help zinc-help)
              (zinc-define-global! 'string-split zinc-string-split)
              (zinc-define-global! 'string-join zinc-string-join)
+             (zinc-snapshot-baseline!)
              (set! zinc-prelude-ready #t))))
 
 ;; Evaluates one top-level form in the interaction environment.
@@ -807,6 +875,23 @@
      (let ((source (zinc-in-string source source-len))
            (path (zinc-in-string path path-len)))
        (zinc-finish! (zinc-run-with-deadline! (zinc-init-thunk source path) 0))))))
+
+;; Assist: kind 0 lists user globals starting with the text, 1 describes the one named by it. The
+;; result (see zinc-live-completions / zinc-live-hover) is field 5. A session that has not run its
+;; prelude yet has no baseline and answers nothing.
+(c-define (zinc-gambit-repl-assist kind text text-len limit)
+  (int unsigned-int64 int int) int "zinc_gambit_repl_assist" ""
+  (zinc-entry
+   (lambda ()
+     (zinc-reset-fields!)
+     (let ((name (zinc-in-string text text-len)))
+       (zinc-set-field! 0 "ok")
+       (zinc-set-field! 5 (if zinc-baseline-names
+                              (if (= kind 0)
+                                  (zinc-live-completions name limit)
+                                  (zinc-live-hover name))
+                              ""))
+       0))))
 
 ;; Size in bytes of field i as UTF-8; zinc_gambit_field_copy then writes those bytes.
 (c-define (zinc-gambit-field-size i) (int) int "zinc_gambit_field_size" ""

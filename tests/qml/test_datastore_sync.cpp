@@ -2654,3 +2654,61 @@ TEST_CASE("DataStore: resolvePageLink reports local, shared, revoked and unshare
     REQUIRE(resolved.value(QStringLiteral("status")).toString() == QStringLiteral("revoked"));
     REQUIRE(store.resolvePageLink(mirrorId).value(QStringLiteral("status")).toString() == QStringLiteral("revoked"));
 }
+
+// plan/language-providers.md, milestone 3: a page with an external REPL cell syncs through the
+// ordinary page path, and a peer without the package (or with it disabled) carries it along as a
+// plain code block: edits to other blocks, and to the cell's own text, leave the fence intact,
+// and the page returns to the first device unchanged.
+TEST_CASE("DataStore: a page with an external REPL cell round-trips through a peer lacking the package",
+          "[qml][datastore][sync][extension-install]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    zinc::ui::MarkdownBlocks codec;
+
+    const QString fence = QStringLiteral("zinc-repl:org.example.python-repl/python");
+    // The canonical form Zinc stores (with its block header), as device A would save it.
+    const QString original = codec.serialize(codec.parse(
+        QStringLiteral("Intro\n\n```") + fence + QStringLiteral("\nx = 41\nx + 1\n```\n\nOutro")));
+    REQUIRE(original.contains("```" + fence + "\nx = 41\nx + 1\n```"));
+    store.applyPageUpdates({makePage(QStringLiteral("device-a"), QStringLiteral("Notes"),
+                                     QStringLiteral("2026-03-01 00:00:01.000"), original)});
+
+    // Device B receives the page as its own copy (the sync payload carries the Markdown as is).
+    QVariantMap incoming = makePage("device-b", "Notes", "2026-03-01 00:00:02.000", original);
+    store.applyPageUpdates({incoming});
+    REQUIRE(store.getPageContentMarkdown(QStringLiteral("device-b")) == original);
+
+    // B has no provider for the fence: the cell is a code block whose language is the fence.
+    QVariantList blocks = codec.parse(store.getPageContentMarkdown(QStringLiteral("device-b")));
+    REQUIRE(blocks.size() == 3);
+    CHECK(blocks[1].toMap().value("blockType").toString() == "code");
+    CHECK(blocks[1].toMap().value("language").toString() == fence);
+    CHECK(codec.serialize(blocks) == original);  // opening and saving unchanged changes nothing
+
+    // B edits another block and the cell's text; the fence stays.
+    QVariantMap outro = blocks[2].toMap();
+    outro["content"] = QStringLiteral("Outro, edited on B");
+    blocks[2] = outro;
+    QVariantMap cell = blocks[1].toMap();
+    cell["content"] = QStringLiteral("x = 41\nx + 2");
+    blocks[1] = cell;
+    const QString edited = codec.serialize(blocks);
+    CHECK(edited.contains("```" + fence + "\nx = 41\nx + 2\n```"));
+    store.savePageContentMarkdown(QStringLiteral("device-b"), edited);  // B's local save, then its sync
+    const auto back = store.getPendingPagesForSync();
+    QVariantMap returning;
+    for (const QVariant& p : back) {
+        if (p.toMap().value("pageId").toString() == "device-b") returning = p.toMap();
+    }
+    REQUIRE_FALSE(returning.isEmpty());  // B has something to send back
+
+    // Device A applies B's result: same page, fence intact.
+    returning["pageId"] = QStringLiteral("device-a");  // B's payload (a patch or the full text), as received by A
+    store.applyPageUpdates({returning});
+    const QString onA = store.getPageContentMarkdown(QStringLiteral("device-a"));
+    CHECK(onA == edited);
+    const QVariantList onABlocks = codec.parse(onA);
+    REQUIRE(onABlocks.size() == 3);
+    CHECK(onABlocks[1].toMap().value("language").toString() == fence);
+}

@@ -73,6 +73,8 @@ verify_final_bundle() {
     # The Gambit helper and every precompiled library object (*.o1) it dlopens must carry our
     # signature: the hardened runtime's library validation refuses anything else.
     assert_developer_id_signature "${app_path}/Contents/MacOS/zinc-extension-host-gambit"
+    # Zinc's own gsi, which language services run (the signing loop signs it: it is executable).
+    assert_developer_id_signature "${app_path}/Contents/Resources/gambit/bin/gsi"
     local object count=0
     while IFS= read -r -d '' object; do
       assert_developer_id_signature "${object}"
@@ -242,6 +244,8 @@ if [[ "${package_gambit}" == "ON" ]]; then
     || die "expected Gambit helper was not produced: ${source_app}/Contents/MacOS/zinc-extension-host-gambit"
   [[ -f "${source_app}/Contents/Resources/gambit/lib/srfi/1/1.sld" ]] \
     || die "expected Gambit library sources are missing: ${source_app}/Contents/Resources/gambit/lib"
+  [[ -x "${source_app}/Contents/Resources/gambit/bin/gsi" ]] \
+    || die "expected Gambit interpreter is missing: ${source_app}/Contents/Resources/gambit/bin/gsi"
 fi
 
 mkdir -p "${output_dir}"

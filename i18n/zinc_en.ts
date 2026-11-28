@@ -26,6 +26,16 @@
     </message>
 </context>
 <context>
+    <name>ExtensionsSettingsPage</name>
+    <message numerus="yes">
+        <source>Adds %n command(s) to the Extensions menu.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>Main</name>
     <message numerus="yes">
         <source>%n page(s) moved to Trash by %1</source>

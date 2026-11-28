@@ -210,11 +210,14 @@ enum class HelperControlKind { Ready, InitDone };
 struct HelperControlFrame {
     HelperControlKind kind = HelperControlKind::Ready;
     bool ok = true;  // InitDone only: whether the init file loaded without error
+    // Ready only: the optional editor-assist ops the helper serves ("complete", "hover"); empty
+    // for a helper (or a one-shot run) that offers none.
+    QStringList assist;
 
     bool operator==(const HelperControlFrame&) const = default;
 };
 
-QByteArray serializeReadyFrame();
+QByteArray serializeReadyFrame(const QStringList& assist = {});
 QByteArray serializeInitDoneFrame(bool ok);
 // The control frame `json` holds, or nullopt when it is anything else (a response, a REPL reply,
 // or a control frame with unexpected fields).

@@ -237,7 +237,7 @@ int runRepl() {
             ExtensionError{codes::kRuntimeUnavailable, repl.startError(), {}, 0}));
         return 3;
     }
-    if (const int rc = writeResponse(serializeReadyFrame()); rc != 0) {
+    if (const int rc = writeResponse(serializeReadyFrame(SchemeRepl::assistOps())); rc != 0) {
         return rc;
     }
     for (;;) {
@@ -260,6 +260,20 @@ int runRepl() {
             continue;
         }
         const ReplMessage message = std::move(parsed).unwrap();
+        if (const auto* assistRequest = std::get_if<ReplAssistRequest>(&message)) {
+            ReplAssistReply reply;
+            try {
+                reply = repl.assist(*assistRequest);
+            } catch (const std::bad_alloc&) {
+                reply.kind = assistRequest->kind;
+                reply.wire.id = assistRequest->id;
+                reply.error = ExtensionError{codes::kSchemeError, QStringLiteral("out of memory"), {}, 0};
+            }
+            if (const int rc = writeResponse(serializeReplAssistReply(reply)); rc != 0) {
+                return rc;
+            }
+            continue;
+        }
         if (const auto* initRequest = std::get_if<ReplInitRequest>(&message)) {
             applyEvaluationCpuLimit(limits::kUnlimitedTimeoutMs);
             SchemeRunStats initStats;

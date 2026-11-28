@@ -636,7 +636,7 @@ const zincStartRepl = function (optionsJson) {
     return reply({ ok: false, error: error });
   };
 
-  return function evaluate(source) {
+  const evaluate = function (source) {
     state.output = "";
     state.truncated = false;
 
@@ -671,6 +671,44 @@ const zincStartRepl = function (optionsJson) {
     }
     return reply({ ok: true, value: written });
   };
+
+  // Editor assistance (plan/language-providers.md, milestone 4): the names this session has
+  // defined, read from the top-level environment. It only enumerates property names and looks at
+  // each value's type; no user procedure is ever called, no value is printed, and nothing is
+  // evaluated, so it is safe on a session that is idle. The built-in names are the static
+  // catalogue's business (the app), not listed here.
+  const kindOf = function (value) {
+    if (value instanceof Syntax) return { kind: "macro" };
+    if (value instanceof Closure) {
+      const n = value.expected_args;
+      return { kind: "procedure",
+               arity: typeof n === "number" ? n + (value.dotpos >= 0 ? "+" : "") : "" };
+    }
+    if (typeof value === "function") return { kind: "procedure", arity: "" };
+    return { kind: "variable", arity: "" };
+  };
+  const describeKind = function (info) {
+    if (info.kind === "procedure" && info.arity !== "")
+      return "procedure, " + info.arity.replace("+", "") + (info.arity.endsWith("+") ? " or more" : "")
+             + " argument(s)";
+    return info.kind;
+  };
+  evaluate.assist = function (kind, text, limit) {
+    if (kind === "complete") {
+      const items = [];
+      const names = Object.keys(TopEnv);
+      for (let i = 0; i < names.length && items.length < limit; i++) {
+        if (names[i].startsWith(text))
+          items.push({ label: names[i], detail: describeKind(kindOf(TopEnv[names[i]])) });
+      }
+      return JSON.stringify({ items: items });
+    }
+    if (Object.prototype.hasOwnProperty.call(TopEnv, text)) {
+      return JSON.stringify({ contents: text + ": defined in this cell (" + describeKind(kindOf(TopEnv[text])) + ")" });
+    }
+    return JSON.stringify({});
+  };
+  return evaluate;
 };
 
 return { run: zincRun, startRepl: zincStartRepl };
