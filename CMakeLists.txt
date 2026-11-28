@@ -801,7 +801,7 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
     endif()
 endif()
 
-# Experimental Gambit Scheme runtime (ZINC_GAMBIT_HELPER, default OFF): cmake/ZincGambit.cmake.
+# Gambit Scheme runtime (ZINC_GAMBIT_HELPER, default ON on desktop): cmake/ZincGambit.cmake.
 include(cmake/ZincGambit.cmake)
 
 # Gambit-backed helper: the same host_main.cpp as zinc-extension-host linked against

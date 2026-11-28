@@ -1,17 +1,17 @@
-# Gambit Scheme runtime (experimental; plan/gambit-scheme.md).
+# Gambit Scheme runtime (plan/gambit-scheme.md). Default ON on desktop, always OFF on Android and iOS.
 #
 # ZINC_GAMBIT_HELPER=ON downloads the pinned Gambit release (or uses ZINC_GAMBIT_SOURCE_TARBALL
 # for offline builds), builds it into ${CMAKE_BINARY_DIR}/gambit/ and exposes:
 #   zinc_gambit          INTERFACE target: gambit.h include dir, libgambit.a and system libs
 #   ZINC_GAMBIT_GSC      the host gsc compiler (a build-time tool, never shipped)
 #   zinc_gambit_add_scheme(...)   compile Scheme files with gsc and produce a link file
-# Biwa stays the default runtime; nothing here runs unless the option is ON.
+# Biwa stays the default `/repl` runtime; -DZINC_GAMBIT_HELPER=OFF skips Gambit entirely.
 # See third_party/gambit/README.md.
 
 if(ANDROID OR IOS)
-    set(ZINC_GAMBIT_HELPER OFF CACHE BOOL "Build the experimental Gambit Scheme runtime" FORCE)
+    set(ZINC_GAMBIT_HELPER OFF CACHE BOOL "Build the Gambit Scheme runtime and helper" FORCE)
 else()
-    option(ZINC_GAMBIT_HELPER "Build the experimental Gambit Scheme runtime" OFF)
+    option(ZINC_GAMBIT_HELPER "Build the Gambit Scheme runtime and helper" ON)
 endif()
 
 if(NOT ZINC_GAMBIT_HELPER)

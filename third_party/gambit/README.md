@@ -2,7 +2,7 @@
 
 Gambit is the full-access alternative to the BiwaScheme runtime (`plan/gambit-scheme.md`); Biwa stays the contained default. It is
 **not** checked in: `cmake/ZincGambit.cmake` downloads the pinned release and builds it into the
-build tree when `-DZINC_GAMBIT_HELPER=ON` (default OFF; always OFF on Android and iOS). Biwa
+build tree when `ZINC_GAMBIT_HELPER` is ON (the desktop default; always OFF on Android and iOS). Biwa
 (`third_party/biwascheme/`) stays the default and is unaffected.
 
 - Version: Gambit v4.9.8 (Marc Feeley et al.), `https://gambitscheme.org/latest/gambit-v4_9_8.tgz`
