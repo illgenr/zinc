@@ -26,8 +26,8 @@ Rectangle {
     property var entries: []
 
     // "below", "beside" or "window"; dockedPlacement is where closing the window returns to.
-    property string placement: "below"
-    property string dockedPlacement: "below"
+    property string placement: "beside"
+    property string dockedPlacement: "beside"
     property real splitRatio: 0.5
 
     readonly property alias inputBlock: input
@@ -51,8 +51,8 @@ Rectangle {
     function loadLayout() {
         const layout = editor && editor.replLayoutFor ? editor.replLayoutFor(cellId) : null
         if (!layout) return
-        placement = layout.placement || "below"
-        dockedPlacement = layout.dockedPlacement || "below"
+        placement = layout.placement || "beside"
+        dockedPlacement = layout.dockedPlacement || "beside"
         splitRatio = layout.splitRatio || 0.5
     }
 

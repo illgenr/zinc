@@ -482,6 +482,22 @@ TEST_CASE("QML: REPL definitions survive reloads and moves; deleting the cell en
     CHECK(SchemeReplController::liveSessionCount() == 0);
 }
 
+TEST_CASE("QML: REPL cell without a saved layout opens Beside; saved Below stays",
+          "[repl][blockeditor][layout]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto host = createEditorHost(engine);
+    auto* editor = editorOf(host.get());
+    auto* cell = blockControlAt(editor, 1);
+    REQUIRE(cell);
+    CHECK(cell->property("placement").toString() == "beside");
+    CHECK(cell->property("dockedPlacement").toString() == "beside");
+    evalIn(editor, "setReplLayout('r', {placement: 'below', dockedPlacement: 'below'})");
+    REQUIRE(QMetaObject::invokeMethod(cell, "loadLayout"));
+    CHECK(cell->property("placement").toString() == "below");
+    CHECK(cell->property("dockedPlacement").toString() == "below");
+}
+
 TEST_CASE("QML: REPL output placements share one transcript, also while running",
           "[repl][blockeditor][layout]") {
     HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
