@@ -240,7 +240,7 @@ Popup {
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
             }
-            ComboBox {
+            SettingsComboBox {
                 objectName: "extensionDialogChoice"
                 property string elementId: choiceRoot.element.id !== undefined ? choiceRoot.element.id : ""
                 Layout.fillWidth: true
@@ -253,7 +253,7 @@ Popup {
 
     Component {
         id: checkboxElement
-        CheckBox {
+        SettingsCheckBox {
             id: checkRoot
             readonly property var element: parent && parent.element ? parent.element : ({})
             objectName: "extensionDialogCheckbox"

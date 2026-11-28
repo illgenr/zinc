@@ -358,6 +358,18 @@ TEST_CASE("QML: page tree shortcut toggles visibility and restores focus", "[qml
     REQUIRE(start >= 0);
     const auto end = main.indexOf("\n    }", start);
     const auto shortcut = main.mid(start, end - start + 6);
+    // The shortcut calls root.togglePageTreeFocus(); take it and its focus helper from Main.qml too.
+    const auto helperFn = [&](const QString& name) {
+        const auto m = QRegularExpression(QStringLiteral("    function ") + name + QStringLiteral(R"(\(\) \{[\s\S]*?\n    \})"))
+                           .match(main);
+        REQUIRE(m.hasMatch());
+        return m.captured();
+    };
+    // Ctrl+E only hides the tree when auto-hide is on, so model that setting locally.
+    const auto helpers = helperFn(QStringLiteral("focusInPageTree")) + QLatin1Char('\n') +
+                         QString(helperFn(QStringLiteral("togglePageTreeFocus")))
+                             .replace(QStringLiteral("GeneralPreferences.autoHidePageTree"),
+                                      QStringLiteral("root.autoHideTree"));
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData((QStringLiteral(R"(
@@ -369,11 +381,13 @@ TEST_CASE("QML: page tree shortcut toggles visibility and restores focus", "[qml
             property bool isMobile: false
             property bool sidebarCollapsed: true
             property bool shortcutWindowActive: true
+            property bool autoHideTree: true
             property int treeFocusCount: 0
             property int editorFocusCount: 0
             function focusActiveEditor() { editorFocusCount++ }
-            QtObject { id: pageTree; function focusTree() { root.treeFocusCount++ } }
-    )") + shortcut + "}").toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/TreeToggle.qml"));
+            Item { id: sidebar; Item { id: treeItem; activeFocusOnTab: true } }
+            QtObject { id: pageTree; function focusTree() { root.treeFocusCount++; treeItem.forceActiveFocus() } }
+    )") + helpers + shortcut + "}").toUtf8(), QUrl("qrc:/qt/qml/zinc/tests/TreeToggle.qml"));
     INFO(component.errorString().toStdString());
     std::unique_ptr<QObject> host(component.create());
     REQUIRE(host);
