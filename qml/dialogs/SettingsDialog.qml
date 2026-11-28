@@ -850,10 +850,42 @@ SettingsPages.ThemedDialog {
                 Layout.fillHeight: true
                 color: ThemeManager.background
                 
-                ColumnLayout {
-                    id: desktopTabList
+                Flickable {
+                    id: desktopTabFlick
+                    objectName: "settingsTabFlickable"
                     anchors.fill: parent
                     anchors.margins: ThemeManager.spacingSmall
+                    clip: true
+                    contentWidth: width
+                    contentHeight: desktopTabList.height
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.VerticalFlick
+
+                    ScrollBar.vertical: ScrollBar {
+                        policy: desktopTabFlick.contentHeight > desktopTabFlick.height
+                                ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                    }
+
+                    // Keep the selected tab (keyboard or click) inside the viewport.
+                    function ensureTabVisible(i) {
+                        const item = tabRepeater.itemAt(i)
+                        if (!item) return
+                        if (item.y < contentY)
+                            contentY = item.y
+                        else if (item.y + item.height > contentY + height)
+                            contentY = item.y + item.height - height
+                    }
+                    Connections {
+                        target: settingsTabs
+                        function onCurrentIndexChanged() {
+                            desktopTabFlick.ensureTabVisible(settingsTabs.currentIndex)
+                        }
+                    }
+
+                ColumnLayout {
+                    id: desktopTabList
+                    width: desktopTabFlick.width
+                    height: Math.max(implicitHeight, desktopTabFlick.height)
                     spacing: 2
                     focus: !isMobile && root.visible
                     activeFocusOnTab: !isMobile
@@ -885,6 +917,7 @@ SettingsPages.ThemedDialog {
                     }
                     
                     Repeater {
+                        id: tabRepeater
                         model: tabModel
                         
                         delegate: Rectangle {
@@ -932,6 +965,7 @@ SettingsPages.ThemedDialog {
                     }
                     
                     Item { Layout.fillHeight: true }
+                }
                 }
             }
             

@@ -12,6 +12,8 @@
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
+#include <QWheelEvent>
+#include <QGuiApplication>
 #include <memory>
 
 #include "ui/qml_types.hpp"
@@ -197,4 +199,39 @@ TEST_CASE("QML: SettingsDialog tab icons use the theme text color", "[qml][setti
         INFO(icon->property("text").toString().toStdString());
         CHECK(icon->property("color").value<QColor>() == expectedColor);
     }
+}
+
+TEST_CASE("QML: SettingsDialog tab list is clipped, scrollable and follows keyboard selection",
+          "[qml][settings]") {
+    auto host = openHost();
+    auto* flick = requireChild<QQuickItem>(*host->root, QStringLiteral("settingsTabFlickable"));
+    // A window too short for every tab.
+    host->dialog->setProperty("height", 260);
+    QCoreApplication::processEvents();
+
+    CHECK(flick->property("clip").toBool());
+    const double viewport = flick->height();
+    const double content = flick->property("contentHeight").toDouble();
+    REQUIRE(content > viewport);
+    CHECK(flick->property("contentY").toDouble() == 0);
+
+    // Wheel scrolling reaches the end of the list.
+    const QPoint at = sceneCenter(flick);
+    QTest::mouseMove(host->window, at);
+    QWheelEvent ev(QPointF(at), QPointF(host->window->mapToGlobal(at)), QPoint(),
+                   QPoint(0, -1200), Qt::LeftButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QGuiApplication::sendEvent(host->window, &ev);
+    QTest::qWait(100);
+    CHECK(flick->property("contentY").toDouble() > 0);
+
+    // Keyboard selection of the first and last tab scrolls it into view.
+    const int last = host->dialog->property("tabModel").toList().size() - 1;
+    auto* stack = requireChild<QQuickItem>(*host->root, QStringLiteral("settingsPageStack"));
+    stack->setProperty("currentIndex", 0);
+    QCoreApplication::processEvents();
+    CHECK(flick->property("contentY").toDouble() == 0);
+    stack->setProperty("currentIndex", last);
+    QCoreApplication::processEvents();
+    // Last tab fully visible (the layout's trailing 2px spacing may stay below it).
+    CHECK(flick->property("contentY").toDouble() >= content - viewport - 4);
 }
