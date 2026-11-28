@@ -72,7 +72,7 @@ Rectangle {
 
     function runInput() {
         if (!controller || running || !cellId) return false
-        return controller.run(cellId, input.textControl.text)
+        return controller.run(cellId, input.textControl.text, codeLanguage)
     }
 
     function stopRun() {
@@ -109,6 +109,15 @@ Rectangle {
                 text: qsTr("Scheme REPL")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
+            }
+
+            Text {
+                visible: root.codeLanguage === "zinc-repl-gambit"
+                //: Label of a Scheme REPL cell that runs on the experimental Gambit runtime
+                text: qsTr("Gambit")
+                color: ThemeManager.textSecondary
+                font.pixelSize: ThemeManager.fontSizeSmall
+                font.italic: true
             }
 
             BusyIndicator {

@@ -106,3 +106,27 @@ TEST_CASE("unsupported API majors and bad JSON stop validation", "[extensions][m
     REQUIRE(parseManifest(QByteArray(kMaxManifestBytes + 1, ' ')).unwrap_err().front().code
             == "too-large");
 }
+
+TEST_CASE("manifest runtime defaults to Biwa and accepts exact ids", "[extensions][manifest][runtime]") {
+    const auto parse = [](const QJsonObject& m) { return parseManifest(QJsonDocument(m).toJson()); };
+    const auto absent = parse(validManifest());
+    REQUIRE(absent.is_ok());
+    CHECK(absent.unwrap().runtime == SchemeRuntimeKind::Biwa);
+
+    for (const auto& [id, kind] : {std::pair{"biwa", SchemeRuntimeKind::Biwa},
+                                   std::pair{"gambit", SchemeRuntimeKind::Gambit}}) {
+        QJsonObject m = validManifest();
+        m["runtime"] = id;
+        const auto parsed = parse(m);
+        REQUIRE(parsed.is_ok());
+        CHECK(parsed.unwrap().runtime == kind);
+    }
+}
+
+TEST_CASE("manifest runtime rejects unknown values", "[extensions][manifest][runtime]") {
+    for (const QJsonValue& bad : {QJsonValue("Gambit"), QJsonValue("python"), QJsonValue(42)}) {
+        QJsonObject m = validManifest();
+        m["runtime"] = bad;
+        CHECK(hasIssue(issuesFor(m), "unsupported-runtime", "$.runtime"));
+    }
+}

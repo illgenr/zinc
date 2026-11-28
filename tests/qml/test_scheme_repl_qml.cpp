@@ -12,7 +12,10 @@
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QFile>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QVariantMap>
 #include <QWindow>
@@ -171,7 +174,30 @@ TEST_CASE("SchemeReplController caps the transcript", "[repl][limits]") {
     CHECK(chars <= 256 * 1024);
 }
 
+
+TEST_CASE("SchemeReplController: a Gambit cell without the Gambit helper shows an error",
+          "[repl][gambit]") {
+    SchemeReplController controller;
+    useHelper(controller);
+    controller.setGambitHelperProgram("/nonexistent/zinc-extension-host-gambit");
+    CHECK(controller.available());
+    CHECK_FALSE(controller.gambitAvailable());
+    CHECK_FALSE(controller.run("g", "(+ 1 2)", "zinc-repl-gambit"));
+    const QVariantList t = controller.transcript("g");
+    REQUIRE(t.size() == 1);
+    CHECK(kinds(t) == QStringList{"error"});
+    CHECK(lastText(t, "error").contains("zinc-extension-host-gambit"));
+    CHECK_FALSE(controller.hasSession("g"));
+    // A Biwa cell (explicit or by default) still works.
+    REQUIRE(controller.run("b", "(+ 1 2)", "zinc-repl"));
+    REQUIRE(QTest::qWaitFor([&] { return !controller.isRunning("b"); }, 15000));
+    CHECK(lastText(controller.transcript("b"), "value") == "3");
+    REQUIRE(runAndWait(controller, "b2", "(+ 2 2)"));
+    CHECK(lastText(controller.transcript("b2"), "value") == "4");
+}
+
 #endif  // ZINC_EXTENSION_HOST_PATH
+
 
 TEST_CASE("SchemeReplController without a helper runs nothing", "[repl]") {
     SchemeReplController controller;
@@ -220,6 +246,20 @@ struct HelperEnv {
     QByteArray previous;
 };
 
+struct GambitHelperEnv {
+    explicit GambitHelperEnv(const QByteArray& path)
+        : had(qEnvironmentVariableIsSet("ZINC_EXTENSION_HOST_GAMBIT")),
+          previous(qgetenv("ZINC_EXTENSION_HOST_GAMBIT")) {
+        qputenv("ZINC_EXTENSION_HOST_GAMBIT", path);
+    }
+    ~GambitHelperEnv() {
+        if (had) qputenv("ZINC_EXTENSION_HOST_GAMBIT", previous);
+        else qunsetenv("ZINC_EXTENSION_HOST_GAMBIT");
+    }
+    bool had;
+    QByteArray previous;
+};
+
 QVariant evalIn(QObject* scope, const QString& expression) {
     QQmlExpression expr(QQmlEngine::contextForObject(scope), scope, expression);
     const QVariant value = expr.evaluate();
@@ -229,17 +269,21 @@ QVariant evalIn(QObject* scope, const QString& expression) {
 }
 
 // An editor showing paragraph "a", REPL cell "r" and paragraph "c".
-std::unique_ptr<QObject> createEditorHost(QQmlEngine& engine) {
+// With a tabId, the editor belongs to that tab and page, so its REPL sessions outlive the editor.
+std::unique_ptr<QObject> createEditorHost(QQmlEngine& engine, const QString& tabId = {},
+                                          const QString& pageId = {}) {
     zinc::ui::registerQmlTypes();
     QQmlComponent component(&engine);
-    component.setData(R"qml(
+    const QString tabInit = tabId.isEmpty() ? QString()
+        : QStringLiteral("cursorTabId: \"%1\"; pageId: \"%2\";").arg(tabId, pageId);
+    const QString source = QStringLiteral(R"qml(
         import QtQuick
         import QtQuick.Controls
         import zinc
         ApplicationWindow {
             width: 900; height: 700; visible: true
             property alias editor: editor
-            BlockEditor { id: editor; objectName: "blockEditor"; anchors.fill: parent }
+            BlockEditor { id: editor; objectName: "blockEditor"; %1 anchors.fill: parent }
             Component.onCompleted: {
                 editor.blocksModel.clear()
                 editor.blocksModel.append({blockId: "a", blockType: "paragraph", content: ""})
@@ -248,7 +292,9 @@ std::unique_ptr<QObject> createEditorHost(QQmlEngine& engine) {
                 editor.blocksModel.append({blockId: "c", blockType: "paragraph", content: "After"})
             }
         }
-    )qml", QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/SchemeReplEditorHost.qml")));
+    )qml").arg(tabInit);
+    component.setData(source.toUtf8(),
+                      QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/SchemeReplEditorHost.qml")));
     if (component.status() == QQmlComponent::Error) {
         QStringList lines;
         for (const auto& e : component.errors()) lines.append(e.toString());
@@ -313,7 +359,11 @@ TEST_CASE("QML: the slash menu offers the Scheme REPL only where it can run", "[
         const QStringList types = typesFor(filter);
         REQUIRE_FALSE(types.isEmpty());
         CHECK(types.first() == "repl");
+        CHECK_FALSE(types.contains("replGambit"));
     }
+    menu->setProperty("gambitReplAvailable", true);
+    CHECK(typesFor("gambit") == QStringList{"replGambit"});
+    CHECK(typesFor("repl").mid(0, 2) == QStringList{"repl", "replGambit"});
 }
 
 #if defined(ZINC_EXTENSION_HOST_PATH)
@@ -599,6 +649,92 @@ TEST_CASE("QML: changing page releases the old page's REPL sessions", "[repl][bl
     CHECK(SchemeReplController::liveSessionCount() == 0);
 }
 
+
+TEST_CASE("QML: REPL sessions follow their tab, not the editor showing it", "[repl][blockeditor][tabs]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    SchemeReplController owners;
+    QQmlEngine engine;
+    auto runCell = [](QObject* editor, const QString& text) {
+        auto* cell = blockControlAt(editor, 1);
+        REQUIRE(cell);
+        cell->property("textControl").value<QObject*>()->setProperty("text", text);
+        REQUIRE(QMetaObject::invokeMethod(cell, "runInput"));
+    };
+    auto lastEntry = [](QObject* editor) {
+        return evalIn(editor, "replController.transcript('r')").toList().last().toMap();
+    };
+
+    auto first = createEditorHost(engine, "tab-1", "page-1");
+    runCell(editorOf(first.get()), "(define radius 3)");
+    REQUIRE(QTest::qWaitFor([&] { return evalIn(editorOf(first.get()), "!replController.isRunning('r')").toBool(); }, 15000));
+    first.reset();  // the tab's editor is destroyed; the tab stays open
+    CHECK(SchemeReplController::liveSessionCount() == 1);
+
+    // A rebuilt editor for the same tab and page finds the definitions and the transcript.
+    auto second = createEditorHost(engine, "tab-1", "page-1");
+    auto* editor = editorOf(second.get());
+    CHECK(evalIn(editor, "replController.hasSession('r')").toBool());
+    CHECK(evalIn(editor, "replController.transcript('r').length").toInt() > 0);
+    runCell(editor, "(* radius radius)");
+    REQUIRE(QTest::qWaitFor([&] { return evalIn(editor, "!replController.isRunning('r')").toBool(); }, 15000));
+    CHECK(lastEntry(editor).value("text").toString() == "9");
+
+    // A pending evaluation survives the editor too; its output lands while nobody shows it.
+    runCell(editor, "(let loop () (loop))");
+    CHECK(evalIn(editor, "replController.isRunning('r')").toBool());
+    second.reset();
+    CHECK(SchemeReplController::liveSessionCount() == 1);
+    auto third = createEditorHost(engine, "tab-1", "page-1");
+    editor = editorOf(third.get());
+    CHECK(evalIn(editor, "replController.isRunning('r')").toBool());
+    evalIn(editor, "replController.timeoutMs = 100");
+    evalIn(editor, "replController.stop('r')");
+    REQUIRE(QTest::qWaitFor([&] { return evalIn(editor, "!replController.isRunning('r')").toBool(); }, 15000));
+    CHECK(lastEntry(editor).value("kind").toString() == "notice");
+
+    // Navigating the tab to another page ends the sessions.
+    runCell(editor, "(define x 1)");
+    REQUIRE(QTest::qWaitFor([&] { return evalIn(editor, "!replController.isRunning('r')").toBool(); }, 15000));
+    CHECK(SchemeReplController::liveSessionCount() == 1);
+    editor->setProperty("pageId", QStringLiteral("page-2"));
+    CHECK(SchemeReplController::liveSessionCount() == 0);
+    CHECK(evalIn(editor, "replController.cellIds().length").toInt() == 0);
+}
+
+TEST_CASE("QML: closing a hidden tab ends its REPL sessions; hidden ones count toward the limit",
+          "[repl][blockeditor][tabs]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    SessionLimit limit(1);
+    QQmlEngine engine;
+    SchemeReplController other;  // stands for another tab's cell
+    useHelper(other);
+    {
+        auto hidden = createEditorHost(engine, "tab-hidden", "page-1");
+        auto* editor = editorOf(hidden.get());
+        REQUIRE(QMetaObject::invokeMethod(blockControlAt(editor, 1), "runInput"));
+        REQUIRE(QTest::qWaitFor([&] { return evalIn(editor, "replController.hasSession('r')").toBool(); }, 15000));
+    }  // editor gone, tab still open
+    CHECK(SchemeReplController::liveSessionCount() == 1);
+    CHECK_FALSE(other.run("x", "1"));  // the hidden session holds the only slot
+    CHECK(kinds(other.transcript("x")) == QStringList{"error"});
+
+    other.releaseTab("tab-hidden");  // the tab closes
+    CHECK(SchemeReplController::liveSessionCount() == 0);
+    CHECK(runAndWait(other, "x", "1"));
+}
+
+TEST_CASE("QML: deleting a block ends its session in a tab-owned editor", "[repl][blockeditor][tabs]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto host = createEditorHost(engine, "tab-del", "page-1");
+    auto* editor = editorOf(host.get());
+    REQUIRE(QMetaObject::invokeMethod(blockControlAt(editor, 1), "runInput"));
+    REQUIRE(QTest::qWaitFor([&] { return evalIn(editor, "replController.hasSession('r')").toBool(); }, 15000));
+    evalIn(editor, "blocksModel.remove(1)");
+    QTest::qWait(400);
+    CHECK(SchemeReplController::liveSessionCount() == 0);
+}
+
 #endif  // ZINC_EXTENSION_HOST_PATH
 
 TEST_CASE("QML: without the helper a REPL cell shows as a code block", "[repl][blockeditor]") {
@@ -614,3 +750,190 @@ TEST_CASE("QML: without the helper a REPL cell shows as a code block", "[repl][b
     auto* slashMenu = host->findChild<QObject*>(QStringLiteral("slashMenu"));
     CHECK_FALSE(slashMenu->property("replAvailable").toBool());
 }
+
+#if defined(ZINC_EXTENSION_HOST_PATH)
+
+TEST_CASE("QML: a Gambit REPL cell without the Gambit helper reports it", "[repl][gambit][blockeditor]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    GambitHelperEnv gambit("/nonexistent/zinc-extension-host-gambit");
+    QQmlEngine engine;
+    auto host = createEditorHost(engine);
+    auto* editor = editorOf(host.get());
+    CHECK(evalIn(editor, "replController.available").toBool());
+    CHECK_FALSE(evalIn(editor, "replController.gambitAvailable").toBool());
+    auto* slashMenu = host->findChild<QObject*>(QStringLiteral("slashMenu"));
+    CHECK_FALSE(slashMenu->property("gambitReplAvailable").toBool());
+}
+
+#endif
+
+#if defined(ZINC_EXTENSION_HOST_PATH) && defined(ZINC_EXTENSION_GAMBIT_HOST_PATH)
+
+TEST_CASE("SchemeReplController runs zinc-repl-gambit cells on Gambit", "[repl][gambit]") {
+    SchemeReplController controller;
+    useHelper(controller);
+    controller.setGambitHelperProgram(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH));
+    REQUIRE(controller.gambitAvailable());
+
+    const auto runIn = [&](const QString& cell, const QString& src, const QString& lang) {
+        if (!controller.run(cell, src, lang)) return false;
+        return QTest::qWaitFor([&] { return !controller.isRunning(cell); }, 30000);
+    };
+    // Strings are code points on Gambit, UTF-16 units on Biwa.
+    REQUIRE(runIn("g", "(string-length \"\xF0\x9F\x98\x80\")", "zinc-repl-gambit"));
+    CHECK(lastText(controller.transcript("g"), "value") == "1");
+    REQUIRE(runIn("b", "(string-length \"\xF0\x9F\x98\x80\")", "zinc-repl"));
+    CHECK(lastText(controller.transcript("b"), "value") == "2");
+
+    // Definitions persist per cell.
+    REQUIRE(runIn("g", "(define radius 3)", "zinc-repl-gambit"));
+    REQUIRE(runIn("g", "(* radius radius)", "zinc-repl-gambit"));
+    CHECK(lastText(controller.transcript("g"), "value") == "9");
+    REQUIRE(runIn("g2", "radius", "zinc-repl-gambit"));
+    CHECK(lastText(controller.transcript("g2"), "error").contains("radius"));
+}
+
+TEST_CASE("QML: Gambit and Biwa REPL cells sit side by side", "[repl][gambit][blockeditor]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    GambitHelperEnv gambit(ZINC_EXTENSION_GAMBIT_HOST_PATH);
+    QQmlEngine engine;
+    auto host = createEditorHost(engine);
+    auto* editor = editorOf(host.get());
+    CHECK(evalIn(editor, "replController.gambitAvailable").toBool());
+    auto* slashMenu = host->findChild<QObject*>(QStringLiteral("slashMenu"));
+    CHECK(slashMenu->property("gambitReplAvailable").toBool());
+
+    evalIn(editor, "blocksModel.append({blockId: \"g\", blockType: \"code\", "
+                   "language: \"zinc-repl-gambit\", content: \"(string-length \\\"\xF0\x9F\x98\x80\\\")\"})");
+    QTest::qWait(150);
+    auto* gambitCell = blockControlAt(editor, 3);
+    REQUIRE(gambitCell);
+    CHECK(gambitCell->objectName() == "replBlock");
+    CHECK(gambitCell->property("codeLanguage").toString() == "zinc-repl-gambit");
+
+    evalIn(gambitCell, "runInput()");
+    QTest::qWaitFor([&] { return !evalIn(editor, "replController.isRunning(\"g\")").toBool() &&
+                                 evalIn(editor, "replController.transcript(\"g\").length").toInt() > 1; }, 30000);
+    const QVariantList t = evalIn(editor, "replController.transcript(\"g\")").toList();
+    CHECK(lastText(t, "value") == "1");
+
+    auto* biwaCell = blockControlAt(editor, 1);
+    REQUIRE(biwaCell);
+    CHECK(biwaCell->property("codeLanguage").toString() == "zinc-repl");
+}
+
+
+namespace {
+
+struct EnvVarGuard {
+    EnvVarGuard(const char* name, const QByteArray& value) : name_(name) { qputenv(name, value); }
+    ~EnvVarGuard() { qunsetenv(name_); }
+    const char* name_;
+};
+
+}  // namespace
+
+TEST_CASE("SchemeReplController: gambitTimeoutMs defaults to unlimited and persists",
+          "[repl][gambit]") {
+    QSettings settings;
+    const QVariant previous = settings.value(SchemeReplController::kGambitTimeoutSettingsKey);
+    settings.remove(SchemeReplController::kGambitTimeoutSettingsKey);
+    {
+        SchemeReplController controller;
+        CHECK(controller.gambitTimeoutMs() == 0);
+        QSignalSpy changed(&controller, &SchemeReplController::gambitTimeoutMsChanged);
+        controller.setGambitTimeoutMs(5000);
+        CHECK(changed.count() == 1);
+        controller.setGambitTimeoutMs(5000);
+        CHECK(changed.count() == 1);
+    }
+    {
+        SchemeReplController controller;  // a new controller reads the stored value
+        CHECK(controller.gambitTimeoutMs() == 5000);
+        controller.setGambitTimeoutMs(0);
+        CHECK(controller.gambitTimeoutMs() == 0);
+        controller.setGambitTimeoutMs(-7);
+        CHECK(controller.gambitTimeoutMs() == 0);
+    }
+    if (previous.isValid()) settings.setValue(SchemeReplController::kGambitTimeoutSettingsKey, previous);
+    else settings.remove(SchemeReplController::kGambitTimeoutSettingsKey);
+}
+
+TEST_CASE("SchemeReplController: a Gambit cell shows init output and init errors, then runs",
+          "[repl][gambit][init]") {
+    QTemporaryDir dir;
+    const QString okInit = dir.filePath("ok.scm");
+    const QString badInit = dir.filePath("bad.scm");
+    {
+        QFile f(okInit);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("(define from-init 7)\n(display \"init says hi\")\n");
+        QFile g(badInit);
+        REQUIRE(g.open(QIODevice::WriteOnly));
+        g.write("(define x 1)\n(car 5)\n");
+    }
+    const QString lang = QStringLiteral("zinc-repl-gambit");
+    {
+        EnvVarGuard init("ZINC_GAMBIT_INIT", okInit.toUtf8());
+        SchemeReplController controller;
+        controller.setGambitHelperProgram(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH));
+        REQUIRE(controller.run("cell", "from-init", lang));
+        REQUIRE(QTest::qWaitFor([&] { return !controller.isRunning("cell"); }, 30000));
+        const QVariantList t = controller.transcript("cell");
+        CHECK(kinds(t) == QStringList{"input", "output", "value"});
+        CHECK(lastText(t, "output") == "init says hi");
+        CHECK(lastText(t, "value") == "7");
+        // The second run in the same session does not load init again.
+        REQUIRE(controller.run("cell", "from-init", lang));
+        REQUIRE(QTest::qWaitFor([&] { return !controller.isRunning("cell"); }, 30000));
+        CHECK(kinds(controller.transcript("cell")) ==
+              QStringList{"input", "output", "value", "input", "value"});
+    }
+    {
+        EnvVarGuard init("ZINC_GAMBIT_INIT", badInit.toUtf8());
+        SchemeReplController controller;
+        controller.setGambitHelperProgram(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH));
+        REQUIRE(controller.run("cell", "(+ x 1)", lang));
+        REQUIRE(QTest::qWaitFor([&] { return !controller.isRunning("cell"); }, 30000));
+        const QVariantList t = controller.transcript("cell");
+        CHECK(kinds(t) == QStringList{"input", "error", "value"});
+        const QString error = lastText(t, "error");
+        CHECK(error.contains(badInit));
+        CHECK(error.contains("line 2"));
+        CHECK(lastText(t, "value") == "2");  // x was defined before the failing form
+    }
+    {
+        EnvVarGuard init("ZINC_GAMBIT_INIT", badInit.toUtf8());
+        EnvVarGuard off("ZINC_GAMBIT_NO_INIT", "1");
+        SchemeReplController controller;
+        controller.setGambitHelperProgram(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH));
+        REQUIRE(controller.run("cell", "(+ 1 2)", lang));
+        REQUIRE(QTest::qWaitFor([&] { return !controller.isRunning("cell"); }, 30000));
+        CHECK(kinds(controller.transcript("cell")) == QStringList{"input", "value"});
+    }
+}
+
+TEST_CASE("SchemeReplController: Stop during a long init leaves a notice naming the phase",
+          "[repl][gambit][init]") {
+    QTemporaryDir dir;
+    const QString loopInit = dir.filePath("loop.scm");
+    {
+        QFile f(loopInit);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("(let loop () (loop))\n");
+    }
+    EnvVarGuard init("ZINC_GAMBIT_INIT", loopInit.toUtf8());
+    SchemeReplController controller;
+    controller.setGambitHelperProgram(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH));
+    REQUIRE(controller.run("cell", "1", "zinc-repl-gambit"));
+    QTest::qWait(600);
+    CHECK(controller.isRunning("cell"));
+    controller.stop("cell");
+    REQUIRE(QTest::qWaitFor([&] { return !controller.isRunning("cell"); }, 5000));
+    const QVariantList t = controller.transcript("cell");
+    CHECK(kinds(t) == QStringList{"input", "error", "notice"});
+    CHECK(lastText(t, "notice").contains("init file"));
+    CHECK_FALSE(controller.hasSession("cell"));
+}
+
+#endif

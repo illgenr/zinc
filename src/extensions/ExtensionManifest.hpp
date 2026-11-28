@@ -3,6 +3,7 @@
 // manifest.json for an extension package (API version 1). Pure parsing and validation.
 
 #include "core/result.hpp"
+#include "extensions/ExtensionRuntime.hpp"
 
 #include <QByteArray>
 #include <QList>
@@ -29,6 +30,7 @@ struct Manifest {
     QString name;
     QString description;
     QString entry;
+    SchemeRuntimeKind runtime = SchemeRuntimeKind::Biwa;  // absent in manifest.json means Biwa
     QList<ManifestCommand> commands;
 
     bool operator==(const Manifest&) const = default;

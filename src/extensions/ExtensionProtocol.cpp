@@ -168,7 +168,7 @@ QJsonObject buildCommandInput(const QString& command, const QStringList& capabil
 }
 
 QJsonObject requestToJson(const RunRequest& request) {
-    return QJsonObject{
+    QJsonObject object{
         {QStringLiteral("protocol"), kProtocolVersion},
         {QStringLiteral("type"), QStringLiteral("run")},
         {QStringLiteral("apiVersion"), kApiVersion},
@@ -180,6 +180,11 @@ QJsonObject requestToJson(const RunRequest& request) {
         {QStringLiteral("input"), request.input},
         {QStringLiteral("timeoutMs"), request.timeoutMs},
     };
+    if (!request.initPath.isEmpty()) {
+        object.insert(QStringLiteral("init"),
+                      QJsonObject{{QStringLiteral("path"), request.initPath}});
+    }
+    return object;
 }
 
 QByteArray serializeRequest(const RunRequest& request) {
@@ -219,7 +224,19 @@ Result<RunRequest, ExtensionError> parseRequest(const QByteArray& json) {
                > limits::kMaxSelectionBytes) {
         return R::err(badRequest(QStringLiteral("request exceeds the size limits")));
     }
+    QString initPath;
+    if (const QJsonValue init = root.value(QStringLiteral("init")); !init.isUndefined()) {
+        const QJsonValue path = init.isObject() ? init.toObject().value(QStringLiteral("path"))
+                                                 : QJsonValue();
+        if (!path.isString() || path.toString().isEmpty()
+            || utf8Size(path.toString()) > limits::kMaxInitPathBytes
+            || init.toObject().size() != 1) {
+            return R::err(badRequest(QStringLiteral("init must be {path}")));
+        }
+        initPath = path.toString();
+    }
     RunRequest request;
+    request.initPath = initPath;
     request.packageId = root.value(QStringLiteral("package")).toString();
     request.entry = root.value(QStringLiteral("entry")).toString();
     request.source = source.toString();
@@ -264,6 +281,48 @@ RunOutcome parseResponse(const QByteArray& json, const QStringList& grantedCapab
 QString resultKindName(ResultKind kind) {
     return kind == ResultKind::Message ? QStringLiteral("message")
                                        : QStringLiteral("replaceSelection");
+}
+
+QByteArray serializeReadyFrame() {
+    return QJsonDocument(QJsonObject{{QStringLiteral("protocol"), kProtocolVersion},
+                                     {QStringLiteral("op"), QStringLiteral("ready")}})
+        .toJson(QJsonDocument::Compact);
+}
+
+QByteArray serializeInitDoneFrame(bool ok) {
+    return QJsonDocument(QJsonObject{{QStringLiteral("protocol"), kProtocolVersion},
+                                     {QStringLiteral("op"), QStringLiteral("initDone")},
+                                     {QStringLiteral("ok"), ok}})
+        .toJson(QJsonDocument::Compact);
+}
+
+std::optional<HelperControlFrame> parseHelperControlFrame(const QByteArray& json) {
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        return std::nullopt;
+    }
+    const QJsonObject root = doc.object();
+    if (!isProtocolVersion(root.value(QStringLiteral("protocol")))) {
+        return std::nullopt;
+    }
+    const QString op = root.value(QStringLiteral("op")).toString();
+    if (op == QLatin1String("ready")) {
+        if (!hasOnlyKeys(root, {QStringLiteral("protocol"), QStringLiteral("op")})) {
+            return std::nullopt;
+        }
+        return HelperControlFrame{HelperControlKind::Ready, true};
+    }
+    if (op == QLatin1String("initDone")) {
+        const QJsonValue ok = root.value(QStringLiteral("ok"));
+        if (!ok.isBool()
+            || !hasOnlyKeys(root, {QStringLiteral("protocol"), QStringLiteral("op"),
+                                   QStringLiteral("ok")})) {
+            return std::nullopt;
+        }
+        return HelperControlFrame{HelperControlKind::InitDone, ok.toBool()};
+    }
+    return std::nullopt;
 }
 
 }  // namespace zinc::extensions

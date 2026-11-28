@@ -655,6 +655,7 @@ FocusScope {
         if (!command || !("type" in command)) return false
         return command.type === "paragraph" ||
                command.type === "repl" ||
+               command.type === "replGambit" ||
                command.type === "heading" ||
                command.type === "bulleted" ||
                command.type === "numbered" ||
@@ -686,10 +687,11 @@ FocusScope {
     function transformBlockFromSlashCommand(blockIndex, command, content) {
         if (blockIndex < 0 || blockIndex >= blockModel.count || !command) return
         const type = command.type || "paragraph"
-        if (type === "repl") {
-            // A Scheme REPL cell is a code block with the reserved language "zinc-repl".
+        if (type === "repl" || type === "replGambit") {
+            // A Scheme REPL cell is a code block with the reserved language "zinc-repl" (Biwa)
+            // or "zinc-repl-gambit".
             blockModel.setProperty(blockIndex, "blockType", "code")
-            blockModel.setProperty(blockIndex, "language", "zinc-repl")
+            blockModel.setProperty(blockIndex, "language", type === "repl" ? "zinc-repl" : "zinc-repl-gambit")
             blockModel.setProperty(blockIndex, "content", content || "")
             return
         }
@@ -1780,10 +1782,11 @@ FocusScope {
     }
 
     onPageIdChanged: {
-        // REPL sessions belong to the page they ran on.
+        // REPL sessions belong to the page instance (tab + page) they ran on.
         schemeRepl.releaseAll()
         replLayouts = ({})
         _replCellOrder = []
+        _adoptReplOwner()
         _replCellPageId = pageId
         if (remoteMergeCoalesceTimer.running) {
             remoteMergeCoalesceTimer.stop()
@@ -1902,12 +1905,31 @@ FocusScope {
 
     // Scheme REPL cells (plan/scheme-repl.md): "zinc-repl" code blocks. Sessions and transcripts
     // live in replController, output placements in replLayouts, both keyed by block ID, so they
-    // survive delegate recreation and row moves. They are released when their block goes away
-    // and when the page changes; nothing runs when a page opens.
+    // survive delegate recreation and row moves. The controller's sessions belong to the page
+    // instance (cursorTabId + pageId), not to this editor: a rebuilt editor for the same tab and
+    // page adopts them (matched by cell position, as after a reload). They are released when
+    // their block goes away, when the tab navigates to another page (here) and when the tab or
+    // window closes (releaseReplSessions / SchemeReplController.releaseTab); nothing runs when a
+    // page opens.
     readonly property alias replController: schemeRepl
     property var replLayouts: ({})
     property var _replCellOrder: []
     property string _replCellPageId: ""
+
+    // Points the controller at this tab's current page and picks up the cell order it kept.
+    function _adoptReplOwner() {
+        const key = root.cursorTabId && root.pageId ? root.cursorTabId + "|" + root.pageId : ""
+        if (key && schemeRepl.ownerKey !== key) {
+            schemeRepl.ownerKey = key
+            _replCellOrder = schemeRepl.cellOrder()
+            _replCellPageId = root.pageId
+        }
+    }
+
+    function releaseReplSessions() {
+        schemeRepl.releaseAll()
+        _replCellOrder = []
+    }
 
     function replLayoutFor(cellId) {
         return cellId && replLayouts[cellId] ? replLayouts[cellId] : null
@@ -1924,7 +1946,7 @@ FocusScope {
         const ids = []
         for (let i = 0; i < blockModel.count; i++) {
             const row = blockModel.get(i)
-            if (row.blockType === "code" && row.language === "zinc-repl") ids.push(row.blockId)
+            if (row.blockType === "code" && (row.language === "zinc-repl" || row.language === "zinc-repl-gambit")) ids.push(row.blockId)
         }
         return ids
     }
@@ -1933,12 +1955,19 @@ FocusScope {
     // cell keeps the n-th cell's session when the count is unchanged. Otherwise, and for cells
     // that left the page, sessions are released.
     function syncReplCells(reloaded) {
+        // An empty model is a page being (re)loaded, not a page without cells: keep the sessions.
+        root._adoptReplOwner()
+        if (blockModel.count === 0) return
         const ids = replCellIds()
         if (root.pageId !== root._replCellPageId) {
+            // A page this editor has not seen: a new editor for a tab, or a page change whose
+            // handler has not run. A rebuilt editor adopts the tab's surviving sessions here.
             schemeRepl.releaseAll()
             replLayouts = ({})
+            root._adoptReplOwner()
             root._replCellPageId = root.pageId
-        } else if (reloaded && ids.length === root._replCellOrder.length) {
+        }
+        if (reloaded && ids.length === root._replCellOrder.length) {
             const layouts = Object.assign({}, replLayouts)
             for (let i = 0; i < ids.length; i++) {
                 const from = root._replCellOrder[i]
@@ -1950,11 +1979,16 @@ FocusScope {
             replLayouts = layouts
         }
         schemeRepl.retainOnly(ids)
+        schemeRepl.setCellOrder(ids)
         root._replCellOrder = ids
     }
 
+    onCursorTabIdChanged: _adoptReplOwner()
+
     SchemeReplController {
         id: schemeRepl
+        // The editor's properties are set by now: adopt the tab's sessions before anything runs.
+        Component.onCompleted: root._adoptReplOwner()
     }
 
     Timer {
@@ -3584,6 +3618,7 @@ FocusScope {
         id: slashMenu
         objectName: "slashMenu"
         replAvailable: schemeRepl.available && !root.readOnly
+        gambitReplAvailable: schemeRepl.gambitAvailable && !root.readOnly
         
         onCommandSelected: function(command) {
             let idx = slashMenu.currentBlockIndex

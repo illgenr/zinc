@@ -737,6 +737,8 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
     add_library(zinc_extensions STATIC
         src/extensions/ExtensionProtocol.hpp
         src/extensions/ExtensionProtocol.cpp
+        src/extensions/ExtensionRuntime.hpp
+        src/extensions/ExtensionRuntime.cpp
         src/extensions/ExtensionManifest.hpp
         src/extensions/ExtensionManifest.cpp
         src/extensions/ExtensionScan.hpp
@@ -749,6 +751,10 @@ if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
         src/extensions/SchemeReplSession.cpp
         src/extensions/HostSandbox.hpp
         src/extensions/HostSandbox.cpp
+        src/extensions/ProcessGroup.hpp
+        src/extensions/ProcessGroup.cpp
+        src/extensions/GambitInit.hpp
+        src/extensions/GambitInit.cpp
     )
     target_link_libraries(zinc_extensions PUBLIC zinc_core Qt6::Core)
 
@@ -798,9 +804,10 @@ endif()
 # Experimental Gambit Scheme runtime (ZINC_GAMBIT_HELPER, default OFF): cmake/ZincGambit.cmake.
 include(cmake/ZincGambit.cmake)
 
-# Gambit-backed helper (experimental, not installed or packaged): the same host_main.cpp as
-# zinc-extension-host linked against SchemeRuntimeGambit.cpp instead of the Biwa runtime. Point
-# the app at it with ZINC_EXTENSION_HOST. EXPERIMENTAL: the interpreter is not contained yet.
+# Gambit-backed helper: the same host_main.cpp as zinc-extension-host linked against
+# SchemeRuntimeGambit.cpp instead of the Biwa runtime. With ZINC_EXTENSIONS it is installed beside
+# zinc together with the gambit/ library sources that `import` needs (staged next to it at build
+# time: <bin>/gambit, macOS zinc.app/Contents/Resources/gambit). Never built for Android or iOS.
 if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
     zinc_gambit_add_scheme(_zinc_gambit_runtime_c
         LINK_NAME zinc_gambit_runtime
@@ -815,11 +822,31 @@ if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
         LANGUAGE C COMPILE_FLAGS "-w -D___LIBRARY")
     target_compile_definitions(zinc_extensions_runtime_gambit PRIVATE
         ZINC_GAMBIT_RUNTIME_LINKER=___LNK_zinc__gambit__runtime__)
+    target_compile_definitions(zinc_extensions_runtime_gambit PRIVATE
+        ZINC_GAMBIT_DEFAULT_DIR="${ZINC_GAMBIT_INSTALL}")
     target_link_libraries(zinc_extensions_runtime_gambit PUBLIC zinc_extensions zinc_gambit)
 
+    if(APPLE)
+        set(ZINC_GAMBIT_STAGED_DIR "$<TARGET_BUNDLE_CONTENT_DIR:appzinc>/Resources/gambit")
+    else()
+        set(ZINC_GAMBIT_STAGED_DIR "${CMAKE_CURRENT_BINARY_DIR}/bin/gambit")
+    endif()
+    zinc_gambit_stage_resources("${ZINC_GAMBIT_STAGED_DIR}")
+
     add_executable(zinc_extension_host_gambit src/extensions/host_main.cpp)
+    add_dependencies(zinc_extension_host_gambit zinc_gambit_resources)
+    if(ZINC_EXTENSIONS)
+        # Gambit REPL cells run it from beside zinc.
+        add_dependencies(appzinc zinc_extension_host_gambit zinc_gambit_resources)
+    endif()
     target_link_libraries(zinc_extension_host_gambit PRIVATE zinc_extensions_runtime_gambit)
+    target_compile_definitions(zinc_extension_host_gambit PRIVATE ZINC_EXTENSION_HOST_GAMBIT=1)
     set_target_properties(zinc_extension_host_gambit PROPERTIES OUTPUT_NAME zinc-extension-host-gambit)
+    if(ZINC_EXTENSIONS AND NOT APPLE)
+        include(GNUInstallDirs)
+        install(TARGETS zinc_extension_host_gambit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        install(DIRECTORY "${ZINC_GAMBIT_STAGED_DIR}" DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
     if(APPLE)
         set_target_properties(zinc_extension_host_gambit PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY "$<TARGET_BUNDLE_CONTENT_DIR:appzinc>/MacOS")
@@ -1431,6 +1458,11 @@ if(ZINC_BUILD_TESTS)
             ZINC_EXTENSION_HOST_PATH="$<TARGET_FILE:zinc_extension_host>")
         add_dependencies(zinc_qml_tests zinc_extension_host)
     endif()
+    if(TARGET zinc_extension_host_gambit AND ZINC_EXTENSIONS)
+        target_compile_definitions(zinc_qml_tests PRIVATE
+            ZINC_EXTENSION_GAMBIT_HOST_PATH="$<TARGET_FILE:zinc_extension_host_gambit>")
+        add_dependencies(zinc_qml_tests zinc_extension_host_gambit)
+    endif()
 
     if(TARGET zinc_extension_host)
         add_executable(zinc_extension_fake_host tests/extensions/fake_host_main.cpp)
@@ -1441,11 +1473,15 @@ if(ZINC_BUILD_TESTS)
             tests/extensions/fixtures.hpp
             tests/extensions/test_protocol.cpp
             tests/extensions/test_manifest.cpp
+            tests/extensions/test_runtime.cpp
             tests/extensions/test_scan.cpp
             tests/extensions/test_scheme_runtime.cpp
             tests/extensions/test_host_client.cpp
             tests/extensions/test_repl.cpp
+            tests/extensions/test_runtime_parity.cpp
             tests/extensions/test_host_sandbox.cpp
+            tests/extensions/test_helper_control.cpp
+            tests/extensions/test_session_lifecycle.cpp
         )
         target_link_libraries(zinc_extension_tests PRIVATE
             zinc_extensions_runtime
@@ -1461,11 +1497,15 @@ if(ZINC_BUILD_TESTS)
         )
         add_dependencies(zinc_extension_tests zinc_extension_host zinc_extension_fake_host)
         if(TARGET zinc_extension_host_gambit)
-            target_sources(zinc_extension_tests PRIVATE tests/extensions/test_gambit_host.cpp
-                tests/extensions/test_gambit_containment.cpp)
+            target_sources(zinc_extension_tests PRIVATE
+                tests/extensions/test_gambit_host.cpp
+                tests/extensions/test_gambit_lifecycle.cpp
+                tests/extensions/test_gambit_dir.cpp
+                tests/extensions/test_gambit_relocate.cpp)
             target_compile_definitions(zinc_extension_tests PRIVATE
-                ZINC_EXTENSION_GAMBIT_HOST_PATH="$<TARGET_FILE:zinc_extension_host_gambit>")
-            add_dependencies(zinc_extension_tests zinc_extension_host_gambit)
+                ZINC_EXTENSION_GAMBIT_HOST_PATH="$<TARGET_FILE:zinc_extension_host_gambit>"
+                ZINC_GAMBIT_STAGED_DIR="${ZINC_GAMBIT_STAGED_DIR}")
+            add_dependencies(zinc_extension_tests zinc_extension_host_gambit zinc_gambit_resources)
         endif()
     endif()
 
@@ -1476,6 +1516,11 @@ if(ZINC_BUILD_TESTS)
     catch_discover_tests(zinc_integration_tests)
     if(TARGET zinc_extension_tests)
         add_test(NAME zinc_extension_tests COMMAND $<TARGET_FILE:zinc_extension_tests>)
+        if(TARGET zinc_extension_host_gambit)
+            # Phase 1 acceptance: the relocated helper imports bundled and git-installed modules.
+            add_test(NAME zinc_gambit_relocate
+                COMMAND $<TARGET_FILE:zinc_extension_tests> "[gambit-dir],[relocate]")
+        endif()
     endif()
     add_test(NAME zinc_qml_tests
         COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests.db $<TARGET_FILE:zinc_qml_tests>

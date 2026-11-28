@@ -1,6 +1,6 @@
-# Gambit Scheme runtime (experimental, not vendored)
+# Gambit Scheme runtime (preview, not vendored)
 
-Gambit is the candidate replacement for the BiwaScheme runtime (`plan/gambit-scheme.md`). It is
+Gambit is the full-access alternative to the BiwaScheme runtime (`plan/gambit-scheme.md`); Biwa stays the contained default. It is
 **not** checked in: `cmake/ZincGambit.cmake` downloads the pinned release and builds it into the
 build tree when `-DZINC_GAMBIT_HELPER=ON` (default OFF; always OFF on Android and iOS). Biwa
 (`third_party/biwascheme/`) stays the default and is unaffected.
@@ -50,8 +50,12 @@ compiled with `-D___LIBRARY`.
 - `~/.gambini` is the REPL/`gsi` initialization file; it is not read by an embedded `___setup`.
   `strace -e trace=file` of the smoke test shows no file access beyond the loader. Build-time
   `gsc` runs use `-f` (skips `~/.gambini`) and unset `GAMBOPT` (CMake 3.24+).
-- Still to contain in later work: `load`, `include`, `open-*-file`, `shell-command`, `##` primitives
-  and `~~` path expansion are all reachable from `eval`.
+- Intentionally reachable (full access, no containment): `load`, `include`, `open-*-file`,
+  `shell-command`, `##` primitives, `~~` path expansion, `import` and TCP. The helper uses
+  Gambit's real `eval`, and the Gambit helper applies no Landlock ruleset (stdio isolation and
+  the memory caps stay). Per-session `init.scm` (`~/.config/Zinc/Zinc/init.scm` on Linux,
+  `ZINC_GAMBIT_INIT`, `ZINC_GAMBIT_NO_INIT=1`) is loaded by the helper, not by Gambit's
+  `~/.gambini`.
 
 ## Build offline
 
@@ -63,3 +67,58 @@ cmake -S . -B build/build-gambit -G Ninja -DZINC_GAMBIT_HELPER=ON \
 Needs a C compiler, `make`/`gmake` and a POSIX shell (Linux, macOS; Windows needs MSYS2 and is
 untested). Smoke test: `ninja zinc_gambit_embed_smoke` then `ctest -R zinc_gambit_embed_smoke`
 (also needs `-DZINC_BUILD_TESTS=ON`).
+
+## Run-time resources and relocation (phase 1 and 6 of `plan/gambit-scheme.md`)
+
+`import` of a bundled library (`(srfi 1)`, `(scheme base)`, ...) loads files from Gambit's
+`~~lib` = `<gambitdir>/lib`. Gambit 4.9.8 needs the **precompiled objects** too: with only the
+`.scm`/`.sld` sources, `(import (srfi 1))` succeeds but using it fails with
+`Unbound variable: srfi/1#map`. `libgambit.a` holds only the core runtime; the libraries are
+loaded from `<name>@gambit409008@C/*.o1` (dlopen'ed shared objects, also on Windows and macOS).
+
+- **Staged set** (`cmake/ZincGambitStage.cmake`, run by the `zinc_gambit_resources` target):
+  `<install>/lib` without `*.c`, `*.js`, `*@js` folders, `*.a` and `*.txt`: about 20 MB, 609
+  files (the install's `lib/` is about 190 MB). The two license files are copied next to `lib/`.
+  The static libraries, `gsc`, headers and docs are not needed.
+- **Location**: `<bin>/gambit/lib` beside `zinc-extension-host-gambit` (Linux, Windows; installed
+  to `<prefix>/bin/gambit`), `zinc.app/Contents/Resources/gambit/lib` on macOS. A dev build
+  stages into the same place, so a build tree and a package look alike.
+- **Resolution** (`src/extensions/GambitDir.hpp`, tested in `tests/extensions/test_gambit_dir.cpp`):
+  1. `ZINC_GAMBIT_DIR` when set;
+  2. `<helper dir>/gambit` (macOS `<helper dir>/../Resources/gambit`) when it has a `lib/` folder;
+  3. the build tree's install dir (compile-time `ZINC_GAMBIT_DEFAULT_DIR`), unless
+     `ZINC_GAMBIT_NO_BUILD_FALLBACK=1`. With the fallback off and nothing found, the helper points
+     Gambit at a folder that does not exist: Gambit's own compiled-in default is the build tree's
+     install prefix, so leaving the parameter unset would still reach it.
+  `~~userlib` stays Gambit's ambient default, `~/.gambit_userlib`.
+- **Install mode**: `___setup_params_reset` does not initialise `module_install_mode` (only
+  `___main` sets it), so the value was random per process: `0` (ask never) refuses every
+  install. The helper sets it to `1` (ask when a REPL channel exists). Whitelisted hosted modules
+  install; anything else is refused, because eval threads have no REPL channel.
+- **Relocation test** (ctest `zinc_gambit_relocate`, `zinc_extension_tests "[relocate]"`): copies
+  the helper and the staged `gambit/` to a temp folder, unsets `ZINC_GAMBIT_DIR`, sets
+  `ZINC_GAMBIT_NO_BUILD_FALLBACK=1` and a fresh `HOME`, and runs `(import (srfi 1))`,
+  `(import (scheme base))`; without the `gambit/` folder it checks that `import` fails and the
+  session survives.
+
+### Installing a module from git
+
+Gambit installs a hosted module with its own code (`lib/_module.scm`, `lib/_pkg/_pkg.scm`), in
+process, so no `gsi`, compiler or driver is needed. It does run the **`git` executable**
+(`git clone <url> ~/.gambit_userlib/<host>/<user>/<name>/...`, then `git archive` unpacked by Gambit's
+own tar code); `git` must be on `PATH` (without it the import raises
+`No such file or directory (call-with-input-process '(path: "git" ...))`). The URL is
+`https://<host>/<user>/<name>` (Gambit's `module-default-proto`, replaceable from Scheme with `_pkg#module-default-proto-set!` after `(##demand-module _pkg)`).
+Only whitelisted prefixes install without asking: `(module-whitelist-add! "host/user")` (the
+`init.scm` holds these lines). The module is a normal library file
+(`<name>.sld`, or `<name>.scm` holding a `define-library`).
+
+Tested (Linux, relocated helper, fresh `HOME`, no network): a local bare repository containing
+`mymod.scm` with `(define-library (zinc.test/fix/mymod) ...)`, reached by git's own URL rewriting
+(`GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=url.file:///.../mymod.git.insteadOf`,
+`GIT_CONFIG_VALUE_0=https://zinc.test/fix/mymod`). The first helper whitelists `zinc.test/fix`,
+imports and calls it; `~/.gambit_userlib/zinc.test/fix/mymod/@/mymod.scm` appears; a second
+helper, with the repository deleted, imports it from the userlib. So an embedded installer works
+and the bundled-driver fallback is not needed on Linux. Not yet tested: macOS, Windows (Gambit
+there runs `git` through `CreateProcess`; MSYS2 build still unverified), and a source-only
+module's compile time (the fixture is loaded from source).

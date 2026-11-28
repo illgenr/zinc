@@ -134,7 +134,7 @@ per-character processing of large selections.
 Measured 2026-11-27 on Linux x86_64 (Debian 13, AMD Ryzen AI 7 350, 16 threads, 30 GB), Qt
 6.10.1 `gcc_64`, Release build (`build/build-gambit`, `-DZINC_BUILD_TESTS=ON
 -DZINC_GAMBIT_HELPER=ON`). Biwa = `zinc-extension-host`, Gambit = `zinc-extension-host-gambit`
-(interpreted source via `eval`, as users will run it; not compiled, not contained). Both helpers
+(interpreted source via `eval`, as users will run it; not compiled; at the time of this trial the helper was not yet full access, see the trust model below). Both helpers
 run the same `host_main.cpp` and wire protocol. Default 1 GiB `RLIMIT_AS` for every run
 (`ZINC_EXTENSION_MEMORY_MB` unset).
 
@@ -192,33 +192,69 @@ same process):
   would not need them for the helper.
 - Not measured: Windows (MinGW) and macOS sizes, compressed installer size.
 
-### Behaviour differences found (Biwa to Gambit)
+### Language differences (Biwa to Gambit, phase 3)
 
-- Strings are Unicode code points: `(string-length "😀")` is 2 on Biwa (UTF-16 units), 1 on Gambit.
-- Missing in Gambit (Biwa built-ins), only partly shimmed: `string-split`, `string-join`, `dotimes`
-  and `print` are shims in `zinc_gambit_runtime.scm`; `format`, `let1`, `inc!`, `dec!`,
-  `map-with-index`, `intersperse`, `string-concat`, `vector-push!` and `hashtable-*` are not
-  (`(format "~a" 1)` is "Unbound variable: format").
-- `syntax-rules` and `define-values` fail on Gambit as embedded ("Module not found
-  (##get-module '_define-library/define-library-expand)" and "Identifier expected"): the
-  library modules are not linked into the helper. Both also fail on Biwa (different errors), so
-  neither is a regression.
-- Heap exhaustion is catchable on Gambit: `(length (iota 100000000))` and an unbounded cons loop
-  return a `scheme-error` "Heap overflow" and the helper survives. Biwa's helper is killed by the
-  address-space cap (EOF on the pipe, `helper-failed` in the app).
-- Error text differs: Biwa `bad 42 [error]`, `execute: unbound symbol: "foo" []`; Gambit `bad 42`,
-  `Unbound variable: foo`, `(Argument 1, pair) PAIR expected\n(car 5)`. Both carry the line of the
-  failing top-level form.
-- Gambit has no sandbox yet: `load`, files, processes, `exit` and `##` internals are reachable
-  from extension code.
+Trust model: Gambit is the FULL-ACCESS runtime and Biwa the contained one. The Gambit helper
+runs source through Gambit's real `eval` in the interaction environment (phase 2 of the plan
+replaced the earlier restricted evaluator and deleted `CONTAINMENT.md` and its containment
+tests; they remain in git history). Code can read and write files, run `shell-command`, open
+TCP connections, use `##` names, `load` and `import`. Landlock is skipped for Gambit only
+(`--selftest-sandbox` reports `full-access runtime`); stdio isolation, the address-space cap
+and the Gambit heap limit stay. Nothing runs when a page opens or syncs. Zinc adds `print`,
+`help`, `string-split` and `string-join` everywhere and the command API (`define-command`,
+`selection`, `replace-selection`, `message`, `command-name`) in one-shot runs only. The
+"contained" and "restricted evaluator" claims elsewhere in this file describe the phase 1
+trial or the superseded phase 2 prototype and no longer apply to Gambit. Differences from
+Biwa that are not in the table: Gambit 4.9.8 top-level `syntax-rules` is NOT hygienic;
+`define-library` evaluates but the library is not importable in the same session; `import` of
+bundled libraries (`(srfi 1)`, `(scheme base)`) works. Errors are Gambit's own
+display-exception text with the line of the failing form; an error inside a command
+procedure reports the `define-command` line (Biwa: the line of the innermost named top-level
+procedure's definition, else the `define-command` line).
+The parity suite (`tests/extensions/test_runtime_parity.cpp`) runs the same cases on
+both helpers; the differences below are intentional or inherent, and all are tested.
+
+| Case | Biwa | Gambit |
+| --- | --- | --- |
+| `(expt 2 100)` | `1.2676506002282294e+30` (doubles only) | `1267650600228229401496703205376` (bignums) |
+| `(/ 1 3)` | `0.3333333333333333` | `1/3` (exact rationals) |
+| `(/ 1. 3)` | `0.3333333333333333` | `.3333333333333333` (no leading 0) |
+| `(* 1.5 2)` | `3` | `3.` |
+| `(sqrt -4)` | `+nan.0` | `+2i` |
+| `exact->inexact`, `exact` | unbound | available |
+| `(string-split "b,a,c" #\,)` | error (separator must be a string) | `("b" "a" "c")` |
+| `(string-length "😀")`, `"a😀b"` | 2, 4 (UTF-16 units) | 1, 3 (code points) |
+| `(string-ref "a😀b" 1)` | a lone surrogate | `#\😀` |
+| `substring` indices | UTF-16 units | code points |
+| Error wording | `unbound symbol`, `bad 42 [error]` | `Unbound variable`, `bad 42` |
+| Heap exhaustion | helper killed at the address-space cap (`helper-failed`) | catchable `scheme-error` "Heap overflow"; a REPL session ends |
+| `format`, `string-concat`, `vector-push!` | bound | unbound |
+| `let1`, `dotimes`, `inc!`, `dec!`, `map-with-index`, `intersperse`, `hashtable-*` | bound | bound |
+
+- `string-split` with a string separator, `string-join`, `list-sort` and list round trips agree.
+- R7RS `sort` is unbound on both; use `list-sort`.
+- `replace-selection` round-trips an emoji selection unchanged on both.
+
+Same on both: a repeated `define` replaces the earlier one; defining a command twice is an
+error; output printed before an error is kept; a `scheme-error` keeps a REPL session, a
+timeout ends it (definitions lost, next evaluation starts fresh); the command bindings
+(`define-command`, `selection`, `replace-selection`, `message`) are unbound in cells; `(help)`
+and `print` (display each argument, then a newline) work; error codes agree and load-time
+errors and REPL forms report the line of the failing top-level form.
+
+Error lines inside command procedures are no longer 0 (see above).
+
+Because the dialects differ, the runtime is explicit. Manifests carry an optional
+`"runtime": "biwa" | "gambit"` (absent means Biwa), and REPL cells use the fence language
+`zinc-repl` (Biwa, the legacy fence, unchanged) or `zinc-repl-gambit` (Gambit). Legacy
+fences and manifests keep Biwa semantics; nothing is migrated automatically.
 
 ### Not yet verified
 
 - Relocated Windows helper and signed/hardened macOS helper (static `libgambit.a` builds,
   notarization); sizes there.
-- Containment (allowlist, no `load`/files/processes/`exit`), the memory cap in place of
-  `RLIMIT_AS` behaviour on Windows and macOS, and per-OS timeout behaviour: phase 2.
-- Whether a compatibility layer (the missing built-ins above) is worth it for real extensions.
+- The memory cap in place of `RLIMIT_AS` behaviour on Windows and macOS, and per-OS timeout
+  behaviour (Linux is covered by the session lifecycle tests).
 - Compiled (rather than interpreted) extension code: out of scope.
 
 ### Phase 1 status
@@ -226,6 +262,15 @@ same process):
 On Linux the Gambit helper passes the sort-lines and word-count fixtures and a persistent REPL
 cell, starts in 7 ms against 35 ms and runs per-character Scheme 75 to 135 times faster,
 which removes the char-loop limit recorded above (a 1 MB selection runs in 0.33 s). It
-costs about 9.3 MB of binary per platform and is not contained, and its Scheme dialect differs
-from Biwa's (list above). The speed and memory evidence supports continuing to phase 2; the plan
-gates any default switch on containment and compatibility, neither of which is shown here.
+costs about 9.3 MB of binary per platform and its Scheme dialect differs from Biwa's (list
+above). It is not contained and is no longer meant to be: it is the full-access runtime (trust
+model above), and Biwa stays the default.
+
+### Phase 3 status
+
+The Gambit adapter is behind `SchemeRuntime` and selected per manifest or per cell (above).
+The parity suite, `zinc_extension_tests "[parity]"` (19 cases), runs the same cases against
+both helpers and pins the intentional differences; the protocol, runtime, REPL and QML suites
+run with both. Open: the relocated Windows and signed macOS helpers (still unverified), Gambit extension
+command approval (plan phase 5, deferred until a menu dispatches extension commands), and
+the default, which stays Biwa.

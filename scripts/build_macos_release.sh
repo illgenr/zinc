@@ -53,7 +53,7 @@ sign_final_bundle() {
 
   while IFS= read -r -d '' binary; do
     codesign --force --options runtime --timestamp --sign "${identity}" "${binary}"
-  done < <(find "${app_path}/Contents" -type f \( -name '*.dylib' -o -perm -111 \) -print0)
+  done < <(find "${app_path}/Contents" -type f \( -name '*.dylib' -o -name '*.o1' -o -perm -111 \) -print0)
 
   while IFS= read -r -d '' framework; do
     codesign --force --options runtime --timestamp --sign "${identity}" "${framework}"
@@ -69,6 +69,17 @@ verify_final_bundle() {
   assert_developer_id_signature "${app_path}"
   assert_developer_id_signature "${app_path}/Contents/MacOS/zinc"
   assert_developer_id_signature "${app_path}/Contents/MacOS/zinc-extension-host"
+  if [[ "${package_gambit}" == "ON" ]]; then
+    # The Gambit helper and every precompiled library object (*.o1) it dlopens must carry our
+    # signature: the hardened runtime's library validation refuses anything else.
+    assert_developer_id_signature "${app_path}/Contents/MacOS/zinc-extension-host-gambit"
+    local object count=0
+    while IFS= read -r -d '' object; do
+      assert_developer_id_signature "${object}"
+      count=$((count + 1))
+    done < <(find "${app_path}/Contents/Resources/gambit/lib" -type f -name '*.o1' -print0)
+    [[ "${count}" -gt 0 ]] || die "no signed Gambit library objects found in the bundle"
+  fi
 }
 
 run_notarytool_submit() {
@@ -167,6 +178,10 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   die "macOS release signing must run on macOS"
 fi
 
+# Gambit helper and library sources are packaged unless ZINC_PACKAGE_GAMBIT=OFF.
+package_gambit="${ZINC_PACKAGE_GAMBIT:-ON}"
+[[ "${package_gambit}" == "ON" || "${package_gambit}" == "OFF" ]] || die "ZINC_PACKAGE_GAMBIT must be ON or OFF"
+
 identity="${ZINC_MACOS_CODESIGN_IDENTITY:-}"
 [[ -n "${identity}" ]] || die "set ZINC_MACOS_CODESIGN_IDENTITY to your 'Developer ID Application: ...' certificate name"
 
@@ -211,7 +226,8 @@ cmake -S "${repo_root}" -B "${build_dir}" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="${cmake_prefix_path}" \
   -DZINC_BUILD_TESTS=OFF \
-  -DZINC_EXTENSIONS=ON
+  -DZINC_EXTENSIONS=ON \
+  -DZINC_GAMBIT_HELPER="${package_gambit}"
 
 cmake --build "${build_dir}" --parallel
 
@@ -219,6 +235,14 @@ cmake --build "${build_dir}" --parallel
 # Desktop extension helper (src/extensions), built into the bundle beside zinc.
 [[ -x "${source_app}/Contents/MacOS/zinc-extension-host" ]] \
   || die "expected extension helper was not produced: ${source_app}/Contents/MacOS/zinc-extension-host"
+
+if [[ "${package_gambit}" == "ON" ]]; then
+  # Gambit helper beside zinc and the library sources `import` loads (Contents/Resources/gambit).
+  [[ -x "${source_app}/Contents/MacOS/zinc-extension-host-gambit" ]] \
+    || die "expected Gambit helper was not produced: ${source_app}/Contents/MacOS/zinc-extension-host-gambit"
+  [[ -f "${source_app}/Contents/Resources/gambit/lib/srfi/1/1.sld" ]] \
+    || die "expected Gambit library sources are missing: ${source_app}/Contents/Resources/gambit/lib"
+fi
 
 mkdir -p "${output_dir}"
 rm -rf "${signed_app}" "${zip_path}"
@@ -233,6 +257,10 @@ deploy_args=(
   -verbose=1
   "-sign-for-notarization=${identity}"
 )
+
+if [[ "${package_gambit}" == "ON" ]]; then
+  deploy_args+=("-executable=${signed_app}/Contents/MacOS/zinc-extension-host-gambit")
+fi
 
 run_macdeployqt "${macdeployqt_output}" "${macdeployqt}" "${deploy_args[@]}"
 

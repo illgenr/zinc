@@ -382,3 +382,59 @@ TEST_CASE("destroying a REPL session terminates its helper without callbacks",
     waitMs(50);
     CHECK_FALSE(called);
 }
+
+TEST_CASE("REPL init requests and replies round-trip", "[extensions][repl][protocol][control]") {
+    const ReplInitRequest request{7, QStringLiteral("/home/u/init.scm")};
+    const auto message = parseReplMessage(serializeReplInitRequest(request));
+    REQUIRE(message.is_ok());
+    REQUIRE(std::holds_alternative<ReplInitRequest>(message.unwrap()));
+    CHECK(std::get<ReplInitRequest>(message.unwrap()) == request);
+
+    ReplInitReply ok;
+    ok.id = 7;
+    ok.output = QStringLiteral("hi\n");
+    ok.truncated = true;
+    const auto okParsed = parseReplInitReply(serializeReplInitReply(ok));
+    REQUIRE(okParsed.is_ok());
+    CHECK(okParsed.unwrap() == ok);
+
+    ReplInitReply bad;
+    bad.id = 8;
+    bad.error = ExtensionError{codes::kInitError, QStringLiteral("init file /x, line 3: boom"), {}, 3};
+    const auto badParsed = parseReplInitReply(serializeReplInitReply(bad));
+    REQUIRE(badParsed.is_ok());
+    CHECK(badParsed.unwrap() == bad);
+    CHECK_FALSE(badParsed.unwrap().ok());
+
+    // An init reply is not an eval reply, and the other way round.
+    CHECK(parseReplReply(serializeReplInitReply(ok)).is_err());
+    CHECK(parseReplInitReply(serializeReplReply(ReplReply{})).is_err());
+    CHECK(parseReplInitReply(R"({"protocol":1,"op":"init","id":1,"ok":true,"output":"","error":{"code":"x","message":"y"}})")
+              .is_err());
+    CHECK(parseReplInitReply(R"({"protocol":1,"op":"init","id":1,"ok":false,"output":""})").is_err());
+}
+
+TEST_CASE("REPL messages accept eval and init and refuse the rest", "[extensions][repl][protocol][control]") {
+    const auto eval = parseReplMessage(serializeReplRequest(ReplRequest{3, "(+ 1 2)", 500}));
+    REQUIRE(eval.is_ok());
+    CHECK(std::get<ReplRequest>(eval.unwrap()) == ReplRequest{3, "(+ 1 2)", 500});
+
+    CHECK(parseReplMessage(R"({"protocol":1,"op":"init","id":1})").is_err());
+    CHECK(parseReplMessage(R"({"protocol":1,"op":"init","id":1,"path":""})").is_err());
+    CHECK(parseReplMessage(R"({"protocol":1,"op":"init","id":-1,"path":"/a"})").is_err());
+    CHECK(parseReplMessage(R"({"protocol":1,"op":"init","id":1,"path":"/a","x":1})").is_err());
+    CHECK(parseReplMessage(R"({"protocol":1,"op":"other","id":1})").is_err());
+    CHECK(parseReplRequest(serializeReplInitRequest({1, "/a"})).is_err());
+}
+
+TEST_CASE("an eval timeout of 0 means unlimited and round-trips", "[extensions][repl][protocol][control]") {
+    static_assert(limits::kUnlimitedTimeoutMs == 0);
+    const ReplRequest unlimited{4, "(loop)", limits::kUnlimitedTimeoutMs};
+    const auto parsed = parseReplRequest(serializeReplRequest(unlimited));
+    REQUIRE(parsed.is_ok());
+    CHECK(parsed.unwrap().timeoutMs == 0);
+    // Positive values keep their clamping; negative ones become the minimum, not unlimited.
+    CHECK(parseReplRequest(serializeReplRequest(ReplRequest{1, "x", -5})).unwrap().timeoutMs == 1);
+    CHECK(parseReplRequest(serializeReplRequest(ReplRequest{1, "x", 10000000})).unwrap().timeoutMs
+          == limits::kMaxTimeoutMs);
+}

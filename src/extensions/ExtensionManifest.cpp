@@ -154,6 +154,19 @@ QString qualifiedCommandId(const QString& packageId, const QString& commandId) {
     return packageId + QLatin1Char('/') + commandId;
 }
 
+static SchemeRuntimeKind parseRuntime(Checker& c, const QJsonValue& value) {
+    if (value.isUndefined()) {
+        return SchemeRuntimeKind::Biwa;
+    }
+    const auto kind = value.isString() ? parseSchemeRuntimeId(value.toString()) : std::nullopt;
+    if (!kind) {
+        c.issue(QStringLiteral("unsupported-runtime"), QStringLiteral("$.runtime"),
+                QStringLiteral("expected \"biwa\" or \"gambit\""));
+        return SchemeRuntimeKind::Biwa;
+    }
+    return *kind;
+}
+
 Result<Manifest, ManifestIssues> parseManifest(const QByteArray& json) {
     using R = Result<Manifest, ManifestIssues>;
     const auto single = [](const QString& code, const QString& message) {
@@ -180,7 +193,7 @@ Result<Manifest, ManifestIssues> parseManifest(const QByteArray& json) {
     c.unknownKeys(root, {QStringLiteral("id"), QStringLiteral("version"),
                          QStringLiteral("apiVersion"), QStringLiteral("name"),
                          QStringLiteral("description"), QStringLiteral("entry"),
-                         QStringLiteral("commands")},
+                         QStringLiteral("commands"), QStringLiteral("runtime")},
                   at);
 
     Manifest manifest;
@@ -209,6 +222,7 @@ Result<Manifest, ManifestIssues> parseManifest(const QByteArray& json) {
     manifest.entry = c.text(root, QStringLiteral("entry"), at, 64);
     c.matches(manifest.entry, kEntryPattern, QStringLiteral("invalid-entry"),
               QStringLiteral("$.entry"), QStringLiteral("must name a .scm file in the package folder"));
+    manifest.runtime = parseRuntime(c, root.value(QStringLiteral("runtime")));
     manifest.commands = parseCommands(c, root.value(QStringLiteral("commands")));
 
     if (!c.issues.isEmpty()) {

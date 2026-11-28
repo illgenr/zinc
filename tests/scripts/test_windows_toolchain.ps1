@@ -124,20 +124,43 @@ try {
     # The payload mirrors bin/ (stale files removed) and gets the license.
     Assert-Equal "shipped executables" ((Get-ZincShippedExecutables "C:\b\bin") -join "|") (@(
         (Join-Path "C:\b\bin" "zinc.exe"),
+        (Join-Path "C:\b\bin" "zinc-extension-host.exe"),
+        (Join-Path "C:\b\bin" "zinc-extension-host-gambit.exe")
+    ) -join "|")
+    Assert-Equal "shipped executables without Gambit" ((Get-ZincShippedExecutables "C:\b\bin" $false) -join "|") (@(
+        (Join-Path "C:\b\bin" "zinc.exe"),
         (Join-Path "C:\b\bin" "zinc-extension-host.exe")
     ) -join "|")
+    $savedGambit = $env:ZINC_PACKAGE_GAMBIT
+    $env:ZINC_PACKAGE_GAMBIT = "OFF"
+    Assert-Equal "opt-out drops the Gambit helper" (Get-ZincShippedExecutables "C:\b\bin").Count 2
+    $env:ZINC_PACKAGE_GAMBIT = "maybe"
+    $threw = $false
+    try { Test-ZincPackageGambit | Out-Null } catch { $threw = $true }
+    Assert-Equal "bad ZINC_PACKAGE_GAMBIT throws" $threw $true
+    $env:ZINC_PACKAGE_GAMBIT = $savedGambit
 
     New-FakeFile (Join-Path $plan.SourceDir "zinc.exe")
     $threw = $false
     try { Copy-ZincInstallerPayload -Plan $plan } catch { $threw = $true }
     Assert-Equal "missing extension helper throws" $threw $true
     New-FakeFile (Join-Path $plan.SourceDir "zinc-extension-host.exe")
+    $threw = $false
+    try { Copy-ZincInstallerPayload -Plan $plan } catch { $threw = $true }
+    Assert-Equal "missing Gambit helper throws" $threw $true
+    New-FakeFile (Join-Path $plan.SourceDir "zinc-extension-host-gambit.exe")
+    $threw = $false
+    try { Copy-ZincInstallerPayload -Plan $plan } catch { $threw = $true }
+    Assert-Equal "missing Gambit library sources throw" $threw $true
+    New-FakeFile (Join-Path $plan.SourceDir "gambit/lib/srfi/1/1.sld")
     New-FakeFile (Join-Path $plan.SourceDir "platforms/qwindows.dll")
     New-FakeFile (Join-Path $plan.DataDir "stale.dll")
     New-FakeFile (Join-Path $tmp "repo/LICENSES/GPL-3.0.txt")
     Copy-ZincInstallerPayload -Plan $plan
     Assert-Equal "payload has zinc.exe" (Test-Path (Join-Path $plan.DataDir "zinc.exe")) $true
     Assert-Equal "payload has the extension helper" (Test-Path (Join-Path $plan.DataDir "zinc-extension-host.exe")) $true
+    Assert-Equal "payload has the Gambit helper" (Test-Path (Join-Path $plan.DataDir "zinc-extension-host-gambit.exe")) $true
+    Assert-Equal "payload has the Gambit library sources" (Test-Path (Join-Path $plan.DataDir "gambit/lib/srfi/1/1.sld")) $true
     Assert-Equal "payload has plugins" (Test-Path (Join-Path $plan.DataDir "platforms/qwindows.dll")) $true
     Assert-Equal "payload drops stale files" (Test-Path (Join-Path $plan.DataDir "stale.dll")) $false
     Assert-Equal "license copied" (Test-Path $plan.LicenseTarget) $true

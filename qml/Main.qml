@@ -162,10 +162,35 @@ ApplicationWindow {
     property var editorCursorStates: ({})
     property bool restoredEditorTabsReady: false
     property var editorTabs: []
+    onEditorTabsChanged: replTabCloseTimer.restart()
     property var closedEditorTabs: []
+
+    // Scheme REPL sessions belong to an open tab (plan/scheme-repl.md): they survive switching
+    // tabs, popping a tab out and editor rebuilds, and end when the tab (or this window) closes.
+    // A short timer lets a tab that moves between the main and a popped-out list settle first.
+    property var _replKnownTabIds: []
+    SchemeReplController { id: replTabOwners }
+    Timer {
+        id: replTabCloseTimer
+        interval: 100
+        onTriggered: {
+            const open = (root.editorTabs || []).map(tab => tab.tabId)
+            for (const win of (root.poppedEditorTabs || [])) {
+                for (const tab of ((win && win.tabs) || [])) open.push(tab.tabId)
+            }
+            for (const tabId of root._replKnownTabIds) {
+                if (open.indexOf(tabId) < 0) replTabOwners.releaseTab(tabId)
+            }
+            root._replKnownTabIds = open
+        }
+    }
+    Component.onDestruction: {
+        for (const tabId of root._replKnownTabIds) replTabOwners.releaseTab(tabId)
+    }
     property string activeEditorTabId: ""
     property var poppedEditorTabs: []
     onPoppedEditorTabsChanged: {
+        replTabCloseTimer.restart()
         const ids = root.poppedEditorTabs.map(window => window.windowId)
         const retained = []
         for (let i = poppedEditorWindowModel.count - 1; i >= 0; --i) {

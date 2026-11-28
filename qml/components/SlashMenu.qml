@@ -78,6 +78,8 @@ Popup {
         // `repl` (the type) always matches as a search term, untranslated.
         { type: "repl", label: QT_TR_NOOP("Scheme REPL"), description: QT_TR_NOOP("Run Scheme code and see the results"), icon: "λ",
           keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "scheme lisp eval interpreter") },
+        { type: "replGambit", label: QT_TR_NOOP("Scheme REPL (Gambit)"), description: QT_TR_NOOP("Run Scheme code on the experimental Gambit runtime"), icon: "λ",
+          keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "scheme lisp gambit experimental") },
         { type: "quote", label: QT_TR_NOOP("Quote"), description: QT_TR_NOOP("Block quote"), icon: "❝",
           keywords: QT_TRANSLATE_NOOP("SlashMenuKeywords", "blockquote") },
         { type: "divider", label: QT_TR_NOOP("Divider"), description: QT_TR_NOOP("Horizontal line"), icon: "—",
@@ -101,10 +103,13 @@ Popup {
     readonly property bool workspaceFilesAvailable: !!DataStore && DataStore.workspaceFolder.toString().length > 0
     // Scheme REPL cells need the desktop helper (SchemeReplController.available).
     property bool replAvailable: false
+    // Gambit REPL cells need the experimental Gambit helper (SchemeReplController.gambitAvailable).
+    property bool gambitReplAvailable: false
     // Editors that cannot run some commands (e.g. the Markdown editor) hide them by type.
     property var excludedCommandTypes: []
     readonly property var availableCommands: commands.filter(cmd =>
         (cmd.type !== "workspaceFile" || workspaceFilesAvailable) && (cmd.type !== "repl" || replAvailable) &&
+        (cmd.type !== "replGambit" || gambitReplAvailable) &&
         excludedCommandTypes.indexOf(cmd.type) < 0)
     
     property var filteredCommands: availableCommands

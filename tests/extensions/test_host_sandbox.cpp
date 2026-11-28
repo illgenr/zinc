@@ -39,9 +39,16 @@ HelperOutput runHelper(const QStringList& args, const QByteArray& input,
 }
 
 QJsonObject firstFrameObject(const QByteArray& out) {
-    const FrameRead frame = decodeFrame(out, limits::kMaxRequestFrameBytes);
-    REQUIRE(frame.status == FrameStatus::Complete);
-    return QJsonDocument::fromJson(frame.payload).object();
+    QByteArray rest = out;
+    for (;;) {
+        const FrameRead frame = decodeFrame(rest, limits::kMaxRequestFrameBytes);
+        REQUIRE(frame.status == FrameStatus::Complete);
+        if (parseHelperControlFrame(frame.payload)) {
+            rest.remove(0, frame.consumed);  // skip "ready"
+            continue;
+        }
+        return QJsonDocument::fromJson(frame.payload).object();
+    }
 }
 
 QByteArray requestFrame() {
@@ -62,9 +69,13 @@ QProcessEnvironment envWith(const char* name, const char* value) {
 TEST_CASE("stray writes to stdout cannot corrupt the frame channel", "[extensions][sandbox]") {
     const HelperOutput run = runHelper({QStringLiteral("--selftest-stray-stdout")}, requestFrame());
     REQUIRE(run.finished);
-    const FrameRead frame = decodeFrame(run.out, limits::kMaxRequestFrameBytes);
+    const FrameRead ready = decodeFrame(run.out, limits::kMaxRequestFrameBytes);
+    REQUIRE(ready.status == FrameStatus::Complete);
+    CHECK(parseHelperControlFrame(ready.payload).has_value());
+    const QByteArray rest = run.out.mid(ready.consumed);
+    const FrameRead frame = decodeFrame(rest, limits::kMaxRequestFrameBytes);
     REQUIRE(frame.status == FrameStatus::Complete);
-    CHECK(frame.payload.size() + 4 == run.out.size());  // nothing but the frame on stdout
+    CHECK(frame.payload.size() + 4 == rest.size());  // nothing but the two frames on stdout
     CHECK(QJsonDocument::fromJson(frame.payload).object().value(QStringLiteral("ok")).toBool());
     CHECK(run.err.contains("STRAY printf output"));  // diagnostics stream got it
     CHECK(run.err.contains("STRAY write output"));

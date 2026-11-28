@@ -1110,6 +1110,58 @@
         <translation>再読み込み</translation>
     </message>
     <message>
+        <source>Gambit Scheme</source>
+        <translation>Gambit Scheme</translation>
+    </message>
+    <message>
+        <source>Gambit cells and extensions run with full access to your files, programs and network, as you.</source>
+        <translation>Gambit セルと拡張機能は、あなたの権限で、ファイル、プログラム、ネットワークに完全にアクセスして実行されます。</translation>
+    </message>
+    <message>
+        <source>Init file</source>
+        <translation>初期化ファイル</translation>
+    </message>
+    <message>
+        <source>Disabled by ZINC_GAMBIT_NO_INIT</source>
+        <translation>ZINC_GAMBIT_NO_INIT により無効</translation>
+    </message>
+    <message>
+        <source>The init file exists. It runs at the start of each Gambit session on this device and never syncs.</source>
+        <translation>初期化ファイルがあります。このデバイスで Gambit セッションを開始するたびに実行され、同期されません。</translation>
+    </message>
+    <message>
+        <source>There is no init file yet.</source>
+        <translation>初期化ファイルはまだありません。</translation>
+    </message>
+    <message>
+        <source>Open init file</source>
+        <translation>初期化ファイルを開く</translation>
+    </message>
+    <message>
+        <source>Show folder</source>
+        <translation>フォルダーを表示</translation>
+    </message>
+    <message>
+        <source>Git was found. Importing packages from Git repositories is available.</source>
+        <translation>Git が見つかりました。Git リポジトリからのパッケージのインポートを利用できます。</translation>
+    </message>
+    <message>
+        <source>Git was not found on PATH. Importing packages needs Git; install it and restart Zinc.</source>
+        <translation>PATH に Git が見つかりません。パッケージのインポートには Git が必要です。Git をインストールして Zinc を再起動してください。</translation>
+    </message>
+    <message>
+        <source>Limit evaluation time</source>
+        <translation>評価時間を制限する</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1 秒</translation>
+    </message>
+    <message>
+        <source>Without a limit, a Gambit cell runs until it finishes or you press Stop.</source>
+        <translation>制限しない場合、Gambit セルは終了するか「停止」を押すまで実行されます。</translation>
+    </message>
+    <message>
         <source>Installed Extensions</source>
         <translation>インストール済みの拡張機能</translation>
     </message>
@@ -4559,6 +4611,11 @@ Use Open Workspace to choose an available folder.</source>
         <translation>下</translation>
     </message>
     <message>
+        <source>Gambit</source>
+        <extracomment>Label of a Scheme REPL cell that runs on the experimental Gambit runtime</extracomment>
+        <translation>Gambit</translation>
+    </message>
+    <message>
         <source>Layout</source>
         <extracomment>Button opening the menu that places a Scheme REPL cell&apos;s output (Below, Beside, Pop Out)</extracomment>
         <translation>レイアウト</translation>
@@ -5283,6 +5340,14 @@ This will delete all your notes.</source>
         <translation>Scheme のコードを実行して結果を表示</translation>
     </message>
     <message>
+        <source>Scheme REPL (Gambit)</source>
+        <translation>Scheme REPL (Gambit)</translation>
+    </message>
+    <message>
+        <source>Run Scheme code on the experimental Gambit runtime</source>
+        <translation>実験的な Gambit ランタイムで Scheme コードを実行します</translation>
+    </message>
+    <message>
         <source>Quote</source>
         <translation>引用</translation>
     </message>
@@ -5448,6 +5513,10 @@ This will delete all your notes.</source>
     <message>
         <source>scheme lisp eval interpreter</source>
         <translation>すきーむ スキーム りすぷ リスプ 評価 インタプリタ</translation>
+    </message>
+    <message>
+        <source>scheme lisp gambit experimental</source>
+        <translation>スキーム リスプ ガンビット 実験的 じっけんてき</translation>
     </message>
     <message>
         <source>blockquote</source>
@@ -6984,6 +7053,10 @@ This will delete all your notes.</source>
 <context>
     <name>zinc::ui::SchemeReplController</name>
     <message>
+        <source>Scheme (Gambit) is not available: the zinc-extension-host-gambit helper is missing.</source>
+        <translation>Scheme (Gambit) を使用できません: zinc-extension-host-gambit ヘルパーが見つかりません。</translation>
+    </message>
+    <message>
         <source>Scheme is not available: the zinc-extension-host helper is missing.</source>
         <translation>Scheme を使用できません: zinc-extension-host ヘルパーが見つかりません。</translation>
     </message>
@@ -6992,8 +7065,32 @@ This will delete all your notes.</source>
         <translation>セッションが終了しました。これまでの定義は失われ、次の実行は新しいセッションで始まります。</translation>
     </message>
     <message>
+        <source>Session lost during startup. The next run starts a fresh one.</source>
+        <translation>起動中にセッションが失われました。次の実行は新しいセッションで始まります。</translation>
+    </message>
+    <message>
+        <source>Session lost while loading the init file. Definitions are gone; the next run starts fresh.</source>
+        <translation>初期化ファイルの読み込み中にセッションが失われました。定義は失われ、次の実行は新しいセッションで始まります。</translation>
+    </message>
+    <message>
         <source>Too many Scheme sessions are open (%1). Stop a session or close a page with a REPL cell, then run again.</source>
         <translation>開いている Scheme セッションが多すぎます（%1）。セッションを停止するか、REPL セルのあるページを閉じてから、もう一度実行してください。</translation>
+    </message>
+    <message>
+        <source>Init file error (%1, line %2): %3</source>
+        <translation>初期化ファイルのエラー（%1、%2 行目）: %3</translation>
+    </message>
+    <message>
+        <source>Init file error (%1): %2</source>
+        <translation>初期化ファイルのエラー（%1）: %2</translation>
+    </message>
+    <message>
+        <source>Stopped: the Scheme helper did not start in time.</source>
+        <translation>停止しました: Scheme ヘルパーが時間内に起動しませんでした。</translation>
+    </message>
+    <message>
+        <source>Stopped: the init file took too long to load.</source>
+        <translation>停止しました: 初期化ファイルの読み込みに時間がかかりすぎました。</translation>
     </message>
     <message numerus="yes">
         <source>Stopped: the run took longer than %n second(s).</source>

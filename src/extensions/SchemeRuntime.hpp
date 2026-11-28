@@ -26,6 +26,15 @@ struct SchemeRunStats {
 // every failure becomes an error response.
 QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats = nullptr);
 
+// Loads the init file at `path` (ReplProtocol.hpp, "Init") into the process's runtime, for a
+// one-shot run's init step. Gambit helper only; the Biwa helper returns an "unsupported" error.
+// The reply's id is 0. Never throws.
+ReplInitReply runSchemeInit(const QString& path, SchemeRunStats* stats = nullptr);
+
+// Empty when the process's runtime is available, else why not. Starts the runtime where it is
+// process-wide (Gambit), so the helper can say "ready" or fail before reading a request.
+QString schemeRuntimeStartError();
+
 // One REPL session: an interpreter kept alive across evaluations so definitions persist
 // (plan/scheme-repl.md). Same sandbox and allowlist as runSchemeRequest, without the
 // extension command library. A timeout leaves the interpreter interrupted, so the session is
@@ -45,6 +54,9 @@ public:
 
     // The reply carries request.id. Never throws; failures are error replies.
     ReplReply evaluate(const ReplRequest& request, SchemeRunStats* stats = nullptr);
+
+    // Loads the init file into the session (Gambit; Biwa: "unsupported"). Never throws.
+    ReplInitReply init(const ReplInitRequest& request, SchemeRunStats* stats = nullptr);
 
 private:
     struct Impl;

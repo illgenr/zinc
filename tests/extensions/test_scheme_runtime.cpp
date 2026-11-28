@@ -106,6 +106,31 @@ TEST_CASE("source errors report file and line", "[extensions][runtime]") {
     CHECK(raised.error->message.contains("bad input 42"));
 }
 
+TEST_CASE("errors while running a command report a definition line", "[extensions][runtime]") {
+    const RunOutcome top = runSource("(define x 1)\n(display \"hi\")\n(car 5)\n");
+    REQUIRE(errorCode(top) == codes::kSchemeError);
+    CHECK(top.error->line == 3);
+    CHECK(top.log == "hi");
+
+    const RunOutcome inCommand = runSource(
+        "(define x 1)\n\n(define-command \"c\"\n  (lambda ()\n    (error \"boom\")))");
+    REQUIRE(errorCode(inCommand) == codes::kSchemeError);
+    CHECK(inCommand.error->file == "main.scm");
+    CHECK(inCommand.error->line == 3);
+
+    const RunOutcome inHelper = runSource(
+        "(define x 1)\n\n(define (helper n)\n  (car n))\n\n"
+        "(define-command \"c\"\n  (lambda () (helper 5)))");
+    REQUIRE(errorCode(inHelper) == codes::kSchemeError);
+    CHECK(inHelper.error->line == 3);
+
+    const RunOutcome afterOutput = runSource(
+        "\n(define-command \"c\"\n  (lambda () (display \"before\") (error \"late\")))");
+    REQUIRE(errorCode(afterOutput) == codes::kSchemeError);
+    CHECK(afterOutput.error->line == 2);
+    CHECK(afterOutput.log == "before");
+}
+
 TEST_CASE("command dispatch and results are checked", "[extensions][runtime]") {
     CHECK(errorCode(runSource("(define x 1)")) == codes::kUnknownCommand);
     CHECK(errorCode(runSource("(define-command \"c\" (lambda () \"plain string\"))"))

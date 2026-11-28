@@ -93,6 +93,121 @@ SettingsPage {
     }
 
     SettingsSection {
+        id: gambitSection
+        objectName: "gambitSection"
+        title: qsTr("Gambit Scheme")
+        available: page.registry.available && page.registry.gambitAvailable
+
+        Text {
+            objectName: "gambitFullAccessNote"
+            Layout.fillWidth: true
+            text: qsTr("Gambit cells and extensions run with full access to your files, programs and network, as you.")
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeNormal
+            wrapMode: Text.Wrap
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Init file")
+            color: ThemeManager.text
+            font.pixelSize: ThemeManager.fontSizeNormal
+            wrapMode: Text.Wrap
+        }
+
+        TextEdit {
+            objectName: "gambitInitPath"
+            Layout.fillWidth: true
+            text: page.registry.gambitInitPath !== ""
+                  ? page.registry.gambitInitPath
+                  : qsTr("Disabled by ZINC_GAMBIT_NO_INIT")
+            readOnly: true
+            selectByMouse: true
+            wrapMode: TextEdit.WrapAnywhere
+            color: ThemeManager.textSecondary
+            selectionColor: ThemeManager.accent
+            font.pixelSize: ThemeManager.fontSizeSmall
+        }
+
+        Text {
+            objectName: "gambitInitStatus"
+            Layout.fillWidth: true
+            visible: page.registry.gambitInitPath !== ""
+            text: page.registry.gambitInitExists
+                  ? qsTr("The init file exists. It runs at the start of each Gambit session on this device and never syncs.")
+                  : qsTr("There is no init file yet.")
+            color: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+
+        RowLayout {
+            spacing: ThemeManager.spacingSmall
+
+            SettingsButton {
+                objectName: "gambitOpenInitButton"
+                text: qsTr("Open init file")
+                enabled: page.registry.gambitInitPath !== ""
+                onClicked: page.registry.openGambitInit()
+            }
+
+            SettingsButton {
+                objectName: "gambitShowFolderButton"
+                text: qsTr("Show folder")
+                enabled: page.registry.gambitInitPath !== ""
+                onClicked: page.registry.showGambitInitFolder()
+            }
+        }
+
+        Text {
+            objectName: "gambitGitStatus"
+            Layout.fillWidth: true
+            text: page.registry.gitFound
+                  ? qsTr("Git was found. Importing packages from Git repositories is available.")
+                  : qsTr("Git was not found on PATH. Importing packages needs Git; install it and restart Zinc.")
+            color: page.registry.gitFound ? ThemeManager.textSecondary : ThemeManager.danger
+            font.pixelSize: ThemeManager.fontSizeNormal
+            wrapMode: Text.Wrap
+        }
+
+        RowLayout {
+            spacing: ThemeManager.spacingSmall
+
+            SettingsSwitch {
+                id: gambitLimitSwitch
+                objectName: "gambitLimitSwitch"
+                text: qsTr("Limit evaluation time")
+                checked: page.registry.gambitTimeoutMs > 0
+                onToggled: page.registry.gambitTimeoutMs = checked ? 10000 : 0
+            }
+
+            SpinBox {
+                id: gambitLimitSpin
+                objectName: "gambitLimitSpinBox"
+                enabled: gambitLimitSwitch.checked
+                from: 1
+                to: 60
+                editable: true
+                value: Math.max(1, Math.round(page.registry.gambitTimeoutMs / 1000))
+                textFromValue: function(v) { return qsTr("%1 s").arg(v) }
+                valueFromText: function(t) {
+                    const n = parseInt(t, 10)
+                    return isNaN(n) ? gambitLimitSpin.value : Math.max(1, Math.min(60, n))
+                }
+                onValueModified: page.registry.gambitTimeoutMs = value * 1000
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Without a limit, a Gambit cell runs until it finishes or you press Stop.")
+            color: ThemeManager.textMuted
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
+    }
+
+    SettingsSection {
         title: qsTr("Installed Extensions")
         available: page.registry.available
 

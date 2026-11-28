@@ -136,3 +136,22 @@ if(ZINC_BUILD_TESTS)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tests")
     add_test(NAME zinc_gambit_embed_smoke COMMAND zinc_gambit_embed_smoke)
 endif()
+
+# zinc_gambit_stage_resources(<dest-dir>)
+# Stages Gambit's run-time library sources (what `import` loads) into <dest-dir>/lib beside the
+# helper, so a build tree and an installed or packaged build look alike. Creates the target
+# zinc_gambit_resources; dest-dir may use generator expressions. The helper finds it through
+# src/extensions/GambitDir.hpp.
+function(zinc_gambit_stage_resources dest)
+    set(_stamp "${CMAKE_BINARY_DIR}/gambit/resources.stamp")
+    add_custom_command(OUTPUT "${_stamp}"
+        COMMAND ${CMAKE_COMMAND}
+            -DSRC=${ZINC_GAMBIT_INSTALL} -DDEST=${dest}
+            -DLICENSES=${CMAKE_SOURCE_DIR}/third_party/gambit
+            -P "${CMAKE_SOURCE_DIR}/cmake/ZincGambitStage.cmake"
+        COMMAND ${CMAKE_COMMAND} -E touch "${_stamp}"
+        DEPENDS zinc_gambit_build "${CMAKE_SOURCE_DIR}/cmake/ZincGambitStage.cmake"
+        COMMENT "Staging Gambit library sources"
+        VERBATIM)
+    add_custom_target(zinc_gambit_resources DEPENDS "${_stamp}")
+endfunction()

@@ -144,6 +144,7 @@ Item {
         const previous = entries
         entries = ({})
         for (const tabId of Object.keys(previous)) {
+            if (previous[tabId].editor.releaseReplSessions) previous[tabId].editor.releaseReplSessions()
             previous[tabId].editor.clearPage()
             previous[tabId].editor.visible = false
             previous[tabId].editor.enabled = false
@@ -166,6 +167,8 @@ Item {
             if (openIds.indexOf(tabId) >= 0) continue
             const editor = entries[tabId].editor
             if (!editor.flushIfDirty()) continue
+            // Not released here: a tab popped out or moved keeps its tab ID and its REPL sessions;
+            // Main.qml releases the sessions of tabs that are really closed.
             if (editor === activeEditor) activeEditor = null
             delete entries[tabId]
             editor.visible = false

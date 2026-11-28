@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QObject>
+#include <QUrl>
+#include <functional>
 #include <QQmlEngine>
 #include <QString>
 #include <QStringList>
@@ -31,6 +33,15 @@ class ExtensionRegistry : public QObject {
     // [{id, name, version, description, folderName, folderPath, valid, enabled,
     //   commands: [{id, title, capabilities: [..]}], issues: [{code, path, message}]}]
     Q_PROPERTY(QVariantList extensions READ extensions NOTIFY extensionsChanged)
+    // Gambit Scheme section (shown only when gambitAvailable): helper beside zinc, init file, Git.
+    Q_PROPERTY(bool gambitAvailable READ gambitAvailable NOTIFY gambitStatusChanged)
+    // Empty when ZINC_GAMBIT_NO_INIT disables the init file.
+    Q_PROPERTY(QString gambitInitPath READ gambitInitPath NOTIFY gambitStatusChanged)
+    Q_PROPERTY(bool gambitInitExists READ gambitInitExists NOTIFY gambitStatusChanged)
+    Q_PROPERTY(bool gitFound READ gitFound NOTIFY gambitStatusChanged)
+    // Evaluation limit of Gambit cells in ms; 0 = no limit. Shared with live SchemeReplControllers.
+    Q_PROPERTY(int gambitTimeoutMs READ gambitTimeoutMs WRITE setGambitTimeoutMs
+                   NOTIFY gambitTimeoutMsChanged)
 
 public:
     explicit ExtensionRegistry(const QString& directory, QObject* parent = nullptr);
@@ -51,7 +62,27 @@ public:
     // Creates the folder if needed and opens it in the file manager.
     Q_INVOKABLE bool openDirectory();
 
+    bool gambitAvailable() const;
+    QString gambitInitPath() const;
+    bool gambitInitExists() const;
+    bool gitFound() const;
+    int gambitTimeoutMs() const;
+    void setGambitTimeoutMs(int ms);
+    // Text of a new init file (stored data, English).
+    static QString gambitInitTemplate();
+    // Re-checks the helper, init file and Git (PATH is read at call time).
+    Q_INVOKABLE void refreshGambitStatus();
+    // Creates the init file (and its folder) with the template when missing, then opens it.
+    // Returns false when init is disabled or the file cannot be created or opened.
+    Q_INVOKABLE bool openGambitInit();
+    Q_INVOKABLE bool showGambitInitFolder();
+    // Tests: stand-in for the Gambit helper path, and for QDesktopServices::openUrl.
+    void setGambitHelperProgram(const QString& program);
+    void setUrlOpener(std::function<bool(const QUrl&)> opener) { urlOpener_ = std::move(opener); }
+
 signals:
+    void gambitStatusChanged();
+    void gambitTimeoutMsChanged();
     void extensionsChanged();
     void extensionEnabledChanged(const QString& id, bool enabled);
 
@@ -60,6 +91,12 @@ private:
     void writeDisabledIds(const QStringList& ids);
     void watchDirectory();
 
+    bool openUrl(const QUrl& url) const;
+
+    QString gambitHelperProgram_;
+    bool gambitAvailable_ = false;
+    bool gitFound_ = false;
+    std::function<bool(const QUrl&)> urlOpener_;
     QString directory_;
     bool discoveryDisabled_ = false;
     QVariantList extensions_;

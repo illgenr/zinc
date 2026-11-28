@@ -952,6 +952,7 @@ TEST_CASE("QML: releasing an editor cache flushes hidden tabs and preserves fail
                         return true
                     }
                     function clearPage() { cleared = true; pageId = "" }
+                    function releaseReplSessions() {}
                 }
             }
             function allowRetry() { second.failSave = false }

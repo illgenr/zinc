@@ -150,17 +150,35 @@ function Invoke-ZincNative {
     }
 }
 
-# Paths of the executables a Windows build ships in bin/: the app and the desktop extension
-# helper (src/extensions/host_main.cpp), which needs the same Qt and MinGW DLLs beside it. Pure.
-function Get-ZincShippedExecutables([string]$BinDir) {
-    return @(@("zinc.exe", "zinc-extension-host.exe") | ForEach-Object { Join-Path $BinDir $_ })
+# True unless ZINC_PACKAGE_GAMBIT=OFF: Windows packages include the Gambit helper and its library
+# sources (bin/gambit/lib), which a ZINC_GAMBIT_HELPER=ON build stages beside zinc.exe.
+function Test-ZincPackageGambit {
+    $value = $env:ZINC_PACKAGE_GAMBIT
+    if ($value -and $value.ToUpperInvariant() -eq "OFF") { return $false }
+    if ($value -and $value.ToUpperInvariant() -ne "ON") { throw "ZINC_PACKAGE_GAMBIT must be ON or OFF." }
+    return $true
 }
 
-# Throws unless every shipped executable is in $BinDir.
-function Assert-ZincShippedExecutables([string]$BinDir, [string]$Hint) {
-    foreach ($exe in Get-ZincShippedExecutables $BinDir) {
+# Paths of the executables a Windows build ships in bin/: the app, the desktop extension
+# helper (src/extensions/host_main.cpp) and, unless opted out, the Gambit helper, which need the
+# same Qt and MinGW DLLs beside them. Pure.
+function Get-ZincShippedExecutables([string]$BinDir, [bool]$Gambit = (Test-ZincPackageGambit)) {
+    $names = @("zinc.exe", "zinc-extension-host.exe")
+    if ($Gambit) { $names += "zinc-extension-host-gambit.exe" }
+    return @($names | ForEach-Object { Join-Path $BinDir $_ })
+}
+
+# Throws unless every shipped executable (and, with Gambit, its library sources) is in $BinDir.
+function Assert-ZincShippedExecutables([string]$BinDir, [string]$Hint, [bool]$Gambit = (Test-ZincPackageGambit)) {
+    foreach ($exe in Get-ZincShippedExecutables $BinDir $Gambit) {
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw "No $(Split-Path -Leaf $exe) in $BinDir; $Hint"
+        }
+    }
+    if ($Gambit) {
+        $sld = Join-Path $BinDir "gambit/lib/srfi/1/1.sld"
+        if (-not (Test-Path -LiteralPath $sld -PathType Leaf)) {
+            throw "No Gambit library sources in $BinDir/gambit/lib (``import`` would fail); $Hint"
         }
     }
 }
@@ -199,6 +217,7 @@ function Invoke-ZincWindowsBuild {
         "-DQt6_DIR=$qtDir/lib/cmake/Qt6",
         "-DZINC_BUILD_TESTS=OFF",
         "-DZINC_EXTENSIONS=ON",
+        "-DZINC_GAMBIT_HELPER=$(if (Test-ZincPackageGambit) { 'ON' } else { 'OFF' })",
         "-DICU_ROOT=$($Toolchain.IcuRoot.Replace('\', '/'))",
         "-DCMAKE_C_COMPILER:FILEPATH=$mingwDir/bin/gcc.exe",
         "-DCMAKE_CXX_COMPILER:FILEPATH=$mingwDir/bin/g++.exe"
@@ -207,7 +226,7 @@ function Invoke-ZincWindowsBuild {
     Invoke-ZincNative $Toolchain.Ninja @("-C", $BuildDir)
 
     $binDir = Join-Path $BuildDir "bin"
-    Assert-ZincShippedExecutables $binDir "the build did not produce it (is ZINC_EXTENSIONS ON?)."
+    Assert-ZincShippedExecutables $binDir "the build did not produce it (is ZINC_EXTENSIONS ON, and ZINC_GAMBIT_HELPER unless ZINC_PACKAGE_GAMBIT=OFF?)."
     $zincExe = Join-Path $binDir "zinc.exe"
     $deployArgs = @()
     if ($Config -eq "Release") { $deployArgs += "--release" }

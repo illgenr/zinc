@@ -192,6 +192,7 @@ const zincInstallLibrary = function (state) {
     if (state.commands.has(ar[0]))
       throw new BiwaError("define-command: command already defined", ar[0]);
     state.commands.set(ar[0], ar[1]);
+    state.commandLines.set(ar[0], state.currentLine);
     return undef;
   });
   define_libfunc("command-name", 0, 0, function () {
@@ -283,6 +284,17 @@ const zincCodeOf = function (e, fallback) {
   return fallback;
 };
 
+// Best line for a failure while running a command: the definition of the innermost named
+// top-level procedure on the call stack, else the command's define-command form.
+const zincFailureLine = function (state, intp) {
+  const stack = intp.call_stack || [];
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const line = state.defLines.get(String(stack[i]));
+    if (line) return line;
+  }
+  return state.commandLines.get(state.input.command) || 0;
+};
+
 // run(source, entryName, requestJson) -> JSON reply string.
 // requestJson carries {apiVersion, command, capabilities, input, logLimit}.
 const zincRun = function (source, entryName, requestJson) {
@@ -292,6 +304,9 @@ const zincRun = function (source, entryName, requestJson) {
 
   const state = {
     commands: new Map(),
+    commandLines: new Map(),  // command name -> line of its define-command form
+    defLines: new Map(),      // top-level defined name -> line of its define form
+    currentLine: 0,
     capabilities: new Set(request.capabilities || []),
     input: request.input || {},
     log: "",
@@ -313,6 +328,9 @@ const zincRun = function (source, entryName, requestJson) {
   const intp = new Interpreter(function (e) { failure = e; return undef; });
   for (const form of forms) {
     failure = null;
+    state.currentLine = zincLineAt(source, form.start);
+    const defined = /^\(\s*define\s+\(?\s*([^\s()]+)/.exec(source.slice(form.start, form.end).replace(/^(\s|;[^\n]*\n)+/, ""));
+    if (defined) state.defLines.set(defined[1], state.currentLine);
     try {
       intp.evaluate(source.slice(form.start, form.end));
     } catch (e) {
@@ -335,7 +353,7 @@ const zincRun = function (source, entryName, requestJson) {
   } catch (e) {
     return zincErrorReply(zincCodeOf(e, "scheme-error"),
                           zincMessageOf(e) + " [" + intp.call_stack.join(", ") + "]",
-                          entryName, 0, state.log);
+                          entryName, zincFailureLine(state, intp), state.log);
   }
   if (!(value instanceof ZincResult))
     return zincErrorReply("invalid-result",

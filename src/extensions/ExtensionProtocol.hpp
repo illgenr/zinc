@@ -5,6 +5,22 @@
 // One run is one request frame on the helper's stdin and one response frame on its stdout.
 // A frame is a 4-byte big-endian payload length followed by that many bytes of UTF-8 JSON.
 // Everything here is pure: no I/O, no Qt event loop, so both sides and the tests share it.
+//
+// Helper control frames (both helpers, both modes). After the runtime has started and stdio is
+// isolated, and before it reads any request, the helper writes ONE frame
+//     {"protocol":1,"op":"ready"}
+// If the runtime fails to start it writes the error response ({"protocol":1,"ok":false,
+// "error":{code,message}}) instead and exits. A one-shot run whose request has "init":{"path":P}
+// (RunRequest::initPath; Gambit helper only) loads the init file P first (see ReplProtocol.hpp
+// for what loading means), then writes the progress frame
+//     {"protocol":1,"op":"initDone","ok":true|false}
+// before the response. If init failed the response is an error with code "init-error" (message
+// names the file and carries Gambit's text, "line" is the failing form's line) and the
+// extension entry source is NOT evaluated. Without initPath there is no initDone frame. The
+// Biwa helper ignores initPath: it writes no initDone frame and runs the entry as usual.
+// `ZINC_GAMBIT_NO_INIT=1` in the Gambit helper's environment skips init (initDone ok:true).
+// A control frame is any frame accepted by parseHelperControlFrame(); a reader skips them
+// (and ONLY them) before the real response, so a response is the first non-control frame.
 
 #include "core/result.hpp"
 
@@ -39,6 +55,11 @@ inline constexpr qsizetype kMaxResponseFrameBytes = 6 * (kMaxResultTextBytes + k
 inline constexpr qsizetype kMaxDiagnosticsBytes = 64 * 1024;
 inline constexpr int kDefaultTimeoutMs = 5000;
 inline constexpr int kMaxTimeoutMs = 60000;
+// timeoutMs of an eval request that means "no helper deadline" (ReplProtocol.hpp). One-shot
+// command requests always need a positive timeout.
+inline constexpr int kUnlimitedTimeoutMs = 0;
+// Longest init file path, in UTF-8 bytes.
+inline constexpr qsizetype kMaxInitPathBytes = 4096;
 }  // namespace limits
 
 // Stable error codes. Helper-side codes come back in the response; host-side codes are set
@@ -63,6 +84,9 @@ inline const QString kUnauthorizedResult = QStringLiteral("unauthorized-result")
 inline const QString kRequestTooLarge = QStringLiteral("request-too-large");
 inline const QString kResponseTooLarge = QStringLiteral("response-too-large");
 inline const QString kBusy = QStringLiteral("busy");
+// Init files (helper side)
+inline const QString kInitError = QStringLiteral("init-error");
+inline const QString kUnsupported = QStringLiteral("unsupported");
 }  // namespace codes
 
 struct ExtensionError {
@@ -100,6 +124,9 @@ struct RunRequest {
     QStringList capabilities;  // granted and declared; the helper enforces them too
     QJsonObject input;
     int timeoutMs = limits::kDefaultTimeoutMs;
+    // Absolute path of the init file to load before the entry source (Gambit helper); empty:
+    // none. Serialized as "init":{"path":...} only when set.
+    QString initPath;
 
     bool operator==(const RunRequest&) const = default;
 };
@@ -140,5 +167,22 @@ RunOutcome failure(const QString& code, const QString& message);
 RunOutcome parseResponse(const QByteArray& json, const QStringList& grantedCapabilities);
 
 QString resultKindName(ResultKind kind);
+
+// ---- Control frames -------------------------------------------------------------------------
+
+enum class HelperControlKind { Ready, InitDone };
+
+struct HelperControlFrame {
+    HelperControlKind kind = HelperControlKind::Ready;
+    bool ok = true;  // InitDone only: whether the init file loaded without error
+
+    bool operator==(const HelperControlFrame&) const = default;
+};
+
+QByteArray serializeReadyFrame();
+QByteArray serializeInitDoneFrame(bool ok);
+// The control frame `json` holds, or nullopt when it is anything else (a response, a REPL reply,
+// or a control frame with unexpected fields).
+std::optional<HelperControlFrame> parseHelperControlFrame(const QByteArray& json);
 
 }  // namespace zinc::extensions

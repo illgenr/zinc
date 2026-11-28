@@ -3,13 +3,17 @@ version: 1
 script:
   - rm -rf "$TARGET_APPDIR"
   - mkdir -p "$TARGET_APPDIR"
-  - cmake -S "{{REPO_ROOT}}" -B "{{REPO_ROOT}}/build/build-release" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="{{CMAKE_PREFIX_PATH}}" -DZINC_BUILD_TESTS=OFF -DZINC_EXTENSIONS=ON
+  - cmake -S "{{REPO_ROOT}}" -B "{{REPO_ROOT}}/build/build-release" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="{{CMAKE_PREFIX_PATH}}" -DZINC_BUILD_TESTS=OFF -DZINC_EXTENSIONS=ON -DZINC_GAMBIT_HELPER={{GAMBIT_HELPER}}
   - cmake --build "{{REPO_ROOT}}/build/build-release" --parallel
   - cmake --install "{{REPO_ROOT}}/build/build-release" --prefix "$TARGET_APPDIR/usr"
   - strip --strip-unneeded "$TARGET_APPDIR/usr/bin/zinc"
   # Extension helper (src/extensions): installed beside zinc, needs only Qt Core and Qml.
   - test -x "$TARGET_APPDIR/usr/bin/zinc-extension-host"
   - strip --strip-unneeded "$TARGET_APPDIR/usr/bin/zinc-extension-host"
+  # Gambit helper and its library sources (usr/bin/gambit/lib), unless ZINC_PACKAGE_GAMBIT=OFF.
+  - test "{{GAMBIT_HELPER}}" = OFF || test -x "$TARGET_APPDIR/usr/bin/zinc-extension-host-gambit"
+  - test "{{GAMBIT_HELPER}}" = OFF || test -f "$TARGET_APPDIR/usr/bin/gambit/lib/srfi/1/1.sld"
+  - test "{{GAMBIT_HELPER}}" = OFF || strip --strip-unneeded "$TARGET_APPDIR/usr/bin/zinc-extension-host-gambit"
   - mkdir -p "$TARGET_APPDIR/usr/lib" "$TARGET_APPDIR/usr/plugins" "$TARGET_APPDIR/usr/qml"
   - cp -a "{{QT_ROOT}}"/lib/*.so* "$TARGET_APPDIR/usr/lib/"
   - >-

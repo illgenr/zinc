@@ -10,6 +10,10 @@
 #include <cstdlib>
 #include <string>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace {
 
 void writeAll(const QByteArray& bytes) {
@@ -35,11 +39,44 @@ bool readFrame() {
     return std::fread(payload.data(), 1, length, stdin) == length;
 }
 
+[[noreturn]] void hangForever() {
+    for (;;) {
+        QThread::sleep(1);
+    }
+}
+
+// Runs `sleep 30` in the background (same process group as this helper) and records its pid in
+// $ZINC_FAKE_PIDFILE; then crashes (ZINC_FAKE_AFTER=crash) or hangs.
+[[noreturn]] void spawnChildThenMisbehave() {
+    const char* pidFile = std::getenv("ZINC_FAKE_PIDFILE");
+    const std::string command = std::string("sleep 30 & echo $! > '") + (pidFile ? pidFile : "/dev/null") + "'";
+    if (std::system(command.c_str()) != 0) {
+        std::abort();
+    }
+    const char* after = std::getenv("ZINC_FAKE_AFTER");
+    if (after && std::string(after) == "crash") {
+        std::abort();
+    }
+    hangForever();
+}
+
 // --repl modes: answer the first eval frame badly (or not at all), never draining stdin.
 int runRepl(const std::string& mode) {
     using namespace zinc::extensions;
+    if (mode == "no-ready") {
+        hangForever();
+    }
+    writeAll(encodeFrame(serializeReadyFrame()));
     if (!readFrame()) {
         return 0;
+    }
+    if (mode == "spawn-child") {
+        spawnChildThenMisbehave();
+    }
+    if (mode == "late-reply") {
+        QThread::msleep(600);
+        writeAll(encodeFrame(R"({"protocol":1,"id":1,"ok":true,"output":"late"})"));
+        hangForever();
     }
     if (mode == "crash") {
         std::abort();
@@ -72,8 +109,25 @@ int main(int argc, char* argv[]) {
     if (argc > 1 && std::string(argv[1]) == "--repl") {
         return runRepl(mode);
     }
+    if (mode == "no-ready") {
+        hangForever();
+    }
+    writeAll(encodeFrame(serializeReadyFrame()));
     drainStdin();
 
+    if (mode == "spawn-child") {
+        spawnChildThenMisbehave();
+    }
+    if (mode == "slow-init") {
+        // An init that outlasts the command's own deadline, then a normal answer.
+        QThread::msleep(1500);
+        writeAll(encodeFrame(serializeInitDoneFrame(true)));
+        writeAll(encodeFrame(R"({"protocol":1,"ok":true,"result":{"kind":"message","text":"after init"}})"));
+        return 0;
+    }
+    if (mode == "init-hang") {
+        hangForever();
+    }
     if (mode == "crash") {
         std::abort();
     }

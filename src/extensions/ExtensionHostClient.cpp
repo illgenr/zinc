@@ -7,6 +7,8 @@
 #include <QProcess>
 #include <QTimer>
 
+#include "extensions/ProcessGroup.hpp"
+
 namespace zinc::extensions {
 
 struct ExtensionHostClient::Run {
@@ -18,34 +20,18 @@ struct ExtensionHostClient::Run {
     QByteArray stdoutData;
     QByteArray stderrData;
     bool overflow = false;
+    enum class Phase { Startup, Init, Command } phase = Phase::Startup;
+    bool expectInit = false;
+    int commandTimeoutMs = 0;
+    ProcessGroup group;
 };
 
 namespace {
-
-QString helperFileName() {
-#if defined(Q_OS_WIN)
-    return QStringLiteral("zinc-extension-host.exe");
-#else
-    return QStringLiteral("zinc-extension-host");
-#endif
-}
 
 void appendCapped(QByteArray& buffer, const QByteArray& data, qsizetype cap) {
     if (buffer.size() < cap) {
         buffer.append(data.left(cap - buffer.size()));
     }
-}
-
-void stopProcess(QProcess* process) {
-    if (!process) {
-        return;
-    }
-    process->disconnect();
-    if (process->state() != QProcess::NotRunning) {
-        process->kill();
-        process->waitForFinished(1000);
-    }
-    process->deleteLater();
 }
 
 }  // namespace
@@ -56,17 +42,17 @@ ExtensionHostClient::ExtensionHostClient(QObject* parent)
 ExtensionHostClient::~ExtensionHostClient() {
     // Terminate children without invoking callbacks: their owners may already be gone.
     for (const auto& run : std::as_const(runs_)) {
-        stopProcess(run->process);
+        teardownNow(run->process, run->group);
     }
     runs_.clear();
 }
 
-QString ExtensionHostClient::defaultHelperProgram() {
-    const QString overridePath = qEnvironmentVariable("ZINC_EXTENSION_HOST");
+QString ExtensionHostClient::defaultHelperProgram(SchemeRuntimeKind kind) {
+    const QString overridePath = qEnvironmentVariable(helperOverrideEnvVar(kind).toLatin1().constData());
     if (!overridePath.isEmpty()) {
         return overridePath;
     }
-    return QDir(QCoreApplication::applicationDirPath()).filePath(helperFileName());
+    return QDir(QCoreApplication::applicationDirPath()).filePath(helperFileName(kind));
 }
 
 void ExtensionHostClient::completeLater(Completion done, RunOutcome outcome) {
@@ -103,9 +89,12 @@ quint64 ExtensionHostClient::run(const RunRequest& request, Completion done) {
     run->done = std::move(done);
     run->process = new QProcess(this);
     run->timer = new QTimer(this);
+    run->expectInit = !request.initPath.isEmpty();
+    run->commandTimeoutMs = request.timeoutMs;
     runs_.insert(id, run);
 
     QProcess* process = run->process;
+    ProcessGroup::configure(*process);
     process->setProgram(helperProgram_);
     process->setWorkingDirectory(QDir::tempPath());
     process->setProcessChannelMode(QProcess::SeparateChannels);
@@ -125,13 +114,14 @@ quint64 ExtensionHostClient::run(const RunRequest& request, Completion done) {
     });
 
     run->timer->setSingleShot(true);
-    connect(run->timer, &QTimer::timeout, this, [this, id, ms = request.timeoutMs] {
-        finishRun(id, failure(codes::kTimeout,
-                              QStringLiteral("command did not finish within %1 ms").arg(ms)));
-    });
-    run->timer->start(request.timeoutMs + killGraceMs_);
+    connect(run->timer, &QTimer::timeout, this, [this, id] { onTimeout(id); });
+    run->timer->start(startupTimeoutMs_);
 
     process->start(QIODevice::ReadWrite);
+    if (!runs_.contains(id)) {
+        return id;  // failing to start already finished the run
+    }
+    run->group = ProcessGroup::attach(*process);
     process->write(encodeFrame(payload));
     process->closeWriteChannel();
     return id;
@@ -144,11 +134,55 @@ void ExtensionHostClient::onReadyRead(quint64 id) {
     }
     Run& run = **it;
     run.stdoutData.append(run.process->readAllStandardOutput());
+    // Control frames move the deadline phases along; the response is the first other frame.
+    for (;;) {
+        const FrameRead lead = decodeFrame(run.stdoutData, limits::kMaxResponseFrameBytes);
+        const auto control = lead.status == FrameStatus::Complete
+                                 ? parseHelperControlFrame(lead.payload)
+                                 : std::nullopt;
+        if (!control) {
+            break;
+        }
+        run.stdoutData.remove(0, lead.consumed);
+        if (control->kind == HelperControlKind::Ready && run.phase == Run::Phase::Startup) {
+            run.phase = run.expectInit ? Run::Phase::Init : Run::Phase::Command;
+        } else if (control->kind == HelperControlKind::InitDone && run.phase == Run::Phase::Init) {
+            run.phase = Run::Phase::Command;
+        } else {
+            continue;
+        }
+        run.timer->start(run.phase == Run::Phase::Init ? initTimeoutMs_
+                                                       : run.commandTimeoutMs + killGraceMs_);
+    }
     if (run.stdoutData.size() > 4 + limits::kMaxResponseFrameBytes
         || decodeFrame(run.stdoutData, limits::kMaxResponseFrameBytes).status
                == FrameStatus::TooLarge) {
         finishRun(id, failure(codes::kResponseTooLarge,
                               QStringLiteral("helper response exceeds the size limit")));
+    }
+}
+
+void ExtensionHostClient::onTimeout(quint64 id) {
+    const auto it = runs_.find(id);
+    if (it == runs_.end()) {
+        return;
+    }
+    switch ((*it)->phase) {
+    case Run::Phase::Startup:
+        finishRun(id, failure(codes::kTimeout,
+                              QStringLiteral("extension helper did not become ready within %1 ms "
+                                             "(startup)").arg(startupTimeoutMs_)));
+        break;
+    case Run::Phase::Init:
+        finishRun(id, failure(codes::kTimeout,
+                              QStringLiteral("init file did not finish within %1 ms (init)")
+                                  .arg(initTimeoutMs_)));
+        break;
+    case Run::Phase::Command:
+        finishRun(id, failure(codes::kTimeout,
+                              QStringLiteral("command did not finish within %1 ms")
+                                  .arg((*it)->commandTimeoutMs)));
+        break;
     }
 }
 
@@ -164,6 +198,14 @@ void ExtensionHostClient::onFinished(quint64 id) {
     if (run.process->exitStatus() != QProcess::NormalExit) {
         finishRun(id, failure(codes::kHelperFailed, QStringLiteral("extension helper crashed")));
         return;
+    }
+    // Skip the helper's control frames ("ready", "initDone") before the response.
+    for (;;) {
+        const FrameRead lead = decodeFrame(run.stdoutData, limits::kMaxResponseFrameBytes);
+        if (lead.status != FrameStatus::Complete || !parseHelperControlFrame(lead.payload)) {
+            break;
+        }
+        run.stdoutData.remove(0, lead.consumed);
     }
     const FrameRead frame = decodeFrame(run.stdoutData, limits::kMaxResponseFrameBytes);
     if (frame.status == FrameStatus::TooLarge) {
@@ -195,7 +237,7 @@ void ExtensionHostClient::finishRun(quint64 id, RunOutcome outcome) {
     run->timer->stop();
     run->timer->deleteLater();
     outcome.diagnostics = QString::fromUtf8(run->stderrData);
-    stopProcess(run->process);
+    teardownAsync(run->process, run->group, terminateGraceMs_);
     run->process = nullptr;
     if (run->done) {
         run->done(outcome);

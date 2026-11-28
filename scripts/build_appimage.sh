@@ -24,6 +24,11 @@ icon_svg="${repo_root}/src/assets/icon.svg"
 executable="${appdir}/usr/bin/zinc"
 # Desktop extension helper, installed beside zinc (src/extensions/host_main.cpp).
 extension_host="${appdir}/usr/bin/zinc-extension-host"
+# Gambit helper and its library sources (gambit/lib), packaged unless ZINC_PACKAGE_GAMBIT=OFF.
+package_gambit="${ZINC_PACKAGE_GAMBIT:-ON}"
+case "${package_gambit}" in ON|OFF) ;; *) echo "ZINC_PACKAGE_GAMBIT must be ON or OFF" >&2; exit 1 ;; esac
+gambit_host="${appdir}/usr/bin/zinc-extension-host-gambit"
+gambit_resources="${appdir}/usr/bin/gambit"
 
 if [[ -z "${appimage_builder_bin}" ]] && command -v appimage-builder >/dev/null 2>&1; then
   appimage_builder_bin="$(command -v appimage-builder)"
@@ -112,6 +117,7 @@ if [[ "${backend}" == "appimage-builder" ]]; then
     -e "s|{{CMAKE_PREFIX_PATH}}|${cmake_prefix_path}|g" \
     -e "s|{{QT_ROOT}}|${qt_root}|g" \
     -e "s|{{APP_VERSION}}|${app_version}|g" \
+    -e "s|{{GAMBIT_HELPER}}|${package_gambit}|g" \
     "${repo_root}/install/linux/AppImageBuilder.yml.in" > "${appimage_builder_recipe}"
 
   "${appimage_builder_bin}" \
@@ -124,7 +130,8 @@ else
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="${cmake_prefix_path}" \
     -DZINC_BUILD_TESTS=OFF \
-    -DZINC_EXTENSIONS=ON
+    -DZINC_EXTENSIONS=ON \
+    -DZINC_GAMBIT_HELPER="${package_gambit}"
 
   cmake --build "${build_dir}" --parallel
   cmake --install "${build_dir}" --prefix "${appdir}/usr"
@@ -132,6 +139,30 @@ else
   if [[ ! -x "${extension_host}" ]]; then
     echo "Missing ${extension_host}; the release build must ship the extension helper." >&2
     exit 1
+  fi
+fi
+
+require_gambit_package() {
+  if [[ "${package_gambit}" != "ON" ]]; then
+    return 0
+  fi
+  if [[ ! -x "${gambit_host}" ]]; then
+    echo "Missing ${gambit_host}; build with ZINC_GAMBIT_HELPER=ON or set ZINC_PACKAGE_GAMBIT=OFF." >&2
+    exit 1
+  fi
+  if [[ ! -f "${gambit_resources}/lib/srfi/1/1.sld" ]]; then
+    echo "Missing Gambit library sources in ${gambit_resources}/lib; \`import\` would fail." >&2
+    exit 1
+  fi
+}
+require_gambit_package
+gambit_executable_args=()
+if [[ "${package_gambit}" == "ON" ]]; then
+  # linuxdeploy / linuxdeployqt collect the shared libraries the helper links.
+  if [[ "${backend}" == "linuxdeployqt" ]]; then
+    gambit_executable_args=("-executable=${gambit_host}")
+  else
+    gambit_executable_args=(--executable "${gambit_host}")
   fi
 fi
 
@@ -151,6 +182,7 @@ if [[ "${backend}" == "linuxdeploy" ]]; then
     --icon-file "${icon_svg}" \
     --executable "${executable}" \
     --executable "${extension_host}" \
+    ${gambit_executable_args[@]+"${gambit_executable_args[@]}"} \
     --plugin qt \
     --output appimage
 elif [[ "${backend}" == "linuxdeployqt" ]]; then
@@ -160,6 +192,7 @@ elif [[ "${backend}" == "linuxdeployqt" ]]; then
     -qmldir="${repo_root}/qml" \
     -executable="${executable}" \
     -executable="${extension_host}" \
+    ${gambit_executable_args[@]+"${gambit_executable_args[@]}"} \
     -appimage
 fi
 
@@ -170,4 +203,5 @@ if [[ ! -x "${extension_host}" ]]; then
   echo "AppDir is missing ${extension_host}; extensions would not run from the AppImage." >&2
   exit 1
 fi
+require_gambit_package
 find "${output_dir}" -maxdepth 1 -type f -name '*.AppImage' -print

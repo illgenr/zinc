@@ -9,7 +9,30 @@
 // A timeout ends the session: the helper replies with code "timeout" and exits. Closing the
 // helper's stdin ends it too.
 //
+// Session start (all frames after the helper's own, see also ExtensionProtocol.hpp):
+//   helper -> app, once, before it reads anything:  {"protocol":1,"op":"ready"}
+//   or, when the runtime could not start, {"protocol":1,"ok":false,"error":{code,message}}
+//   and the helper exits. The app starts its evaluation deadlines only after "ready" (and after
+//   the init reply, when it sent init).
+//
+// Init (Gambit helper only; the Biwa helper replies with error code "unsupported"). The app
+// sends it at most once, before the first eval:
+//   {"protocol":1,"op":"init","id":N,"path":"/abs/init.scm"}
+//   -> {"protocol":1,"op":"init","id":N,"ok":true|false,"output":"...",
+//       "error":{"code":"init-error","message":"...","line":N}?, "truncated":bool?}
+// The helper reads the file, then reads and evaluates each form in the session's interaction
+// environment exactly like cell source (same reader, source lines tracked), with no helper-side
+// deadline. A missing file, or ZINC_GAMBIT_NO_INIT=1 in the helper's environment, is ok:true with
+// empty output. A file over limits::kMaxSourceBytes, an unreadable file, a syntax error (no form
+// of the file is evaluated then) or an exception while evaluating a form is ok:false with code
+// "init-error"; the message names the path and carries Gambit's text, `line` is the failing
+// form's line. Definitions made before the failing form are kept and the session continues:
+// the next eval works. The reply is not a plain eval reply (it carries "op"), so use
+// parseReplInitReply, not parseReplReply.
+//
 // Request: {"protocol":1, "op":"eval", "id":N, "source":"...", "timeoutMs":N}
+// timeoutMs 0 (limits::kUnlimitedTimeoutMs) means no helper deadline (both helpers); a positive
+// value is clamped to 1..limits::kMaxTimeoutMs and ends the session when it passes.
 // Reply:   {"protocol":1, "id":N, "ok":true,  "output":"...", "value":"..."?, "truncated":bool?}
 //          {"protocol":1, "id":N, "ok":false, "output":"...", "error":{code, message, line?},
 //           "truncated":bool?}
@@ -24,6 +47,7 @@
 #include <QString>
 
 #include <optional>
+#include <variant>
 
 namespace zinc::extensions {
 
@@ -45,6 +69,23 @@ struct ReplRequest {
     bool operator==(const ReplRequest&) const = default;
 };
 
+struct ReplInitRequest {
+    quint64 id = 0;
+    QString path;
+
+    bool operator==(const ReplInitRequest&) const = default;
+};
+
+struct ReplInitReply {
+    quint64 id = 0;
+    QString output;
+    std::optional<ExtensionError> error;  // set iff init failed (code "init-error")
+    bool truncated = false;
+
+    bool ok() const { return !error.has_value(); }
+    bool operator==(const ReplInitReply&) const = default;
+};
+
 struct ReplReply {
     quint64 id = 0;
     QString output;
@@ -58,6 +99,14 @@ struct ReplReply {
 
 QByteArray serializeReplRequest(const ReplRequest& request);
 Result<ReplRequest, ExtensionError> parseReplRequest(const QByteArray& json);
+
+// An inbound request of either op. parseReplRequest accepts "eval" only.
+using ReplMessage = std::variant<ReplRequest, ReplInitRequest>;
+Result<ReplMessage, ExtensionError> parseReplMessage(const QByteArray& json);
+
+QByteArray serializeReplInitRequest(const ReplInitRequest& request);
+QByteArray serializeReplInitReply(const ReplInitReply& reply);
+Result<ReplInitReply, ExtensionError> parseReplInitReply(const QByteArray& json);
 
 QByteArray serializeReplReply(const ReplReply& reply);
 // Validates a helper reply. Malformed, oversized or extra content is an error (kMalformedResult

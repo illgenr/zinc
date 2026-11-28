@@ -52,8 +52,17 @@ using namespace zinc::extensions;
 FrameChannels g_channels;
 
 // Applies the OS sandbox and reports the outcome when ZINC_EXTENSION_HOST_STATS is set.
+// The Gambit helper has full access by design (plan/gambit-scheme.md): no Landlock ruleset.
+SandboxResult sandboxResult() {
+#ifdef ZINC_EXTENSION_HOST_GAMBIT
+    return SandboxResult{false, 0, QStringLiteral("full-access runtime")};
+#else
+    return applyOsSandbox();
+#endif
+}
+
 void sandboxNow() {
-    const SandboxResult result = applyOsSandbox();
+    const SandboxResult result = sandboxResult();
     if (qEnvironmentVariableIsSet("ZINC_EXTENSION_HOST_STATS")) {
         std::fprintf(stderr, "zinc-extension-host: sandbox %s: %s\n",
                      result.applied ? "on" : "off", qPrintable(result.detail));
@@ -89,6 +98,11 @@ void applyEvaluationCpuLimit(int timeoutMs) {
     rusage usage{};
     rlimit cpu{};
     if (getrusage(RUSAGE_SELF, &usage) != 0 || getrlimit(RLIMIT_CPU, &cpu) != 0) {
+        return;
+    }
+    if (timeoutMs <= limits::kUnlimitedTimeoutMs) {
+        cpu.rlim_cur = cpu.rlim_max;  // unlimited evaluation: no CPU backstop either
+        setrlimit(RLIMIT_CPU, &cpu);
         return;
     }
     const rlim_t used = static_cast<rlim_t>(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec + 1);
@@ -166,7 +180,7 @@ int writeResponse(const QByteArray& payload) {
 // TCP, create a file in the temp dir and read fd 0, and replies with a JSON summary. Used by
 // tests/extensions/test_host_sandbox.cpp; never started by the app.
 int runSandboxSelfTest() {
-    const SandboxResult sandbox = applyOsSandbox();
+    const SandboxResult sandbox = sandboxResult();
     QJsonObject out{{QStringLiteral("applied"), sandbox.applied},
                     {QStringLiteral("abi"), sandbox.abi},
                     {QStringLiteral("detail"), sandbox.detail}};
@@ -211,12 +225,21 @@ QByteArray errorResponse(const ExtensionError& error) {
     return QJsonDocument(reply).toJson(QJsonDocument::Compact);
 }
 
-// Serves eval frames until stdin closes (exit 0), a frame is unreadable (exit 2) or an
-// evaluation times out (its reply is written, then exit 0).
+// Serves eval and init frames until stdin closes (exit 0), a frame is unreadable (exit 2) or an
+// evaluation times out (its reply is written, then exit 0). The first frame written is the
+// ready frame (ExtensionProtocol.hpp), or the runtime's start error instead.
 int runRepl() {
     applyMemoryLimit();
     SchemeRepl repl;
     sandboxNow();
+    if (!repl.isReady()) {
+        writeResponse(errorResponse(
+            ExtensionError{codes::kRuntimeUnavailable, repl.startError(), {}, 0}));
+        return 3;
+    }
+    if (const int rc = writeResponse(serializeReadyFrame()); rc != 0) {
+        return rc;
+    }
     for (;;) {
         QByteArray payload;
         const ReadResult read = readExactFrame(&payload, limits::kMaxReplRequestFrameBytes);
@@ -227,7 +250,7 @@ int runRepl() {
             std::fputs("zinc-extension-host: invalid REPL frame on stdin\n", stderr);
             return 2;
         }
-        auto parsed = parseReplRequest(payload);
+        auto parsed = parseReplMessage(payload);
         if (parsed.is_err()) {
             ReplReply reply;
             reply.error = parsed.unwrap_err();
@@ -236,7 +259,29 @@ int runRepl() {
             }
             continue;
         }
-        const ReplRequest request = std::move(parsed).unwrap();
+        const ReplMessage message = std::move(parsed).unwrap();
+        if (const auto* initRequest = std::get_if<ReplInitRequest>(&message)) {
+            applyEvaluationCpuLimit(limits::kUnlimitedTimeoutMs);
+            SchemeRunStats initStats;
+            ReplInitReply reply;
+            try {
+                reply = repl.init(*initRequest, &initStats);
+            } catch (const std::bad_alloc&) {
+                reply.id = initRequest->id;
+                reply.error = ExtensionError{codes::kInitError,
+                                             QStringLiteral("out of memory: the session has ended"),
+                                             {}, 0};
+                return writeResponse(serializeReplInitReply(reply)) != 0 ? 3 : 0;
+            }
+            if (const int rc = writeResponse(serializeReplInitReply(reply)); rc != 0) {
+                return rc;
+            }
+            if (repl.isEnded()) {
+                return 0;
+            }
+            continue;
+        }
+        const ReplRequest request = std::get<ReplRequest>(message);
         applyEvaluationCpuLimit(request.timeoutMs);
         SchemeRunStats stats;
         ReplReply reply;
@@ -292,7 +337,19 @@ int main(int argc, char* argv[]) {
 #endif
     }
 
+    // Start the runtime (Gambit has one per process) before the request, so "ready" means it
+    // is up. The address-space cap goes on first, as it did when the runtime started later.
+    applyMemoryLimit();
+    const QString startError = schemeRuntimeStartError();
     QByteArray payload;
+    if (!startError.isEmpty()) {
+        readRequestFrame(&payload);  // keep the app's write from hitting a closed pipe
+        return writeResponse(
+            errorResponse(ExtensionError{codes::kRuntimeUnavailable, startError, {}, 0}));
+    }
+    if (const int rc = writeResponse(serializeReadyFrame()); rc != 0) {
+        return rc;
+    }
     if (!readRequestFrame(&payload)) {
         std::fputs("zinc-extension-host: no valid request frame on stdin\n", stderr);
         return 2;
@@ -302,10 +359,50 @@ int main(int argc, char* argv[]) {
         return writeResponse(errorResponse(parsed.unwrap_err()));
     }
     const RunRequest request = std::move(parsed).unwrap();
-    applyResourceLimits(request.timeoutMs);
+#ifdef ZINC_EXTENSION_HOST_GAMBIT
+    // The Gambit helper loads the init file first. Init has no deadline, so the CPU backstop
+    // is set only afterwards, relative to the CPU time init used.
+    const bool withInit = !request.initPath.isEmpty();
+#else
+    const bool withInit = false;  // the Biwa helper ignores initPath
+#endif
+    if (withInit) {
+        sandboxNow();
+        applyEvaluationCpuLimit(limits::kUnlimitedTimeoutMs);
+        SchemeRunStats initStats;
+        QByteArray initResponse;
+        ReplInitReply init;
+        try {
+            init = runSchemeInit(request.initPath, &initStats);
+        } catch (const std::bad_alloc&) {
+            init.error = ExtensionError{codes::kInitError, QStringLiteral("out of memory"), {}, 0};
+        }
+        if (const int rc = writeResponse(serializeInitDoneFrame(init.ok())); rc != 0) {
+            return rc;
+        }
+        if (!init.ok()) {
+            QJsonObject error{{QStringLiteral("code"), init.error->code},
+                              {QStringLiteral("message"), init.error->message}};
+            if (init.error->line > 0) {
+                error.insert(QStringLiteral("line"), init.error->line);
+            }
+            QJsonObject reply{{QStringLiteral("protocol"), kProtocolVersion},
+                              {QStringLiteral("ok"), false},
+                              {QStringLiteral("error"), error}};
+            if (!init.output.isEmpty()) {
+                reply.insert(QStringLiteral("log"), init.output.left(limits::kMaxLogBytes / 3));
+            }
+            return writeResponse(QJsonDocument(reply).toJson(QJsonDocument::Compact));
+        }
+        applyEvaluationCpuLimit(request.timeoutMs);
+    } else {
+        applyResourceLimits(request.timeoutMs);
+    }
     // The request is read and the limits are set; nothing after this point needs the
     // filesystem or the network.
-    sandboxNow();
+    if (!withInit) {
+        sandboxNow();
+    }
 
     SchemeRunStats stats;
     QByteArray response;

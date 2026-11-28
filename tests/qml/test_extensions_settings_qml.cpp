@@ -16,6 +16,8 @@
 #include <memory>
 
 #include "ui/ExtensionRegistry.hpp"
+#include "ui/SchemeReplController.hpp"
+#include <QSettings>
 #include "ui/qml_types.hpp"
 
 using zinc::ui::ExtensionRegistry;
@@ -243,4 +245,156 @@ TEST_CASE("QML: Settings lists the Extensions tab last on desktop", "[qml][exten
     auto* stack = rootObject->findChild<QQuickItem*>("settingsPageStack");
     REQUIRE(stack);
     CHECK(stack->childItems().size() == tabs.size());
+}
+
+namespace {
+
+std::unique_ptr<QObject> makeSettingsHost(QQmlEngine& engine, ExtensionRegistry& registry,
+                                          const char* name) {
+    engine.rootContext()->setContextProperty("testRegistry", &registry);
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\nimport zinc\n"
+        "Window { width: 700; height: 1200; visible: true\n"
+        "  ExtensionsSettingsPage { anchors.fill: parent; registry: testRegistry } }\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/") + name));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    return std::unique_ptr<QObject>(component.create());
+}
+
+}  // namespace
+
+TEST_CASE("QML: Gambit section is hidden without the helper and shown with it",
+          "[qml][extensions-settings][gambit-settings]") {
+    zinc::ui::registerQmlTypes();
+    QTemporaryDir root;
+    ExtensionRegistry registry(root.path());
+    if (!registry.available()) SKIP("built without ZINC_EXTENSIONS");
+    registry.setGambitHelperProgram(root.filePath("missing-helper"));
+    QQmlEngine engine;
+    auto rootObject = makeSettingsHost(engine, registry, "GambitSectionHost.qml");
+    auto* window = qobject_cast<QQuickWindow*>(rootObject.get());
+    REQUIRE(window);
+    REQUIRE(QTest::qWaitForWindowExposed(window));
+    auto* section = findItems(window->contentItem(), "gambitSection").front();
+    CHECK_FALSE(section->isVisible());
+
+    const QString helper = root.filePath("fake-helper");
+    QFile f(helper);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write("#!/bin/sh\n");
+    f.close();
+    f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+    registry.setGambitHelperProgram(helper);
+    CHECK(section->isVisible());
+    CHECK(findItems(window->contentItem(), "gambitFullAccessNote").front()->isVisible());
+}
+
+TEST_CASE("ExtensionRegistry opens the Gambit init file, creating the template once",
+          "[extensions-settings][gambit-settings]") {
+    QTemporaryDir root;
+    ExtensionRegistry registry(root.path());
+    if (!registry.available()) SKIP("built without ZINC_EXTENSIONS");
+    const QString init = root.filePath("cfg/sub/init.scm");
+    qputenv("ZINC_GAMBIT_INIT", init.toUtf8());
+    qunsetenv("ZINC_GAMBIT_NO_INIT");
+    QList<QUrl> opened;
+    registry.setUrlOpener([&](const QUrl& url) { opened.append(url); return true; });
+
+    CHECK(registry.gambitInitPath() == init);
+    CHECK_FALSE(registry.gambitInitExists());
+    REQUIRE(registry.openGambitInit());
+    CHECK(registry.gambitInitExists());
+    REQUIRE(opened.size() == 1);
+    CHECK(opened.front() == QUrl::fromLocalFile(init));
+    QFile file(init);
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    const QString text = QString::fromUtf8(file.readAll());
+    file.close();
+    CHECK(text.startsWith(";;"));
+    CHECK(text.contains("never synced"));
+    CHECK(text.contains(";; (import (github.com/user/lib))"));
+
+    // An existing file is left alone.
+    REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write("(display 1)\n");
+    file.close();
+    REQUIRE(registry.openGambitInit());
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    CHECK(file.readAll() == "(display 1)\n");
+    file.close();
+
+    qputenv("ZINC_GAMBIT_NO_INIT", "1");
+    CHECK(registry.gambitInitPath().isEmpty());
+    CHECK_FALSE(registry.openGambitInit());
+    qunsetenv("ZINC_GAMBIT_NO_INIT");
+    qunsetenv("ZINC_GAMBIT_INIT");
+}
+
+TEST_CASE("ExtensionRegistry reports whether Git is on PATH", "[extensions-settings][gambit-settings]") {
+    QTemporaryDir root;
+    ExtensionRegistry registry(root.path());
+    if (!registry.available()) SKIP("built without ZINC_EXTENSIONS");
+    const QByteArray oldPath = qgetenv("PATH");
+    qputenv("PATH", root.filePath("empty").toUtf8());
+    registry.refreshGambitStatus();
+    CHECK_FALSE(registry.gitFound());
+
+    REQUIRE(QDir(root.path()).mkpath("bin"));
+    QFile git(root.filePath("bin/git"));
+    REQUIRE(git.open(QIODevice::WriteOnly));
+    git.write("#!/bin/sh\n");
+    git.close();
+    git.setPermissions(git.permissions() | QFileDevice::ExeOwner);
+    qputenv("PATH", root.filePath("bin").toUtf8());
+    registry.refreshGambitStatus();
+    CHECK(registry.gitFound());
+    qputenv("PATH", oldPath);
+}
+
+TEST_CASE("QML: Gambit timeout control writes the setting and live controllers follow",
+          "[qml][extensions-settings][gambit-settings]") {
+    zinc::ui::registerQmlTypes();
+    QTemporaryDir root;
+    QSettings().remove(zinc::ui::SchemeReplController::kGambitTimeoutSettingsKey);
+    ExtensionRegistry registry(root.path());
+    if (!registry.available()) SKIP("built without ZINC_EXTENSIONS");
+    const QString helper = root.filePath("fake-helper");
+    QFile f(helper);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write("#!/bin/sh\n");
+    f.close();
+    f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+    registry.setGambitHelperProgram(helper);
+
+    zinc::ui::SchemeReplController controller;
+    CHECK(controller.gambitTimeoutMs() == 0);
+    QSignalSpy changed(&controller, &zinc::ui::SchemeReplController::gambitTimeoutMsChanged);
+
+    QQmlEngine engine;
+    auto rootObject = makeSettingsHost(engine, registry, "GambitTimeoutHost.qml");
+    auto* window = qobject_cast<QQuickWindow*>(rootObject.get());
+    REQUIRE(window);
+    REQUIRE(QTest::qWaitForWindowExposed(window));
+    auto* limit = findItems(window->contentItem(), "gambitLimitSwitch").front();
+    auto* spin = findItems(window->contentItem(), "gambitLimitSpinBox").front();
+    CHECK_FALSE(limit->property("checked").toBool());
+    CHECK_FALSE(spin->isEnabled());
+
+    QTest::mouseClick(window, Qt::LeftButton, {},
+                      limit->mapToScene(QPointF(limit->width() / 2, limit->height() / 2)).toPoint());
+    REQUIRE(QTest::qWaitFor([&] { return controller.gambitTimeoutMs() == 10000; }));
+    CHECK(QSettings().value(zinc::ui::SchemeReplController::kGambitTimeoutSettingsKey).toInt() == 10000);
+    CHECK(changed.size() == 1);
+    CHECK(spin->isEnabled());
+    CHECK(spin->property("value").toInt() == 10);
+
+    spin->setProperty("value", 5);
+    QMetaObject::invokeMethod(spin, "valueModified");
+    REQUIRE(QTest::qWaitFor([&] { return controller.gambitTimeoutMs() == 5000; }));
+
+    registry.setGambitTimeoutMs(0);
+    CHECK(controller.gambitTimeoutMs() == 0);
+    CHECK_FALSE(limit->property("checked").toBool());
+    QSettings().remove(zinc::ui::SchemeReplController::kGambitTimeoutSettingsKey);
 }

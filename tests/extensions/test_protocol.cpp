@@ -161,3 +161,46 @@ TEST_CASE("error responses keep their code and location", "[extensions][protocol
     CHECK(malformedError({{"code", "x"}, {"message", "m"}, {"line", 1.5}}));
     CHECK(malformedError({{"code", "x"}, {"message", "m"}, {"stack", "..."}}));
 }
+
+TEST_CASE("control frames round-trip and nothing else parses as one", "[extensions][protocol][control]") {
+    const auto ready = parseHelperControlFrame(serializeReadyFrame());
+    REQUIRE(ready.has_value());
+    CHECK(ready->kind == HelperControlKind::Ready);
+    CHECK(serializeReadyFrame() == QByteArray(R"({"op":"ready","protocol":1})"));
+
+    for (const bool ok : {true, false}) {
+        const auto done = parseHelperControlFrame(serializeInitDoneFrame(ok));
+        REQUIRE(done.has_value());
+        CHECK(done->kind == HelperControlKind::InitDone);
+        CHECK(done->ok == ok);
+    }
+
+    CHECK_FALSE(parseHelperControlFrame(okResponse({{"kind", "message"}, {"text", "x"}})));
+    CHECK_FALSE(parseHelperControlFrame("not json"));
+    CHECK_FALSE(parseHelperControlFrame(json({{"protocol", 2}, {"op", "ready"}})));
+    CHECK_FALSE(parseHelperControlFrame(json({{"protocol", 1}, {"op", "ready"}, {"x", 1}})));
+    CHECK_FALSE(parseHelperControlFrame(json({{"protocol", 1}, {"op", "initDone"}})));
+    CHECK_FALSE(parseHelperControlFrame(json({{"protocol", 1}, {"op", "initDone"}, {"ok", "yes"}})));
+    CHECK_FALSE(parseHelperControlFrame(json({{"protocol", 1}, {"op", "other"}})));
+}
+
+TEST_CASE("an init path round-trips only when set", "[extensions][protocol][control]") {
+    RunRequest request = sourceRequest("(define x 1)", "c", {});
+    CHECK_FALSE(requestToJson(request).contains("init"));
+    REQUIRE(parseRequest(serializeRequest(request)).unwrap().initPath.isEmpty());
+
+    request.initPath = QStringLiteral("/home/u/.config/Zinc/init.scm");
+    const QJsonObject object = requestToJson(request);
+    CHECK(object.value("init").toObject().value("path").toString() == request.initPath);
+    const auto parsed = parseRequest(serializeRequest(request));
+    REQUIRE(parsed.is_ok());
+    CHECK(parsed.unwrap() == request);
+
+    QJsonObject bad = object;
+    bad.insert("init", QJsonObject{});
+    CHECK(parseRequest(json(bad)).is_err());
+    bad.insert("init", QJsonObject{{"path", 5}});
+    CHECK(parseRequest(json(bad)).is_err());
+    bad.insert("init", "x");
+    CHECK(parseRequest(json(bad)).is_err());
+}

@@ -1,10 +1,10 @@
-// EXPERIMENTAL Gambit implementation of SchemeRuntime.hpp (plan/gambit-scheme.md, phase 1).
+// Gambit implementation of SchemeRuntime.hpp (plan/gambit-scheme.md).
 // Linked into zinc-extension-host-gambit only (-DZINC_GAMBIT_HELPER=ON); Biwa stays the default.
 //
-// EXPERIMENTAL (phase 2 prototype). Scheme code never reaches Gambit's `eval` or global
-// environment: zinc_gambit_runtime.scm compiles it with its own restricted evaluator and
-// gives it only an explicit allowlist of names. Gambit's own readers, ports and `##` names are
-// not reachable from it. OS-level confinement of the helper is separate (host_main.cpp).
+// FULL ACCESS: Scheme code runs through Gambit's real `eval` in the interaction environment
+// (zinc_gambit_runtime.scm) with the user's privileges: files, processes, network, `##` names
+// and `import` all work. The helper has no Landlock ruleset (host_main.cpp); it keeps only the
+// stdio isolation, the address-space cap and the per-run deadline.
 //
 // Gambit has one runtime per process. The helper runs one command per process (one-shot) or one
 // session per process (--repl), so the runtime is started once, lazily, and never restarted;
@@ -13,16 +13,22 @@
 // builds the same JSON the Biwa bootstrap produces. Nothing is written to stdout: Scheme's
 // current-output-port is captured into a capped buffer.
 
+#include "extensions/GambitDir.hpp"
 #include "extensions/HostSandbox.hpp"
 #include "extensions/SchemeRuntime.hpp"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
 #include <QtGlobal>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
 #include <cstdint>
+#include <string>
 
 #define ___VERSION 409008
 extern "C" {
@@ -34,6 +40,8 @@ extern ___mod_or_lnk ZINC_GAMBIT_RUNTIME_LINKER(___global_state);
 int zinc_gambit_run_command(uint64_t source, int sourceLen, uint64_t entry, int entryLen,
                             uint64_t command, int commandLen, int read, int replace,
                             uint64_t selection, int selectionLen, int logLimit, int timeoutMs);
+int zinc_gambit_run_init(uint64_t source, int sourceLen, uint64_t path, int pathLen,
+                         int outputLimit);
 int zinc_gambit_repl_init(int valueLimit);
 int zinc_gambit_repl_eval(uint64_t source, int sourceLen, int outputLimit, int timeoutMs);
 int zinc_gambit_field_size(int index);
@@ -52,6 +60,7 @@ enum Status { Ok = 0, Failed = 1, TimedOut = 2 };
 struct GambitProcess {
     bool ok = false;
     QString error;
+    std::u16string gambitDir;
 
     GambitProcess() {
         ___setup_params_struct params;
@@ -62,6 +71,38 @@ struct GambitProcess {
         // exhaustion is Gambit's catchable "Heap overflow" and not a failed allocation in the
         // collector or the reply code. The C++ side, Qt and the copying
         // collector's spare space need room too: the ceiling is half the cap (HostSandbox.hpp).
+        // Gambit loads its own library modules (define-library, import, syntax-rules support)
+        // from <gambitdir>/lib on first use. Resolution order: GambitDir.hpp. ~~userlib stays
+        // Gambit's ambient default (~/.gambit_userlib).
+        GambitDirInputs inputs;
+        inputs.envDir = qEnvironmentVariable("ZINC_GAMBIT_DIR");
+        inputs.appDir = QCoreApplication::applicationDirPath();
+        inputs.noBuildFallback = [] {
+            const QString v = qEnvironmentVariable("ZINC_GAMBIT_NO_BUILD_FALLBACK");
+            return !v.isEmpty() && v != QLatin1String("0");
+        }();
+#ifdef Q_OS_MACOS
+        inputs.macBundleLayout = true;
+#endif
+#ifdef ZINC_GAMBIT_DEFAULT_DIR
+        inputs.buildDefault = QStringLiteral(ZINC_GAMBIT_DEFAULT_DIR);
+#endif
+        QString dir = resolveGambitDir(inputs);
+        if (dir.isEmpty() && inputs.noBuildFallback) {
+            // Gambit's own compiled-in default is the build tree's install prefix. Point it at
+            // a folder that does not exist, so relocation tests cannot reach the build tree.
+            dir = QDir(inputs.appDir).filePath(QStringLiteral("gambit-not-found"));
+        }
+        if (!dir.isEmpty()) {
+            gambitDir = dir.toStdU16String();
+            params.gambitdir = reinterpret_cast<___UCS_2STRING>(
+                const_cast<char16_t*>(gambitDir.c_str()));
+        }
+        // ___setup_params_reset leaves module_install_mode uninitialised (only ___main sets it
+        // from the runtime options). 1 = ask when a REPL channel exists: a hosted module on the
+        // whitelist installs into ~~userlib with `git`; anything else is refused, since eval
+        // threads have no REPL channel to ask on.
+        params.module_install_mode = 1;
         params.max_heap = heapCeilingBytes(memoryLimitMb());
         const ___SCMOBJ code = ___setup(&params);
         if (code != ___FIX(___NO_ERR)) {
@@ -139,7 +180,75 @@ QByteArray errorReply(const QString& code, const QString& message, const QString
     return QJsonDocument(reply).toJson(QJsonDocument::Compact);
 }
 
+// Loads the init file (ReplProtocol.hpp, "Init"). Unlimited: no deadline. Gambit's prelude and
+// the interaction environment are the ones cells use, so definitions are visible to them.
+// The Scheme side must already be started; `repl` initialises the value limit once.
+ReplInitReply loadInitFile(const QString& path, SchemeRunStats* stats) {
+    const auto failed = [](const QString& message) {
+        ReplInitReply reply;
+        reply.error = ExtensionError{codes::kInitError, message.left(1024), {}, 0};
+        return reply;
+    };
+    if (qEnvironmentVariable("ZINC_GAMBIT_NO_INIT") == QLatin1String("1")) {
+        return {};
+    }
+    const GambitProcess& process = gambit();
+    if (!process.ok) {
+        return failed(process.error);
+    }
+    QFile file(path);
+    if (!QFileInfo::exists(path)) {
+        return {};
+    }
+    if (file.size() > limits::kMaxSourceBytes) {
+        return failed(QStringLiteral("init file %1 is larger than %2 bytes")
+                          .arg(path)
+                          .arg(limits::kMaxSourceBytes));
+    }
+    if (!file.open(QIODevice::ReadOnly)) {
+        return failed(QStringLiteral("init file %1 cannot be read: %2")
+                          .arg(path, file.errorString()));
+    }
+    const QByteArray bytes = file.readAll();
+    if (bytes.size() > limits::kMaxSourceBytes) {
+        return failed(QStringLiteral("init file %1 is larger than %2 bytes")
+                          .arg(path)
+                          .arg(limits::kMaxSourceBytes));
+    }
+    const QByteArray pathBytes = path.toUtf8();
+    QElapsedTimer timer;
+    timer.start();
+    const int status = zinc_gambit_run_init(
+        address(bytes), static_cast<int>(bytes.size()), address(pathBytes),
+        static_cast<int>(pathBytes.size()), static_cast<int>(limits::kMaxReplOutputBytes));
+    if (stats) {
+        stats->runMs = timer.elapsed();
+    }
+    ReplInitReply reply;
+    bool cut = field(Truncated) == QLatin1String("1");
+    reply.output = clampUtf8(field(Output), limits::kMaxReplOutputBytes, &cut);
+    reply.truncated = cut;
+    if (status != Ok) {
+        reply.error = ExtensionError{codes::kInitError, field(Message).left(1024), {},
+                                     field(Line).toInt()};
+        if (field(Ended) == QLatin1String("1")) {
+            reply.error->message = reply.error->message.left(900)
+                + QStringLiteral("\nout of memory: the session has ended and its definitions were lost");
+        }
+    }
+    return reply;
+}
+
 }  // namespace
+
+QString schemeRuntimeStartError() {
+    const GambitProcess& process = gambit();
+    return process.ok ? QString() : process.error;
+}
+
+ReplInitReply runSchemeInit(const QString& path, SchemeRunStats* stats) {
+    return loadInitFile(path, stats);
+}
 
 QString schemeRuntimeDescription() {
     return QStringLiteral("Gambit %1.%2.%3 (interpreted)")
@@ -226,6 +335,21 @@ QString SchemeRepl::startError() const {
 
 bool SchemeRepl::isEnded() const {
     return impl_->ended;
+}
+
+ReplInitReply SchemeRepl::init(const ReplInitRequest& request, SchemeRunStats* stats) {
+    if (!impl_->ready) {
+        ReplInitReply reply;
+        reply.id = request.id;
+        reply.error = ExtensionError{codes::kRuntimeUnavailable, impl_->startError, {}, 0};
+        return reply;
+    }
+    ReplInitReply reply = loadInitFile(request.path, stats);
+    reply.id = request.id;
+    if (reply.error && field(Ended) == QLatin1String("1")) {
+        impl_->ended = true;
+    }
+    return reply;
 }
 
 ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats) {

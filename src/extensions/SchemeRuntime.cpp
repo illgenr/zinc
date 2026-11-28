@@ -58,6 +58,10 @@ public:
     Watchdog(QJSEngine& engine, int timeoutMs)
         : thread_([this, &engine, timeoutMs] {
               std::unique_lock lock(mutex_);
+              if (timeoutMs <= limits::kUnlimitedTimeoutMs) {
+                  cv_.wait(lock, [this] { return done_; });  // no deadline
+                  return;
+              }
               if (!cv_.wait_for(lock, std::chrono::milliseconds(timeoutMs),
                                 [this] { return done_; })) {
                   fired_ = true;
@@ -157,6 +161,18 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
     return reply.toString().toUtf8();
 }
 
+QString schemeRuntimeStartError() {
+    return runtimeProgram().isEmpty() ? QStringLiteral("embedded Scheme runtime is missing")
+                                      : QString();
+}
+
+ReplInitReply runSchemeInit(const QString&, SchemeRunStats*) {
+    ReplInitReply reply;
+    reply.error = ExtensionError{codes::kUnsupported,
+                                 QStringLiteral("the Biwa helper has no init file"), {}, 0};
+    return reply;
+}
+
 struct SchemeRepl::Impl {
     QJSEngine engine;
     QJSValue evaluate;
@@ -204,6 +220,12 @@ QString SchemeRepl::startError() const {
 
 bool SchemeRepl::isEnded() const {
     return impl_->ended;
+}
+
+ReplInitReply SchemeRepl::init(const ReplInitRequest& request, SchemeRunStats* stats) {
+    ReplInitReply reply = runSchemeInit(request.path, stats);
+    reply.id = request.id;
+    return reply;
 }
 
 ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats) {

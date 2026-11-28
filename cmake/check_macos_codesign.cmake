@@ -56,6 +56,12 @@ assert_contains("${_script}" "spctl --assess --type open --context context:prima
 assert_contains("${_script}" "-DZINC_EXTENSIONS=ON" "extension helper build")
 assert_contains("${_script}" "-executable=\${signed_app}/Contents/MacOS/zinc-extension-host" "extension helper Qt deployment")
 assert_contains("${_script}" "assert_developer_id_signature \"\${app_path}/Contents/MacOS/zinc-extension-host\"" "extension helper signature verification")
+assert_contains("${_script}" "-DZINC_GAMBIT_HELPER=\"" "Gambit helper build")
+assert_contains("${_script}" "ZINC_PACKAGE_GAMBIT" "Gambit packaging opt-out")
+assert_contains("${_script}" "-executable=\${signed_app}/Contents/MacOS/zinc-extension-host-gambit" "Gambit helper Qt deployment")
+assert_contains("${_script}" "assert_developer_id_signature \"\${app_path}/Contents/MacOS/zinc-extension-host-gambit\"" "Gambit helper signature verification")
+assert_contains("${_script}" "-name '*.o1'" "Gambit library objects signed")
+assert_contains("${_script}" "Contents/Resources/gambit/lib" "Gambit library sources in the bundle")
 assert_contains("${_cmakelists}" "zinc_macos_codesign_check" "macOS codesign check target")
 assert_contains("${_agents}" "scripts/build_macos_release.sh" "macOS release documentation")
 
