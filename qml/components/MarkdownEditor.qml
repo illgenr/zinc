@@ -50,6 +50,7 @@ Item {
     property bool showRemoteCursor: false
     property var remoteCursors: []
 
+    signal contentSaved(string pageId)
     signal titleEdited(string newTitle)
     signal titleEditingFinished(string pageId, string newTitle)
     signal pageIconSelected(string pageId, string icon)
@@ -359,6 +360,7 @@ Item {
             if (!DataStore || !DataStore.savePageContentMarkdown(pageId, markdown)) return false
             lastSavedMarkdown = markdown
             dirty = false
+            contentSaved(pageId)
             return true
         } catch (e) {
             console.log("MarkdownEditor: Error saving blocks:", e)

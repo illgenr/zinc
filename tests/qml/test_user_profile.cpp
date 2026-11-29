@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QColor>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlComponent>
@@ -422,4 +423,80 @@ TEST_CASE("QML: user settings edits the profile picture and color", "[user-profi
     QTest::qWait(10);
     CHECK(store->currentUserProfile().value(QStringLiteral("avatar")).toString().isEmpty());
     CHECK_FALSE(removeButton->isEnabled());
+}
+
+TEST_CASE("QML: a shared page auto-merged from the peer is sent back to it", "[share][direct-sync][shared-merge]") {
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import zinc
+        Item {
+            id: hostRoot
+            property int sendCount: 0
+            property string lastSent: ""
+            property string mirrorId: ""
+            property var sync: sync
+            QtObject {
+                id: fakeController
+                signal peerDisconnected(string id)
+                function isPeerConnected(id) { return false }
+                function connectDirectSharePeer(id, host, port) {}
+                function sendDirectSharePayload(id, channel, json) {
+                    hostRoot.sendCount++; hostRoot.lastSent = json; return true }
+            }
+            ShareContactSync {
+                id: sync
+                syncController: fakeController
+                contact: ({ contactId: "contact-maya", shareChannelId: "channel-1" })
+            }
+            function doc(a, b) { return a + "\nline two\nline three\n" + b + "\n" }
+            // This device is Sam: a mirror of Maya's page, edited here on one line while a newer
+            // version of Maya's page with a different line edited arrives.
+            function prepare() {
+                DataStore.resetDatabase()
+                const ownerId = DataStore.createPage("Weekend trip plan", "", "", 0, 0)
+                DataStore.savePageContentMarkdown(ownerId, doc("one", "four"))
+                DataStore.setPageShareAccess(ownerId, "contact-sam", "edit")
+                const pages = DataStore.getSharePagesForContact("contact-sam")
+                DataStore.deletePage(ownerId)
+                DataStore.applyIncomingSharedPages("contact-maya", pages)
+                for (const p of DataStore.getAllPages()) if (p.sourcePageId === ownerId) mirrorId = p.pageId
+                DataStore.savePageContentMarkdown(mirrorId, doc("one", "four-Sam"))
+                const mayaEdit = Object.assign({}, pages[0])
+                mayaEdit.contentMarkdown = doc("one-Maya", "four")
+                mayaEdit.updatedAt = new Date(Date.now() + 5000).toISOString()
+                delete mayaEdit.contentPatch
+                return JSON.stringify({ kind: "directSharePages", shareChannelId: "channel-1",
+                                        sharedPages: [mayaEdit] })
+            }
+            function receive(json) { sendCount = 0; sync.applyPayload(json) }
+            function mirrorText() { return DataStore.getPageContentMarkdown(mirrorId) }
+        }
+    )", QUrl("qrc:/qt/qml/zinc/ShareMergeBackTest.qml"));
+    INFO(component.errorString().toStdString());
+    std::unique_ptr<QObject> host(component.create());
+    REQUIRE(host);
+
+    QVariant payload;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "prepare", Q_RETURN_ARG(QVariant, payload)));
+    // Let the sends triggered by the local setup go out, then watch only what the merge causes.
+    QTest::qWait(500);
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "receive", Q_ARG(QVariant, payload)));
+
+    QVariant text;
+    REQUIRE(QMetaObject::invokeMethod(host.get(), "mirrorText", Q_RETURN_ARG(QVariant, text)));
+    const QString merged = QStringLiteral("one-Maya\nline two\nline three\nfour-Sam\n");
+    REQUIRE(text.toString() == merged); // merged here, no conflict
+
+    // The merged page goes back to the peer once the incoming batch is applied.
+    for (int waited = 0; waited < 2000 && host->property("sendCount").toInt() == 0; waited += 50)
+        QTest::qWait(50);
+    REQUIRE(host->property("sendCount").toInt() > 0);
+    const auto sent = QJsonDocument::fromJson(
+        host->property("lastSent").toString().toUtf8()).object();
+    const auto pages = sent.value(QStringLiteral("sharedPages")).toArray();
+    REQUIRE(pages.size() == 1);
+    CHECK(pages.at(0).toObject().value(QStringLiteral("contentMarkdown")).toString() == merged);
 }

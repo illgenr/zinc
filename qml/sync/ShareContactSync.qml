@@ -139,6 +139,12 @@ Item {
             if (!root.applyingIncoming) sendTimer.restart()
         }
 
+        // A merge of the peer's edit with ours is newer than both; send it back once the incoming
+        // batch is applied (sendPages is skipped while it is) so the peer adopts it too.
+        function onPagesAutoMerged() {
+            sendTimer.restart()
+        }
+
         function onCurrentUserProfileChanged() {
             sendTimer.restart()
         }

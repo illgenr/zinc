@@ -2920,6 +2920,7 @@ ApplicationWindow {
                         editorComponent: Component {
                             MarkdownEditor {
                                 onExtensionSettingsRequested: root.openExtensionsSettings()
+                                onContentSaved: function(pageId) { root.scheduleOutgoingSnapshot() }
                                 filesController: root.activeFilesPane
                                 id: markdownEditor
                                 property var tabPage: null
@@ -3607,6 +3608,7 @@ ApplicationWindow {
                             editorComponent: Component {
                                 MarkdownEditor {
                                     onExtensionSettingsRequested: root.openExtensionsSettings()
+                                    onContentSaved: function(pageId) { root.scheduleOutgoingSnapshot() }
                                     filesController: root.activeFilesPane
                                     id: poppedMarkdownEditor
                                     property var tabPage: null

@@ -3038,3 +3038,121 @@ TEST_CASE("sync sim: both devices appending different blocks keep both and conve
     CHECK(merged.contains(QStringLiteral("Check passport expiry.")));
     CHECK(merged.contains(QStringLiteral("Second paragraph")));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Two users sharing one page (shared users, not devices): each holds its own page ID. The
+// payload exchange below is what ShareContactSync sends and applies.
+// ---------------------------------------------------------------------------------------------
+namespace {
+
+constexpr auto kMaya = "contact-maya";
+constexpr auto kSam = "contact-sam";
+
+QVariantList sharePayload(const SimDevice& from, const QString& toContact) {
+    return from.run([&](zinc::ui::DataStore& s) { return s.getSharePagesForContact(toContact); });
+}
+
+// Applies the payload and reports whether the receiver auto-merged (and must send its result back).
+bool applyShare(const SimDevice& to, const QString& fromContact, const QVariantList& payload) {
+    return to.run([&](zinc::ui::DataStore& s) {
+        QSignalSpy merged(&s, &zinc::ui::DataStore::pagesAutoMerged);
+        s.applyIncomingSharedPages(fromContact, payload);
+        return merged.count() > 0;
+    });
+}
+
+QString mirrorIdOn(const SimDevice& d, const QString& sourceId) {
+    return d.run([&](zinc::ui::DataStore& s) {
+        for (const auto& e : s.getAllPages()) {
+            if (e.toMap().value(QStringLiteral("sourcePageId")).toString() == sourceId)
+                return e.toMap().value(QStringLiteral("pageId")).toString();
+        }
+        return QString();
+    });
+}
+
+struct SharedPair {
+    SimPair p;
+    QString mayaId = QStringLiteral("shared_trip");
+    QString samId;
+    void setup(const QString& md) {
+        REQUIRE(p.dir.isValid());
+        p.a.run([&](zinc::ui::DataStore& s) {
+            s.setCurrentUserName(QStringLiteral("Maya"));
+            s.saveAllPages({makePage(mayaId, QStringLiteral("Weekend trip plan"), QString(), md)});
+            REQUIRE(s.savePageContentMarkdown(mayaId, md + QStringLiteral("\n")));
+            REQUIRE(s.savePageContentMarkdown(mayaId, md));
+            s.setPageShareAccess(mayaId, QString::fromLatin1(kSam), QStringLiteral("edit"));
+            return 0;
+        });
+        p.b.run([](zinc::ui::DataStore& s) { s.setCurrentUserName(QStringLiteral("Sam")); return 0; });
+        applyShare(p.b, QString::fromLatin1(kMaya), sharePayload(p.a, QString::fromLatin1(kSam)));
+        samId = mirrorIdOn(p.b, mayaId);
+        REQUIRE_FALSE(samId.isEmpty());
+        REQUIRE(mdOf(p.b, samId) == md);
+        // Sam's side acknowledges (Sam sends back the unchanged page once).
+        applyShare(p.a, QString::fromLatin1(kSam), sharePayload(p.b, QString::fromLatin1(kMaya)));
+    }
+    // One reconnect: both send their page, each applies the other's, and every receiver that
+    // merged sends its result back (what ShareContactSync does after an auto-merge).
+    void reconnect(bool mayaFirst) {
+        const auto fromMaya = sharePayload(p.a, QString::fromLatin1(kSam));
+        const auto fromSam = sharePayload(p.b, QString::fromLatin1(kMaya));
+        bool samMerged = false, mayaMerged = false;
+        if (mayaFirst) {
+            samMerged = applyShare(p.b, QString::fromLatin1(kMaya), fromMaya);
+            mayaMerged = applyShare(p.a, QString::fromLatin1(kSam), fromSam);
+        } else {
+            mayaMerged = applyShare(p.a, QString::fromLatin1(kSam), fromSam);
+            samMerged = applyShare(p.b, QString::fromLatin1(kMaya), fromMaya);
+        }
+        if (samMerged) applyShare(p.a, QString::fromLatin1(kSam), sharePayload(p.b, QString::fromLatin1(kMaya)));
+        if (mayaMerged) applyShare(p.b, QString::fromLatin1(kMaya), sharePayload(p.a, QString::fromLatin1(kSam)));
+    }
+};
+
+} // namespace
+
+TEST_CASE("shared pages: different-line offline edits converge on both users without a conflict",
+          "[qml][datastore][sync][share][shared-merge]") {
+    const bool mayaEditsFirst = GENERATE(true, false);
+    const bool mayaApplyFirst = GENERATE(true, false);
+    SharedPair sp;
+    sp.setup(doc4(QStringLiteral("one"), QStringLiteral("four")));
+
+    const auto mayaText = doc4(QStringLiteral("one-Maya"), QStringLiteral("four"));
+    const auto samText = doc4(QStringLiteral("one"), QStringLiteral("four-Sam"));
+    if (mayaEditsFirst) {
+        edit(sp.p.a, sp.mayaId, mayaText);
+        edit(sp.p.b, sp.samId, samText);
+    } else {
+        edit(sp.p.b, sp.samId, samText);
+        edit(sp.p.a, sp.mayaId, mayaText);
+    }
+    sp.reconnect(mayaApplyFirst);
+
+    CHECK_FALSE(hasConflict(sp.p.a, sp.mayaId));
+    CHECK_FALSE(hasConflict(sp.p.b, sp.samId));
+    const auto expected = doc4(QStringLiteral("one-Maya"), QStringLiteral("four-Sam"));
+    CHECK(mdOf(sp.p.a, sp.mayaId) == expected);
+    CHECK(mdOf(sp.p.b, sp.samId) == expected);
+}
+
+TEST_CASE("shared pages: same-line offline edits raise a conflict on both users",
+          "[qml][datastore][sync][share][shared-merge]") {
+    const bool mayaEditsFirst = GENERATE(true, false);
+    SharedPair sp;
+    sp.setup(doc4(QStringLiteral("one"), QStringLiteral("four")));
+
+    if (mayaEditsFirst) {
+        edit(sp.p.a, sp.mayaId, doc4(QStringLiteral("one-Maya"), QStringLiteral("four")));
+        edit(sp.p.b, sp.samId, doc4(QStringLiteral("one-Sam"), QStringLiteral("four")));
+    } else {
+        edit(sp.p.b, sp.samId, doc4(QStringLiteral("one-Sam"), QStringLiteral("four")));
+        edit(sp.p.a, sp.mayaId, doc4(QStringLiteral("one-Maya"), QStringLiteral("four")));
+    }
+    sp.reconnect(true);
+
+    CHECK(hasConflict(sp.p.a, sp.mayaId));
+    CHECK(hasConflict(sp.p.b, sp.samId));
+}

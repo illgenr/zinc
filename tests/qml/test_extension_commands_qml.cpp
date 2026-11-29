@@ -19,6 +19,7 @@
 
 #include <memory>
 
+#include "ui/DataStore.hpp"
 #include "ui/ExtensionCommandController.hpp"
 #include "ui/ExtensionRegistry.hpp"
 #include "ui/qml_types.hpp"
@@ -641,3 +642,47 @@ TEST_CASE("QML: editor context menus carry an Extensions submenu", "[extension-c
 }
 
 #endif
+
+TEST_CASE("QML: Markdown editor announces a successful save so the edit is pushed to peers",
+          "[markdown][content-saved]") {
+    QTemporaryDir root;
+    ExtensionRegistry registry(root.path());
+    MarkdownFixture f(registry, "one");
+    auto* store = f.engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    REQUIRE(store);
+    REQUIRE(store->resetDatabase());
+    const auto pageId = store->createPage(QStringLiteral("Saved page"), QString(), QString(), 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    f.editor->setProperty("pageId", pageId);
+
+    QSignalSpy saved(f.editor, SIGNAL(contentSaved(QString)));
+    REQUIRE(saved.isValid());
+    f.area->setProperty("text", QStringLiteral("one\ntwo"));
+    QVariant ok;
+    REQUIRE(QMetaObject::invokeMethod(f.editor, "saveBlocks", Q_RETURN_ARG(QVariant, ok)));
+    REQUIRE(ok.toBool());
+    REQUIRE(saved.count() == 1);
+    CHECK(saved.first().first().toString() == pageId);
+    CHECK(store->getPageContentMarkdown(pageId) == QStringLiteral("one\ntwo"));
+
+    // A read-only editor saves nothing and announces nothing.
+    f.editor->setProperty("readOnly", true);
+    REQUIRE(QMetaObject::invokeMethod(f.editor, "saveBlocks", Q_RETURN_ARG(QVariant, ok)));
+    CHECK_FALSE(ok.toBool());
+    CHECK(saved.count() == 1);
+}
+
+TEST_CASE("QML: Main pushes Markdown-mode saves to peers", "[markdown][content-saved]") {
+    QFile file(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString main = QString::fromUtf8(file.readAll());
+    const QString handler = QStringLiteral("onContentSaved: function(pageId) { root.scheduleOutgoingSnapshot() }");
+    // The docked and the popped-out Markdown editors, as well as the block editors, are wired.
+    for (const auto& id : {QStringLiteral("id: markdownEditor"), QStringLiteral("id: poppedMarkdownEditor")}) {
+        const auto at = main.indexOf(id);
+        REQUIRE(at > 0);
+        const auto start = main.lastIndexOf(QStringLiteral("MarkdownEditor {"), at);
+        REQUIRE(start >= 0);
+        CHECK(main.mid(start, at - start).contains(handler));
+    }
+}
