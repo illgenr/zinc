@@ -2,14 +2,20 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QSettings>
 #include <QTcpServer>
+#include <algorithm>
 #include <functional>
+#include <optional>
 #include <thread>
 
+#include "crypto/keys.hpp"
 #include "network/loopback_sync_transport.hpp"
+#include "network/sync_manager.hpp"
 #include "ui/controllers/SyncController.hpp"
 #include "ui/DataStore.hpp"
 
@@ -307,4 +313,91 @@ TEST_CASE("SyncController: workspace shutdown clears runtime state and preserves
     REQUIRE(QMetaObject::invokeMethod(&controller, "shutdownWorkspaceSession"));
     REQUIRE(controller.configureTransientEphemeral("New workspace", "New device"));
     REQUIRE(controller.startSync());
+}
+
+TEST_CASE("SyncController: disabling sync takes the device offline live and re-enabling reconnects", "[qml][sync][sync-enabled]") {
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    REQUIRE(store != nullptr);
+    REQUIRE(store->initialize());
+    REQUIRE(store->resetDatabase());
+
+    const auto peerId = zinc::Uuid::generate();
+    const auto peerText = QString::fromStdString(peerId.to_string());
+    store->savePairedDevice(peerText, QStringLiteral("Phone"), QStringLiteral("Shared"));
+
+    zinc::network::SyncManager peer;
+    peer.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Shared"), QStringLiteral("Phone"), peerId);
+    peer.setCompatibilityInfo(QString{}, zinc::ui::DataStore::kCurrentSchemaVersion);
+
+    zinc::ui::SyncController controller;
+    controller.setDataStore(store);
+    REQUIRE(controller.syncEnabled());
+    REQUIRE(controller.configureTransientEphemeral(QStringLiteral("Shared"), QStringLiteral("Laptop")));
+    if (!controller.startSync() || !peer.start(0) || peer.listeningPort() == 0) {
+        store->removePairedDevice(peerText);
+        SKIP("TCP listen not permitted in this environment");
+    }
+    std::optional<zinc::Uuid> controllerId;
+    QObject::connect(&peer, &zinc::network::SyncManager::peerApprovalRequired, &peer,
+                     [&](const zinc::Uuid& id, const QString&, const QString&, uint16_t) {
+                         controllerId = id;
+                         peer.approvePeer(id, true);
+                     });
+    QObject::connect(&peer, &zinc::network::SyncManager::peerConnected, &peer,
+                     [&](const zinc::Uuid& id) { controllerId = id; });
+    QStringList received;
+    QObject::connect(&peer, &zinc::network::SyncManager::pageSnapshotReceived, &peer,
+                     [&](const QByteArray& payload, const QJsonObject&) { received << QString::fromUtf8(payload); });
+
+    const auto controllerPort = controller.listeningPort();
+    controller.connectToPeer(peerText, QStringLiteral("127.0.0.1"), peer.listeningPort());
+    REQUIRE(spinUntil([&] { return controller.isPeerConnected(peerText) && controllerId.has_value()
+                                   && peer.isPeerConnected(*controllerId); }, 5000));
+
+    spinUntil([&] { return false; }, 500);  // let the initial exchange settle
+    received.clear();
+
+    // Off: live, the connection drops and the device stops listening.
+    QSignalSpy enabledSpy(&controller, &zinc::ui::SyncController::syncEnabledChanged);
+    controller.setSyncEnabled(false);
+    REQUIRE(enabledSpy.count() == 1);
+    REQUIRE_FALSE(controller.syncEnabled());
+    REQUIRE_FALSE(controller.isSyncing());
+    REQUIRE(spinUntil([&] { return !peer.isPeerConnected(*controllerId); }, 5000));
+    REQUIRE_FALSE(controller.isPeerConnected(peerText));
+
+    // Nothing starts it again behind the user's back, and the peer cannot reach it.
+    REQUIRE_FALSE(controller.startSync());
+    REQUIRE_FALSE(controller.tryAutoStart(QStringLiteral("Laptop")));
+    REQUIRE_FALSE(controller.isSyncing());
+    peer.connectToEndpoint(*controllerId, QStringLiteral("127.0.0.1"), controllerPort);
+    REQUIRE_FALSE(spinUntil([&] { return peer.isPeerConnected(*controllerId); }, 700));
+
+    // A change made while off, and nothing was pushed to the peer.
+    const auto pageId = store->createPage(QStringLiteral("Made while sync was off"), QString{}, QString{}, 0, 0);
+    REQUIRE_FALSE(pageId.isEmpty());
+    REQUIRE_FALSE(spinUntil([&] { return !received.isEmpty(); }, 500));
+
+    // On again: reconnects to the paired device with no new pairing and offers the change
+    // (the snapshot is a manifest listing the page; the peer pulls what it lacks).
+    controller.setSyncEnabled(true);
+    REQUIRE(controller.syncEnabled());
+    REQUIRE(controller.isSyncing());
+    controller.connectToPeer(peerText, QStringLiteral("127.0.0.1"), peer.listeningPort());
+    REQUIRE(spinUntil([&] { return controller.isPeerConnected(peerText) && peer.isPeerConnected(*controllerId); }, 5000));
+    REQUIRE(spinUntil([&] {
+        return std::any_of(received.begin(), received.end(),
+                           [&](const QString& p) { return p.contains(pageId); });
+    }, 5000));
+    REQUIRE(store->isDevicePaired(peerText));
+
+    // And what the peer changed meanwhile is applied again.
+    const auto incoming = QJsonDocument(QJsonObject{{QStringLiteral("pages"), QJsonArray{QJsonObject{
+        {QStringLiteral("pageId"), QStringLiteral("sync-toggle-peer-page")},
+        {QStringLiteral("title"), QStringLiteral("From the peer")},
+        {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01 00:00:00")}}}}}).toJson();
+    peer.sendPageSnapshot(std::vector<uint8_t>(incoming.begin(), incoming.end()));
+    REQUIRE(spinUntil([&] { return !store->getPage(QStringLiteral("sync-toggle-peer-page")).isEmpty(); }, 5000));
+    store->removePairedDevice(peerText);
 }

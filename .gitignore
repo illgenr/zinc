@@ -71,3 +71,6 @@ CMakeCache.txt
 
 # Mac ignores
 .DS_Store
+
+# Demo folder
+/demo

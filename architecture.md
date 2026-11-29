@@ -72,6 +72,7 @@ Preferences (QML singletons):
 
 - `qml/theme/ThemeManager.qml`: theme + font scale persistence (Qt `Settings`).
 - `qml/sync/SyncPreferences.qml`: sync preferences (currently `autoSyncEnabled`).
+- Settings > Sync > Enable sync is `SyncController.syncEnabled` (workspace `sync.ini` key `Sync/syncEnabled`, default on, loaded by `tryAutoStart`). Turning it off calls `stopSync()` live (listener, discovery and peer connections close, so paired peers show this device as offline) and `startSync()`/`tryAutoStart()` refuse until it is turned back on, which reuses the same start path as a normal launch and reconnects to paired devices. It is distinct from Auto sync (outbound pushes only) and from the `--no-sync` launch flag (Main never starts sync).
 
 Reusable header buttons:
 
@@ -327,7 +328,8 @@ Relevant files:
 
 Conflict logic lives in `DataStore.applyPageUpdates`:
 
-- Tracks a “base” (`last_synced_*`) and detects when both local and remote diverged since the last sync base.
+- Tracks a “base” (`last_synced_*`, also recorded when a push is marked sent, so a page's creator has one) and detects when both local and remote diverged since the last sync base. An empty base falls back to the ancestor kept in the page's pending sync row.
+- The device whose local version is newer also records the conflict (no auto-merge), so both devices know and one resolution clears both. Same-position pure insertions (both appending) merge cleanly in a content-ordered, device-independent order.
 - Stores conflict rows in `page_conflicts`.
 - Emits `pageConflictDetected(...)` which shows `qml/dialogs/SyncConflictDialog.qml`.
 - Uses `src/core/three_way_merge.*` for markdown merge preview/resolution.

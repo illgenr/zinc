@@ -19,7 +19,8 @@ struct ThreeWayMergeResult {
 };
 
 // A small, deterministic, line-based 3-way merge:
-// - If changes are non-overlapping, returns Kind::Clean.
+// - If changes are non-overlapping, returns Kind::Clean. Two different pure insertions at the same
+//   position are non-overlapping: both are kept, ordered by content (same result for swapped sides).
 // - If overlapping edits occur, returns Kind::Conflict and embeds diff3-style markers.
 // - If inputs are too large for the DP diff, returns Kind::TooLargeFallback and a marker-based merge.
 [[nodiscard]] ThreeWayMergeResult three_way_merge_text(std::string_view base,

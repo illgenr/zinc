@@ -26,7 +26,9 @@ SettingsPage {
             label: qsTr("Enable sync")
             SettingsSwitch {
                 id: syncEnabledSwitch
-                checked: true
+                checked: page.syncController ? page.syncController.syncEnabled : true
+                enabled: page.syncController !== null
+                onToggled: page.syncController.syncEnabled = checked
             }
         }
 

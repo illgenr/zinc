@@ -44,6 +44,7 @@ namespace {
 constexpr const char* kSettingsDeviceId = "sync/device_id";
 constexpr const char* kSettingsWorkspaceName = "sync/workspace_name";
 constexpr const char* kSettingsDeviceName = "sync/device_name";
+constexpr const char* kSettingsSyncEnabled = "Sync/syncEnabled";
 constexpr qsizetype kPatchPreviewMaxChars = 512;
 constexpr int kDiscoveredPeerFailureThreshold = 3;
 
@@ -1227,6 +1228,27 @@ void SyncController::notifySyncActivityIfChanged() {
     emit syncActivityChanged();
 }
 
+bool SyncController::syncEnabled() const {
+    return sync_enabled_;
+}
+
+void SyncController::setSyncEnabled(bool enabled) {
+    if (sync_enabled_ == enabled) return;
+    const auto* store = qobject_cast<DataStore*>(data_store_.data());
+    // Saved per workspace (sync.ini); controllers without a settings file keep it in memory.
+    if (store && !store->syncSettingsPath().isEmpty()) {
+        auto settings = sync_settings_for_store(data_store_);
+        if (!persist_setting(*settings, kSettingsSyncEnabled, enabled)) {
+            emit error(tr("Failed to save sync settings"));
+            return;
+        }
+    }
+    sync_enabled_ = enabled;
+    if (!enabled) stopSync();
+    else if (configured_ && !pairing_flow_active_) startSync();
+    emit syncEnabledChanged();
+}
+
 bool SyncController::localAutoSyncEnabled() const {
     return local_auto_sync_enabled_;
 }
@@ -1489,6 +1511,14 @@ void SyncController::setDeviceName(const QString& deviceName) {
 
 bool SyncController::tryAutoStart(const QString& defaultDeviceName) {
     auto settings = sync_settings_for_store(data_store_);
+    const auto* syncStore = qobject_cast<DataStore*>(data_store_.data());
+    if (syncStore && !syncStore->syncSettingsPath().isEmpty()) {
+        const auto saved = settings->value(QString::fromLatin1(kSettingsSyncEnabled), true).toBool();
+        if (saved != sync_enabled_) {
+            sync_enabled_ = saved;
+            emit syncEnabledChanged();
+        }
+    }
     const auto storedName = settings->value(QString::fromLatin1(kSettingsWorkspaceName)).toString();
     const auto legacyName = network::is_valid_legacy_workspace_name(storedName)
         ? storedName.trimmed()
@@ -1502,6 +1532,7 @@ bool SyncController::tryAutoStart(const QString& defaultDeviceName) {
 }
 
 bool SyncController::startSync() {
+    if (!sync_enabled_) return false;
     if (!configured_) {
         emit error(tr("Sync not configured"));
         return false;

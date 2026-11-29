@@ -7665,6 +7665,10 @@ This will delete all your notes.</source>
         <translation>コピーは未確認です (デバイスが切断されました)</translation>
     </message>
     <message>
+        <source>Failed to save sync settings</source>
+        <translation type="unfinished">同期設定を保存できませんでした</translation>
+    </message>
+    <message>
         <source>Failed to save sync configuration</source>
         <translation>同期の構成を保存できませんでした</translation>
     </message>

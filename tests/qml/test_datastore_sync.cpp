@@ -9,6 +9,7 @@
 #include <QSqlQuery>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QDateTime>
@@ -2711,4 +2712,329 @@ TEST_CASE("DataStore: a page with an external REPL cell round-trips through a pe
     const QVariantList onABlocks = codec.parse(onA);
     REQUIRE(onABlocks.size() == 3);
     CHECK(onABlocks[1].toMap().value("language").toString() == fence);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Two devices exchanging snapshots. A DataStore owns one SQLite connection, so a device is a
+// database file that is opened for the duration of each step.
+// ---------------------------------------------------------------------------------------------
+namespace {
+
+struct SimDevice {
+    QString dbPath;
+
+    template <typename F>
+    auto run(F&& f) const {
+        EnvVarGuard guard("ZINC_DB_PATH");
+        qputenv("ZINC_DB_PATH", dbPath.toUtf8());
+        zinc::ui::DataStore store;
+        REQUIRE(store.initialize());
+        return f(store);
+    }
+
+    void reset() const {
+        run([](zinc::ui::DataStore& s) { REQUIRE(s.resetDatabase()); return 0; });
+    }
+};
+
+QVariantMap entryForPage(const QVariantList& pages, const QString& pageId) {
+    for (const auto& e : pages) {
+        if (e.toMap().value(QStringLiteral("pageId")).toString() == pageId) return e.toMap();
+    }
+    return {};
+}
+
+// What the sender's next push carries (a patch or full text), marked as sent.
+QVariantMap takePending(const SimDevice& from, const QString& pageId) {
+    return from.run([&](zinc::ui::DataStore& s) {
+        const auto row = entryForPage(s.getPendingPagesForSync(), pageId);
+        if (!row.isEmpty()) s.markPendingPagesSynced({row});
+        return row;
+    });
+}
+
+// The full-content fallback a peer sends when it rejects a patch.
+QVariantMap fullSnapshot(const SimDevice& from, const QString& pageId) {
+    return from.run([&](zinc::ui::DataStore& s) { return entryForPage(s.getPagesForSync(), pageId); });
+}
+
+void deliver(const SimDevice& to, const QVariantMap& row) {
+    REQUIRE_FALSE(row.isEmpty());
+    to.run([&](zinc::ui::DataStore& s) { s.applyPageUpdates({row}); return 0; });
+}
+
+// A patch built on a base the receiver does not hold is rejected; the sender then falls back to
+// the full text, as the sync controller does.
+void deliverPending(const SimDevice& from, const SimDevice& to, const QString& pageId) {
+    const auto row = takePending(from, pageId);
+    REQUIRE_FALSE(row.isEmpty());
+    const bool rejected = to.run([&](zinc::ui::DataStore& s) {
+        QSignalSpy spy(&s, &zinc::ui::DataStore::pageContentPatchRejected);
+        s.applyPageUpdates({row});
+        return spy.count() > 0;
+    });
+    if (rejected) deliver(to, fullSnapshot(from, pageId));
+}
+
+QString mdOf(const SimDevice& d, const QString& id) {
+    return d.run([&](zinc::ui::DataStore& s) { return s.getPageContentMarkdown(id); });
+}
+QString titleOf(const SimDevice& d, const QString& id) {
+    return d.run([&](zinc::ui::DataStore& s) { return titleForPage(s, id); });
+}
+bool hasConflict(const SimDevice& d, const QString& id) {
+    return d.run([&](zinc::ui::DataStore& s) { return s.hasPageConflict(id); });
+}
+void edit(const SimDevice& d, const QString& id, const QString& md) {
+    QTest::qSleep(5);
+    d.run([&](zinc::ui::DataStore& s) { REQUIRE(s.savePageContentMarkdown(id, md)); return 0; });
+}
+void rename(const SimDevice& d, const QString& id, const QString& title) {
+    QTest::qSleep(5);
+    d.run([&](zinc::ui::DataStore& s) { REQUIRE(s.renamePage(id, title)); return 0; });
+}
+
+// A creates the page and pushes it to B; afterwards both hold `md`.
+void createOnAAndSync(const SimDevice& a, const SimDevice& b, const QString& id, const QString& md) {
+    a.run([&](zinc::ui::DataStore& s) {
+        s.saveAllPages({makePage(id, QStringLiteral("Page"), QString(), md)});
+        return 0;
+    });
+    edit(a, id, md + QStringLiteral("\n"));
+    edit(a, id, md);
+    auto row = takePending(a, id);
+    if (row.isEmpty()) row = fullSnapshot(a, id);
+    deliver(b, row);
+    REQUIRE(mdOf(b, id) == md);
+}
+
+struct SimPair {
+    QTemporaryDir dir;
+    SimDevice a, b;
+    SimPair() {
+        a.dbPath = dir.filePath(QStringLiteral("a.db"));
+        b.dbPath = dir.filePath(QStringLiteral("b.db"));
+        a.reset();
+        b.reset();
+    }
+};
+
+QString doc4(const QString& l1, const QString& l4) {
+    return QStringLiteral("%1\nline two\nline three\n%2\n").arg(l1, l4);
+}
+
+} // namespace
+
+TEST_CASE("sync sim: creator's older offline edit merges with the peer's newer non-overlapping edit",
+          "[qml][datastore][sync][conflict-sim]") {
+    SimPair p;
+    REQUIRE(p.dir.isValid());
+    const auto id = QStringLiteral("sim_creator_merge");
+    createOnAAndSync(p.a, p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four")));
+
+    edit(p.a, id, doc4(QStringLiteral("one-A"), QStringLiteral("four")));      // older
+    edit(p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four-B")));      // newer
+    deliverPending(p.b, p.a, id);
+
+    CHECK_FALSE(hasConflict(p.a, id));
+    CHECK(mdOf(p.a, id) == doc4(QStringLiteral("one-A"), QStringLiteral("four-B")));
+}
+
+TEST_CASE("sync sim: creator's older offline edit raises a conflict instead of being overwritten",
+          "[qml][datastore][sync][conflict-sim]") {
+    SimPair p;
+    REQUIRE(p.dir.isValid());
+    const auto id = QStringLiteral("sim_creator_conflict");
+    createOnAAndSync(p.a, p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four")));
+
+    const auto aText = doc4(QStringLiteral("one-A"), QStringLiteral("four"));
+    edit(p.a, id, aText);                                                       // older
+    edit(p.b, id, doc4(QStringLiteral("one-B"), QStringLiteral("four")));      // newer
+    deliverPending(p.b, p.a, id);
+
+    CHECK(hasConflict(p.a, id));
+    CHECK(mdOf(p.a, id) == aText);   // nothing overwritten silently
+}
+
+TEST_CASE("sync sim: an unacknowledged creator still never loses an offline edit",
+          "[qml][datastore][sync][conflict-sim]") {
+    // Legacy rows and pushes whose acknowledgement never ran have no sync base. Unsent local
+    // edits against a different newer remote must not be dropped.
+    SimPair p;
+    REQUIRE(p.dir.isValid());
+    const auto id = QStringLiteral("sim_no_base");
+    const auto base = doc4(QStringLiteral("one"), QStringLiteral("four"));
+    createOnAAndSync(p.a, p.b, id, base);
+    p.a.run([&](zinc::ui::DataStore& s) {
+        QSqlQuery q(QSqlDatabase::database(QStringLiteral("zinc_datastore"), false));
+        REQUIRE(q.exec(QStringLiteral("UPDATE pages SET last_synced_at='', last_synced_title='', "
+                                      "last_synced_content_markdown='' WHERE id='%1'").arg(id)));
+        Q_UNUSED(s);
+        return 0;
+    });
+    const auto aText = doc4(QStringLiteral("one-A"), QStringLiteral("four"));
+    edit(p.a, id, aText);
+    edit(p.b, id, doc4(QStringLiteral("one-B"), QStringLiteral("four")));
+    deliverPending(p.b, p.a, id);
+
+    CHECK(hasConflict(p.a, id));
+    CHECK(mdOf(p.a, id) == aText);
+}
+
+TEST_CASE("sync sim: a peer echoing our already-sent edit with its own on top is not a conflict",
+          "[qml][datastore][sync][conflict-sim]") {
+    SimPair p;
+    REQUIRE(p.dir.isValid());
+    const auto id = QStringLiteral("sim_echo");
+    createOnAAndSync(p.a, p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four")));
+
+    edit(p.a, id, doc4(QStringLiteral("one-A"), QStringLiteral("four")));
+    deliverPending(p.a, p.b, id);                       // B has A's edit
+    edit(p.b, id, doc4(QStringLiteral("one-A"), QStringLiteral("four-B")));
+    deliverPending(p.b, p.a, id);
+
+    CHECK_FALSE(hasConflict(p.a, id));
+    CHECK(mdOf(p.a, id) == doc4(QStringLiteral("one-A"), QStringLiteral("four-B")));
+}
+
+TEST_CASE("sync sim: both devices learn of a conflict and one resolution converges them",
+          "[qml][datastore][sync][conflict-sim]") {
+    const bool aResolves = GENERATE(true, false);
+    const auto resolution = GENERATE(QStringLiteral("local"), QStringLiteral("remote"));
+    CAPTURE(aResolves, resolution);
+
+    SimPair p;
+    REQUIRE(p.dir.isValid());
+    const auto id = QStringLiteral("sim_converge");
+    createOnAAndSync(p.a, p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four")));
+
+    const auto aText = doc4(QStringLiteral("one-A"), QStringLiteral("four"));
+    const auto bText = doc4(QStringLiteral("one-B"), QStringLiteral("four"));
+    edit(p.a, id, aText);   // older
+    edit(p.b, id, bText);   // newer
+
+    // Both snapshots cross in flight.
+    const auto fromA = fullSnapshot(p.a, id);
+    const auto fromB = fullSnapshot(p.b, id);
+    deliver(p.b, fromA);
+    deliver(p.a, fromB);
+
+    REQUIRE(hasConflict(p.a, id));
+    REQUIRE(hasConflict(p.b, id));
+    CHECK(mdOf(p.a, id) == aText);   // each side keeps its text until resolved
+    CHECK(mdOf(p.b, id) == bText);
+
+    const auto& resolver = aResolves ? p.a : p.b;
+    const auto& other = aResolves ? p.b : p.a;
+    const auto expected = (resolution == QStringLiteral("local"))
+        ? (aResolves ? aText : bText)
+        : (aResolves ? bText : aText);
+    resolver.run([&](zinc::ui::DataStore& s) { s.resolvePageConflict(id, resolution); return 0; });
+    CHECK_FALSE(hasConflict(resolver, id));
+    deliverPending(resolver, other, id);
+
+    CHECK_FALSE(hasConflict(p.a, id));
+    CHECK_FALSE(hasConflict(p.b, id));
+    CHECK(mdOf(p.a, id) == expected);
+    CHECK(mdOf(p.b, id) == expected);
+    // Nothing is left to bounce back and reopen anything.
+    CHECK(entryForPage(other.run([](zinc::ui::DataStore& s) { return s.getPendingPagesForSync(); }), id).isEmpty());
+    CHECK(entryForPage(resolver.run([](zinc::ui::DataStore& s) { return s.getPendingPagesForSync(); }), id).isEmpty());
+    // Replaying the resolution (a re-sent snapshot) is harmless on both sides.
+    deliver(other, fullSnapshot(resolver, id));
+    deliver(resolver, fullSnapshot(other, id));
+    CHECK_FALSE(hasConflict(p.a, id));
+    CHECK_FALSE(hasConflict(p.b, id));
+    CHECK(mdOf(p.a, id) == mdOf(p.b, id));
+}
+
+TEST_CASE("sync sim: renaming and editing on both devices converges after Try merge without a second conflict",
+          "[qml][datastore][sync][conflict-sim][title]") {
+    const bool aResolves = GENERATE(true, false);
+    CAPTURE(aResolves);
+    SimPair p;
+    REQUIRE(p.dir.isValid());
+    const auto id = QStringLiteral("sim_title_merge");
+    createOnAAndSync(p.a, p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four")));
+
+    rename(p.a, id, QStringLiteral("Repro A"));
+    edit(p.a, id, doc4(QStringLiteral("one-A"), QStringLiteral("four")));
+    rename(p.b, id, QStringLiteral("Repro B"));
+    edit(p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four-B")));
+
+    const auto fromA = fullSnapshot(p.a, id);
+    const auto fromB = fullSnapshot(p.b, id);
+    deliver(p.b, fromA);
+    deliver(p.a, fromB);
+    REQUIRE(hasConflict(p.a, id));
+    REQUIRE(hasConflict(p.b, id));
+
+    const auto& resolver = aResolves ? p.a : p.b;
+    const auto& other = aResolves ? p.b : p.a;
+    resolver.run([&](zinc::ui::DataStore& s) { s.resolvePageConflict(id, QStringLiteral("merge")); return 0; });
+    const auto resolvedTitle = titleOf(resolver, id);
+    deliverPending(resolver, other, id);
+
+    CHECK_FALSE(hasConflict(p.a, id));
+    CHECK_FALSE(hasConflict(p.b, id));
+    CHECK(titleOf(p.a, id) == resolvedTitle);
+    CHECK(titleOf(p.b, id) == resolvedTitle);
+    CHECK(resolvedTitle.count(QStringLiteral("Repro A")) == 1);
+    CHECK(resolvedTitle.count(QStringLiteral("Repro B")) == 1);
+    CHECK(mdOf(p.a, id) == doc4(QStringLiteral("one-A"), QStringLiteral("four-B")));
+    CHECK(mdOf(p.b, id) == mdOf(p.a, id));
+}
+
+TEST_CASE("sync sim: a merged title from a peer is accepted without a new conflict",
+          "[qml][datastore][sync][conflict-sim][title]") {
+    // The device that never saw the first conflict (it was offline) receives the resolution.
+    SimPair p;
+    REQUIRE(p.dir.isValid());
+    const auto id = QStringLiteral("sim_title_late");
+    createOnAAndSync(p.a, p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four")));
+
+    rename(p.a, id, QStringLiteral("Repro A"));
+    edit(p.a, id, doc4(QStringLiteral("one-A"), QStringLiteral("four")));
+    rename(p.b, id, QStringLiteral("Repro B"));
+    edit(p.b, id, doc4(QStringLiteral("one"), QStringLiteral("four-B")));
+
+    deliver(p.a, fullSnapshot(p.b, id));
+    REQUIRE(hasConflict(p.a, id));
+    p.a.run([&](zinc::ui::DataStore& s) { s.resolvePageConflict(id, QStringLiteral("merge")); return 0; });
+    const auto resolvedTitle = titleOf(p.a, id);
+    deliverPending(p.a, p.b, id);   // B never received A's earlier snapshot
+
+    CHECK_FALSE(hasConflict(p.b, id));
+    CHECK(titleOf(p.b, id) == resolvedTitle);
+    CHECK(mdOf(p.b, id) == mdOf(p.a, id));
+}
+
+TEST_CASE("sync sim: both devices appending different blocks keep both and converge",
+          "[qml][datastore][sync][conflict-sim]") {
+    SimPair p;
+    REQUIRE(p.dir.isValid());
+    const auto id = QStringLiteral("sim_append");
+    const auto base = QStringLiteral("First paragraph\n\nSecond paragraph");
+    createOnAAndSync(p.a, p.b, id, base);
+
+    edit(p.a, id, base + QStringLiteral("\n\nSouvenirs: matcha."));
+    edit(p.b, id, base + QStringLiteral("\n\nCheck passport expiry."));
+
+    const auto fromA = fullSnapshot(p.a, id);
+    const auto fromB = fullSnapshot(p.b, id);
+    deliver(p.a, fromB);
+    deliver(p.b, fromA);
+    // The merge each side computes is sent on; deliver whatever either has pending.
+    const auto pa = takePending(p.a, id);
+    const auto pb = takePending(p.b, id);
+    if (!pa.isEmpty()) deliver(p.b, pa);
+    if (!pb.isEmpty()) deliver(p.a, pb);
+
+    CHECK_FALSE(hasConflict(p.a, id));
+    CHECK_FALSE(hasConflict(p.b, id));
+    const auto merged = mdOf(p.a, id);
+    CHECK(merged == mdOf(p.b, id));
+    CHECK(merged.contains(QStringLiteral("Souvenirs: matcha.")));
+    CHECK(merged.contains(QStringLiteral("Check passport expiry.")));
+    CHECK(merged.contains(QStringLiteral("Second paragraph")));
 }

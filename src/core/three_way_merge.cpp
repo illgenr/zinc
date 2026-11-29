@@ -164,7 +164,17 @@ ThreeWayMergeResult three_way_merge_text(std::string_view base_text,
     Lines merged;
     merged.reserve(std::max({base.size(), ours.size(), theirs.size()}) + 16);
 
-    const auto emit_inserts = [&](const Lines& a, const Lines& b) {
+    // Two insertions at one anchor are independent when neither side removed or rewrote a base
+    // line next to it; both survive. The order depends only on the text, so both devices that
+    // merge the same pair produce the same document whichever one is "ours".
+    const auto neighbours_untouched = [&](size_t anchor) {
+        const auto touched = [&](const DiffEdits& e) {
+            return (anchor > 0 && e.deletes[anchor - 1]) || (anchor < base.size() && e.deletes[anchor]);
+        };
+        return !touched(ours_edits) && !touched(theirs_edits);
+    };
+
+    const auto emit_inserts = [&](const Lines& a, const Lines& b, size_t anchor) {
         if (a.empty() && b.empty()) return;
         if (a.empty()) {
             merged.insert(merged.end(), b.begin(), b.end());
@@ -178,13 +188,21 @@ ThreeWayMergeResult three_way_merge_text(std::string_view base_text,
             merged.insert(merged.end(), a.begin(), a.end());
             return;
         }
+        if (neighbours_untouched(anchor)) {
+            const bool a_first = std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+            const Lines& first = a_first ? a : b;
+            const Lines& second = a_first ? b : a;
+            merged.insert(merged.end(), first.begin(), first.end());
+            merged.insert(merged.end(), second.begin(), second.end());
+            return;
+        }
         clean = false;
         const auto chunk = conflict_chunk(a, b);
         merged.insert(merged.end(), chunk.begin(), chunk.end());
     };
 
     for (size_t i = 0; i < base.size(); ++i) {
-        emit_inserts(ours_edits.inserts_before[i], theirs_edits.inserts_before[i]);
+        emit_inserts(ours_edits.inserts_before[i], theirs_edits.inserts_before[i], i);
 
         const bool ours_deleted = ours_edits.deletes[i];
         const bool theirs_deleted = theirs_edits.deletes[i];
@@ -195,7 +213,7 @@ ThreeWayMergeResult three_way_merge_text(std::string_view base_text,
         }
         merged.push_back(base[i]);
     }
-    emit_inserts(ours_edits.inserts_before[base.size()], theirs_edits.inserts_before[base.size()]);
+    emit_inserts(ours_edits.inserts_before[base.size()], theirs_edits.inserts_before[base.size()], base.size());
 
     if (too_large) {
         return ThreeWayMergeResult{ThreeWayMergeResult::Kind::TooLargeFallback, join_lines(merged)};

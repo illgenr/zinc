@@ -1494,6 +1494,13 @@ std::optional<QString> clean_three_way_merge(const QString& baseMd, const QStrin
     return QString::fromUtf8(result.merged);
 }
 
+// True when `title` is `part` or a " | " join that contains it, as merge_conflict_title builds.
+bool title_includes(const QString& title, const QString& part) {
+    if (title == part) return true;
+    const auto parts = title.split(QStringLiteral(" | "));
+    return parts.size() > 1 && parts.contains(part);
+}
+
 // The merged title unless both sides renamed the page differently.
 std::optional<QString> clean_title_merge(const QString& baseTitle, const QString& localTitle, const QString& remoteTitle) {
     const auto base = normalize_title(baseTitle);
@@ -2229,7 +2236,23 @@ void DataStore::markPendingPagesSynced(const QVariantList& pages) {
         query.bindValue(0, pageId);
         query.bindValue(1, updatedAt);
         if (query.exec()) {
-            count += query.numRowsAffected();
+            const int removed = query.numRowsAffected();
+            count += removed;
+            if (removed > 0) {
+                // The peer now holds exactly this version, so it is the common ancestor of the
+                // next divergence. Without it a page's creator has no base and cannot tell an
+                // offline edit from an old copy.
+                QSqlQuery base(m_db);
+                base.prepare(QStringLiteral(
+                    "UPDATE pages SET last_synced_at = updated_at, last_synced_title = title, "
+                    "last_synced_content_markdown = content_markdown "
+                    "WHERE id = ? AND updated_at = ? "
+                    "AND NOT EXISTS (SELECT 1 FROM page_conflicts WHERE page_id = ?)"));
+                base.addBindValue(pageId);
+                base.addBindValue(updatedAt);
+                base.addBindValue(pageId);
+                base.exec();
+            }
         } else {
             qWarning() << "DataStore: mark pending page synced failed:" << query.lastError().text();
         }
@@ -4432,19 +4455,6 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
 
         const bool resolvedExistingConflict = tryResolveExistingConflict();
 
-        if (!resolvedExistingConflict &&
-            localTime.isValid() && remoteTime.isValid() && localTime > remoteTime) {
-            if (sync_conflict_debug_enabled()) {
-                qInfo() << "DataStore: skip incoming page (local newer than remote)"
-                        << "pageId=" << pageId
-                        << "localUpdatedAt=" << localUpdated
-                        << "remoteUpdatedAt=" << remoteUpdated
-                        << "localBytes=" << localMd.toUtf8().size()
-                        << "remoteBytes=" << (hasRemoteContent ? remoteMd.toUtf8().size() : -1);
-            }
-            continue;
-        }
-
         const QString remoteParent = normalize_parent_id(page.value("parentId"));
         const int remoteDepth = page.value("depth").toInt();
         const int remoteSortOrder = page.value("sortOrder").toInt();
@@ -4482,11 +4492,37 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
         };
         std::optional<AutoMerge> autoMerge;
 
-        const auto maybeStoreConflict = [&]() -> bool {
+        // Set when the conflict row already describes exactly this pair of versions.
+        bool conflictAlreadyRecorded = false;
+
+        // An empty sync base means "unknown" (older data, or a push whose acknowledgement never
+        // ran). The version before our first unsent edit, kept in the pending row, is then the
+        // best common ancestor: it is what the peer last saw of this page. Without one (a page
+        // never sent) the remote simply wins.
+        struct EffectiveBase { QString updatedAt, title, md; };
+        const auto effectiveBase = [&]() -> std::optional<EffectiveBase> {
+            if (!baseUpdated.isEmpty()) return EffectiveBase{baseUpdated, baseTitle, baseMd};
+            QSqlQuery q(m_db);
+            q.prepare(QStringLiteral(
+                "SELECT base_updated_at, base_content_markdown FROM pending_page_sync WHERE page_id = ?"));
+            q.addBindValue(pageId);
+            if (!q.exec() || !q.next() || q.value(0).toString().isEmpty()) return std::nullopt;
+            return EffectiveBase{q.value(0).toString(), localTitle, q.value(1).toString()};
+        };
+
+        // localNewer: the incoming version is older than ours. Nothing is applied either way, but a
+        // divergence both sides cannot merge is recorded here too, so this device learns of it
+        // instead of being overwritten when the other device resolves.
+        const auto maybeStoreConflict = [&](bool localNewer) -> bool {
             if (resolvedExistingConflict) return false;
             if (localUpdated.isEmpty()) return false;
-            if (baseUpdated.isEmpty()) return false;
             if (!remoteTime.isValid()) return false;
+
+            const auto base = effectiveBase();
+            if (!base) return false;
+            const QString& baseUpdated = base->updatedAt;
+            const QString& baseTitle = base->title;
+            const QString& baseMd = base->md;
 
             const auto baseTime = parse_timestamp(baseUpdated);
             if (!localTime.isValid() || !baseTime.isValid()) return false;
@@ -4510,14 +4546,19 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
 
             // nullopt when both sides changed the same title or lines.
             const auto mergedTitle = clean_title_merge(baseTitle, localTitle, remoteTitle);
-            const bool localTitleKept = mergedTitle && *mergedTitle == remoteTitle;
+            // A title the peer already built from ours ("ours | theirs") carries our rename.
+            const bool localTitleKept = (mergedTitle && *mergedTitle == remoteTitle)
+                || title_includes(remoteTitle, normalize_title(localTitle));
             const auto mergedMd = (mergedTitle && !(localTitleKept && patchBuiltOnLocal))
                 ? clean_three_way_merge(baseMd, localMd, remoteMd)
                 : std::nullopt;
+            const auto remoteCoversLocalBody = (mergedMd == remoteMd);
+            const auto remoteCoversLocalBodyViaMerge = !mergedMd
+                && localTitleKept && clean_three_way_merge(baseMd, localMd, remoteMd) == remoteMd;
 
             // The sync base only advances on receive, so a peer sending our edits back with its
             // own on top looks like both sides diverged even though applying it loses nothing.
-            if (localTitleKept && (patchBuiltOnLocal || mergedMd == remoteMd)) {
+            if (localTitleKept && (patchBuiltOnLocal || remoteCoversLocalBody || remoteCoversLocalBodyViaMerge)) {
                 if (sync_conflict_debug_enabled()) {
                     qInfo() << "DataStore: conflict skipped (remote already includes local edits)"
                             << "pageId=" << pageId
@@ -4559,6 +4600,7 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
             // Non-overlapping edits merge silently; the merge is newer than both sides so the
             // peer adopts it when it is sent back.
             if (mergedMd) {
+                if (localNewer) return false; // the older device merges and sends the result
                 autoMerge = AutoMerge{*mergedTitle, *mergedMd,
                                       timestamp_after(localTime > remoteTime ? localUpdated : remoteUpdated)};
                 qInfo() << "DataStore: conflict auto-merged"
@@ -4570,6 +4612,11 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
                 return false;
             }
 
+            if (conflictMap.contains(pageId) && conflictLocalUpdated == localUpdated
+                && conflictRemoteUpdated == remoteUpdated) {
+                conflictAlreadyRecorded = true;
+                return true;
+            }
             conflictUpsert.bindValue(0, pageId);
             conflictUpsert.bindValue(1, baseUpdated);
             conflictUpsert.bindValue(2, localUpdated);
@@ -4587,7 +4634,10 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
             return ok;
         };
 
-        if (maybeStoreConflict()) {
+        const bool localIsNewer = !resolvedExistingConflict && localTime.isValid() && remoteTime.isValid()
+            && localTime > remoteTime;
+        if (maybeStoreConflict(localIsNewer)) {
+            if (conflictAlreadyRecorded) continue;
             qInfo() << "DataStore: conflict detected"
                     << "pageId=" << pageId
                     << "baseUpdatedAt=" << baseUpdated
@@ -4598,6 +4648,19 @@ void DataStore::applyPageUpdates(const QVariantList& incomingPages) {
             conflictPageIds.insert(pageId);
             continue;
         }
+
+        if (localIsNewer) {
+            if (sync_conflict_debug_enabled()) {
+                qInfo() << "DataStore: skip incoming page (local newer than remote)"
+                        << "pageId=" << pageId
+                        << "localUpdatedAt=" << localUpdated
+                        << "remoteUpdatedAt=" << remoteUpdated
+                        << "localBytes=" << localMd.toUtf8().size()
+                        << "remoteBytes=" << (hasRemoteContent ? remoteMd.toUtf8().size() : -1);
+            }
+            continue;
+        }
+
 
         if (!localUpdated.isEmpty() && hasRemoteContent) {
             const bool sameTitle = normalize_title(localTitle) == remoteTitle;
