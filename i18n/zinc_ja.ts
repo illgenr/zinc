@@ -7669,6 +7669,10 @@ This will delete all your notes.</source>
         <translation type="unfinished">同期設定を保存できませんでした</translation>
     </message>
     <message>
+        <source>Could not save this device&apos;s sync identity. Paired devices may not recognize it after a restart.</source>
+        <translation>このデバイスの同期 ID を保存できませんでした。再起動後、ペアリング済みのデバイスがこのデバイスを認識できない可能性があります。</translation>
+    </message>
+    <message>
         <source>Failed to save sync configuration</source>
         <translation>同期の構成を保存できませんでした</translation>
     </message>

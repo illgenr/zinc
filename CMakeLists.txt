@@ -249,6 +249,8 @@ add_library(zinc_ui STATIC
     src/ui/graph/PageGraphController.cpp
     src/ui/controllers/EditorController.hpp
     src/ui/controllers/EditorController.cpp
+    src/ui/DeviceIdentity.hpp
+    src/ui/DeviceIdentity.cpp
     src/ui/controllers/SyncController.hpp
     src/ui/controllers/SyncController.cpp
     src/ui/controllers/SyncInboundCoordinator.hpp
@@ -1311,6 +1313,7 @@ if(ZINC_BUILD_TESTS)
                 tests/qml/test_multi_remote_cursor_qml.cpp
                 tests/qml/test_page_tree_remote_cursor_qml.cpp
 		        tests/qml/test_sync_controller_settings.cpp
+		        tests/qml/test_device_identity.cpp
                 tests/qml/test_sync_inbound_coordinator.cpp
                 tests/qml/test_sync_outbound_coordinator.cpp
                 tests/qml/test_loopback_sync_transport.cpp

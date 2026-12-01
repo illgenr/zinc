@@ -2,6 +2,7 @@
 #include <utility>
 #include <QRandomGenerator>
 #include "ui/DataStore.hpp"
+#include "ui/DeviceIdentity.hpp"
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
 #include "ui/controllers/SyncInboundCoordinator.hpp"
@@ -84,19 +85,6 @@ QString device_id_key_for_store(QObject* store) {
     const auto storageId = dataStore ? dataStore->workspaceStorageId() : QString{};
     return storageId.isEmpty() ? QString::fromLatin1(kSettingsDeviceId)
         : QStringLiteral("sync/workspace_devices/%1/device_id").arg(storageId);
-}
-
-Uuid get_or_create_device_id(QSettings& settings, const QString& device_id_key) {
-    QString stored_id = settings.value(device_id_key).toString();
-    if (!stored_id.isEmpty()) {
-        auto parsed_id = Uuid::parse(stored_id.toStdString());
-        if (parsed_id) {
-            return *parsed_id;
-        }
-    }
-    auto id = Uuid::generate();
-    settings.setValue(device_id_key, QString::fromStdString(id.to_string()));
-    return id;
 }
 
 const SyncPresence* newest_presence(const std::map<Uuid, SyncPresence>& presences) {
@@ -1388,9 +1376,28 @@ bool SyncController::configureInternal(const QString& legacyWorkspaceName,
         ? QStringLiteral("This Device") // i18n-ignore: advertised to peers
         : deviceName.trimmed();
     QSettings settings;
-    const auto device_id = use_persisted_device_id
-        ? get_or_create_device_id(settings, device_id_key_for_store(data_store_))
-        : Uuid::generate();
+    Uuid device_id = Uuid::generate();
+    if (use_persisted_device_id) {
+        const auto key = device_id_key_for_store(data_store_);
+        const auto* ds = qobject_cast<DataStore*>(data_store_);
+        const auto storage_id = ds ? ds->workspaceStorageId() : QString{};
+        const auto resolution = resolveDeviceId(settings, key);
+        device_id = resolution.id;
+        qInfo().noquote() << "SYNC: device identity" // i18n-ignore: log text
+                          << "source=" + deviceIdSourceName(resolution.source)
+                          << "id=" + QString::fromStdString(device_id.to_string())
+                          << "key=" + key
+                          << "storageId=" + (storage_id.isEmpty() ? QStringLiteral("none") : storage_id)
+                          << "settings=" + settings.fileName()
+                          << QString("persisted=%1").arg(resolution.persisted ? "yes" : "no");
+        if (resolution.source == DeviceIdResolution::Source::GeneratedInvalid) {
+            qInfo().noquote() << "SYNC: device identity previous invalid value=" // i18n-ignore: log text
+                              << resolution.invalidStoredValue.left(64);
+        }
+        if (resolution.source != DeviceIdResolution::Source::Loaded && !resolution.persisted) {
+            emit warning(tr("Could not save this device's sync identity. Paired devices may not recognize it after a restart."));
+        }
+    }
     crypto::KeyPair keys;
     if (use_persisted_device_id) {
         const auto uuid_bytes = device_id.bytes();
