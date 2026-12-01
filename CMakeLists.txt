@@ -18,7 +18,6 @@ set(CMAKE_AUTOMOC ON)
 
 # Options
 option(ZINC_BUILD_TESTS "Build unit tests" OFF)
-option(ZINC_USE_SQLCIPHER "Use SQLCipher for database encryption" OFF)
 option(ZINC_USE_SYSTEM_SODIUM "Use system libsodium" OFF)
 
 # Large qmlcache translation units (e.g. Main_qml.cpp) exceed the default COFF
@@ -49,66 +48,6 @@ endif()
 
 # Find system dependencies (optional)
 find_package(PkgConfig QUIET)
-
-# SQLite setup
-set(SQLITE_LIBRARIES "")
-set(SQLITE_INCLUDE_DIRS "")
-set(USE_BUNDLED_SQLITE OFF)
-
-if(ANDROID)
-    # Always use bundled SQLite on Android
-    set(USE_BUNDLED_SQLITE ON)
-elseif(PkgConfig_FOUND)
-    # SQLite (or SQLCipher) - optional, use system if available
-    if(ZINC_USE_SQLCIPHER)
-        pkg_check_modules(SQLCIPHER sqlcipher)
-        if(SQLCIPHER_FOUND)
-            set(SQLITE_LIBRARIES ${SQLCIPHER_LIBRARIES})
-            set(SQLITE_INCLUDE_DIRS ${SQLCIPHER_INCLUDE_DIRS})
-            add_compile_definitions(ZINC_USE_SQLCIPHER)
-        else()
-            set(USE_BUNDLED_SQLITE ON)
-        endif()
-    else()
-        pkg_check_modules(SQLITE3 sqlite3)
-        if(SQLITE3_FOUND)
-            set(SQLITE_LIBRARIES ${SQLITE3_LIBRARIES})
-            set(SQLITE_INCLUDE_DIRS ${SQLITE3_INCLUDE_DIRS})
-        else()
-            set(USE_BUNDLED_SQLITE ON)
-        endif()
-    endif()
-else()
-    set(USE_BUNDLED_SQLITE ON)
-endif()
-
-# Bundled SQLite library (for Android and systems without system sqlite)
-if(USE_BUNDLED_SQLITE)
-    message(STATUS "Using bundled SQLite")
-    add_library(sqlite3_bundled STATIC
-        third_party/sqlite/sqlite3.c
-    )
-    target_include_directories(sqlite3_bundled PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite
-    )
-    # SQLite compile options for better performance
-    target_compile_definitions(sqlite3_bundled PRIVATE
-        SQLITE_ENABLE_FTS5
-        SQLITE_ENABLE_JSON1
-        SQLITE_THREADSAFE=2
-        SQLITE_DEFAULT_MEMSTATUS=0
-        SQLITE_DEFAULT_WAL_SYNCHRONOUS=1
-        SQLITE_LIKE_DOESNT_MATCH_BLOBS
-        SQLITE_OMIT_DEPRECATED
-    )
-    if(ANDROID)
-        target_compile_definitions(sqlite3_bundled PRIVATE
-            SQLITE_OS_UNIX=1
-        )
-    endif()
-    set(SQLITE_LIBRARIES sqlite3_bundled)
-    set(SQLITE_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite)
-endif()
 
 if(PkgConfig_FOUND AND NOT ANDROID)
     # libsodium for cryptography - optional for now
@@ -143,10 +82,6 @@ add_library(zinc_core STATIC
     src/core/three_way_merge.cpp
     src/core/text_diff.hpp
     src/core/text_diff.cpp
-    src/core/page.hpp
-    src/core/page.cpp
-    src/core/workspace.hpp
-    src/core/workspace.cpp
     src/core/search.hpp
     src/core/search.cpp
 )
@@ -156,32 +91,6 @@ target_include_directories(zinc_core PUBLIC
 )
 
 target_compile_features(zinc_core PUBLIC cxx_std_20)
-
-# Storage library (SQLite layer)
-add_library(zinc_storage STATIC
-    src/storage/database.hpp
-    src/storage/database.cpp
-    src/storage/migrations.hpp
-    src/storage/migrations.cpp
-    src/storage/block_repository.hpp
-    src/storage/block_repository.cpp
-    src/storage/page_repository.hpp
-    src/storage/page_repository.cpp
-    src/storage/workspace_repository.hpp
-    src/storage/workspace_repository.cpp
-    src/storage/crdt_repository.hpp
-    src/storage/crdt_repository.cpp
-)
-
-target_include_directories(zinc_storage PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${SQLITE_INCLUDE_DIRS}
-)
-
-target_link_libraries(zinc_storage PUBLIC
-    zinc_core
-    ${SQLITE_LIBRARIES}
-)
 
 # Crypto library (libsodium wrapper)
 add_library(zinc_crypto STATIC
@@ -435,7 +344,6 @@ target_link_libraries(zinc_ui PUBLIC
 
 target_link_libraries(zinc_ui PUBLIC
     zinc_core
-    zinc_storage
     zinc_network
     Qt6::Network
     Qt6::Quick
@@ -1072,7 +980,6 @@ add_custom_target(zinc_apple_localizations_check
 
 target_link_libraries(appzinc PRIVATE
     zinc_ui
-    zinc_storage
     zinc_network
     zinc_crypto
     Qt6::Quick
@@ -1264,31 +1171,27 @@ if(ZINC_BUILD_TESTS)
         tests/unit/test_commands.cpp
         tests/unit/test_three_way_merge.cpp
         tests/unit/test_text_diff.cpp
-        tests/unit/test_storage.cpp
     )
     
     target_link_libraries(zinc_tests PRIVATE
         zinc_core
-        zinc_storage
-        Catch2::Catch2WithMain
+            Catch2::Catch2WithMain
     )
     
     target_include_directories(zinc_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${SQLITE_INCLUDE_DIRS}
     )
     
     # Property-based tests
     add_executable(zinc_property_tests
         tests/property/prop_main.cpp
         tests/property/prop_fractional_index.cpp
-        tests/property/prop_crdt_convergence.cpp
+        tests/property/prop_block_types.cpp
     )
     
     target_link_libraries(zinc_property_tests PRIVATE
         zinc_core
-        zinc_storage
-        rapidcheck
+            rapidcheck
         Catch2::Catch2WithMain
     )
     
@@ -1300,14 +1203,11 @@ if(ZINC_BUILD_TESTS)
     add_executable(zinc_integration_tests
         tests/integration/test_main.cpp
         tests/integration/test_discovery_datagram.cpp
-        tests/integration/test_sync.cpp
-        tests/integration/test_storage_roundtrip.cpp
     )
     
     target_link_libraries(zinc_integration_tests PRIVATE
         zinc_core
-        zinc_storage
-        zinc_network
+            zinc_network
         Catch2::Catch2WithMain
     )
     

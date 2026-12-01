@@ -6,9 +6,6 @@
 using namespace zinc;
 using namespace zinc::blocks;
 
-// Placeholder for future CRDT property tests
-// These will be implemented when the Automerge bridge is complete
-
 namespace rc {
 
 // Generator for BlockType
@@ -126,30 +123,3 @@ TEST_CASE("Property: block transformations are pure", "[property][blocks]") {
         }
     );
 }
-
-// Placeholder for future CRDT convergence tests
-TEST_CASE("Property: CRDT convergence (placeholder)", "[property][crdt]") {
-    // TODO: Implement when Automerge bridge is complete
-    // 
-    // rc::check("concurrent edits converge to same state",
-    //     [](std::vector<Edit> edits_a, std::vector<Edit> edits_b) {
-    //         auto doc_a = Document::create().unwrap();
-    //         auto doc_b = Document::create().unwrap();
-    //         
-    //         // Apply edits concurrently
-    //         for (const auto& e : edits_a) doc_a = apply_edit(doc_a, e);
-    //         for (const auto& e : edits_b) doc_b = apply_edit(doc_b, e);
-    //         
-    //         // Sync both ways
-    //         auto synced_a = doc_a.merge(doc_b).unwrap();
-    //         auto synced_b = doc_b.merge(doc_a).unwrap();
-    //         
-    //         // Must converge to same state
-    //         RC_ASSERT(synced_a.get_text() == synced_b.get_text());
-    //         return true;
-    //     }
-    // );
-    
-    SUCCEED("CRDT tests pending Automerge integration");
-}
-

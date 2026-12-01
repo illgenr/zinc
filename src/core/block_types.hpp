@@ -180,7 +180,7 @@ enum class BlockType {
  * - A page they belong to
  * - Optional parent block (for nesting)
  * - Content (one of the BlockContent variants)
- * - Sort order (fractional index for CRDT-friendly ordering)
+ * - Sort order (fractional index)
  * - Timestamps
  */
 struct Block {

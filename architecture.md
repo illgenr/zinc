@@ -21,7 +21,6 @@ Top-level build config: `CMakeLists.txt`.
 Main libraries:
 
 - `zinc_core` (`src/core/*`): pure-ish business logic and utilities (e.g., merge, commands, fractional index).
-- `zinc_storage` (`src/storage/*`): low-level SQLite wrapper + migrations (not the same as the UI datastore).
 - `zinc_crypto` (`src/crypto/*`): keys, Noise sessions, encryption helpers.
 - `zinc_network` (`src/network/*`): discovery, transport, sync manager.
 - `zinc_ui` (`src/ui/*`): QML bridge layer (DataStore, controllers, models, QML helpers).
@@ -33,7 +32,6 @@ Executables:
 
 Key feature flags:
 
-- `ZINC_USE_SQLCIPHER`: optional SQLCipher support (mostly for `src/storage`, not the QML datastore).
 
 ## Module Map (Where to Look)
 
@@ -217,7 +215,7 @@ Pairing protocol:
 
 - `src/network/pairing.*`: pairing message handling.
 
-### Core logic (`src/core/`, `src/crdt/`)
+### Core logic (`src/core/`)
 
 Merge logic:
 
@@ -227,15 +225,9 @@ Other utilities:
 
 - fractional index, commands, etc.
 
-CRDT:
+Sync is snapshot-based through `DataStore` + `PagesSnapshot` messages (no CRDT layer).
 
-- `src/crdt/*` exists but the current app-level sync flow is snapshot-based through `DataStore` + `PagesSnapshot` messages (not incremental CRDT replication).
-
-### Storage library (`src/storage/`)
-
-There is a separate low-level SQLite wrapper + migrations here (`storage::Database`, `storage/migrations.hpp`).
-
-Important: the shipped app datastore used by QML is `src/ui/DataStore.cpp` (Qt SQL), not `src/storage/*`.
+The shipped app datastore used by QML is `src/ui/DataStore.cpp` (Qt SQL).
 
 ## Key Runtime Data Flows
 
