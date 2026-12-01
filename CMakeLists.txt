@@ -92,6 +92,42 @@ target_include_directories(zinc_core PUBLIC
 
 target_compile_features(zinc_core PUBLIC cxx_std_20)
 
+# Application service (docs/application-api.md): typed operations, dispatcher and JSON envelope.
+# Pure over storage seams; depends on Qt Core only (never on QML, Scheme or DataStore).
+add_library(zinc_application STATIC
+    src/application/ApiError.hpp
+    src/application/ApiError.cpp
+    src/application/Limits.hpp
+    src/application/Revision.hpp
+    src/application/Revision.cpp
+    src/application/Schema.hpp
+    src/application/Schema.cpp
+    src/application/WorkspaceStore.hpp
+    src/application/DocumentAdapter.hpp
+    src/application/ExecutionContext.hpp
+    src/application/Operation.hpp
+    src/application/Operation.cpp
+    src/application/Operations.hpp
+    src/application/Operations.cpp
+    src/application/Envelope.hpp
+    src/application/Envelope.cpp
+    src/application/Dispatcher.hpp
+    src/application/Dispatcher.cpp
+    src/application/Authority.hpp
+    src/application/Authority.cpp
+    src/application/BlockHandle.hpp
+    src/application/BlockHandle.cpp
+    src/application/DocumentTransform.hpp
+    src/application/DocumentTransform.cpp
+    src/application/Frame.hpp
+    src/application/Frame.cpp
+    src/application/Endpoint.hpp
+    src/application/Endpoint.cpp
+)
+target_include_directories(zinc_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_features(zinc_application PUBLIC cxx_std_20)
+target_link_libraries(zinc_application PUBLIC zinc_core Qt6::Core)
+
 # Crypto library (libsodium wrapper)
 add_library(zinc_crypto STATIC
     src/crypto/keys.hpp
@@ -189,6 +225,32 @@ add_library(zinc_ui STATIC
     src/ui/cli/note.cpp
     src/ui/cli/mutations.hpp
     src/ui/cli/mutations.cpp
+    src/ui/application/DataStoreServices.hpp
+    src/ui/application/DataStoreServices.cpp
+    src/ui/application/ApiCommand.hpp
+    src/ui/application/ApiCommand.cpp
+    src/ui/application/OwnershipClaim.hpp
+    src/ui/application/OwnershipClaim.cpp
+    src/ui/application/ApiServer.hpp
+    src/ui/application/ApiServer.cpp
+    src/ui/application/ApiClient.hpp
+    src/ui/application/ApiClient.cpp
+    src/ui/application/ApiRouting.hpp
+    src/ui/application/ApiRouting.cpp
+    src/ui/application/ApplicationApiHost.hpp
+    src/ui/application/ApplicationApiHost.cpp
+    src/ui/application/ScriptApi.hpp
+    src/ui/application/ScriptApi.cpp
+    src/ui/application/LegacyRemote.hpp
+    src/ui/application/LegacyRemote.cpp
+    src/ui/application/LiveDocumentRegistry.hpp
+    src/ui/application/LiveDocumentRegistry.cpp
+    src/ui/application/EditorDocumentBridge.hpp
+    src/ui/application/EditorDocumentBridge.cpp
+    src/ui/application/LiveDocumentAdapter.hpp
+    src/ui/application/LiveDocumentAdapter.cpp
+    src/ui/application/MarkdownSplice.hpp
+    src/ui/application/MarkdownSplice.cpp
     src/ui/FontUtils.hpp
     src/ui/FontUtils.cpp
     src/ui/PlatformInfo.hpp
@@ -346,6 +408,7 @@ target_link_libraries(zinc_ui PUBLIC
 
 target_link_libraries(zinc_ui PUBLIC
     zinc_core
+    zinc_application
     zinc_network
     Qt6::Network
     Qt6::Quick
@@ -1237,6 +1300,10 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_cli_list_tree.cpp
 			        tests/qml/test_cli_note.cpp
 			        tests/qml/test_cli_mutations.cpp
+			        tests/qml/test_cli_process.cpp
+			        tests/qml/test_application_api.cpp
+			        tests/qml/test_application_live.cpp
+			        tests/qml/test_api_ipc.cpp
 			        tests/qml/test_datastore_sync.cpp
                     tests/qml/test_datastore_workspace.cpp
                     tests/qml/test_attachment_workspace.cpp
@@ -1275,6 +1342,8 @@ if(ZINC_BUILD_TESTS)
 			        tests/qml/test_attachments_disk_storage.cpp
 			        tests/qml/test_block_editor_cursor_visibility_qml.cpp
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp
+                    tests/qml/test_live_document_seam_qml.cpp
+                    tests/qml/test_script_api_qml.cpp
 			        tests/qml/test_block_editor_enter_logic_qml.cpp
                     tests/qml/test_sync_conflict_queue_qml.cpp
                     tests/qml/test_pairing_logic_qml.cpp
@@ -1415,6 +1484,11 @@ if(ZINC_BUILD_TESTS)
     target_include_directories(zinc_qml_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
+    # Characterization tests run the real binary (tests/qml/test_cli_process.cpp).
+    add_dependencies(zinc_qml_tests appzinc)
+    target_compile_definitions(zinc_qml_tests PRIVATE
+        ZINC_APP_BINARY_PATH="$<TARGET_FILE:appzinc>"
+        ZINC_SOURCE_DIR_PATH="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(zinc_qml_tests PRIVATE
         ZINC_EXTENSION_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/extensions/fixtures"
     )
@@ -1458,6 +1532,7 @@ if(ZINC_BUILD_TESTS)
             tests/extensions/test_host_sandbox.cpp
             tests/extensions/test_helper_control.cpp
             tests/extensions/test_session_lifecycle.cpp
+            tests/extensions/test_repl_api.cpp
             tests/extensions/test_language_service.cpp
         )
         target_link_libraries(zinc_extension_tests PRIVATE
@@ -1477,6 +1552,7 @@ if(ZINC_BUILD_TESTS)
             target_sources(zinc_extension_tests PRIVATE
                 tests/extensions/test_gambit_host.cpp
                 tests/extensions/test_gambit_lifecycle.cpp
+                tests/extensions/test_gambit_api.cpp
                 tests/extensions/test_gambit_dir.cpp
                 tests/extensions/test_gambit_relocate.cpp)
             target_compile_definitions(zinc_extension_tests PRIVATE

@@ -22,6 +22,36 @@ QString trim_right_newlines(QString s) {
     return s;
 }
 
+
+// Code fences (CommonMark): a run of three or more backticks opens, a line of only backticks at least
+// as long closes. The serializer picks a run longer than any all-backtick line of the body, so a body
+// can never close its own fence and is stored byte for byte.
+qsizetype leading_backtick_run(const QString& trimmed) {
+    qsizetype n = 0;
+    while (n < trimmed.size() && trimmed.at(n) == QLatin1Char('`')) ++n;
+    return n;
+}
+
+bool closes_fence(const QString& trimmed, qsizetype openLength) {
+    const auto run = leading_backtick_run(trimmed);
+    return run >= openLength && run == trimmed.size();
+}
+
+QString fence_for_body(const QString& body) {
+    qsizetype longest = 0;
+    for (const auto& line : body.split(QLatin1Char('\n'))) {
+        const auto t = line.trimmed();
+        const auto run = leading_backtick_run(t);
+        if (run >= 3 && run == t.size()) longest = std::max(longest, run);
+    }
+    return QString(std::max<qsizetype>(3, longest + 1), QLatin1Char('`'));
+}
+
+QString code_block_markdown(const QString& language, const QString& content) {
+    const auto fence = fence_for_body(content);
+    return fence + language + "\n" + content + "\n" + fence;
+}
+
 QVariantMap make_block(const QString& type,
                        const QString& content,
                        int depth = 0,
@@ -671,12 +701,7 @@ QString MarkdownBlocks::serialize(const QVariantList& blocks) const {
             }
             emit_block(quoted.join('\n'));
         } else if (type == "code") {
-            QString fence = QStringLiteral("```");
-            if (!language.isEmpty()) {
-                fence += language;
-            }
-            const auto body = trim_right_newlines(content);
-            emit_block(fence + "\n" + body + "\n```");
+            emit_block(code_block_markdown(language, content));
         } else if (type == "divider") {
             emit_block(QStringLiteral("---"));
         } else if (type == "bulleted") {
@@ -751,12 +776,7 @@ QString MarkdownBlocks::serializeContent(const QVariantList& blocks) const {
             }
             emit_block(quoted.join('\n'));
         } else if (type == "code") {
-            QString fence = QStringLiteral("```");
-            if (!language.isEmpty()) {
-                fence += language;
-            }
-            const auto body = trim_right_newlines(content);
-            emit_block(fence + "\n" + body + "\n```");
+            emit_block(code_block_markdown(language, content));
         } else if (type == "divider") {
             emit_block(QStringLiteral("---"));
         } else if (type == "bulleted") {
@@ -882,10 +902,11 @@ QVariantList MarkdownBlocks::parse(const QString& markdown) const {
         if (trimmed.startsWith("```")) {
             emit_paragraph(paragraph);
 
-            const auto language = trimmed.mid(3).trimmed();
+            const auto fenceLength = leading_backtick_run(trimmed);
+            const auto language = trimmed.mid(fenceLength).trimmed();
             QStringList code;
             for (++i; i < lines.size(); ++i) {
-                if (lines[i].trimmed() == "```") {
+                if (closes_fence(lines[i].trimmed(), fenceLength)) {
                     break;
                 }
                 code << lines[i];
@@ -1086,11 +1107,12 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
         }
 
         if (trimmed.startsWith("```")) {
-            const auto language = trimmed.mid(3).trimmed();
+            const auto fenceLength = leading_backtick_run(trimmed);
+            const auto language = trimmed.mid(fenceLength).trimmed();
             QStringList code;
             int j = i + 1;
             for (; j < lines.size(); ++j) {
-                if (lines[j].trimmed == "```") {
+                if (closes_fence(lines[j].trimmed, fenceLength)) {
                     break;
                 }
                 code << lines[j].view;

@@ -79,7 +79,10 @@ Rectangle {
 
     function runInput() {
         if (!controller || running || !cellId) return false
-        return controller.run(cellId, input.textControl.text, codeLanguage)
+        // The cell's block handle in its editor is the origin of the application API calls the run
+        // makes (docs/application-api.md section 13); the controller captures it now.
+        const handle = editor && editor.documentHandleForBlock ? editor.documentHandleForBlock(cellId) : ""
+        return controller.run(cellId, input.textControl.text, codeLanguage, handle || "")
     }
 
     function stopRun() {

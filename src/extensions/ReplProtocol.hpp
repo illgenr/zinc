@@ -44,6 +44,22 @@
 // interpreter's environment and never calls a procedure or prints a value. A failed assist is not a
 // session error. Offsets in replies default to the identifier around the cursor.
 //
+// Application API calls (plan/application-api.md, milestone 3). Optional: the ready frame carries
+// "api":1 when the helper can make them (the Gambit helper; Biwa, older helpers and adapters do
+// not, and keep evaluating exactly as before). While an eval is running the helper may send ONE
+// request and then waits for its reply before sending another (it serializes its own threads):
+//   helper -> app: {"protocol":1,"op":"apiRequest","apiId":N,"method":"blocks.insert","params":{...}}
+//   app -> helper: {"protocol":1,"op":"apiReply","apiId":N,"ok":true,"result":{...}}
+//                  {"protocol":1,"op":"apiReply","apiId":N,"ok":false,"error":{code,message,details?}}
+// `apiId` is the helper's own counter and has nothing to do with eval or assist IDs (`id`); the
+// reply echoes it and the helper drops a reply that is not for its outstanding call. Request and
+// reply carry no envelope: the app adds apiVersion, request ID and workspace, and it decides the
+// origin and the capabilities from what it captured when the evaluation started, never from the
+// frame. The app answers permission-denied outside an evaluation or when the session has no
+// grant, and document-busy when a second request arrives before the first was answered.
+// Frames are bounded by limits::kMaxReplApiFrameBytes. Nothing of this is ever printed: the
+// frames use the private channel descriptors only.
+//
 // Request: {"protocol":1, "op":"eval", "id":N, "source":"...", "timeoutMs":N}
 // timeoutMs 0 (limits::kUnlimitedTimeoutMs) means no helper deadline (both helpers); a positive
 // value is clamped to 1..limits::kMaxTimeoutMs and ends the session when it passes.
@@ -59,6 +75,7 @@
 #include "extensions/ExtensionProtocol.hpp"
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QString>
 
 #include <optional>
@@ -74,6 +91,9 @@ inline constexpr qsizetype kMaxReplRequestFrameBytes = 6 * kMaxReplSourceBytes +
 inline constexpr qsizetype kMaxReplReplyFrameBytes =
     6 * (kMaxReplOutputBytes + kMaxReplValueBytes + kMaxErrorMessageBytes) + 4 * 1024;
 inline constexpr int kDefaultReplTimeoutMs = 10000;
+// Application API frames: the API's own 8 MiB frame limit plus the wrapper.
+inline constexpr qsizetype kMaxReplApiFrameBytes = 8 * 1024 * 1024 + 4 * 1024;
+inline constexpr int kReplApiVersion = 1;  // value of the ready frame's "api" field
 }  // namespace limits
 
 struct ReplRequest {
@@ -144,8 +164,33 @@ inline const QString kAssistOpComplete = QStringLiteral("complete");
 inline const QString kAssistOpHover = QStringLiteral("hover");
 QString assistOpName(AssistKind kind);
 
-// An inbound request of any op. parseReplRequest accepts "eval" only.
-using ReplMessage = std::variant<ReplRequest, ReplInitRequest, ReplAssistRequest>;
+struct ReplApiRequest {
+    quint64 apiId = 0;
+    QString method;
+    QJsonObject params;
+
+    bool operator==(const ReplApiRequest&) const = default;
+};
+
+struct ReplApiReply {
+    quint64 apiId = 0;
+    bool ok = false;
+    QJsonObject result;  // ok
+    QJsonObject error;   // !ok: {code, message, details?}
+
+    bool operator==(const ReplApiReply&) const = default;
+};
+
+QByteArray serializeReplApiRequest(const ReplApiRequest& request);
+Result<ReplApiRequest, ExtensionError> parseReplApiRequest(const QByteArray& json);
+QByteArray serializeReplApiReply(const ReplApiReply& reply);
+Result<ReplApiReply, ExtensionError> parseReplApiReply(const QByteArray& json);
+// True when `json` is an object whose "op" is "apiRequest" (one parse; false for anything else).
+bool isReplApiRequest(const QByteArray& json);
+
+// An inbound request of any op. parseReplRequest accepts "eval" only. An apiReply can only
+// answer a call the helper made; the helper reads it itself, so a stray one is ignored there.
+using ReplMessage = std::variant<ReplRequest, ReplInitRequest, ReplAssistRequest, ReplApiReply>;
 Result<ReplMessage, ExtensionError> parseReplMessage(const QByteArray& json);
 
 QByteArray serializeReplInitRequest(const ReplInitRequest& request);

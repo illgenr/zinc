@@ -21,6 +21,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +34,7 @@
 #if !defined(Q_OS_WIN)
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
@@ -215,6 +217,39 @@ int runSandboxSelfTest() {
     return writeResponse(QJsonDocument(out).toJson(QJsonDocument::Compact));
 }
 
+// The application API bridge (ReplProtocol.hpp): the runtime sends and reads frames through the
+// helper's private channels. The channel is unbuffered on the read side so that a poll on its
+// descriptor sees every byte the app wrote; nothing here is reachable from Scheme code except
+// through the runtime's own wrappers.
+#if !defined(Q_OS_WIN)
+bool apiSend(const QByteArray& payload) {
+    return writeResponse(payload) == 0;
+}
+
+int apiWait(int timeoutMs) {
+    pollfd descriptor{g_channels.inFd, POLLIN, 0};
+    const int rc = ::poll(&descriptor, 1, timeoutMs);
+    if (rc < 0) {
+        return errno == EINTR ? 0 : -1;
+    }
+    if (rc == 0) {
+        return 0;
+    }
+    return (descriptor.revents & (POLLIN | POLLHUP)) != 0 ? 1 : -1;
+}
+
+bool apiReceive(QByteArray* payload) {
+    return readExactFrame(payload, limits::kMaxReplApiFrameBytes) == ReadResult::Frame;
+}
+
+void installApiHooks() {
+    std::setvbuf(g_channels.in, nullptr, _IONBF, 0);
+    setHostApiHooks(HostApiHooks{&apiSend, &apiWait, &apiReceive});
+}
+#else
+void installApiHooks() {}  // no application API for the helper on Windows yet
+#endif
+
 QByteArray errorResponse(const ExtensionError& error) {
     const QJsonObject reply{
         {QStringLiteral("protocol"), kProtocolVersion},
@@ -230,6 +265,7 @@ QByteArray errorResponse(const ExtensionError& error) {
 // ready frame (ExtensionProtocol.hpp), or the runtime's start error instead.
 int runRepl() {
     applyMemoryLimit();
+    installApiHooks();  // before the runtime is asked what it offers
     SchemeRepl repl;
     sandboxNow();
     if (!repl.isReady()) {
@@ -237,7 +273,7 @@ int runRepl() {
             ExtensionError{codes::kRuntimeUnavailable, repl.startError(), {}, 0}));
         return 3;
     }
-    if (const int rc = writeResponse(serializeReadyFrame(SchemeRepl::assistOps())); rc != 0) {
+    if (const int rc = writeResponse(serializeReadyFrame(SchemeRepl::assistOps(), SchemeRepl::applicationApi())); rc != 0) {
         return rc;
     }
     for (;;) {
@@ -260,6 +296,9 @@ int runRepl() {
             continue;
         }
         const ReplMessage message = std::move(parsed).unwrap();
+        if (std::holds_alternative<ReplApiReply>(message)) {
+            continue;  // an answer to a call nobody waits for any more
+        }
         if (const auto* assistRequest = std::get_if<ReplAssistRequest>(&message)) {
             ReplAssistReply reply;
             try {

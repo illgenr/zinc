@@ -90,6 +90,38 @@ Item {
         controller: extCommands
     }
 
+    // The application API's view of this editor (src/ui/application/EditorDocumentBridge): registered
+    // for the page loaded here, so API reads and edits go through this editor and never around it.
+    EditorDocumentBridge {
+        id: docBridge
+        host: root
+        kind: "markdown"
+        textDocument: editor.textDocument
+    }
+    // Handle of block `ordinal` of the current text (valid for exactly this text state).
+    function documentHandleForOrdinal(ordinal) { return docBridge.handleForOrdinal(ordinal) }
+    // Text of the editor, read by the bridge (the exact snapshot an API edit is planned against).
+    function liveText() { return editor.text || "" }
+    function documentCaretState() {
+        return { cursor: editor.cursorPosition, start: editor.selectionStart, end: editor.selectionEnd }
+    }
+    // An API edit inserted text at the caret: put the caret (and selection) back, without taking focus.
+    function restoreDocumentCaret(state) {
+        if (!state) return
+        const len = (editor.text || "").length
+        if (state.start !== state.end) {
+            if (editor.selectionStart !== state.start || editor.selectionEnd !== state.end)
+                editor.select(Math.min(state.start, len), Math.min(state.end, len))
+        } else if (editor.cursorPosition !== state.cursor) {
+            editor.cursorPosition = Math.min(state.cursor, len)
+        }
+    }
+    // A clean editor that is behind storage (a hidden one that has not merged a change) catches up.
+    function syncFromStorage() {
+        if (dirty || pageId === "") return
+        loadFromStorage()
+    }
+
     function captureExtensionTarget() {
         const start = Math.min(editor.selectionStart, editor.selectionEnd)
         const end = Math.max(editor.selectionStart, editor.selectionEnd)
@@ -276,14 +308,18 @@ Item {
         }
         if (pageId && pageId !== "" && pageId !== id && !flushIfDirty()) return false
         loadedCursorKey = ""
+        // Register with the application API before storage is read (new registration: older block handles expire).
+        docBridge.beginLoad(id)
         pageId = id
         loadFromStorage()
+        docBridge.endLoad()
         loadedCursorKey = JSON.stringify([cursorTabId, id, "markdown"])
         if (visible && enabled && cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
         scheduleEditorStatsUpdate()
     }
     
     function clearPage() {
+        docBridge.unregister()
         loadedCursorKey = ""
         pageId = ""
         loadingContent = true
@@ -314,6 +350,7 @@ Item {
     }
 
     function loadFromStorage() {
+        docBridge.bumpEpoch()
         loadingContent = true
         try {
             const markdown = DataStore ? DataStore.getPageContentMarkdown(pageId) : ""

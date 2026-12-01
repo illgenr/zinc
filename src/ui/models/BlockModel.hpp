@@ -26,6 +26,11 @@ class BlockModel : public QAbstractListModel {
     Q_PROPERTY(QString pageId READ pageId WRITE setPageId NOTIFY pageIdChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY canUndoChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY canRedoChanged)
+    // Identity generation of the block IDs: increments only when the row set is replaced wholesale
+    // (clear() and loadFromMarkdown()), never for inserts, removals, moves or content edits, so an
+    // API block handle (epoch + block ID) stays valid exactly while the same IDs do
+    // (docs/application-api-ownership.md section 5.1).
+    Q_PROPERTY(quint64 epoch READ epoch NOTIFY epochChanged)
     
 public:
     enum Roles {
@@ -51,6 +56,7 @@ public:
     // Properties
     [[nodiscard]] int count() const { return static_cast<int>(blocks_.size()); }
     [[nodiscard]] QString pageId() const { return page_id_; }
+    [[nodiscard]] quint64 epoch() const { return epoch_; }
     void setPageId(const QString& pageId);
     [[nodiscard]] bool canUndo() const { return undo_stack_.canUndo(); }
     [[nodiscard]] bool canRedo() const { return undo_stack_.canRedo(); }
@@ -113,6 +119,7 @@ signals:
     void canRedoChanged();
     void blockChanged(int index);
     void blocksLoaded();
+    void epochChanged();
 
 private:
     struct BlockRow {
@@ -130,6 +137,7 @@ private:
     std::vector<BlockRow> blocks_;
     QUndoStack undo_stack_;
     bool suppress_undo_ = false;
+    quint64 epoch_ = 1;
 
     static BlockRow normalize(BlockRow row);
     static BlockRow fromVariantMap(const QVariantMap& map);

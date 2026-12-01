@@ -258,7 +258,22 @@ QByteArray encodeDialogAnswer(const QJsonObject& answer) {
     return records.join(QLatin1Char(';')).toUtf8();
 }
 
+// Application API bridge state (see zinc_host_api_* at the end of the file). The Scheme side holds
+// a mutex around each exchange, so one call is in flight and this state has a single user.
+HostApiHooks g_apiHooks;
+quint64 g_apiId = 0;
+QByteArray g_apiStage;  // method bytes then parameter bytes, written by Scheme before send
+QByteArray g_apiReply;  // `{"ok":..,"result"|"error":..}` of the last reply, UTF-8
+
 }  // namespace
+
+void setHostApiHooks(const HostApiHooks& hooks) {
+    g_apiHooks = hooks;
+}
+
+int SchemeRepl::applicationApi() {
+    return g_apiHooks.complete() ? limits::kReplApiVersion : 0;
+}
 
 QString schemeRuntimeStartError() {
     const GambitProcess& process = gambit();
@@ -488,3 +503,77 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
 }
 
 }  // namespace zinc::extensions
+
+// ---- Application API bridge: the C side of the Scheme wrappers (zinc_gambit_runtime.scm) ----------
+// Called from the evaluation's Scheme thread through c-lambdas; the frames use the host's private
+// channels (HostApiHooks), never Scheme ports or the descriptors Scheme code could name.
+extern "C" {
+
+int zinc_host_api_available(void) {
+    return zinc::extensions::g_apiHooks.complete() ? 1 : 0;
+}
+
+// Room for `size` bytes the Scheme side then copies into; returns the buffer's address.
+uint64_t zinc_host_api_stage(int size) {
+    zinc::extensions::g_apiStage.resize(size > 0 ? size : 1);
+    return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(zinc::extensions::g_apiStage.data()));
+}
+
+// 0 sent, 1 channel failure, 2 the parameters are not a JSON object, 3 over the frame limit.
+int zinc_host_api_send(int methodLen, int paramsLen) {
+    using namespace zinc::extensions;
+    if (!g_apiHooks.complete()) {
+        return 1;
+    }
+    const QString method = QString::fromUtf8(g_apiStage.constData(), methodLen);
+    QJsonParseError parseError;
+    const QJsonDocument params = QJsonDocument::fromJson(
+        QByteArray::fromRawData(g_apiStage.constData() + methodLen, paramsLen), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !params.isObject()) {
+        return 2;
+    }
+    const QByteArray payload = serializeReplApiRequest(ReplApiRequest{++g_apiId, method, params.object()});
+    if (payload.size() > limits::kMaxReplApiFrameBytes) {
+        return 3;
+    }
+    return g_apiHooks.send(payload) ? 0 : 1;
+}
+
+// 1 a reply for the outstanding call is stored (see reply_size/address), 0 not yet, -1 closed or broken.
+int zinc_host_api_wait(int timeoutMs) {
+    using namespace zinc::extensions;
+    if (!g_apiHooks.complete()) {
+        return -1;
+    }
+    const int ready = g_apiHooks.wait(timeoutMs);
+    if (ready <= 0) {
+        return ready;
+    }
+    QByteArray payload;
+    if (!g_apiHooks.receive(&payload)) {
+        return -1;
+    }
+    const auto parsed = parseReplApiReply(payload);
+    if (parsed.is_err()) {
+        return -1;  // a broken peer: the evaluation fails and the session ends with its reply
+    }
+    const ReplApiReply reply = parsed.unwrap();
+    if (reply.apiId != g_apiId) {
+        return 0;  // an answer to an earlier call: nobody waits for it
+    }
+    QJsonObject body{{QStringLiteral("ok"), reply.ok}};
+    body.insert(reply.ok ? QStringLiteral("result") : QStringLiteral("error"),
+                reply.ok ? reply.result : reply.error);
+    g_apiReply = QJsonDocument(body).toJson(QJsonDocument::Compact);
+    return 1;
+}
+
+int zinc_host_api_reply_size(void) {
+    return static_cast<int>(zinc::extensions::g_apiReply.size());
+}
+
+uint64_t zinc_host_api_reply_address(void) {
+    return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(zinc::extensions::g_apiReply.constData()));
+}
+
+}  // extern "C"

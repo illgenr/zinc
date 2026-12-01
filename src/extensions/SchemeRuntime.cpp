@@ -228,6 +228,12 @@ ReplInitReply SchemeRepl::init(const ReplInitRequest& request, SchemeRunStats* s
     return reply;
 }
 
+void setHostApiHooks(const HostApiHooks&) {}  // Biwa cells have no application API
+
+int SchemeRepl::applicationApi() {
+    return 0;
+}
+
 QStringList SchemeRepl::assistOps() {
     return {kAssistOpComplete, kAssistOpHover};
 }

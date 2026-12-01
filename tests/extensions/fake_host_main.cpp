@@ -2,8 +2,11 @@
 // The mode comes from ZINC_FAKE_HOST_MODE; the request on stdin is read and ignored.
 
 #include "extensions/ExtensionProtocol.hpp"
+#include "extensions/ReplProtocol.hpp"
 
 #include <QByteArray>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QThread>
 
 #include <cstdio>
@@ -39,6 +42,126 @@ bool readFrame() {
     return std::fread(payload.data(), 1, length, stdin) == length;
 }
 
+[[noreturn]] void hangForever();
+
+bool readPayload(QByteArray* out) {
+    unsigned char header[4];
+    if (std::fread(header, 1, 4, stdin) != 4) {
+        return false;
+    }
+    const size_t length = (size_t(header[0]) << 24) | (size_t(header[1]) << 16)
+                          | (size_t(header[2]) << 8) | size_t(header[3]);
+    out->resize(static_cast<qsizetype>(length));
+    return std::fread(out->data(), 1, length, stdin) == length;
+}
+
+void logLine(const QByteArray& line) {
+    const char* path = std::getenv("ZINC_FAKE_API_LOG");
+    if (!path) {
+        return;
+    }
+    if (FILE* f = std::fopen(path, "ab")) {
+        std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), f);
+        std::fwrite("\n", 1, 1, f);
+        std::fclose(f);
+    }
+}
+
+// Application API modes (ReplProtocol.hpp): the ready frame advertises "api" (and the complete
+// assist op), every eval makes the call(s) the mode names, waits for the reply and then answers
+// the eval with the reply's JSON as its output. Replies are also appended to $ZINC_FAKE_API_LOG.
+int runApiRepl(const std::string& mode) {
+    using namespace zinc::extensions;
+    const bool advertise = mode != "api-unadvertised";
+    writeAll(encodeFrame(serializeReadyFrame({QStringLiteral("complete")}, advertise ? 1 : 0)));
+    quint64 apiId = 0;
+    const auto call = [&](const QString& method, const QJsonObject& params) {
+        writeAll(encodeFrame(serializeReplApiRequest(ReplApiRequest{++apiId, method, params})));
+    };
+    const auto readReply = [&]() -> QByteArray {
+        QByteArray payload;
+        if (!readPayload(&payload)) {
+            std::exit(0);
+        }
+        logLine(payload);
+        return payload;
+    };
+    for (;;) {
+        QByteArray payload;
+        if (!readPayload(&payload)) {
+            return 0;
+        }
+        auto message = parseReplMessage(payload);
+        if (message.is_err()) {
+            continue;
+        }
+        const ReplMessage m = std::move(message).unwrap();
+        if (const auto* assist = std::get_if<ReplAssistRequest>(&m)) {
+            ReplAssistReply reply;
+            reply.kind = assist->kind;
+            reply.wire.id = assist->id;
+            reply.wire.items = QJsonArray{QJsonObject{{QStringLiteral("label"), QStringLiteral("assisted")}}};
+            writeAll(encodeFrame(serializeReplAssistReply(reply)));
+            continue;
+        }
+        const auto* eval = std::get_if<ReplRequest>(&m);
+        if (!eval) {
+            continue;
+        }
+        QString output;
+        const QJsonObject params{{QStringLiteral("source"), eval->source}};
+        if (mode == "api-hang") {
+            call(QStringLiteral("test.echo"), params);
+            hangForever();
+        } else if (mode == "api-overlap") {
+            call(QStringLiteral("test.echo"), params);
+            call(QStringLiteral("test.echo"), params);
+            const QByteArray first = readReply();
+            const QByteArray second = readReply();
+            output = QString::fromUtf8(first) + QStringLiteral("\n") + QString::fromUtf8(second);
+        } else if (mode == "api-reuse-id") {
+            call(QStringLiteral("test.echo"), params);
+            readReply();
+            writeAll(encodeFrame(serializeReplApiRequest(ReplApiRequest{apiId, QStringLiteral("test.echo"), params})));
+            hangForever();
+        } else if (mode == "api-two-calls") {
+            call(QStringLiteral("test.echo"), params);
+            const QByteArray first = readReply();
+            call(QStringLiteral("test.echo"), QJsonObject{{QStringLiteral("second"), true}});
+            const QByteArray second = readReply();
+            output = QString::fromUtf8(first) + QStringLiteral("\n") + QString::fromUtf8(second);
+        } else if (mode == "api-idle") {
+            // Reply to the eval first, then call with nobody evaluating.
+            ReplReply reply;
+            reply.id = eval->id;
+            writeAll(encodeFrame(serializeReplReply(reply)));
+            call(QStringLiteral("test.echo"), params);
+            readReply();
+            continue;
+        } else if (mode == "api-unadvertised") {
+            call(QStringLiteral("test.echo"), params);
+            hangForever();
+        } else if (mode == "api-error-after") {
+            // A successful call, then the evaluation fails: the call stays committed.
+            call(QStringLiteral("test.echo"), params);
+            output = QString::fromUtf8(readReply());
+            ReplReply reply;
+            reply.id = eval->id;
+            reply.output = output;
+            reply.error = ExtensionError{codes::kSchemeError, QStringLiteral("boom after the call"), {}, 3};
+            writeAll(encodeFrame(serializeReplReply(reply)));
+            continue;
+        } else {  // api-echo
+            call(QStringLiteral("test.echo"), params);
+            output = QString::fromUtf8(readReply());
+        }
+        ReplReply reply;
+        reply.id = eval->id;
+        reply.output = output;
+        writeAll(encodeFrame(serializeReplReply(reply)));
+    }
+}
+
 [[noreturn]] void hangForever() {
     for (;;) {
         QThread::sleep(1);
@@ -63,6 +186,9 @@ bool readFrame() {
 // --repl modes: answer the first eval frame badly (or not at all), never draining stdin.
 int runRepl(const std::string& mode) {
     using namespace zinc::extensions;
+    if (mode.rfind("api-", 0) == 0) {
+        return runApiRepl(mode);
+    }
     if (mode == "no-ready") {
         hangForever();
     }

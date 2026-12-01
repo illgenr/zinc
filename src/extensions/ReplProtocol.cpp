@@ -244,11 +244,89 @@ Result<ReplMessage, ExtensionError> parseReplMessage(const QByteArray& json) {
         }
         return R::ok(ReplMessage{std::move(init).unwrap()});
     }
+    if (root && isProtocolVersion(root->value(QStringLiteral("protocol")))
+        && root->value(QStringLiteral("op")).toString() == QLatin1String("apiReply")) {
+        auto apiReply = parseReplApiReply(json);
+        if (apiReply.is_err()) {
+            return R::err(apiReply.unwrap_err());
+        }
+        return R::ok(ReplMessage{std::move(apiReply).unwrap()});
+    }
     auto eval = parseReplRequest(json);
     if (eval.is_err()) {
         return R::err(eval.unwrap_err());
     }
     return R::ok(ReplMessage{std::move(eval).unwrap()});
+}
+
+// ---- Application API frames ---------------------------------------------------------------------
+
+QByteArray serializeReplApiRequest(const ReplApiRequest& request) {
+    return QJsonDocument(QJsonObject{{QStringLiteral("protocol"), kProtocolVersion},
+                                     {QStringLiteral("op"), QStringLiteral("apiRequest")},
+                                     {QStringLiteral("apiId"), static_cast<double>(request.apiId)},
+                                     {QStringLiteral("method"), request.method},
+                                     {QStringLiteral("params"), request.params}})
+        .toJson(QJsonDocument::Compact);
+}
+
+Result<ReplApiRequest, ExtensionError> parseReplApiRequest(const QByteArray& json) {
+    using R = Result<ReplApiRequest, ExtensionError>;
+    const auto root = parseObject(json);
+    if (!root || !isProtocolVersion(root->value(QStringLiteral("protocol")))
+        || root->value(QStringLiteral("op")).toString() != QLatin1String("apiRequest")) {
+        return R::err(error(codes::kProtocolError, QStringLiteral("not an application API request")));
+    }
+    const auto apiId = jsonId(root->value(QStringLiteral("apiId")));
+    const QJsonValue method = root->value(QStringLiteral("method"));
+    const QJsonValue params = root->value(QStringLiteral("params"));
+    if (!hasOnlyKeys(*root, {QStringLiteral("protocol"), QStringLiteral("op"), QStringLiteral("apiId"),
+                             QStringLiteral("method"), QStringLiteral("params")})
+        || !apiId || *apiId == 0 || !method.isString() || method.toString().isEmpty()
+        || utf8Size(method.toString()) > 128 || !params.isObject()) {
+        return R::err(error(codes::kMalformedResult, QStringLiteral("malformed application API request")));
+    }
+    return R::ok(ReplApiRequest{*apiId, method.toString(), params.toObject()});
+}
+
+QByteArray serializeReplApiReply(const ReplApiReply& reply) {
+    QJsonObject object{{QStringLiteral("protocol"), kProtocolVersion},
+                       {QStringLiteral("op"), QStringLiteral("apiReply")},
+                       {QStringLiteral("apiId"), static_cast<double>(reply.apiId)},
+                       {QStringLiteral("ok"), reply.ok}};
+    object.insert(reply.ok ? QStringLiteral("result") : QStringLiteral("error"),
+                  reply.ok ? reply.result : reply.error);
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+}
+
+Result<ReplApiReply, ExtensionError> parseReplApiReply(const QByteArray& json) {
+    using R = Result<ReplApiReply, ExtensionError>;
+    const auto root = parseObject(json);
+    if (!root || !isProtocolVersion(root->value(QStringLiteral("protocol")))
+        || root->value(QStringLiteral("op")).toString() != QLatin1String("apiReply")) {
+        return R::err(error(codes::kProtocolError, QStringLiteral("not an application API reply")));
+    }
+    const auto apiId = jsonId(root->value(QStringLiteral("apiId")));
+    const QJsonValue ok = root->value(QStringLiteral("ok"));
+    if (!apiId || !ok.isBool()) {
+        return R::err(error(codes::kMalformedResult, QStringLiteral("malformed application API reply")));
+    }
+    const QString payloadKey = ok.toBool() ? QStringLiteral("result") : QStringLiteral("error");
+    if (!hasOnlyKeys(*root, {QStringLiteral("protocol"), QStringLiteral("op"), QStringLiteral("apiId"),
+                             QStringLiteral("ok"), payloadKey})
+        || !root->value(payloadKey).isObject()) {
+        return R::err(error(codes::kMalformedResult, QStringLiteral("malformed application API reply")));
+    }
+    ReplApiReply reply;
+    reply.apiId = *apiId;
+    reply.ok = ok.toBool();
+    (reply.ok ? reply.result : reply.error) = root->value(payloadKey).toObject();
+    return R::ok(std::move(reply));
+}
+
+bool isReplApiRequest(const QByteArray& json) {
+    const auto root = parseObject(json);
+    return root && root->value(QStringLiteral("op")).toString() == QLatin1String("apiRequest");
 }
 
 QByteArray serializeReplInitRequest(const ReplInitRequest& request) {

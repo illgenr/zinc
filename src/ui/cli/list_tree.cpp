@@ -1,57 +1,62 @@
 #include "ui/cli/list_tree.hpp"
 
-#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSet>
 #include <QStringList>
 #include <QVariantMap>
+
+#include "application/Operations.hpp"
+#include "ui/DataStore.hpp"
+#include "ui/application/DataStoreServices.hpp"
 
 namespace zinc::ui {
 
 namespace {
 
-struct PageRow {
-    QString pageId;
-    QString notebookId;
-    QString title;
-    QString parentId;
-};
+using application::TreeNode;
+using application::TreeResult;
 
 [[nodiscard]] QString render_id_suffix(const QString& id, bool includeIds) {
     return includeIds ? (QStringLiteral(" (") + id + QStringLiteral(")")) : QString{};
 }
 
-[[nodiscard]] QString render_page_line(const PageRow& page, int depth, bool includeIds) {
-    const auto indent = QString(depth * 2, QLatin1Char(' '));
-    return indent + QStringLiteral("- ") + page.title + render_id_suffix(page.pageId, includeIds);
-}
-
-void render_subtree(QStringList& out,
-                    const QHash<QString, QList<PageRow>>& childrenByParentId,
-                    const QString& parentId,
-                    int depth,
-                    bool includeIds,
-                    QSet<QString>& path) {
-    const auto children = childrenByParentId.value(parentId);
-    for (const auto& child : children) {
-        out.append(render_page_line(child, depth, includeIds));
-        if (path.contains(child.pageId)) {
-            continue;
-        }
-        path.insert(child.pageId);
-        render_subtree(out, childrenByParentId, child.pageId, depth + 1, includeIds, path);
-        path.remove(child.pageId);
+void render_nodes(QStringList& out, const QList<TreeNode>& nodes, int depth, bool includeIds) {
+    for (const auto& node : nodes) {
+        out.append(QString(depth * 2, QLatin1Char(' ')) + QStringLiteral("- ") + node.title
+                   + render_id_suffix(node.pageId, includeIds));
+        render_nodes(out, node.children, depth + 1, includeIds);
     }
 }
 
-[[nodiscard]] QList<PageRow> to_page_rows(const QVariantList& pages) {
-    QList<PageRow> out;
-    out.reserve(pages.size());
+[[nodiscard]] QJsonArray nodes_to_json(const QList<TreeNode>& nodes, bool includeIds) {
+    QJsonArray out;
+    for (const auto& node : nodes) {
+        QJsonObject obj;
+        if (includeIds) {
+            obj.insert(QStringLiteral("pageId"), node.pageId);
+        }
+        obj.insert(QStringLiteral("title"), node.title);
+        obj.insert(QStringLiteral("children"), nodes_to_json(node.children, includeIds));
+        out.append(obj);
+    }
+    return out;
+}
+
+[[nodiscard]] QList<application::NotebookRow> to_notebook_rows(const QVariantList& notebooks) {
+    QList<application::NotebookRow> out;
+    for (const auto& entry : notebooks) {
+        const auto m = entry.toMap();
+        out.append({m.value(QStringLiteral("notebookId")).toString(), m.value(QStringLiteral("name")).toString()});
+    }
+    return out;
+}
+
+[[nodiscard]] QList<application::PageRow> to_page_rows(const QVariantList& pages) {
+    QList<application::PageRow> out;
     for (const auto& entry : pages) {
         const auto m = entry.toMap();
-        PageRow row;
+        application::PageRow row;
         row.pageId = m.value(QStringLiteral("pageId")).toString();
         row.notebookId = m.value(QStringLiteral("notebookId")).toString();
         row.title = m.value(QStringLiteral("title")).toString();
@@ -61,199 +66,64 @@ void render_subtree(QStringList& out,
     return out;
 }
 
-[[nodiscard]] QHash<QString, QList<PageRow>> group_children_by_parent(const QList<PageRow>& pages) {
-    QHash<QString, QList<PageRow>> childrenByParentId;
-    for (const auto& page : pages) {
-        childrenByParentId[page.parentId].append(page);
-    }
-    return childrenByParentId;
-}
-
-[[nodiscard]] QSet<QString> page_ids(const QList<PageRow>& pages) {
-    QSet<QString> ids;
-    ids.reserve(pages.size());
-    for (const auto& p : pages) {
-        ids.insert(p.pageId);
-    }
-    return ids;
-}
-
-[[nodiscard]] QList<PageRow> root_pages(const QList<PageRow>& pages) {
-    const auto ids = page_ids(pages);
-    QList<PageRow> roots;
-    roots.reserve(pages.size());
-    for (const auto& page : pages) {
-        if (page.parentId.isEmpty() || !ids.contains(page.parentId)) {
-            roots.append(page);
-        }
-    }
-    return roots;
-}
-
-[[nodiscard]] QJsonObject page_to_json(const PageRow& page, bool includeIds) {
-    QJsonObject obj;
-    if (includeIds) {
-        obj.insert(QStringLiteral("pageId"), page.pageId);
-    }
-    obj.insert(QStringLiteral("title"), page.title);
-    obj.insert(QStringLiteral("children"), QJsonArray{});
-    return obj;
-}
-
-[[nodiscard]] QJsonArray render_subtree_json(const QHash<QString, QList<PageRow>>& childrenByParentId,
-                                             const QString& parentId,
-                                             bool includeIds,
-                                             QSet<QString>& path) {
-    QJsonArray out;
-    const auto children = childrenByParentId.value(parentId);
-
-    for (const auto& child : children) {
-        auto obj = page_to_json(child, includeIds);
-
-        if (!path.contains(child.pageId)) {
-            path.insert(child.pageId);
-            obj.insert(QStringLiteral("children"),
-                       render_subtree_json(childrenByParentId, child.pageId, includeIds, path));
-            path.remove(child.pageId);
-        }
-
-        out.append(obj);
-    }
-    return out;
-}
-
-[[nodiscard]] QJsonArray pages_to_json_tree(const QList<PageRow>& pagesInNotebook, bool includeIds) {
-    const auto childrenByParentId = group_children_by_parent(pagesInNotebook);
-    const auto roots = root_pages(pagesInNotebook);
-
-    QJsonArray rootsJson;
-
-    QSet<QString> path;
-    for (const auto& root : roots) {
-        auto obj = page_to_json(root, includeIds);
-        path.insert(root.pageId);
-        obj.insert(QStringLiteral("children"),
-                   render_subtree_json(childrenByParentId, root.pageId, includeIds, path));
-        path.remove(root.pageId);
-        rootsJson.append(obj);
-    }
-
-    return rootsJson;
-}
-
-void render_notebook(QStringList& out,
-                     const QString& notebookTitle,
-                     const QList<PageRow>& pagesInNotebook,
-                     bool includeIds,
-                     bool includeNotebookIds,
-                     const QString& notebookId = {}) {
-    out.append(notebookTitle + render_id_suffix(notebookId, includeNotebookIds));
-
-    const auto childrenByParentId = group_children_by_parent(pagesInNotebook);
-    const auto roots = root_pages(pagesInNotebook);
-
-    QSet<QString> path;
-    for (const auto& root : roots) {
-        out.append(render_page_line(root, 1, includeIds));
-        path.insert(root.pageId);
-        render_subtree(out, childrenByParentId, root.pageId, 2, includeIds, path);
-        path.remove(root.pageId);
-    }
-}
-
 } // namespace
 
-QString format_notebook_page_tree(const QVariantList& notebooks,
-                                 const QVariantList& pages,
-                                 const ListTreeOptions& options) {
-    const auto allPages = to_page_rows(pages);
-
+QString format_tree(const application::TreeResult& tree, const ListTreeOptions& options) {
     QStringList out;
-
-    // Keep input ordering stable: DataStore already orders by sort_order, created_at.
-    for (const auto& entry : notebooks) {
-        const auto nb = entry.toMap();
-        const auto notebookId = nb.value(QStringLiteral("notebookId")).toString();
-        const auto name = nb.value(QStringLiteral("name")).toString();
-
-        QList<PageRow> pagesInNotebook;
-        pagesInNotebook.reserve(allPages.size());
-        for (const auto& page : allPages) {
-            if (page.notebookId == notebookId) {
-                pagesInNotebook.append(page);
-            }
-        }
-
-        render_notebook(out, name, pagesInNotebook, options.includeIds, options.includeIds, notebookId);
+    for (const auto& notebook : tree.notebooks) {
+        out.append(notebook.name + render_id_suffix(notebook.notebookId, options.includeIds));
+        render_nodes(out, notebook.pages, 1, options.includeIds);
     }
-
-    if (options.includeLooseNotes) {
-        QList<PageRow> loose;
-        loose.reserve(allPages.size());
-        for (const auto& page : allPages) {
-            if (page.notebookId.isEmpty()) {
-                loose.append(page);
-            }
-        }
-        if (!loose.isEmpty()) {
-            render_notebook(out, QStringLiteral("Loose Notes"), loose, options.includeIds, false);
-        }
+    if (tree.loose) {
+        out.append(QStringLiteral("Loose Notes"));
+        render_nodes(out, *tree.loose, 1, options.includeIds);
     }
-
     if (out.isEmpty()) {
         return {};
     }
     return out.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
-QString format_notebook_page_tree_json(const QVariantList& notebooks,
-                                      const QVariantList& pages,
-                                      const ListTreeOptions& options) {
-    const auto allPages = to_page_rows(pages);
-
+QString format_tree_json(const application::TreeResult& tree, const ListTreeOptions& options) {
     QJsonArray notebooksJson;
-
-    for (const auto& entry : notebooks) {
-        const auto nb = entry.toMap();
-        const auto notebookId = nb.value(QStringLiteral("notebookId")).toString();
-        const auto name = nb.value(QStringLiteral("name")).toString();
-
-        QList<PageRow> pagesInNotebook;
-        pagesInNotebook.reserve(allPages.size());
-        for (const auto& page : allPages) {
-            if (page.notebookId == notebookId) {
-                pagesInNotebook.append(page);
-            }
-        }
-
+    for (const auto& notebook : tree.notebooks) {
         QJsonObject notebookObj;
         if (options.includeIds) {
-            notebookObj.insert(QStringLiteral("notebookId"), notebookId);
+            notebookObj.insert(QStringLiteral("notebookId"), notebook.notebookId);
         }
-        notebookObj.insert(QStringLiteral("name"), name);
-        notebookObj.insert(QStringLiteral("pages"), pages_to_json_tree(pagesInNotebook, options.includeIds));
+        notebookObj.insert(QStringLiteral("name"), notebook.name);
+        notebookObj.insert(QStringLiteral("pages"), nodes_to_json(notebook.pages, options.includeIds));
         notebooksJson.append(notebookObj);
     }
 
     QJsonObject root;
     root.insert(QStringLiteral("notebooks"), notebooksJson);
-
-    if (options.includeLooseNotes) {
-        QList<PageRow> loose;
-        loose.reserve(allPages.size());
-        for (const auto& page : allPages) {
-            if (page.notebookId.isEmpty()) {
-                loose.append(page);
-            }
-        }
-        if (!loose.isEmpty()) {
-            QJsonObject looseObj;
-            looseObj.insert(QStringLiteral("pages"), pages_to_json_tree(loose, options.includeIds));
-            root.insert(QStringLiteral("looseNotes"), looseObj);
-        }
+    if (tree.loose) {
+        root.insert(QStringLiteral("looseNotes"),
+                    QJsonObject{{QStringLiteral("pages"), nodes_to_json(*tree.loose, options.includeIds)}});
     }
-
     return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)) + QLatin1Char('\n');
+}
+
+QString format_notebook_page_tree(const QVariantList& notebooks,
+                                 const QVariantList& pages,
+                                 const ListTreeOptions& options) {
+    return format_tree(application::buildTree(to_notebook_rows(notebooks), to_page_rows(pages), options.includeLooseNotes), options);
+}
+
+QString format_notebook_page_tree_json(const QVariantList& notebooks,
+                                      const QVariantList& pages,
+                                      const ListTreeOptions& options) {
+    return format_tree_json(application::buildTree(to_notebook_rows(notebooks), to_page_rows(pages), options.includeLooseNotes), options);
+}
+
+Result<QString> list_workspace_tree(DataStore& store, const ListTreeOptions& options, bool json) {
+    const DataStoreServices services(store);
+    const auto tree = application::treeGet(services.legacyContext(), application::TreeGetArgs{options.includeLooseNotes});
+    if (tree.is_err()) {
+        return Result<QString>::err(Error{tree.unwrap_err().message.toStdString()});
+    }
+    return Result<QString>::ok(json ? format_tree_json(tree.unwrap(), options) : format_tree(tree.unwrap(), options));
 }
 
 } // namespace zinc::ui

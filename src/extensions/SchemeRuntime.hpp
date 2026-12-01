@@ -31,6 +31,20 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats = n
 // The reply's id is 0. Never throws.
 ReplInitReply runSchemeInit(const QString& path, SchemeRunStats* stats = nullptr);
 
+// The helper's end of the application API bridge (ReplProtocol.hpp, "Application API calls"). The
+// host (host_main.cpp) owns the private frame channels and installs these; a runtime that can make
+// calls (Gambit) uses them from its evaluation thread, never from user code directly. `wait`
+// returns 1 when a frame can be read, 0 when none arrived within `timeoutMs`, -1 when the channel
+// is closed; `receive` then reads exactly one frame (it may block until the frame is complete).
+struct HostApiHooks {
+    bool (*send)(const QByteArray& payload) = nullptr;  // one frame, framing added by the hook
+    int (*wait)(int timeoutMs) = nullptr;
+    bool (*receive)(QByteArray* payload) = nullptr;
+
+    bool complete() const { return send && wait && receive; }
+};
+void setHostApiHooks(const HostApiHooks& hooks);
+
 // Empty when the process's runtime is available, else why not. Starts the runtime where it is
 // process-wide (Gambit), so the helper can say "ready" or fail before reading a request.
 QString schemeRuntimeStartError();
@@ -65,6 +79,9 @@ public:
     ReplAssistReply assist(const ReplAssistRequest& request);
     // The ops this runtime serves, for the ready frame.
     static QStringList assistOps();
+    // The application API bridge version this runtime offers (limits::kReplApiVersion), or 0:
+    // Biwa has none, and the Gambit helper only once the host installed complete hooks.
+    static int applicationApi();
 
 private:
     struct Impl;

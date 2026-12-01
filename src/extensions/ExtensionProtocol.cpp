@@ -407,11 +407,14 @@ QList<CommandResult> resultParts(const CommandResult& result) {
     return parts;
 }
 
-QByteArray serializeReadyFrame(const QStringList& assist) {
+QByteArray serializeReadyFrame(const QStringList& assist, int api) {
     QJsonObject object{{QStringLiteral("protocol"), kProtocolVersion},
                        {QStringLiteral("op"), QStringLiteral("ready")}};
     if (!assist.isEmpty()) {
         object.insert(QStringLiteral("assist"), QJsonArray::fromStringList(assist));
+    }
+    if (api > 0) {
+        object.insert(QStringLiteral("api"), api);
     }
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
@@ -436,10 +439,18 @@ std::optional<HelperControlFrame> parseHelperControlFrame(const QByteArray& json
     const QString op = root.value(QStringLiteral("op")).toString();
     if (op == QLatin1String("ready")) {
         if (!hasOnlyKeys(root, {QStringLiteral("protocol"), QStringLiteral("op"),
-                                QStringLiteral("assist")})) {
+                                QStringLiteral("assist"), QStringLiteral("api")})) {
             return std::nullopt;
         }
-        HelperControlFrame frame{HelperControlKind::Ready, true, {}};
+        HelperControlFrame frame{HelperControlKind::Ready, true, {}, 0};
+        const QJsonValue api = root.value(QStringLiteral("api"));
+        if (!api.isUndefined()) {
+            if (!api.isDouble() || api.toDouble() < 1 || api.toDouble() > 1000
+                || api.toDouble() != static_cast<int>(api.toDouble())) {
+                return std::nullopt;
+            }
+            frame.api = static_cast<int>(api.toDouble());
+        }
         const QJsonValue assist = root.value(QStringLiteral("assist"));
         if (!assist.isUndefined()) {
             if (!assist.isArray() || assist.toArray().size() > 8) {

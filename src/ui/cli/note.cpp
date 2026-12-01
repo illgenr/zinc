@@ -1,18 +1,13 @@
 #include "ui/cli/note.hpp"
 
-#include <QVariantList>
-#include <QVariantMap>
-
+#include "application/Operations.hpp"
 #include "ui/Cmark.hpp"
 #include "ui/DataStore.hpp"
+#include "ui/application/DataStoreServices.hpp"
 
 namespace zinc::ui {
 
 namespace {
-
-[[nodiscard]] bool is_exact_title_match(const QVariantMap& page, const QString& name) {
-    return page.value(QStringLiteral("title")).toString() == name;
-}
 
 [[nodiscard]] QString ensure_trailing_newline(QString text) {
     if (!text.isEmpty() && !text.endsWith(QLatin1Char('\n'))) {
@@ -21,62 +16,23 @@ namespace {
     return text;
 }
 
-[[nodiscard]] Result<QVariantMap> resolve_page_by_id(DataStore& store, const QString& pageId) {
-    const auto page = store.getPage(pageId);
-    if (page.isEmpty()) {
-        return Result<QVariantMap>::err(Error{("Page not found: " + pageId).toStdString()});
-    }
-    return Result<QVariantMap>::ok(page);
-}
-
-[[nodiscard]] Result<QVariantMap> resolve_page_by_name(DataStore& store, const QString& name) {
-    const auto pages = store.getAllPages();
-
-    QStringList ids;
-    ids.reserve(pages.size());
-    for (const auto& entry : pages) {
-        const auto page = entry.toMap();
-        if (is_exact_title_match(page, name)) {
-            ids.append(page.value(QStringLiteral("pageId")).toString());
-        }
-    }
-
-    if (ids.isEmpty()) {
-        return Result<QVariantMap>::err(Error{("Page not found by name: " + name).toStdString()});
-    }
-    if (ids.size() > 1) {
-        return Result<QVariantMap>::err(Error{("Multiple pages match name: " + name).toStdString()});
-    }
-
-    return resolve_page_by_id(store, ids.at(0));
-}
-
-[[nodiscard]] Result<QVariantMap> resolve_page(DataStore& store, const NoteOptions& options) {
-    const bool hasId = !options.pageId.trimmed().isEmpty();
-    const auto trimmedName = options.name.trimmed();
-    const bool hasName = !trimmedName.isEmpty();
-
-    if (hasId == hasName) {
-        return Result<QVariantMap>::err(Error{"Provide exactly one of --id or --name"});
-    }
-
-    if (hasId) {
-        return resolve_page_by_id(store, options.pageId.trimmed());
-    }
-    return resolve_page_by_name(store, trimmedName);
-}
-
 } // namespace
 
+// Page resolution and the read go through the application service (`pages.get`); rendering stays here.
 Result<QString> render_note(DataStore& store, const NoteOptions& options) {
-    return resolve_page(store, options).map([&options](const QVariantMap& page) -> QString {
-        const auto markdown = page.value(QStringLiteral("contentMarkdown")).toString();
-        if (!options.html) {
-            return ensure_trailing_newline(markdown);
-        }
-        const Cmark cmark;
-        return ensure_trailing_newline(cmark.toHtml(markdown));
-    });
+    const DataStoreServices services(store);
+    const auto page = application::pagesGet(services.legacyContext(), application::PageSelector{options.pageId, options.name});
+    if (page.is_err()) {
+        return Result<QString>::err(Error{page.unwrap_err().message.toStdString()});
+    }
+    const auto& value = page.unwrap();
+    // Historical quirk: a file page row carries no `contentMarkdown`, so the CLI printed nothing for it.
+    const auto markdown = value.page.record.kind == application::PageKind::File ? QString() : value.markdown;
+    if (!options.html) {
+        return Result<QString>::ok(ensure_trailing_newline(markdown));
+    }
+    const Cmark cmark;
+    return Result<QString>::ok(ensure_trailing_newline(cmark.toHtml(markdown)));
 }
 
 } // namespace zinc::ui

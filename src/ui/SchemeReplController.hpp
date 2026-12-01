@@ -153,8 +153,14 @@ public:
     // Starts an evaluation of `source` in the cell's session, on the runtime of the cell's
     // `language` (unknown languages mean Biwa). False (with an error entry in the
     // transcript when there is a cell to show it) when unavailable, busy or over the limit.
+    //
+    // `documentHandle` is the cell's block handle in its editor (BlockEditor.documentHandleForBlock),
+    // captured now: it is the origin of the application API calls the evaluation makes
+    // (docs/application-api.md section 13). Only trusted Gambit cells get the API; for any other
+    // provider the handle is ignored.
     Q_INVOKABLE bool run(const QString& cellId, const QString& source,
-                         const QString& language = kReplLanguage);
+                         const QString& language = kReplLanguage,
+                         const QString& documentHandle = QString());
     Q_INVOKABLE void stop(const QString& cellId);
     Q_INVOKABLE bool isRunning(const QString& cellId) const;
     Q_INVOKABLE bool hasSession(const QString& cellId) const;

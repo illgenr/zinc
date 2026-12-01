@@ -16,8 +16,12 @@
 #include <memory>
 
 #include "ui/ExtensionRegistry.hpp"
+#include "ui/application/ScriptApi.hpp"
 
 #if defined(ZINC_HAS_EXTENSIONS)
+#include "application/BlockHandle.hpp"
+#include "application/Dispatcher.hpp"
+#include "application/Envelope.hpp"
 #include "extensions/EditorAssist.hpp"
 #include "extensions/SchemeCatalogue.hpp"
 #include "extensions/ExtensionHostClient.hpp"
@@ -63,6 +67,17 @@ QVariantList capped(QVariantList transcript, const QVariantList& added) {
 }
 
 
+#if defined(ZINC_HAS_EXTENSIONS)
+// What the host keeps for one evaluation of a trusted Gambit cell: the origin captured when Run
+// started (never from helper frames), the evaluation and helper start it belongs to, and its own
+// request ledger. Dropped when the evaluation ends, which revokes the origin.
+struct ScriptEval {
+    ScriptOrigin origin;
+    application::RequestLedger ledger;
+    quint64 evalId = 0;
+};
+#endif
+
 struct Cell {
     QString owner;
     QString id;  // current ID; renameCell() changes it, so callbacks read it from here
@@ -80,6 +95,7 @@ struct Cell {
     };
     QList<LiveName> liveNames;
     quint64 liveNamesGeneration = 0;
+    std::shared_ptr<ScriptEval> script;  // the running evaluation's application API grant, if any
 #endif
 };
 
@@ -267,6 +283,41 @@ std::unique_ptr<extensions::SchemeReplSession> makeSession(const CellPtr& cell,
                          }
                      });
     return session;
+}
+
+// The answer to one application API call of a cell's evaluation (SchemeReplSession::ApiHandler).
+// Everything that decides authority is read from the cell's own record, never from the call.
+extensions::ApiAnswer answerScriptCall(const CellPtr& cell, const extensions::ApiCall& call) {
+    const auto refuse = [](const QString& code, const QString& message, const QString& reason = {}) {
+        extensions::ApiAnswer answer;
+        answer.error = QJsonObject{{QStringLiteral("code"), code}, {QStringLiteral("message"), message}};
+        if (!reason.isEmpty()) {
+            answer.error.insert(QStringLiteral("details"), QJsonObject{{QStringLiteral("reason"), reason}});
+        }
+        return answer;
+    };
+    if (call.cancelled()) {
+        return refuse(QStringLiteral("cancelled"), QStringLiteral("The evaluation was stopped"));  // i18n-ignore: API protocol text
+    }
+    const std::shared_ptr<ScriptEval> script = cell ? cell->script : nullptr;
+    if (!script) {
+        return refuse(QStringLiteral("permission-denied"), QStringLiteral("The application API is not enabled for this cell"));  // i18n-ignore: API protocol text
+    }
+    if (call.evalId != script->evalId || call.generation != script->origin.generation) {
+        // A call of an earlier evaluation or helper: its authority was revoked when that ended.
+        return refuse(QStringLiteral("stale-target"), QStringLiteral("This evaluation no longer owns its origin"),  // i18n-ignore: API protocol text
+                      QStringLiteral("evaluation-replaced"));
+    }
+    const application::ResponseEnvelope response = ScriptApi::call(
+        script->origin, script->ledger, call.evalId, call.apiId, call.method, call.params, false);
+    extensions::ApiAnswer answer;
+    answer.ok = response.ok;
+    if (response.ok) {
+        answer.result = response.result;
+    } else {
+        answer.error = application::errorToJson(response.error);
+    }
+    return answer;
 }
 
 // Ends the cell's session like Stop (the transcript says definitions are lost) and drops it.
@@ -864,7 +915,7 @@ int SchemeReplController::liveSessionCount() {
 }
 
 bool SchemeReplController::run(const QString& cellId, const QString& source,
-                               const QString& language) {
+                               const QString& language, const QString& documentHandle) {
     if (cellId.isEmpty()) {
         return false;
     }
@@ -940,6 +991,30 @@ bool SchemeReplController::run(const QString& cellId, const QString& source,
     cancelAssist(cellId);  // a Run has priority over a query in flight
     appendTo(cellPtr, {entry(QStringLiteral("input"), source)});
     setRunningOn(cellPtr, true);
+    // The application API belongs to trusted interactive Gambit cells only. Biwa cells, extension
+    // commands and external providers get no handler: a call is answered permission-denied.
+    const auto* builtinProvider = provider.builtin();
+    const bool scriptApi = builtinProvider && builtinProvider->runtime == extensions::SchemeRuntimeKind::Gambit
+                           && ScriptApi::available();
+    std::shared_ptr<ScriptEval> script;
+    if (scriptApi) {
+        // Captured now, at Run: where the cell is and which workspace it belongs to. Nothing a helper
+        // sends later can change it.
+        script = std::make_shared<ScriptEval>();
+        script->origin.workspace = ScriptApi::workspaceToken();
+        script->origin.pageId = ownerKey_.section(QLatin1Char('|'), 1);
+        script->origin.blockHandle = documentHandle;
+        if (const auto handle = application::decodeBlockHandle(documentHandle)) {
+            script->origin.epoch = handle->epoch;
+        }
+        c.script = script;
+        c.session->setApiHandler([weak](const extensions::ApiCall& call, extensions::ApiCompletion done) {
+            done(answerScriptCall(weak.lock(), call));
+        });
+    } else {
+        c.script.reset();
+        c.session->setApiHandler({});
+    }
     const int timeoutMs = spec.timeoutMs;
     const QString initPath = c.session->initPath();
     const bool external = spec.external;
@@ -949,6 +1024,7 @@ bool SchemeReplController::run(const QString& cellId, const QString& source,
         if (!live) {
             return;
         }
+        live->script.reset();  // the evaluation is over: its origin authority ends with it
         const extensions::ReplReply& reply = outcome.reply;
         QVariantList entries;
         if (outcome.init) {
@@ -1000,10 +1076,16 @@ bool SchemeReplController::run(const QString& cellId, const QString& source,
         appendTo(live, entries);
         refreshLiveNames(live);
     });
+    if (script && c.session->isBusy()) {
+        // The evaluation and helper start it will run on are known now (the handler runs later).
+        script->evalId = c.session->currentEvalId();
+        script->origin.generation = c.session->generation();
+    }
     return true;
 #else
     Q_UNUSED(source);
     Q_UNUSED(language);
+    Q_UNUSED(documentHandle);
     return false;
 #endif
 }

@@ -88,6 +88,8 @@
 ;; The text of any raised object, as shown to the user.
 (define (zinc-exception-message e)
   (cond ((zinc-capability-error? e) (zinc-capability-error-message e))
+        ((zinc-api-error? e)
+         (string-append (zinc-api-error-code e) ": " (zinc-api-error-message e)))
         ((zinc-plain-datum? e) (string-append "uncaught exception: " (zinc-written e)))
         (else
          (zinc-trim-newlines
@@ -263,6 +265,12 @@
   '((print . "(print obj ...): displays each argument, then a newline.")
     (string-split . "(string-split string separator): splits at every occurrence of the separator (a string or character), like JavaScript's split. Also in Biwa, for shared extensions.")
     (string-join . "(string-join strings [separator]): joins strings with the separator (default a space). Also in Biwa.")
+    (zinc-call . "(zinc-call method params): calls the Zinc application API from a cell, e.g. (zinc-call \"blocks.insert\" '((\"position\" . \"after\") (\"target\" . ((\"kind\" . \"origin\"))) (\"blocks\" . #(((\"type\" . \"code\") (\"text\" . \"hi\")))))). Objects are association lists with string keys, arrays are vectors, null is the symbol null. Returns the decoded result or raises a zinc-api-error. Gambit cells only; not available in init.scm. See docs/application-api.md.")
+    (zinc-context . "(zinc-context): the cell's origin as an association list: workspace, pageId, blockHandle, generation. Same as (zinc-call \"context.get\" '()).")
+    (zinc-api-error? . "(zinc-api-error? obj): true for the condition raised when a zinc-call fails. Accessors: zinc-api-error-code (a string such as \"stale-target\"), zinc-api-error-message, zinc-api-error-details (an alist).")
+    (zinc-api-error-code . "(zinc-api-error-code e): the error code of a zinc-api-error, e.g. \"stale-target\", \"permission-denied\", \"invalid-arguments\".")
+    (zinc-api-error-message . "(zinc-api-error-message e): the human-readable message of a zinc-api-error.")
+    (zinc-api-error-details . "(zinc-api-error-details e): the details of a zinc-api-error as an association list ('() when none).")
     (help . "(help): lists Zinc's additions. (help 'name): describes one of them.")
     (define-command . "(define-command \"name\" thunk): registers an extension command; the thunk returns (message text) or (replace-selection text). Extension runs only.")
     (command-name . "(command-name): the name of the command being run. Extension runs only.")
@@ -298,7 +306,7 @@
 (define (zinc-help . args)
   (cond ((null? args)
          (display "Zinc Scheme REPL: Gambit with full access to this computer.\n")
-         (display "Zinc adds: print, help, string-split, string-join")
+         (display "Zinc adds: print, help, string-split, string-join, zinc-call, zinc-context, zinc-api-error?")
          (if zinc-commands-installed
              (for-each (lambda (n) (display ", ") (display n)) zinc-extension-names))
          (newline)
@@ -309,7 +317,9 @@
          (let* ((name (car args))
                 (entry (and (symbol? name) (assq name zinc-help-entries))))
            (cond ((and entry (or zinc-commands-installed
-                                 (memq name '(print help string-split string-join))))
+                                 (memq name '(print help string-split string-join zinc-call zinc-context
+                                             zinc-api-error? zinc-api-error-code
+                                             zinc-api-error-message zinc-api-error-details))))
                   (display (cdr entry)) (newline))
                  (else
                   (display name)
@@ -384,6 +394,301 @@
         (string-append name "\t" (zinc-global-kind sym))
         "")))
 
+;; ---- Application API bridge (plan/application-api.md, milestone 3) ---------------------------------
+;; (zinc-call method params) sends one application request to the app over the helper's private
+;; frame channel and returns the decoded result, or raises a zinc-api-error. (zinc-context) is
+;; (zinc-call "context.get" '()). Encoding (docs/application-api.md section 13):
+;;   JSON null <-> the symbol null; true/false <-> #t/#f; integers within +/-2^53 <-> exact integers,
+;;   other numbers <-> flonums; string <-> string; array <-> VECTOR; object <-> alist of
+;;   (string . value) pairs ('() is the empty object, #() the empty array).
+;; The frames never pass through Scheme output ports and the channel descriptors are not Scheme
+;; objects: the C++ side owns them (SchemeRuntimeGambit.cpp), Scheme code only calls the five
+;; c-lambdas below, which user code can reach by name only because this runtime has full access
+;; anyway. Calls are serialized by a mutex; a call from the thread that already has one in flight is
+;; rejected with document-busy. While waiting for the reply the thread polls with thread-sleep!, so
+;; other Scheme threads, the evaluation deadline and thread-terminate! keep working.
+(c-declare "#include <stdint.h>\nextern int zinc_host_api_available(void);\nextern uint64_t zinc_host_api_stage(int size);\nextern int zinc_host_api_send(int method_len, int params_len);\nextern int zinc_host_api_wait(int timeout_ms);\nextern int zinc_host_api_reply_size(void);\nextern uint64_t zinc_host_api_reply_address(void);\n")
+
+(define zinc-host-api-available
+  (c-lambda () int "___result = zinc_host_api_available();"))
+(define zinc-host-api-stage
+  (c-lambda (int) unsigned-int64 "___result = zinc_host_api_stage(___arg1);"))
+(define zinc-host-api-send
+  (c-lambda (int int) int "___result = zinc_host_api_send(___arg1, ___arg2);"))
+(define zinc-host-api-wait
+  (c-lambda (int) int "___result = zinc_host_api_wait(___arg1);"))
+(define zinc-host-api-reply-size
+  (c-lambda () int "___result = zinc_host_api_reply_size();"))
+(define zinc-host-api-reply-address
+  (c-lambda () unsigned-int64 "___result = zinc_host_api_reply_address();"))
+
+(define-record-type zinc-api-error
+  (make-zinc-api-error code message details)
+  zinc-api-error?
+  (code zinc-api-error-code)
+  (message zinc-api-error-message)
+  (details zinc-api-error-details))
+
+(define (zinc-api-raise code message . details)
+  (raise (make-zinc-api-error code message details)))
+
+;; What the evaluation currently running is: 'eval (a cell), 'init, 'command or 'none.
+(define zinc-api-phase 'none)
+(define zinc-api-mutex (make-mutex 'zinc-api))
+(define zinc-api-max-depth 64)
+
+(define (zinc-enc-fail path what)
+  (zinc-api-raise "invalid-arguments"
+                  (string-append "cannot send " what " (at " path ")")
+                  (cons "path" path) (cons "reason" "unencodable-value")))
+
+(define (zinc-enc-key k path)
+  (cond ((string? k) k)
+        ((symbol? k) (symbol->string k))
+        (else (zinc-enc-fail path "an object key that is not a string or symbol"))))
+
+(define (zinc-enc-string s port path)
+  (string-for-each
+   (lambda (c)
+     (let ((n (char->integer c)))
+       (if (or (and (>= n #xD800) (<= n #xDFFF)) (> n #x10FFFF))
+           (zinc-enc-fail path "a string with a character that is not a Unicode scalar value"))))
+   s)
+  (zinc-json-write-string s port))
+
+;; Gambit prints flonums like ".5", "-.5", "100." and "1.e5"; JSON needs a digit on both sides.
+(define (zinc-flonum->json v port)
+  (let* ((s (number->string v)) (n (string-length s)))
+    (let loop ((i 0))
+      (if (< i n)
+          (let ((c (string-ref s i)))
+            (if (and (char=? c #\.) (or (= i 0) (char=? (string-ref s (- i 1)) #\-)))
+                (write-char #\0 port))
+            (write-char c port)
+            (if (and (char=? c #\.)
+                     (or (= (+ i 1) n) (char=? (string-ref s (+ i 1)) #\e)))
+                (write-char #\0 port))
+            (loop (+ i 1)))))))
+
+(define (zinc-enc v port path depth)
+  (if (> depth zinc-api-max-depth) (zinc-enc-fail path "data nested too deeply"))
+  (cond ((string? v) (zinc-enc-string v port path))
+        ((eq? v #t) (write-string "true" port))
+        ((eq? v #f) (write-string "false" port))
+        ((eq? v 'null) (write-string "null" port))
+        ((null? v) (write-string "{}" port))
+        ((and (integer? v) (exact? v))
+         (if (<= (abs v) 9007199254740991)
+             (write v port)
+             (zinc-enc-fail path "an integer beyond +/-2^53")))
+        ((and (real? v) (not (exact? v)))
+         (if (and (= v v) (< (abs v) +inf.0))
+             (zinc-flonum->json v port)
+             (zinc-enc-fail path "a number that is not finite")))
+        ((vector? v)
+         (write-char #\[ port)
+         (let loop ((i 0))
+           (if (< i (vector-length v))
+               (begin
+                 (if (> i 0) (write-char #\, port))
+                 (zinc-enc (vector-ref v i) port
+                           (string-append path "[" (number->string i) "]") (+ depth 1))
+                 (loop (+ i 1)))))
+         (write-char #\] port))
+        ((pair? v)
+         (write-char #\{ port)
+         (let loop ((l v) (seen '()))
+           (cond ((null? l) #t)
+                 ((and (pair? l) (pair? (car l)))
+                  (let* ((key (zinc-enc-key (caar l) path))
+                         (sub (string-append path "." key)))
+                    (if (member key seen) (zinc-enc-fail sub "an object with a duplicate key"))
+                    (if (pair? seen) (write-char #\, port))
+                    (zinc-enc-string key port sub)
+                    (write-char #\: port)
+                    (zinc-enc (cdar l) port sub (+ depth 1))
+                    (loop (cdr l) (cons key seen))))
+                 (else
+                  (zinc-enc-fail path "a list that is not an association list (arrays are vectors)"))))
+         (write-char #\} port))
+        (else (zinc-enc-fail path "a value that has no JSON form"))))
+
+(define (zinc-json-encode v)
+  (call-with-output-string "" (lambda (port) (zinc-enc v port "params" 0))))
+
+;; ---- JSON text from the app -> Scheme data ----
+(define (zinc-json-decode text)
+  (let ((n (string-length text)) (i 0))
+    (define (bad what)
+      (zinc-api-raise "internal-error" (string-append "the application reply is not valid JSON: " what)))
+    (define (peek) (if (< i n) (string-ref text i) #\nul))
+    (define (next!) (let ((c (peek))) (set! i (+ i 1)) c))
+    (define (skip!)
+      (let loop ()
+        (if (and (< i n) (char-whitespace? (peek))) (begin (set! i (+ i 1)) (loop)))))
+    (define (expect! c) (if (char=? (next!) c) #t (bad (string c))))
+    (define (word! w v)
+      (let ((m (string-length w)))
+        (if (and (<= (+ i m) n) (string=? (substring text i (+ i m)) w))
+            (begin (set! i (+ i m)) v)
+            (bad w))))
+    (define (hex4!)
+      (if (> (+ i 4) n) (bad "\\u escape"))
+      (let ((v (string->number (substring text i (+ i 4)) 16)))
+        (if (not v) (bad "\\u escape"))
+        (set! i (+ i 4))
+        v))
+    (define (parse-string)
+      (expect! #\")
+      (call-with-output-string ""
+        (lambda (port)
+          (let loop ()
+            (let ((c (next!)))
+              (cond ((char=? c #\") #t)
+                    ((char=? c #\\)
+                     (let ((e (next!)))
+                       (cond ((char=? e #\n) (write-char #\newline port))
+                             ((char=? e #\t) (write-char #\tab port))
+                             ((char=? e #\r) (write-char #\return port))
+                             ((char=? e #\b) (write-char (integer->char 8) port))
+                             ((char=? e #\f) (write-char (integer->char 12) port))
+                             ((char=? e #\u)
+                              (let ((hi (hex4!)))
+                                (if (and (>= hi #xD800) (<= hi #xDBFF)
+                                         (< (+ i 1) n) (char=? (peek) #\\)
+                                         (char=? (string-ref text (+ i 1)) #\u))
+                                    (begin
+                                      (set! i (+ i 2))
+                                      (let ((lo (hex4!)))
+                                        (write-char (integer->char
+                                                     (+ #x10000 (* (- hi #xD800) #x400) (- lo #xDC00)))
+                                                    port)))
+                                    (write-char (integer->char hi) port))))
+                             (else (write-char e port))))
+                     (loop))
+                    ((and (>= i n) (not (char=? c #\"))) (bad "unterminated string"))
+                    (else (write-char c port) (loop))))))))
+    (define (parse-number)
+      (let ((start i))
+        (let loop ()
+          (if (and (< i n) (memv (peek) '(#\- #\+ #\. #\e #\E #\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9)))
+              (begin (set! i (+ i 1)) (loop))))
+        (let ((v (string->number (substring text start i))))
+          (cond ((not v) (bad "number"))
+                ((and (exact? v) (integer? v))
+                 (if (<= (abs v) 9007199254740991) v (exact->inexact v)))
+                (else (exact->inexact v))))))
+    (define (parse-value)
+      (skip!)
+      (let ((c (peek)))
+        (cond ((char=? c #\") (parse-string))
+              ((char=? c #\{)
+               (set! i (+ i 1))
+               (skip!)
+               (if (char=? (peek) #\})
+                   (begin (set! i (+ i 1)) '())
+                   (let loop ((acc '()))
+                     (skip!)
+                     (let ((key (parse-string)))
+                       (skip!)
+                       (expect! #\:)
+                       (let* ((v (parse-value)) (acc (cons (cons key v) acc)))
+                         (skip!)
+                         (let ((d (next!)))
+                           (cond ((char=? d #\,) (loop acc))
+                                 ((char=? d #\}) (reverse acc))
+                                 (else (bad "object")))))))))
+              ((char=? c #\[)
+               (set! i (+ i 1))
+               (skip!)
+               (if (char=? (peek) #\])
+                   (begin (set! i (+ i 1)) (vector))
+                   (let loop ((acc '()))
+                     (let* ((v (parse-value)) (acc (cons v acc)))
+                       (skip!)
+                       (let ((d (next!)))
+                         (cond ((char=? d #\,) (loop acc))
+                               ((char=? d #\]) (list->vector (reverse acc)))
+                               (else (bad "array"))))))))
+              ((char=? c #\t) (word! "true" #t))
+              ((char=? c #\f) (word! "false" #f))
+              ((char=? c #\n) (word! "null" 'null))
+              (else (parse-number)))))
+    (let ((v (parse-value)))
+      (skip!)
+      (if (< i n) (bad "trailing characters"))
+      v)))
+
+(define (zinc-api-unavailable-error)
+  (cond ((= (zinc-host-api-available) 0)
+         (zinc-api-raise "unsupported-operation" "this helper has no application API"))
+        ((eq? zinc-api-phase 'init)
+         (zinc-api-raise "permission-denied"
+                         "the application API is not available while the init file loads"))
+        ((eq? zinc-api-phase 'command)
+         (zinc-api-raise "unsupported-operation"
+                         "the application API is not available to extension commands"))
+        (else
+         (zinc-api-raise "permission-denied"
+                         "the application API is only available while a cell evaluates"))))
+
+(define (zinc-api-reply-text)
+  (let* ((n (zinc-host-api-reply-size)) (v (make-u8vector n 0)))
+    (if (> n 0) (zinc-copy-in (zinc-host-api-reply-address) v n))
+    (utf8->string v)))
+
+;; One exchange, with the mutex held: send, then poll for the reply.
+(define (zinc-api-exchange method json)
+  (let* ((mb (string->utf8 method))
+         (pb (string->utf8 json))
+         (ml (u8vector-length mb))
+         (pl (u8vector-length pb))
+         (address (zinc-host-api-stage (+ ml pl))))
+    (zinc-copy-out mb address ml)
+    (zinc-copy-out pb (+ address ml) pl)
+    (let ((rc (zinc-host-api-send ml pl)))
+      (cond ((= rc 2) (zinc-api-raise "invalid-arguments" "the parameters are not a JSON object"))
+            ((= rc 3) (zinc-api-raise "limit-exceeded" "the request is larger than the frame limit"))
+            ((not (= rc 0)) (zinc-api-raise "workspace-unavailable" "the application is not reachable"))))
+    (let loop ()
+      (let ((r (zinc-host-api-wait 5)))
+        (cond ((= r 1) (zinc-json-decode (zinc-api-reply-text)))
+              ((= r 0) (thread-sleep! 0.001) (loop))
+              (else (zinc-api-raise "workspace-unavailable"
+                                    "the application closed the connection")))))))
+
+(define (zinc-api-call method params)
+  (let ((name (cond ((string? method) method)
+                    ((symbol? method) (symbol->string method))
+                    (else (zinc-api-raise "invalid-arguments" "zinc-call: the method must be a string")))))
+    (if (not (eq? zinc-api-phase 'eval)) (zinc-api-unavailable-error))
+    (if (= (zinc-host-api-available) 0) (zinc-api-unavailable-error))
+    (let ((json (zinc-json-encode params)))
+      (if (eq? (mutex-state zinc-api-mutex) (current-thread))
+          (zinc-api-raise "document-busy" "an application call from this thread is already running"))
+      (mutex-lock! zinc-api-mutex)
+      (let ((reply (dynamic-wind
+                    (lambda () #f)
+                    (lambda () (zinc-api-exchange name json))
+                    (lambda () (mutex-unlock! zinc-api-mutex)))))
+        (let ((ok (assoc "ok" reply)))
+          (if (and ok (eq? (cdr ok) #t))
+              (let ((r (assoc "result" reply))) (if r (cdr r) '()))
+              (let* ((e (let ((x (assoc "error" reply))) (if x (cdr x) '())))
+                     (field (lambda (k d) (let ((x (assoc k e))) (if x (cdr x) d)))))
+                (raise (make-zinc-api-error (field "code" "internal-error")
+                                            (field "message" "")
+                                            (field "details" '()))))))))))
+
+(define (zinc-api-context) (zinc-api-call "context.get" '()))
+
+;; Runs thunk with the API phase set (what zinc-call checks), and 'none afterwards.
+(define (zinc-in-api-phase phase thunk)
+  (set! zinc-api-phase phase)
+  (let ((r (thunk)))
+    (set! zinc-api-phase 'none)
+    r))
+
 (define zinc-prelude-ready #f)
 (define (zinc-ensure-prelude!)
   (if (not zinc-prelude-ready)
@@ -392,6 +697,12 @@
              (zinc-define-global! 'help zinc-help)
              (zinc-define-global! 'string-split zinc-string-split)
              (zinc-define-global! 'string-join zinc-string-join)
+             (zinc-define-global! 'zinc-call zinc-api-call)
+             (zinc-define-global! 'zinc-context zinc-api-context)
+             (zinc-define-global! 'zinc-api-error? zinc-api-error?)
+             (zinc-define-global! 'zinc-api-error-code zinc-api-error-code)
+             (zinc-define-global! 'zinc-api-error-message zinc-api-error-message)
+             (zinc-define-global! 'zinc-api-error-details zinc-api-error-details)
              (zinc-snapshot-baseline!)
              (set! zinc-prelude-ready #t))))
 
@@ -810,8 +1121,8 @@
        (set! zinc-cap-replace (not (= replace? 0)))
        (set! zinc-input-command command)
        (set! zinc-input-selection selection)
-       (zinc-finish!
-        (zinc-run-with-deadline! (zinc-command-thunk source entry command) timeout-ms))))))
+       (zinc-finish! (zinc-in-api-phase 'command
+                       (lambda () (zinc-run-with-deadline! (zinc-command-thunk source entry command) timeout-ms))))))))
 
 ;; ---- REPL ---------------------------------------------------------------------------------------
 (define zinc-repl-value-limit 0)
@@ -864,7 +1175,8 @@
      (zinc-reset-fields!)
      (zinc-begin-output! output-limit)
      (let ((source (zinc-in-string source source-len)))
-       (zinc-finish! (zinc-run-with-deadline! (zinc-repl-thunk source) timeout-ms))))))
+       (zinc-finish! (zinc-in-api-phase 'eval
+                       (lambda () (zinc-run-with-deadline! (zinc-repl-thunk source) timeout-ms))))))))
 
 (c-define (zinc-gambit-run-init source source-len path path-len output-limit)
   (unsigned-int64 int unsigned-int64 int int) int "zinc_gambit_run_init" ""
@@ -874,7 +1186,8 @@
      (zinc-begin-output! output-limit)
      (let ((source (zinc-in-string source source-len))
            (path (zinc-in-string path path-len)))
-       (zinc-finish! (zinc-run-with-deadline! (zinc-init-thunk source path) 0))))))
+       (zinc-finish! (zinc-in-api-phase 'init
+                       (lambda () (zinc-run-with-deadline! (zinc-init-thunk source path) 0))))))))
 
 ;; Assist: kind 0 lists user globals starting with the text, 1 describes the one named by it. The
 ;; result (see zinc-live-completions / zinc-live-hover) is field 5. A session that has not run its

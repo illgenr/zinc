@@ -600,6 +600,18 @@ const zincInstallHelp = function () {
   });
 };
 
+// The application API (docs/application-api.md section 13) belongs to Gambit cells. A Biwa cell
+// gets the same names so that calling them is a clear error with the API's own code, not an
+// unbound variable.
+const zincInstallApiStubs = function () {
+  ["zinc-call", "zinc-context"].forEach(function (name) {
+    define_libfunc(name, 0, 2, function () {
+      throw new BiwaError("unsupported-operation: " + name
+        + " is not available in Biwa cells; use a Gambit cell (Scheme REPL (Gambit))");
+    });
+  });
+};
+
 // REPL mode (plan/scheme-repl.md). startRepl(optionsJson) prepares this engine once and returns
 // evaluate(source) -> JSON string {ok, output, value?, error?: {code, message, line?},
 // truncated?}. optionsJson carries {outputLimit, valueLimit} in UTF-16 units. Definitions live
@@ -617,6 +629,7 @@ const zincStartRepl = function (optionsJson) {
   zincInstallError();
   zincInstallPrint();
   zincInstallHelp();
+  zincInstallApiStubs();
   Port.current_output = new Port.CustomOutput(function (str) {
     const text = String(str);
     const room = outputLimit - state.output.length;

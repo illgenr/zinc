@@ -16,6 +16,8 @@
 #include "ui/CodeHighlighter.hpp"
 #include "ui/SchemeReplController.hpp"
 #include "ui/ExtensionCommandController.hpp"
+#include "ui/application/EditorDocumentBridge.hpp"
+#include "ui/application/LiveDocumentRegistry.hpp"
 #include "ui/LocaleManager.hpp"
 #include "ui/TextAnalysis.hpp"
 #include "ui/WindowManager.hpp"
@@ -70,6 +72,13 @@ void registerQmlTypes() {
         });
 	qmlRegisterType<SchemeReplController>("zinc", 1, 0, "SchemeReplController");
 	qmlRegisterType<ExtensionCommandController>("zinc", 1, 0, "ExtensionCommandController");
+	qmlRegisterType<EditorDocumentBridge>("zinc", 1, 0, "EditorDocumentBridge");
+	qmlRegisterSingletonType<LiveDocumentRegistry>("zinc", 1, 0, "LiveDocuments",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* registry = &LiveDocumentRegistry::instance();
+            QQmlEngine::setObjectOwnership(registry, QQmlEngine::CppOwnership);
+            return registry;
+        });
 	qmlRegisterType<SpellingUnderline>("zinc", 1, 0, "SpellingUnderline");
 	qmlRegisterType<InlineRichTextHighlighter>("zinc", 1, 0, "InlineRichTextHighlighter");
 	qmlRegisterType<CodeHighlighter>("zinc", 1, 0, "CodeHighlighter");

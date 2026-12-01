@@ -37,6 +37,12 @@ int main(int argc, char** argv) {
         qputenv("ZINC_QML_TESTS_HOME", testHome.toUtf8());
     }
     qputenv("HOME", testHome.toUtf8());
+    // The application API serves a socket and takes an ownership claim in the runtime folder. Keep every test
+    // (anything that builds Main.qml or ApplicationApiHost, not only the IPC tests) away from a real Zinc's folder.
+    // Children inherit it; tests that need their own folder override it for their processes.
+    if (!qEnvironmentVariableIsSet("ZINC_API_RUNTIME_DIR")) {
+        qputenv("ZINC_API_RUNTIME_DIR", (testHome + QStringLiteral("/api-runtime")).toUtf8());
+    }
     // Each run discovers peers on its own free UDP port and listens for sync on an ephemeral TCP port,
     // so a running Zinc, or another test run, neither blocks this run nor hears its traffic.
     // Child test processes inherit the parent's ports.

@@ -42,6 +42,17 @@
 // dropped). A malformed assist reply completes with an error and does not end the session.
 // generation() counts helper starts, so a reply can be tied to the session it was asked of.
 //
+// Application API calls (ReplProtocol.hpp, "Application API calls"): a helper that advertised
+// "api" in its ready frame may send one apiRequest at a time while an evaluation runs. The
+// session never interprets it: it checks the frame (one outstanding call, strictly increasing
+// apiId, only during an evaluation, only when setApiHandler() installed a handler, else it answers
+// permission-denied or document-busy itself), queues the handler for the next event-loop turn (the
+// GUI thread is never blocked and no nested event loop runs) and writes the answer back. The
+// handler's ApiCall says whether the call is still wanted (`cancelled()`: the session ended, Stop,
+// timeout, a newer helper) and an answer given after that is dropped; a handler must check it before
+// it has an effect. The origin and the capabilities belong to the handler's owner (the controller
+// captures them when Run starts); nothing in the frame can set them.
+//
 // Every helper runs in its own process group / job (ProcessGroup.hpp); ending a session
 // terminates the whole group without blocking: SIGTERM, then SIGKILL after terminateGraceMs.
 
@@ -50,6 +61,7 @@
 #include "extensions/ReplProtocol.hpp"
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -57,6 +69,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class QProcess;
@@ -84,6 +97,26 @@ struct ReplOutcome {
     std::optional<ReplInitReply> init;
     ReplPhase lostPhase = ReplPhase::None;  // set iff the session ended (reply.error is set)
 };
+
+// One application API call made by a helper (see the session comment).
+struct ApiCall {
+    quint64 apiId = 0;
+    QString method;
+    QJsonObject params;
+    quint64 generation = 0;        // the helper start that made it (SchemeReplSession::generation())
+    quint64 evalId = 0;            // the evaluation it was made in
+    std::function<bool()> cancelled;  // true once the answer would be dropped
+};
+
+struct ApiAnswer {
+    bool ok = false;
+    QJsonObject result;  // ok
+    QJsonObject error;   // !ok: {code, message, details?}
+};
+
+using ApiCompletion = std::function<void(const ApiAnswer&)>;
+// Runs on the session's thread, for one call at a time. Answers (once) now or later.
+using ApiHandler = std::function<void(const ApiCall&, ApiCompletion)>;
 
 class SchemeReplSession : public QObject {
     Q_OBJECT
@@ -114,6 +147,14 @@ public:
     void setTerminateGraceMs(int ms) { terminateGraceMs_ = std::max(0, ms); }
 
     ReplPhase phase() const { return phase_; }
+
+    // ---- Application API ----
+    // Without a handler every call is answered permission-denied. Takes effect immediately.
+    void setApiHandler(ApiHandler handler) { apiHandler_ = std::move(handler); }
+    // The started helper advertised the application API in its ready frame.
+    bool helperHasApi() const { return apiAdvertised_; }
+    // The evaluation currently running (its id), 0 when idle.
+    quint64 currentEvalId() const { return pending_ ? pendingId_ : 0; }
 
     // ---- Editor assistance ----
     using AssistCompletion = std::function<void(const ReplAssistReply&)>;
@@ -181,6 +222,15 @@ private:
     bool onAssistFrame(const QByteArray& payload);
     void abandonAssist(const QString& code, const QString& message);
     void completeAssist(const ReplAssistReply& reply);
+    void onApiRequest(const QByteArray& payload);
+    void sendApiReply(quint64 apiId, const ApiAnswer& answer);
+    void dropApiCall();
+    ApiHandler apiHandler_;
+    bool apiAdvertised_ = false;
+    bool apiPending_ = false;
+    quint64 apiPendingId_ = 0;
+    quint64 lastApiId_ = 0;
+    std::shared_ptr<bool> apiCancelled_;
     QStringList assistOps_;
     quint64 generation_ = 0;
     quint64 assistId_ = 0;

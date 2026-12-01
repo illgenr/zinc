@@ -1,157 +1,53 @@
 #include "ui/cli/mutations.hpp"
 
-#include <QUuid>
-#include <QVariantMap>
-
+#include "application/Operations.hpp"
 #include "ui/DataStore.hpp"
+#include "ui/application/DataStoreServices.hpp"
+
+// The legacy mutation commands are adapters over the application service (src/application/): the
+// service owns validation and effects, this layer keeps the historical Result<> shape and messages.
 
 namespace zinc::ui {
 
 namespace {
 
-[[nodiscard]] QString trimmed(const QString& s) {
-    return s.trimmed();
-}
-
-[[nodiscard]] bool exists_notebook(DataStore& store, const QString& notebookId) {
-    return !store.getNotebook(notebookId).isEmpty();
-}
-
-[[nodiscard]] bool exists_page(DataStore& store, const QString& pageId) {
-    return !store.getPage(pageId).isEmpty();
-}
-
-[[nodiscard]] QVariantMap make_page_row(const QString& pageId,
-                                        const QString& title,
-                                        const QString& parentId,
-                                        int depth,
-                                        const QString& contentMarkdown,
-                                        const QString& notebookId,
-                                        bool includeNotebookId) {
-    QVariantMap page;
-    page.insert(QStringLiteral("pageId"), pageId);
-    page.insert(QStringLiteral("title"), title);
-    page.insert(QStringLiteral("parentId"), parentId);
-    page.insert(QStringLiteral("depth"), depth);
-    page.insert(QStringLiteral("sortOrder"), 0);
-    page.insert(QStringLiteral("contentMarkdown"), contentMarkdown);
-    if (includeNotebookId) {
-        page.insert(QStringLiteral("notebookId"), notebookId);
+template <typename T>
+Result<T> to_legacy(application::ApiResult<T> result) {
+    if (result.is_err()) {
+        return Result<T>::err(Error{result.unwrap_err().message.toStdString()});
     }
-    return page;
+    return Result<T>::ok(std::move(result).unwrap());
+}
+
+Result<void> discard_value(application::ApiResult<QString> result) {
+    if (result.is_err()) {
+        return Result<void>::err(Error{result.unwrap_err().message.toStdString()});
+    }
+    return Result<void>::ok();
 }
 
 } // namespace
 
 Result<QString> create_notebook(DataStore& store, const CreateNotebookOptions& options) {
-    const auto name = trimmed(options.name);
-    if (name.isEmpty()) {
-        return Result<QString>::err(Error{"Notebook name is required"});
-    }
-
-    const auto id = store.createNotebook(name);
-    if (id.isEmpty()) {
-        return Result<QString>::err(Error{"Failed to create notebook"});
-    }
-    if (!exists_notebook(store, id)) {
-        return Result<QString>::err(Error{"Notebook creation did not persist"});
-    }
-    return Result<QString>::ok(id);
+    const DataStoreServices services(store);
+    return to_legacy(application::notebooksCreate(services.legacyContext(), options.name));
 }
 
 Result<void> delete_notebook(DataStore& store, const DeleteNotebookOptions& options) {
-    const auto id = trimmed(options.notebookId);
-    if (id.isEmpty()) {
-        return Result<void>::err(Error{"Notebook id is required"});
-    }
-    if (!exists_notebook(store, id)) {
-        return Result<void>::err(Error{("Notebook not found: " + id).toStdString()});
-    }
-
-    store.deleteNotebook(id, options.deletePages);
-
-    if (exists_notebook(store, id)) {
-        return Result<void>::err(Error{"Notebook delete did not persist"});
-    }
-    return Result<void>::ok();
+    const DataStoreServices services(store);
+    return discard_value(application::notebooksDelete(services.legacyContext(), options.notebookId, options.deletePages));
 }
 
 Result<QString> create_page(DataStore& store, const CreatePageOptions& options) {
-    const auto title = trimmed(options.title);
-    if (title.isEmpty()) {
-        return Result<QString>::err(Error{"Page title is required"});
-    }
-
-    const auto parentId = trimmed(options.parentPageId);
-    const bool hasParent = !parentId.isEmpty();
-    const bool hasNotebookId = !trimmed(options.notebookId).isEmpty();
-    const bool loose = options.loose;
-
-    if (hasParent && (hasNotebookId || loose)) {
-        return Result<QString>::err(Error{"Use either --parent OR (--notebook/--loose), not both"});
-    }
-
-    QString resolvedNotebookId;
-    QString resolvedParentId;
-    int depth = 0;
-    bool includeNotebookId = false;
-
-    if (hasParent) {
-        const auto parent = store.getPage(parentId);
-        if (parent.isEmpty()) {
-            return Result<QString>::err(Error{("Parent page not found: " + parentId).toStdString()});
-        }
-        resolvedNotebookId = parent.value(QStringLiteral("notebookId")).toString();
-        resolvedParentId = parent.value(QStringLiteral("pageId")).toString();
-        depth = parent.value(QStringLiteral("depth")).toInt() + 1;
-        includeNotebookId = true;
-    } else if (loose) {
-        resolvedNotebookId = QStringLiteral("");
-        resolvedParentId = QStringLiteral("");
-        depth = 0;
-        includeNotebookId = true;
-    } else if (hasNotebookId) {
-        resolvedNotebookId = trimmed(options.notebookId);
-        resolvedParentId = QStringLiteral("");
-        depth = 0;
-        includeNotebookId = true;
-    } else {
-        // Let DataStore default notebook assignment happen.
-        resolvedParentId = QStringLiteral("");
-        depth = 0;
-        includeNotebookId = false;
-    }
-
-    const auto pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    store.savePage(make_page_row(pageId,
-                                 title,
-                                 resolvedParentId,
-                                 depth,
-                                 QStringLiteral(""),
-                                 resolvedNotebookId,
-                                 includeNotebookId));
-
-    if (!exists_page(store, pageId)) {
-        return Result<QString>::err(Error{"Failed to create page"});
-    }
-    return Result<QString>::ok(pageId);
+    const DataStoreServices services(store);
+    return to_legacy(application::pagesCreate(
+        services.legacyContext(),
+        application::CreatePageArgs{options.title, options.notebookId, options.loose, options.parentPageId}));
 }
 
 Result<void> delete_page(DataStore& store, const DeletePageOptions& options) {
-    const auto id = trimmed(options.pageId);
-    if (id.isEmpty()) {
-        return Result<void>::err(Error{"Page id is required"});
-    }
-    if (!exists_page(store, id)) {
-        return Result<void>::err(Error{("Page not found: " + id).toStdString()});
-    }
-
-    store.deletePage(id);
-
-    if (exists_page(store, id)) {
-        return Result<void>::err(Error{"Page delete did not persist"});
-    }
-    return Result<void>::ok();
+    const DataStoreServices services(store);
+    return discard_value(application::pagesDelete(services.legacyContext(), options.pageId));
 }
 
 } // namespace zinc::ui

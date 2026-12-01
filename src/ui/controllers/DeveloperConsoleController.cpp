@@ -381,9 +381,13 @@ int DeveloperConsoleController::runCommand(const QString& commandText) {
             output += help_text();
         } else if (command.name == QStringLiteral("list")) {
             const auto opts = ListTreeOptions{.includeIds = ids};
-            output += json
-                ? format_notebook_page_tree_json(dataStore_->getAllNotebooks(), dataStore_->getAllPages(), opts)
-                : format_notebook_page_tree(dataStore_->getAllNotebooks(), dataStore_->getAllPages(), opts);
+            const auto listed = list_workspace_tree(*dataStore_, opts, json);
+            if (listed.is_err()) {
+                output += QString::fromStdString(listed.unwrap_err().message) + QLatin1Char('\n');
+                exitCode = 1;
+            } else {
+                output += listed.unwrap();
+            }
         } else if (command.name == QStringLiteral("note")) {
             const auto result = render_note(*dataStore_,
                                             NoteOptions{.pageId = take_option(args, QStringLiteral("--id")),

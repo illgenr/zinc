@@ -171,6 +171,86 @@ FocusScope {
         root.replaceBlockContentRange(index, target.start, target.end, text)
         return true
     }
+
+    // ---- Document edits (docs/application-api-ownership.md section 6) ----
+    // The application API's view of this editor (src/ui/application/EditorDocumentBridge): registered
+    // for the page loaded here, so API reads and edits go through this editor and never around it.
+    EditorDocumentBridge {
+        id: docBridge
+        host: root
+        kind: "block"
+        blockModel: blockModel
+    }
+    // Handle of a block of this editor for an origin binding (empty when it has no such block).
+    function documentHandleForBlock(blockId) { return docBridge.handleForBlock(blockId) }
+    readonly property string documentRegistrationId: docBridge.registrationId
+
+    // The one core for edits that do not come from typing (extension results, slash and date
+    // insertions, API edits): close an open typing macro so the edit is its own undo step, run the
+    // model changes in one undo macro, then the normal dirty/autosave path. It never moves focus,
+    // the caret, the scroll position or the tab.
+    function runDocumentEdit(label, mutate) {
+        finalizeTypingMacro()
+        blockModel.beginUndoMacro(label)
+        try {
+            mutate()
+        } finally {
+            blockModel.endUndoMacro()
+        }
+        scheduleAutosave()
+    }
+
+    // `count` rows were inserted at row `at` by something other than this editor's own focused
+    // operation: row-index UI state follows the rows it pointed at.
+    function remapRowStateForInsert(at, count) {
+        const shift = (i) => (i >= at ? i + count : i)
+        if (currentBlockIndex >= 0) currentBlockIndex = shift(currentBlockIndex)
+        if (selectionAnchorBlockIndex >= 0) selectionAnchorBlockIndex = shift(selectionAnchorBlockIndex)
+        if (selectionFocusBlockIndex >= 0) selectionFocusBlockIndex = shift(selectionFocusBlockIndex)
+        if (searchHighlightBlockIndex >= 0) searchHighlightBlockIndex = shift(searchHighlightBlockIndex)
+        if (textEditContextBlockIndex >= 0) textEditContextBlockIndex = shift(textEditContextBlockIndex)
+        if (pendingSlashBlockIndex >= 0) pendingSlashBlockIndex = shift(pendingSlashBlockIndex)
+        if (pendingLinkBlockIndex >= 0) pendingLinkBlockIndex = shift(pendingLinkBlockIndex)
+        if (pendingDateInsertBlockIndex >= 0) pendingDateInsertBlockIndex = shift(pendingDateInsertBlockIndex)
+        if (focusTimer.targetIndex >= 0) focusTimer.targetIndex = shift(focusTimer.targetIndex)
+        const remapEntry = (entry) => {
+            const out = Object.assign({}, entry)
+            if (out.beforeIndex >= 0) out.beforeIndex = shift(out.beforeIndex)
+            if (out.afterIndex >= 0) out.afterIndex = shift(out.afterIndex)
+            return out
+        }
+        cursorUndoStack = cursorUndoStack.map(remapEntry)
+        cursorRedoStack = cursorRedoStack.map(remapEntry)
+    }
+
+    // Applies an edit planned by the application API. Returns false (nothing changed) when this editor
+    // cannot take it. Kinds: "insertAfter" {afterBlockId, blocks:[row maps]}.
+    function applyDocumentEdit(plan) {
+        if (!plan || readOnly || isFilePage || pageId === "") return false
+        if (plan.kind === "insertAfter") {
+            const anchor = blockIndexForId(plan.afterBlockId)
+            const rows = plan.blocks || []
+            if (anchor < 0 || rows.length === 0) return false
+            const at = anchor + 1
+            runDocumentEdit("API edit", function() {
+                for (let i = 0; i < rows.length; i++) blockModel.insert(at + i, rows[i])
+            })
+            remapRowStateForInsert(at, rows.length)
+            return true
+        }
+        return false
+    }
+
+    // A clean editor that is behind storage (hidden, a remote change not merged yet) adopts storage.
+    function syncFromStorage() {
+        if (dirty || pageId === "") return
+        remoteMergeCoalesceTimer.stop()
+        remoteRefreshDeferTimer.stop()
+        _remoteMergeScheduled = false
+        pendingRemoteRefresh = false
+        _pendingRemoteRefreshDueAtMs = 0
+        mergeBlocksFromStorage({ preserveFocus: false })
+    }
     readonly property var contextMenuTextControl: textEditContextMenu.visible ? root.textEditContextTarget : null
     property int textEditContextBlockIndex: -1
 
@@ -728,10 +808,7 @@ FocusScope {
         const b = Math.max(0, Math.max(start, end))
         const next = current.substring(0, a) + (replacement || "") + current.substring(b)
 
-        blockModel.beginUndoMacro("Insert")
-        blockModel.setProperty(blockIndex, "content", next)
-        blockModel.endUndoMacro()
-        scheduleAutosave()
+        runDocumentEdit("Insert", function() { blockModel.setProperty(blockIndex, "content", next) })
 
         if (tc && ("text" in tc) && tc.text !== next) tc.text = next
         if (tc) {
@@ -1636,7 +1713,9 @@ FocusScope {
         loadedCursorKey = ""
         focusTimer.stop()
         clearCrossBlockSelection()
-        
+
+        // Register with the application API before storage is read (new registration: older block handles expire).
+        docBridge.beginLoad(id)
         pageId = id
         blockModel.clearUndoStack()
         blockModel.clear()
@@ -1655,6 +1734,7 @@ FocusScope {
                 headingLevel: 0
             })
         }
+        docBridge.endLoad()
         loadedCursorKey = JSON.stringify([cursorTabId, id, "block"])
         if (visible && enabled && cursorStates[loadedCursorKey]) scheduleLater(() => root.focusContent())
         scheduleEditorStatsUpdate()
@@ -1662,6 +1742,7 @@ FocusScope {
     }
 
     function clearPage() {
+        docBridge.unregister()
         saveTimer.stop()
         remoteMergeCoalesceTimer.stop()
         remoteRefreshDeferTimer.stop()

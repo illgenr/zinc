@@ -450,6 +450,8 @@ void BlockModel::move(int from, int to, int countToMove) {
 
 void BlockModel::clear() {
     undo_stack_.clear();
+    ++epoch_;
+    emit epochChanged();
     if (blocks_.empty()) return;
     beginResetModel();
     blocks_.clear();
@@ -471,9 +473,11 @@ bool BlockModel::loadFromMarkdown(const QString& markdown) {
         rows.push_back(std::move(row));
     }
 
+    ++epoch_;
     beginResetModel();
     blocks_ = std::move(rows);
     endResetModel();
+    emit epochChanged();
     emit countChanged();
     emit blocksLoaded();
     return true;

@@ -26,6 +26,10 @@
 #include "ui/cli/list_tree.hpp"
 #include "ui/cli/note.hpp"
 #include "ui/cli/mutations.hpp"
+#include "ui/application/ApiCommand.hpp"
+#include "ui/application/ApplicationApiHost.hpp"
+#include "ui/application/LegacyRemote.hpp"
+#include <QCoreApplication>
 #include "crypto/keys.hpp"
 
 #ifndef ZINC_APP_VERSION
@@ -48,6 +52,18 @@ bool isGammaRayEnvironmentPresent() {
 int main(int argc, char *argv[])
 {
     zinc::ui::install_process_signal_handlers();
+
+    // `zinc api` needs no display: it runs on a core application, before any GUI platform plugin loads.
+    QStringList rawArguments;
+    for (int i = 1; i < argc; ++i) rawArguments << QString::fromLocal8Bit(argv[i]);
+    if (zinc::ui::is_api_invocation(rawArguments)) {
+        QCoreApplication coreApp(argc, argv);
+        QCoreApplication::setApplicationName("Zinc");
+        QCoreApplication::setApplicationVersion(QStringLiteral(ZINC_APP_VERSION));
+        QCoreApplication::setOrganizationName("Zinc");
+        QCoreApplication::setOrganizationDomain("zinc.local");
+        return zinc::ui::run_api_command(coreApp.arguments().mid(1));
+    }
 
     QGuiApplication app(argc, argv);
     app.styleHints()->setCursorFlashTime(500);
@@ -244,21 +260,41 @@ int main(int argc, char *argv[])
         return false;
     };
 
+    // Legacy commands run in the GUI instance that owns the storage when there is one, else headlessly
+    // under the ownership claim (docs/application-api.md section 8a). `finishRoute` prints a finished
+    // remote or refused command; a `Local` route keeps its claim alive in the branch below.
+    const auto finishRoute = [](const zinc::ui::LegacyRoute& route) {
+        QTextStream(stdout) << route.out;
+        QTextStream(stderr) << route.err;
+        return route.exitCode;
+    };
+
     if (!positional.isEmpty() && positional.first() == QStringLiteral("list")) {
+        const auto opts = zinc::ui::ListTreeOptions{.includeIds = parser.isSet(includeIdsOption)};
+        const auto route = zinc::ui::legacy_list(opts, parser.isSet(jsonOption));
+        if (route.kind == zinc::ui::LegacyRoute::Kind::Done) return finishRoute(route);
         zinc::ui::DataStore store;
         if (!openCommandStore(store)) {
             return 1;
         }
 
-        const auto opts = zinc::ui::ListTreeOptions{.includeIds = parser.isSet(includeIdsOption)};
-        const auto output = parser.isSet(jsonOption)
-            ? zinc::ui::format_notebook_page_tree_json(store.getAllNotebooks(), store.getAllPages(), opts)
-            : zinc::ui::format_notebook_page_tree(store.getAllNotebooks(), store.getAllPages(), opts);
+        const auto listed = zinc::ui::list_workspace_tree(store, opts, parser.isSet(jsonOption));
+        if (listed.is_err()) {
+            QTextStream(stderr) << QString::fromStdString(listed.unwrap_err().message) << QLatin1Char('\n');
+            return 1;
+        }
+        const auto output = listed.unwrap();
         QTextStream(stdout) << output;
         return 0;
     }
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("note")) {
+        zinc::ui::NoteOptions routeNote;
+        routeNote.pageId = parser.value(noteIdOption);
+        routeNote.name = parser.value(noteNameOption);
+        routeNote.html = parser.isSet(noteHtmlOption);
+        const auto route = zinc::ui::legacy_note(routeNote);
+        if (route.kind == zinc::ui::LegacyRoute::Kind::Done) return finishRoute(route);
         zinc::ui::DataStore store;
         if (!openCommandStore(store)) {
             return 1;
@@ -280,6 +316,9 @@ int main(int argc, char *argv[])
     }
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("notebook-create")) {
+        const auto route = zinc::ui::legacy_notebook_create(
+            zinc::ui::CreateNotebookOptions{.name = parser.value(noteNameOption)}, parser.isSet(jsonOption));
+        if (route.kind == zinc::ui::LegacyRoute::Kind::Done) return finishRoute(route);
         zinc::ui::DataStore store;
         if (!openCommandStore(store)) {
             return 1;
@@ -302,6 +341,10 @@ int main(int argc, char *argv[])
     }
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("notebook-delete")) {
+        const auto route = zinc::ui::legacy_notebook_delete(
+            zinc::ui::DeleteNotebookOptions{.notebookId = parser.value(noteIdOption), .deletePages = parser.isSet(deletePagesOption)},
+            parser.isSet(jsonOption));
+        if (route.kind == zinc::ui::LegacyRoute::Kind::Done) return finishRoute(route);
         zinc::ui::DataStore store;
         if (!openCommandStore(store)) {
             return 1;
@@ -326,6 +369,15 @@ int main(int argc, char *argv[])
     }
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("page-create")) {
+        const auto route = zinc::ui::legacy_page_create(
+            zinc::ui::CreatePageOptions{
+                .title = parser.value(pageTitleOption),
+                .notebookId = parser.value(pageNotebookOption),
+                .loose = parser.isSet(pageLooseOption),
+                .parentPageId = parser.value(pageParentOption),
+            },
+            parser.isSet(jsonOption));
+        if (route.kind == zinc::ui::LegacyRoute::Kind::Done) return finishRoute(route);
         zinc::ui::DataStore store;
         if (!openCommandStore(store)) {
             return 1;
@@ -354,6 +406,9 @@ int main(int argc, char *argv[])
     }
 
     if (!positional.isEmpty() && positional.first() == QStringLiteral("page-delete")) {
+        const auto route = zinc::ui::legacy_page_delete(
+            zinc::ui::DeletePageOptions{.pageId = parser.value(noteIdOption)}, parser.isSet(jsonOption));
+        if (route.kind == zinc::ui::LegacyRoute::Kind::Done) return finishRoute(route);
         zinc::ui::DataStore store;
         if (!openCommandStore(store)) {
             return 1;
@@ -384,6 +439,17 @@ int main(int argc, char *argv[])
         QTextStream(stdout) << "Zinc is already running; opened a new window there.\n";
         return 0;
     }
+
+    // Application API (docs/application-api.md section 8a): take the storage ownership claim before the
+    // workspace is opened and serve the local endpoint, so CLI commands reach this instance's live
+    // documents and a headless command cannot become a second writer. Desktop only.
+    zinc::ui::ApplicationApiHost apiHost;
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+    const bool apiServed = !workspacePreview && apiHost.start();
+    if (!workspacePreview && !apiServed) {
+        qWarning().noquote() << "Zinc: application API not served:" << apiHost.lastError();
+    }
+#endif
 
     // Install file logging early so crashes (especially on Windows GUI builds) are actionable.
     const auto fileLoggingEnabled = zinc::ui::file_logging_enabled();
@@ -450,6 +516,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("gammaRaySafeMode"), gammaRayMode);
     engine.rootContext()->setContextProperty(QStringLiteral("debugSyncUiEnabled"), debugSyncUi);
     auto* dataStore = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    apiHost.attachStore(dataStore);
     QString workspaceStartupError;
     const auto startupErrorConnection = QObject::connect(
         dataStore, &zinc::ui::DataStore::error, &engine,
@@ -540,6 +607,7 @@ int main(int argc, char *argv[])
     }
 
     const int result = app.exec();
+    apiHost.shutdown();
     // Windows use the engine, so they go before it does.
     windowManager->destroyWindows();
     return result;

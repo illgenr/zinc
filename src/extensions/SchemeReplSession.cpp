@@ -85,6 +85,9 @@ bool SchemeReplSession::startHelper() {
     initReply_.reset();
 
     hello_.reset();
+    apiAdvertised_ = false;
+    apiPending_ = false;
+    lastApiId_ = 0;
     assistOps_.clear();
     abandonedAssists_.clear();
     ++generation_;
@@ -228,7 +231,9 @@ void SchemeReplSession::onReadyRead() {
     stdoutData_.append(process_->readAllStandardOutput());
     for (;;) {
         const FrameRead frame = decodeFrame(
-            stdoutData_, adapter_ ? limits::kMaxProviderFrameBytes : limits::kMaxReplReplyFrameBytes);
+            stdoutData_, adapter_ ? limits::kMaxProviderFrameBytes
+                                  : (apiAdvertised_ ? limits::kMaxReplApiFrameBytes
+                                                    : limits::kMaxReplReplyFrameBytes));
         if (frame.status == FrameStatus::TooLarge) {
             endSession(codes::kResponseTooLarge,
                        QStringLiteral("%1 reply exceeds the size limit").arg(subject()));
@@ -247,9 +252,23 @@ void SchemeReplSession::onReadyRead() {
         if (const auto control = parseHelperControlFrame(frame.payload)) {
             if (control->kind == HelperControlKind::Ready && phase_ == ReplPhase::Startup) {
                 assistOps_ = control->assist;
+                apiAdvertised_ = control->api >= 1;
                 onReady();
             }
             continue;
+        }
+        if (apiAdvertised_) {
+            if (isReplApiRequest(frame.payload)) {
+                onApiRequest(frame.payload);
+                if (!process_) {
+                    return;
+                }
+                continue;
+            }
+            if (frame.payload.size() > limits::kMaxReplReplyFrameBytes) {
+                endSession(codes::kResponseTooLarge, QStringLiteral("Scheme helper reply exceeds the size limit"));
+                return;
+            }
         }
         if ((assistDone_ || !abandonedAssists_.isEmpty()) && onAssistFrame(frame.payload)) {
             if (!process_) {
@@ -302,6 +321,7 @@ void SchemeReplSession::onReadyRead() {
             endSession(codes::kTimeout, reply.error->message);
             return;
         }
+        dropApiCall();
         timer_->stop();
         phase_ = ReplPhase::None;  // idle until the next evaluation
         OutcomeCompletion done = std::move(pending_);
@@ -375,10 +395,102 @@ bool SchemeReplSession::onAdapterFrame(const QByteArray& payload) {
     return false;
 }
 
+// An apiRequest frame. The answer is written later (next event-loop turn at the earliest), and
+// only while this exact call is still wanted.
+void SchemeReplSession::onApiRequest(const QByteArray& payload) {
+    auto parsed = parseReplApiRequest(payload);
+    if (parsed.is_err()) {
+        const ExtensionError e = parsed.unwrap_err();
+        endSession(e.code, e.message);
+        return;
+    }
+    const ReplApiRequest request = std::move(parsed).unwrap();
+    if (request.apiId <= lastApiId_) {
+        endSession(codes::kProtocolError,
+                   QStringLiteral("Scheme helper reused an application API call ID"));
+        return;
+    }
+    lastApiId_ = request.apiId;
+    const auto refuse = [this, &request](const QString& code, const QString& message) {
+        ApiAnswer answer;
+        answer.error = QJsonObject{{QStringLiteral("code"), code}, {QStringLiteral("message"), message}};
+        sendApiReply(request.apiId, answer);
+    };
+    if (apiPending_) {
+        refuse(QStringLiteral("document-busy"),  // i18n-ignore: protocol text
+               QStringLiteral("Another application call from this evaluation is still running"));
+        return;
+    }
+    if (!pending_ || phase_ != ReplPhase::Evaluation) {
+        refuse(QStringLiteral("permission-denied"),  // i18n-ignore: protocol text
+               QStringLiteral("The application API is only available while a cell is evaluating"));
+        return;
+    }
+    if (!apiHandler_) {
+        refuse(QStringLiteral("permission-denied"),  // i18n-ignore: protocol text
+               QStringLiteral("The application API is not enabled for this session"));
+        return;
+    }
+    apiPending_ = true;
+    apiPendingId_ = request.apiId;
+    apiCancelled_ = std::make_shared<bool>(false);
+    const quint64 generation = generation_;
+    const quint64 evalId = pendingId_;
+    const std::shared_ptr<bool> cancelled = apiCancelled_;
+    QPointer<SchemeReplSession> self(this);
+    QTimer::singleShot(0, this, [self, request, generation, evalId, cancelled] {
+        if (!self || *cancelled || !self->apiPending_ || self->apiPendingId_ != request.apiId
+            || self->generation_ != generation) {
+            return;
+        }
+        ApiCall call;
+        call.apiId = request.apiId;
+        call.method = request.method;
+        call.params = request.params;
+        call.generation = generation;
+        call.evalId = evalId;
+        call.cancelled = [cancelled] { return *cancelled; };
+        const quint64 apiId = request.apiId;
+        self->apiHandler_(call, [self, apiId, cancelled](const ApiAnswer& answer) {
+            if (!self || *cancelled || !self->apiPending_ || self->apiPendingId_ != apiId) {
+                return;  // Stop, timeout or a newer helper: nobody waits for this answer
+            }
+            self->apiPending_ = false;
+            self->sendApiReply(apiId, answer);
+        });
+    });
+}
+
+void SchemeReplSession::sendApiReply(quint64 apiId, const ApiAnswer& answer) {
+    if (!process_) {
+        return;
+    }
+    ReplApiReply reply{apiId, answer.ok, answer.result, answer.error};
+    QByteArray payload = serializeReplApiReply(reply);
+    if (payload.size() > limits::kMaxReplApiFrameBytes) {
+        reply.ok = false;
+        reply.result = {};
+        reply.error = QJsonObject{{QStringLiteral("code"), QStringLiteral("limit-exceeded")},  // i18n-ignore: protocol text
+                                  {QStringLiteral("message"), QStringLiteral("The reply is larger than the frame limit")}};
+        payload = serializeReplApiReply(reply);
+    }
+    process_->write(encodeFrame(payload));
+}
+
+void SchemeReplSession::dropApiCall() {
+    if (apiCancelled_) {
+        *apiCancelled_ = true;
+    }
+    apiCancelled_.reset();
+    apiPending_ = false;
+}
+
 void SchemeReplSession::endSession(const QString& code, const QString& message) {
     if (!process_) {
         return;
     }
+    dropApiCall();
+    apiAdvertised_ = false;
     QProcess* process = process_;
     const ReplPhase lost = phase_;
     assistOps_.clear();

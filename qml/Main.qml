@@ -5060,6 +5060,8 @@ ApplicationWindow {
         if (changed) {
             root.workspaceUiGeneration += 1
             for (const cache of root.workspaceEditorCaches()) cache.clear()
+            // The live-document registry follows the editors: no endpoint of the old workspace survives.
+            LiveDocuments.clear()
             root.currentPage = null
             root.editorTabs = []
             root.poppedEditorTabs = []
