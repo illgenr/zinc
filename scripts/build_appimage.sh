@@ -121,18 +121,27 @@ if [[ "${backend}" == "appimage-builder" ]]; then
     -e "s|{{GAMBIT_HELPER}}|${package_gambit}|g" \
     "${repo_root}/install/linux/AppImageBuilder.yml.in" > "${appimage_builder_recipe}"
 
-  "${appimage_builder_bin}" \
+  APPIMAGELAUNCHER_DISABLE=1 "${appimage_builder_bin}" \
     --recipe "${appimage_builder_recipe}" \
     --build-dir "${appimage_builder_workdir}" \
     --appdir "${appdir}" \
     --skip-tests
 else
-  cmake -S "${repo_root}" -B "${build_dir}" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_PREFIX_PATH="${cmake_prefix_path}" \
-    -DZINC_BUILD_TESTS=OFF \
-    -DZINC_EXTENSIONS=ON \
+  cmake_args=(
+    -S "${repo_root}"
+    -B "${build_dir}"
+    -G Ninja
+    -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_PREFIX_PATH="${cmake_prefix_path}"
+    -DZINC_BUILD_TESTS=OFF
+    -DZINC_EXTENSIONS=ON
     -DZINC_GAMBIT_HELPER="${package_gambit}"
+    -DZINC_LTO=ON
+  )
+  if [[ -n "${ZINC_GAMBIT_SOURCE_TARBALL:-}" ]]; then
+    cmake_args+=("-DZINC_GAMBIT_SOURCE_TARBALL=${ZINC_GAMBIT_SOURCE_TARBALL}")
+  fi
+  cmake "${cmake_args[@]}"
 
   cmake --build "${build_dir}" --parallel
   cmake --install "${build_dir}" --prefix "${appdir}/usr"
@@ -160,7 +169,22 @@ require_gambit_package() {
     exit 1
   fi
 }
+
+strip_installed_binaries() {
+  strip --strip-unneeded "${executable}" "${extension_host}"
+  if [[ -d "${appdir}/usr/lib" ]]; then
+    find "${appdir}/usr/lib" -maxdepth 1 -type f -name 'libgambit*.so*' -exec strip --strip-unneeded {} +
+  fi
+  if [[ "${package_gambit}" == "ON" ]]; then
+    strip --strip-unneeded "${gambit_host}" "${gambit_gsi}"
+    find "${gambit_resources}/lib" -type f \( -name '*.o1' -o -name 'libgambit*.so*' \) -exec strip --strip-unneeded {} +
+  fi
+}
+
 require_gambit_package
+if [[ "${backend}" != "appimage-builder" ]]; then
+  strip_installed_binaries
+fi
 gambit_executable_args=()
 if [[ "${package_gambit}" == "ON" ]]; then
   # linuxdeploy / linuxdeployqt collect the shared libraries the helper links.
@@ -209,4 +233,8 @@ if [[ ! -x "${extension_host}" ]]; then
   exit 1
 fi
 require_gambit_package
+if [[ "${backend}" != "appimage-builder" ]] && [[ -d "${appdir}/usr/qml" ]]; then
+  find "${appdir}/usr/qml" -type f -name '*.qmltypes' -delete
+fi
+"${repo_root}/scripts/check_appdir_qt_libs.sh" "${appdir}"
 find "${output_dir}" -maxdepth 1 -type f -name '*.AppImage' -print

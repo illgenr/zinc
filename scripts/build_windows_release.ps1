@@ -1,7 +1,7 @@
 # Configures, builds and deploys a Windows (MinGW) release build into build/build-release/bin.
 # With -Installer, also packages it into install/wininstaller/Zinc-v<version>.exe.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/build_windows_release.ps1 [-Installer] [-Run]
-# Qt, MinGW, ICU, CMake, Ninja and the Installer Framework are found on any drive
+# Qt, MinGW, optional ICU, CMake, Ninja and the Installer Framework are found on any drive
 # (see scripts/windows_toolchain.ps1); pass -QtDir, -MingwDir, -IcuRoot or -IfwDir to override.
 param(
     [string]$QtDir = "",

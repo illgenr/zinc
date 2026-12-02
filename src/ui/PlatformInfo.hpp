@@ -24,6 +24,7 @@ class PlatformInfo : public QObject {
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(QString os READ os CONSTANT)
+    Q_PROPERTY(bool usesMaterialStyle READ usesMaterialStyle CONSTANT)
 
 public:
     explicit PlatformInfo(QObject* parent = nullptr);
@@ -35,6 +36,7 @@ public:
     }
 
     QString os() const { return os_; }
+    bool usesMaterialStyle() const;
 
 private:
     QString os_;

@@ -21,21 +21,20 @@ Configure (run inside the extracted sources, which sit under `<build>/gambit/src
 tarball does not support out-of-tree builds):
 
 ```
-CC=<CMAKE_C_COMPILER> ./configure --prefix=<build>/gambit/install --disable-shared --enable-pic
+CC=<CMAKE_C_COMPILER> CFLAGS=-O2 ./configure --prefix=<build>/gambit/install --enable-shared --disable-absolute-shared-libs --enable-pic
 make -j<cores> && make install
 ```
 
-- `--disable-shared`: static `libgambit.a` only, linked into the helper.
+- `--enable-shared --disable-absolute-shared-libs` (when `ZINC_GAMBIT_SHARED=ON`, default on Linux/macOS): builds `libgambit.so`/`libgambit.dylib` and `libgambitgsi.so`/`libgambitgsi.dylib` so `zinc-extension-host-gambit` and `gsi` share one copy of the Gambit runtime instead of linking static `libgambit.a` twice. On Windows/MinGW (where `ZINC_GAMBIT_SHARED` defaults to `OFF`), `--disable-shared` builds static `libgambit.a`.
 - `--enable-pic`: position-independent objects (PIE-safe).
 - Everything else is default: interpreter with `eval`, bignums/ratnums/flonums, Unicode strings
   (4-byte chars), `syntax-case`/R7RS libraries, C target only. `--enable-single-host` was not used
   (slower build, no need). `--enable-default-runtime-options` was tried and rejected: the
   build's own `gsc` runs inherit it and the build fails.
 
-Used downstream: `<build>/gambit/install/include/gambit.h`, `.../lib/libgambit.a` (about 13 MB;
-contains the compiled runtime modules, `_gambit` link file, the interpreter and `eval`), and the
+Used downstream: `<build>/gambit/install/include/gambit.h`, `.../lib/libgambit.{so,dylib}` (about 11 MB stripped; or `libgambit.a` when `ZINC_GAMBIT_SHARED=OFF`), `.../bin/gsi` + `.../lib/libgambitgsi.{so,dylib}`, and the
 host tool `.../bin/gsc` (build time only, never shipped). System libs: `-lm -ldl -lpthread
--lutil`. `libgambitgsc.a`, `libgambitgsi.a` and the installed `gsi` are built but unused.
+-lutil`. `libgambitgsc` (the compiler library) is built but never staged or shipped. Note: if Apache-2.0 is chosen from Gambit's dual Apache-2.0 / LGPL-2.1 license, shipping the shared `libgambit` (and `LICENSE-APACHE-2.0` / `LICENSE-LGPL-2.1` alongside `gambit/`) satisfies both license options cleanly.
 
 Recipe for a Scheme glue file (`zinc_gambit_add_scheme()`): `gsc -f -c x.scm` gives `x.c`;
 `gsc -f -link -o x_.c x.c` gives the link file whose entry point (`___LNK_<name>__`, each `_`
@@ -77,12 +76,9 @@ untested). Smoke test: `ninja zinc_gambit_embed_smoke` then `ctest -R zinc_gambi
 loaded from `<name>@gambit409008@C/*.o1` (dlopen'ed shared objects, also on Windows and macOS).
 
 - **Staged set** (`cmake/ZincGambitStage.cmake`, run by the `zinc_gambit_resources` target):
-  `<install>/lib` without `*.c`, `*.js`, `*@js` folders, `*.a` and `*.txt`: about 20 MB, 609
-  files (the install's `lib/` is about 190 MB). The two license files are copied next to `lib/`.
-  The static libraries, `gsc`, headers and docs are not needed.
-- **Location**: `<bin>/gambit/lib` beside `zinc-extension-host-gambit` (Linux, Windows; installed
-  to `<prefix>/bin/gambit`), `zinc.app/Contents/Resources/gambit/lib` on macOS. A dev build
-  stages into the same place, so a build tree and a package look alike.
+  `<install>/lib` without `*.c`, `*.js`, `*@js` folders, `*.a`, `*.txt`, `libgambitgsc*`, and (when `ZINC_GAMBIT_SHARED=ON`) without a duplicate `libgambit.{so,dylib}` in `gambit/lib/`: about 16 MB in Release (stripped `gsi`, `libgambitgsi`, and `*.o1`). The two license files are copied next to `lib/`.
+  The static libraries, `libgambitgsc`, `gsc`, headers and docs are not needed.
+- **Location**: `<bin>/gambit/lib` beside `zinc-extension-host-gambit` (with `libgambit.so` in `<bin>/` on Linux dev builds and `<prefix>/lib/` on install), `zinc.app/Contents/Resources/gambit/lib` (with `libgambit.dylib` in `zinc.app/Contents/Frameworks/`) on macOS. Relative `$ORIGIN` / `@rpath` RPATHs let `zinc-extension-host-gambit` and `gsi` find `libgambit` in build trees, packages, and relocation tests.
 - **Resolution** (`src/extensions/GambitDir.hpp`, tested in `tests/extensions/test_gambit_dir.cpp`):
   1. `ZINC_GAMBIT_DIR` when set;
   2. `<helper dir>/gambit` (macOS `<helper dir>/../Resources/gambit`) when it has a `lib/` folder;

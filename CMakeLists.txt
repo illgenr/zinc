@@ -19,6 +19,39 @@ set(CMAKE_AUTOMOC ON)
 # Options
 option(ZINC_BUILD_TESTS "Build unit tests" OFF)
 option(ZINC_USE_SYSTEM_SODIUM "Use system libsodium" OFF)
+option(ZINC_LTO "Enable link-time optimization (IPO) for Release builds" OFF)
+
+if(ZINC_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _zinc_ipo_supported OUTPUT _zinc_ipo_error)
+    if(_zinc_ipo_supported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL ON)
+    else()
+        message(WARNING "ZINC_LTO requested, but IPO is not supported: ${_zinc_ipo_error}")
+    endif()
+endif()
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    add_compile_options(
+        $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-ffunction-sections>
+        $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-fdata-sections>
+    )
+    if(APPLE)
+        add_link_options(
+            $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-Wl,-dead_strip>
+        )
+    else()
+        add_link_options(
+            $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-Wl,--gc-sections>
+        )
+    endif()
+    if(MINGW)
+        add_link_options(
+            $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-Wl,-s>
+        )
+    endif()
+endif()
 
 # Large qmlcache translation units (e.g. Main_qml.cpp) exceed the default COFF
 # section limit in MinGW debug builds ("file too big").
@@ -27,7 +60,7 @@ if(MINGW)
 endif()
 
 # Find Qt packages
-find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg Test LinguistTools)
+find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg LinguistTools)
 
 qt_standard_project_setup(REQUIRES 6.8
     I18N_SOURCE_LANGUAGE en
@@ -361,18 +394,18 @@ qt_add_resources(zinc_ui zinc_licenses
     FILES license.txt LICENSES/GPL-3.0.txt
 )
 
-# Desktop spelling uses bundled Nuspell and the platform ICU libraries.
+# Desktop spelling uses bundled Nuspell (backed by Qt6::Core by default; set ZINC_NUSPELL_USE_QT=OFF for ICU).
 if(NOT ANDROID AND NOT IOS)
     add_subdirectory(third_party/nuspell)
     target_link_libraries(zinc_ui PRIVATE zinc_nuspell)
     target_compile_definitions(zinc_ui PRIVATE ZINC_DESKTOP_SPELLCHECK)
+    qt_add_resources(zinc_ui zinc_dictionaries
+        PREFIX "/zinc/dictionaries"
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/dictionaries"
+        FILES src/assets/dictionaries/en_US.aff src/assets/dictionaries/en_US.dic
+              src/assets/dictionaries/README_en_US.txt src/assets/dictionaries/license.txt
+    )
 endif()
-qt_add_resources(zinc_ui zinc_dictionaries
-    PREFIX "/zinc/dictionaries"
-    BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/dictionaries"
-    FILES src/assets/dictionaries/en_US.aff src/assets/dictionaries/en_US.dic
-          src/assets/dictionaries/README_en_US.txt src/assets/dictionaries/license.txt
-)
 
 # GitHub Flavored Markdown renderer (vendored cmark-gfm)
 set(CMARK_LIB_FUZZER OFF CACHE BOOL "" FORCE)
@@ -381,11 +414,15 @@ set(CMARK_SHARED OFF CACHE BOOL "" FORCE)
 set(CMARK_STATIC ON CACHE BOOL "" FORCE)
 set(_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM ${CMAKE_POLICY_VERSION_MINIMUM})
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+set(_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063 ${CMAKE_POLICY_DEFAULT_CMP0063})
+set(CMAKE_POLICY_DEFAULT_CMP0063 NEW)
 set(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE ${CMAKE_MACOSX_BUNDLE})
 set(CMAKE_MACOSX_BUNDLE OFF)
 add_subdirectory(third_party/cmark-gfm EXCLUDE_FROM_ALL)
 set(CMAKE_MACOSX_BUNDLE ${_ZINC_SAVED_CMAKE_MACOSX_BUNDLE})
 unset(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE)
+set(CMAKE_POLICY_DEFAULT_CMP0063 ${_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063})
+unset(_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063)
 set(CMAKE_POLICY_VERSION_MINIMUM ${_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM})
 unset(_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM)
 target_include_directories(zinc_ui PRIVATE
@@ -412,6 +449,7 @@ target_link_libraries(zinc_ui PUBLIC
     zinc_network
     Qt6::Network
     Qt6::Quick
+    Qt6::QuickControls2
 )
 
 target_compile_definitions(zinc_ui PRIVATE
@@ -442,6 +480,11 @@ set_property(TARGET appzinc PROPERTY QT_ENABLE_QML_DEBUG FALSE)
 target_compile_definitions(appzinc PRIVATE
     ZINC_APP_VERSION="${PROJECT_VERSION}"
     $<$<CONFIG:Debug>:QT_QML_DEBUG>
+)
+# qmlcachegen generates ~78% of appzinc object volume; optimize appzinc for size in Release
+# while static C++ libraries retain default Release optimization (-O3).
+target_compile_options(appzinc PRIVATE
+    $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Os>
 )
 
 if(WIN32)
@@ -597,6 +640,7 @@ set(ZINC_QML_FILES
     qml/dialogs/UpdateRestartDialog.qml
     qml/theme/Theme.qml
     qml/theme/ThemeManager.qml
+    qml/theme/MaterialThemeSync.qml
 )
 
 # Mark ThemeManager as a singleton BEFORE qt_add_qml_module
@@ -854,10 +898,16 @@ if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
 
     if(APPLE)
         set(ZINC_GAMBIT_STAGED_DIR "$<TARGET_BUNDLE_CONTENT_DIR:appzinc>/Resources/gambit")
+        set(ZINC_GAMBIT_SHARED_DEST "$<TARGET_BUNDLE_CONTENT_DIR:appzinc>/Frameworks")
     else()
         set(ZINC_GAMBIT_STAGED_DIR "${CMAKE_CURRENT_BINARY_DIR}/bin/gambit")
+        set(ZINC_GAMBIT_SHARED_DEST "${CMAKE_CURRENT_BINARY_DIR}/bin")
     endif()
-    zinc_gambit_stage_resources("${ZINC_GAMBIT_STAGED_DIR}")
+    if(ZINC_GAMBIT_SHARED)
+        zinc_gambit_stage_resources("${ZINC_GAMBIT_STAGED_DIR}" SHARED_LIB_DEST "${ZINC_GAMBIT_SHARED_DEST}")
+    else()
+        zinc_gambit_stage_resources("${ZINC_GAMBIT_STAGED_DIR}")
+    endif()
     if(ZINC_EXTENSIONS AND TARGET zinc_ui)
         # The build tree's Gambit install: the fallback of ZINC_GAMBIT_DIR / ZINC_GAMBIT_GSI for
         # language services when no gambit/ folder sits beside the app (GambitDir.hpp).
@@ -873,11 +923,25 @@ if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
     target_link_libraries(zinc_extension_host_gambit PRIVATE zinc_extensions_runtime_gambit)
     target_compile_definitions(zinc_extension_host_gambit PRIVATE ZINC_EXTENSION_HOST_GAMBIT=1)
     set_target_properties(zinc_extension_host_gambit PROPERTIES OUTPUT_NAME zinc-extension-host-gambit)
+    if(ZINC_GAMBIT_SHARED)
+        if(APPLE)
+            set_target_properties(zinc_extension_host_gambit PROPERTIES
+                BUILD_RPATH "@executable_path/../Frameworks"
+                INSTALL_RPATH "@executable_path/../Frameworks")
+        elseif(UNIX)
+            set_target_properties(zinc_extension_host_gambit PROPERTIES
+                BUILD_RPATH "\$ORIGIN:\$ORIGIN/../lib"
+                INSTALL_RPATH "\$ORIGIN:\$ORIGIN/../lib")
+        endif()
+    endif()
     if(ZINC_EXTENSIONS AND NOT APPLE)
         include(GNUInstallDirs)
         install(TARGETS zinc_extension_host_gambit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
         install(DIRECTORY "${ZINC_GAMBIT_STAGED_DIR}" DESTINATION ${CMAKE_INSTALL_BINDIR}
             USE_SOURCE_PERMISSIONS)  # keeps gambit/bin/gsi executable
+        if(ZINC_GAMBIT_SHARED)
+            install(FILES "${ZINC_GAMBIT_LIBRARY}" DESTINATION ${CMAKE_INSTALL_LIBDIR})
+        endif()
     endif()
     if(APPLE)
         set_target_properties(zinc_extension_host_gambit PROPERTIES
@@ -888,9 +952,30 @@ if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
     endif()
 endif()
 
+# Hide internal symbols in static archives so Release builds can dead-strip unused code/typeinfo.
+foreach(_zinc_static_target IN ITEMS
+        zinc_core
+        zinc_application
+        zinc_crypto
+        zinc_network
+        zinc_ui
+        zinc_extensions
+        zinc_extensions_runtime
+        zinc_extensions_runtime_gambit
+        zinc_nuspell
+        libcmark-gfm_static
+        libcmark-gfm-extensions_static)
+    if(TARGET ${_zinc_static_target})
+        set_target_properties(${_zinc_static_target} PROPERTIES
+            C_VISIBILITY_PRESET hidden
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON)
+    endif()
+endforeach()
+
 # FindICU only exposes MinGW import libraries, so copy the matching ICU runtime
-# DLLs beside zinc.exe to keep the bin directory a complete portable package.
-if(WIN32 AND NOT ANDROID)
+# DLLs beside zinc.exe when building Nuspell against external ICU.
+if(WIN32 AND NOT ANDROID AND NOT ZINC_NUSPELL_USE_QT)
     get_filename_component(ZINC_ICU_PREFIX "${ICU_INCLUDE_DIR}" DIRECTORY)
     file(STRINGS "${ICU_INCLUDE_DIR}/unicode/uvernum.h" _zinc_icu_major_line
         REGEX "^#define U_ICU_VERSION_MAJOR_NUM [0-9]+")
@@ -911,6 +996,12 @@ if(WIN32 AND NOT ANDROID)
 endif()
 
 if(ANDROID)
+    # MaterialThemeSync loads QtQuick.Controls.Material dynamically at runtime; ensure
+    # androiddeployqt packages it even without a static QML import.
+    find_package(Qt6 COMPONENTS QuickControls2Material QUIET)
+    if(TARGET Qt6::QuickControls2Material)
+        target_link_libraries(appzinc PRIVATE Qt6::QuickControls2Material)
+    endif()
     set_property(TARGET appzinc PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android")
     set(ZINC_ANDROID_ABI "${CMAKE_ANDROID_ARCH_ABI}")
     if(NOT ZINC_ANDROID_ABI)
@@ -1192,6 +1283,7 @@ endif()
 
 # Testing
 if(ZINC_BUILD_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
     enable_testing()
     
     # Fetch Catch2

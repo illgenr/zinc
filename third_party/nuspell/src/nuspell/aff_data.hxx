@@ -21,9 +21,12 @@
 
 #include "nuspell_export.h"
 #include "structures.hxx"
+#include "utils.hxx"
 
 #include <iosfwd>
+#ifndef NUSPELL_USE_QT
 #include <unicode/locid.h>
+#endif
 
 namespace nuspell {
 NUSPELL_BEGIN_INLINE_NAMESPACE
@@ -119,7 +122,7 @@ struct Aff_Data {
 	Break_Table break_table = {};
 	Substr_Replacer input_substr_replacer = {};
 	std::string ignored_chars = {};
-	icu::Locale icu_locale = {};
+	Locale_Type icu_locale = {};
 	Substr_Replacer output_substr_replacer = {};
 
 	// suggestion options

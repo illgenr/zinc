@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import zinc
@@ -1833,11 +1832,10 @@ ApplicationWindow {
                     objectName: "zincMenu"
                     implicitWidth: Math.max(200, zincSettingsMenuItem.implicitWidth + leftPadding + rightPadding)
                     popupType: Popup.Item
-                    // Android uses the Material style, which ignores the palette below.
-                    Material.theme: ThemeManager.isDark ? Material.Dark : Material.Light
-                    Material.background: ThemeManager.surface
-                    Material.foreground: ThemeManager.text
-                    Material.accent: ThemeManager.accent
+                    readonly property QtObject _materialThemeSync: MaterialThemeSync {
+                        applyBackground: true
+                        targets: [zincMenu, zincWorkspaceMenu, zincFileMenu, zincViewMenu, zincExtensionsMenu, zincHelpMenu]
+                    }
                     palette.window: ThemeManager.surface
                     palette.base: ThemeManager.surface
                     palette.button: ThemeManager.surface
@@ -1870,11 +1868,8 @@ ApplicationWindow {
                     }
 
                     Menu {
+                        id: zincWorkspaceMenu
                         title: qsTr("Workspace")
-                        Material.theme: zincMenu.Material.theme
-                        Material.background: zincMenu.Material.background
-                        Material.foreground: zincMenu.Material.foreground
-                        Material.accent: zincMenu.Material.accent
                         MenuItem { text: qsTr("Open Workspace…"); onTriggered: workspacePicker.open() }
                         MenuItem {
                             text: qsTr("Close Workspace")
@@ -1887,10 +1882,6 @@ ApplicationWindow {
                         id: zincFileMenu
                         objectName: "zincFileMenu"
                         title: qsTr("File")
-                        Material.theme: zincMenu.Material.theme
-                        Material.background: zincMenu.Material.background
-                        Material.foreground: zincMenu.Material.foreground
-                        Material.accent: zincMenu.Material.accent
                         enabled: DataStore.workspaceFolder.toString().length > 0 && !!root.activeFilesPane
                         implicitWidth: Math.max(240, zincAddFolderLinkMenuItem.implicitWidth) + leftPadding + rightPadding
                         MenuItem {
@@ -1943,10 +1934,6 @@ ApplicationWindow {
                         id: zincViewMenu
                         objectName: "zincViewMenu"
                         title: qsTr("View")
-                        Material.theme: zincMenu.Material.theme
-                        Material.background: zincMenu.Material.background
-                        Material.foreground: zincMenu.Material.foreground
-                        Material.accent: zincMenu.Material.accent
                         implicitWidth: Math.max(zincFormattingBarMenuItem.implicitWidth, zincPageTreeMenuItem.implicitWidth)
                             + leftPadding + rightPadding
                         MenuItem {
@@ -1982,10 +1969,6 @@ ApplicationWindow {
                     ExtensionsMenu {
                         id: zincExtensionsMenu
                         objectName: "zincExtensionsMenu"
-                        Material.theme: zincMenu.Material.theme
-                        Material.background: zincMenu.Material.background
-                        Material.foreground: zincMenu.Material.foreground
-                        Material.accent: zincMenu.Material.accent
                         onCommandTriggered: function(packageId, commandId) { root.runExtensionMenuCommand(packageId, commandId) }
                         onManageRequested: root.openExtensionsSettings()
                         onPanelRequested: function(packageId, panelId) {
@@ -2005,12 +1988,9 @@ ApplicationWindow {
                         onTriggered: settingsDialog.open()
                     }
                     Menu {
+                        id: zincHelpMenu
                         objectName: "zincHelpMenu"
                         title: qsTr("Help")
-                        Material.theme: zincMenu.Material.theme
-                        Material.background: zincMenu.Material.background
-                        Material.foreground: zincMenu.Material.foreground
-                        Material.accent: zincMenu.Material.accent
                         implicitWidth: zincKeyboardShortcutsMenuItem.implicitWidth + leftPadding + rightPadding
                         MenuItem {
                             id: zincKeyboardShortcutsMenuItem

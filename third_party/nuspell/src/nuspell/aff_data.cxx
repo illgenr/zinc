@@ -397,14 +397,14 @@ class Aff_Line_Parser {
 		return in;
 	}
 
-	auto& parse(istream& in, icu::Locale& loc)
+	auto& parse(istream& in, Locale_Type& loc)
 	{
 		in >> str_buf;
 		if (in.fail()) {
 			err = Err::ISTREAM_READING_ERROR;
 			return in;
 		}
-		loc = icu::Locale(str_buf.c_str());
+		loc = Locale_Type(str_buf.c_str());
 		if (loc.isBogus()) {
 			err = Err::INVALID_LANG_IDENTIFIER;
 			in.setstate(in.failbit);

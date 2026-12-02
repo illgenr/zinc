@@ -96,9 +96,23 @@ struct Relocated {
         REQUIRE(root.isValid());
         const QString app = root.filePath("pkg");
         REQUIRE(QDir().mkpath(app));
+        const QFileInfo srcHelper(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH));
         helper = app + "/zinc-extension-host-gambit";
-        REQUIRE(QFile::copy(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH), helper));
-        QFile(helper).setPermissions(QFile::permissions(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH)));
+        REQUIRE(QFile::copy(srcHelper.absoluteFilePath(), helper));
+        QFile(helper).setPermissions(QFile::permissions(srcHelper.absoluteFilePath()));
+#if defined(Q_OS_MACOS)
+        const QString srcSharedLib = QDir(srcHelper.absolutePath()).filePath(QStringLiteral("../Frameworks/libgambit.dylib"));
+        if (QFileInfo::exists(srcSharedLib)) {
+            const QString dstFrameworks = root.filePath("Frameworks");
+            REQUIRE(QDir().mkpath(dstFrameworks));
+            REQUIRE(QFile::copy(srcSharedLib, dstFrameworks + "/libgambit.dylib"));
+        }
+#elif !defined(Q_OS_WIN)
+        const QString srcSharedLib = QDir(srcHelper.absolutePath()).filePath(QStringLiteral("libgambit.so"));
+        if (QFileInfo::exists(srcSharedLib)) {
+            REQUIRE(QFile::copy(srcSharedLib, app + "/libgambit.so"));
+        }
+#endif
         if (withResources) {
             REQUIRE(QFileInfo(QStringLiteral(ZINC_GAMBIT_STAGED_DIR) + "/lib").isDir());
             REQUIRE(copyTree(QStringLiteral(ZINC_GAMBIT_STAGED_DIR), app + "/gambit"));

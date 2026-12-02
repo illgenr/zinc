@@ -3,7 +3,7 @@ version: 1
 script:
   - rm -rf "$TARGET_APPDIR"
   - mkdir -p "$TARGET_APPDIR"
-  - cmake -S "{{REPO_ROOT}}" -B "{{REPO_ROOT}}/build/build-release" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="{{CMAKE_PREFIX_PATH}}" -DZINC_BUILD_TESTS=OFF -DZINC_EXTENSIONS=ON -DZINC_GAMBIT_HELPER={{GAMBIT_HELPER}}
+  - cmake -S "{{REPO_ROOT}}" -B "{{REPO_ROOT}}/build/build-release" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="{{CMAKE_PREFIX_PATH}}" -DZINC_BUILD_TESTS=OFF -DZINC_EXTENSIONS=ON -DZINC_GAMBIT_HELPER={{GAMBIT_HELPER}} -DZINC_LTO=ON ${ZINC_GAMBIT_SOURCE_TARBALL:+-DZINC_GAMBIT_SOURCE_TARBALL="$ZINC_GAMBIT_SOURCE_TARBALL"}
   - cmake --build "{{REPO_ROOT}}/build/build-release" --parallel
   - cmake --install "{{REPO_ROOT}}/build/build-release" --prefix "$TARGET_APPDIR/usr"
   - strip --strip-unneeded "$TARGET_APPDIR/usr/bin/zinc"
@@ -14,13 +14,12 @@ script:
   - test "{{GAMBIT_HELPER}}" = OFF || test -x "$TARGET_APPDIR/usr/bin/zinc-extension-host-gambit"
   - test "{{GAMBIT_HELPER}}" = OFF || test -f "$TARGET_APPDIR/usr/bin/gambit/lib/srfi/1/1.sld"
   - test "{{GAMBIT_HELPER}}" = OFF || strip --strip-unneeded "$TARGET_APPDIR/usr/bin/zinc-extension-host-gambit"
+  - test "{{GAMBIT_HELPER}}" = OFF || test -x "$TARGET_APPDIR/usr/bin/gambit/bin/gsi"
+  - test "{{GAMBIT_HELPER}}" = OFF || strip --strip-unneeded "$TARGET_APPDIR/usr/bin/gambit/bin/gsi"
+  - test "{{GAMBIT_HELPER}}" = OFF || find "$TARGET_APPDIR/usr/bin/gambit/lib" -type f \( -name '*.o1' -o -name 'libgambit*.so*' \) -exec strip --strip-unneeded {} +
   - mkdir -p "$TARGET_APPDIR/usr/lib" "$TARGET_APPDIR/usr/plugins" "$TARGET_APPDIR/usr/qml"
+  - find "$TARGET_APPDIR/usr/lib" -maxdepth 1 -type f -name 'libgambit*.so*' -exec strip --strip-unneeded {} +
   - cp -a "{{QT_ROOT}}"/lib/*.so* "$TARGET_APPDIR/usr/lib/"
-  - >-
-    ldd "$TARGET_APPDIR/usr/bin/zinc" | awk '/libicu.*=>/ {print $3}' |
-    while read -r lib; do
-    [ -e "$TARGET_APPDIR/usr/lib/$(basename "$lib")" ] || cp -L "$lib" "$TARGET_APPDIR/usr/lib/";
-    done
   - cp -a "{{QT_ROOT}}/plugins/platforms" "$TARGET_APPDIR/usr/plugins/"
   - cp -a "{{QT_ROOT}}/plugins/platforminputcontexts" "$TARGET_APPDIR/usr/plugins/"
   - cp -a "{{QT_ROOT}}/plugins/imageformats" "$TARGET_APPDIR/usr/plugins/"
@@ -33,9 +32,9 @@ script:
   - mkdir -p "$TARGET_APPDIR/usr/qml/Qt/labs"
   - cp -a "{{QT_ROOT}}/qml/Qt/labs/folderlistmodel" "$TARGET_APPDIR/usr/qml/Qt/labs/"
   - cp -a "{{QT_ROOT}}/qml/QtCore" "$TARGET_APPDIR/usr/qml/"
-  - cp -a "{{QT_ROOT}}/qml/QtNetwork" "$TARGET_APPDIR/usr/qml/"
   - cp -a "{{QT_ROOT}}/qml/QtQml" "$TARGET_APPDIR/usr/qml/"
   - cp -a "{{QT_ROOT}}/qml/QtQuick" "$TARGET_APPDIR/usr/qml/"
+  - find "$TARGET_APPDIR/usr/qml" -type f -name '*.qmltypes' -delete
 
 AppDir:
   path: ./AppDir
@@ -158,6 +157,29 @@ AppDir:
       - usr/lib/libQt6QuickControls2ImagineStyleImpl.so*
       - usr/lib/libQt6QuickControls2Universal.so*
       - usr/lib/libQt6QuickControls2UniversalStyleImpl.so*
+      - usr/qml/**/*.qmltypes
+      - usr/qml/QtNetwork
+      - usr/qml/QtQml/XmlListModel
+      - usr/qml/QtQuick/Effects
+      - usr/qml/QtQuick/LocalStorage
+      - usr/qml/QtQuick/Particles
+      - usr/qml/QtQuick/Shapes
+      - usr/qml/QtQuick/Timeline
+      - usr/qml/QtQuick/VectorImage
+      - usr/qml/QtQuick/tooling
+      - usr/qml/QtQuick/Controls/Material
+      - usr/lib/libQt6ShaderTools*
+      - usr/lib/libQt6QmlCompiler*
+      - usr/lib/libQt6QuickTest*
+      - usr/lib/libQt6EglFS*
+      - usr/lib/libQt6EglFs*
+      - usr/lib/libQt6Xml*
+      - usr/lib/libQt6SvgWidgets*
+      - usr/lib/libQt6Concurrent*
+      - usr/lib/libQt6QmlNetwork*
+      - usr/lib/libQt6QmlXmlListModel*
+      - usr/lib/libQt6QmlLocalStorage*
+      - usr/lib/libQt6QuickControls2Material*
 
   runtime:
     env:

@@ -96,6 +96,10 @@ try {
     Assert-Equal "explicit ICU kept" $tc.IcuRoot "X:/my-icu"
     Assert-Equal "MinGW found from explicit Qt" $tc.MingwDir (Join-Path $qtRoot "Tools/mingw1310_64")
 
+    # Missing ICU is optional (e.g. drive A has only an MSVC ICU build, not MinGW).
+    $tcNoIcu = Resolve-ZincWindowsToolchain -QtRoots @($qtRoot) -DriveRoots @($driveA)
+    Assert-Equal "missing ICU succeeds as empty" $tcNoIcu.IcuRoot ""
+
     $threw = $false
     try { Resolve-ZincWindowsToolchain -QtRoots @((Join-Path $tmp "missing")) -DriveRoots @() | Out-Null } catch { $threw = $true }
     Assert-Equal "missing Qt throws" $threw $true
@@ -115,11 +119,62 @@ try {
     Assert-Equal "binarycreator" $plan.BinaryCreator (Join-Path $ifw "bin/binarycreator.exe")
     Assert-Equal "binarycreator arguments" ($plan.Arguments -join "|") (@(
         "--offline-only",
+        "--compression", "5",
         "-c", (Join-Path $installerDir "config/config.xml"),
         "-t", (Join-Path $ifw "bin/installerbase.exe"),
         "-p", (Join-Path $installerDir "packages"),
         (Join-Path $installerDir "Zinc-v2.1.3.exe")
     ) -join "|")
+
+    # Pruning unused windeployqt artifacts.
+    $deployBin = Join-Path $tmp "deploy-bin"
+    New-FakeFile (Join-Path $deployBin "sqldrivers/qsqlite.dll")
+    New-FakeFile (Join-Path $deployBin "sqldrivers/qsqlodbc.dll")
+    New-FakeFile (Join-Path $deployBin "sqldrivers/qsqlpsql.dll")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Controls/Controls.qmltypes")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Controls/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Controls/Fusion/Button.qml")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Controls/Material/Material.qml")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Controls/FluentWinUI3/Button.qml")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Controls/Imagine/Button.qml")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Controls/Universal/Button.qml")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Controls/designer/Control.qml")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Effects/Effects.qml")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/LocalStorage/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Particles/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Shapes/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/Timeline/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/VectorImage/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtQuick/tooling/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtNetwork/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtQml/XmlListModel/qmldir")
+    New-FakeFile (Join-Path $deployBin "qml/QtQml/qmldir")
+    Remove-ZincUnusedWindowsDeployFiles $deployBin
+    Assert-Equal "SQLite driver kept" (Test-Path (Join-Path $deployBin "sqldrivers/qsqlite.dll")) $true
+    Assert-Equal "ODBC driver removed" (Test-Path (Join-Path $deployBin "sqldrivers/qsqlodbc.dll")) $false
+    Assert-Equal "PostgreSQL driver removed" (Test-Path (Join-Path $deployBin "sqldrivers/qsqlpsql.dll")) $false
+    Assert-Equal "qmltypes removed" (Test-Path (Join-Path $deployBin "qml/QtQuick/Controls/Controls.qmltypes")) $false
+    Assert-Equal "Controls qmldir kept" (Test-Path (Join-Path $deployBin "qml/QtQuick/Controls/qmldir")) $true
+    Assert-Equal "Fusion style kept" (Test-Path (Join-Path $deployBin "qml/QtQuick/Controls/Fusion/Button.qml")) $true
+    Assert-Equal "QtQml qmldir kept" (Test-Path (Join-Path $deployBin "qml/QtQml/qmldir")) $true
+    foreach ($removedRel in @(
+        "qml/QtQuick/Controls/Material",
+        "qml/QtQuick/Controls/FluentWinUI3",
+        "qml/QtQuick/Controls/Imagine",
+        "qml/QtQuick/Controls/Universal",
+        "qml/QtQuick/Controls/designer",
+        "qml/QtQuick/Effects",
+        "qml/QtQuick/LocalStorage",
+        "qml/QtQuick/Particles",
+        "qml/QtQuick/Shapes",
+        "qml/QtQuick/Timeline",
+        "qml/QtQuick/VectorImage",
+        "qml/QtQuick/tooling",
+        "qml/QtNetwork",
+        "qml/QtQml/XmlListModel"
+    )) {
+        Assert-Equal "unused QML dir removed: $removedRel" (Test-Path (Join-Path $deployBin $removedRel)) $false
+    }
 
     # The payload mirrors bin/ (stale files removed) and gets the license.
     Assert-Equal "shipped executables" ((Get-ZincShippedExecutables "C:\b\bin") -join "|") (@(

@@ -18,7 +18,11 @@
 
 #include "suggester.hxx"
 #include "utils.hxx"
+#ifdef NUSPELL_USE_QT
+#include <QChar>
+#else
 #include <unicode/uchar.h>
+#endif
 
 using namespace std;
 
@@ -556,7 +560,11 @@ auto Suggester::keyboard_suggest(std::string& word, List_Strings& out) const
 		char32_t c;
 		valid_u8_advance_cp(word, next_j, c);
 		auto enc_cp = U8_Encoded_CP(word, {j, next_j});
+#ifdef NUSPELL_USE_QT
+		auto upp_c = QChar::toUpper(static_cast<char32_t>(c));
+#else
 		auto upp_c = char32_t(u_toupper(c));
+#endif
 		if (upp_c != c) {
 			auto enc_upp_c = U8_Encoded_CP(upp_c);
 			word.replace(j, size(enc_cp), enc_upp_c);
@@ -840,7 +848,11 @@ auto left_common_substring_length(u32string_view a, u32string_view b)
 {
 	if (a.empty() || b.empty())
 		return 0;
+#ifdef NUSPELL_USE_QT
+	if (a[0] != b[0] && a[0] != QChar::toLower(static_cast<char32_t>(b[0])))
+#else
 	if (a[0] != b[0] && UChar32(a[0]) != u_tolower(b[0]))
+#endif
 		return 0;
 	auto it = std::mismatch(begin(a) + 1, end(a), begin(b) + 1, end(b));
 	return it.first - begin(a);

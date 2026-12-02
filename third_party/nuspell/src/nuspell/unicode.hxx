@@ -19,13 +19,457 @@
 #define NUSPELL_UNICODE_HXX
 #include "defines.hxx"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#ifndef NUSPELL_USE_QT
 #include <unicode/utf16.h>
 #include <unicode/utf8.h>
+#endif
 
 namespace nuspell {
 NUSPELL_BEGIN_INLINE_NAMESPACE
+
+#ifdef NUSPELL_USE_QT
+
+// UTF-8, work on malformed
+
+inline constexpr int u8_max_cp_length = 4;
+
+auto inline u8_is_cp_error(int32_t cp) -> bool { return cp < 0; }
+
+namespace detail {
+template <class Range>
+auto u8_decode_cp(const Range& str, size_t i, size_t len, int32_t& cp) -> size_t
+{
+	if (i >= len) {
+		cp = -1;
+		return i;
+	}
+	auto b0 = static_cast<unsigned char>(str[i]);
+	if (b0 <= 0x7F) {
+		cp = b0;
+		return i + 1;
+	}
+	if (0xC2 <= b0 && b0 <= 0xDF) {
+		if (i + 1 >= len) {
+			cp = -1;
+			return i + 1;
+		}
+		auto b1 = static_cast<unsigned char>(str[i + 1]);
+		if (b1 < 0x80 || b1 > 0xBF) {
+			cp = -1;
+			return i + 1;
+		}
+		cp = (static_cast<int32_t>(b0 & 0x1F) << 6) |
+		     static_cast<int32_t>(b1 & 0x3F);
+		return i + 2;
+	}
+	if (0xE0 <= b0 && b0 <= 0xEF) {
+		if (i + 1 >= len) {
+			cp = -1;
+			return i + 1;
+		}
+		auto b1 = static_cast<unsigned char>(str[i + 1]);
+		auto b1_min = (b0 == 0xE0) ? 0xA0 : 0x80;
+		auto b1_max = (b0 == 0xED) ? 0x9F : 0xBF;
+		if (b1 < b1_min || b1 > b1_max) {
+			cp = -1;
+			return i + 1;
+		}
+		if (i + 2 >= len) {
+			cp = -1;
+			return i + 2;
+		}
+		auto b2 = static_cast<unsigned char>(str[i + 2]);
+		if (b2 < 0x80 || b2 > 0xBF) {
+			cp = -1;
+			return i + 2;
+		}
+		cp = (static_cast<int32_t>(b0 & 0x0F) << 12) |
+		     (static_cast<int32_t>(b1 & 0x3F) << 6) |
+		     static_cast<int32_t>(b2 & 0x3F);
+		return i + 3;
+	}
+	if (0xF0 <= b0 && b0 <= 0xF4) {
+		if (i + 1 >= len) {
+			cp = -1;
+			return i + 1;
+		}
+		auto b1 = static_cast<unsigned char>(str[i + 1]);
+		auto b1_min = (b0 == 0xF0) ? 0x90 : 0x80;
+		auto b1_max = (b0 == 0xF4) ? 0x8F : 0xBF;
+		if (b1 < b1_min || b1 > b1_max) {
+			cp = -1;
+			return i + 1;
+		}
+		if (i + 2 >= len) {
+			cp = -1;
+			return i + 2;
+		}
+		auto b2 = static_cast<unsigned char>(str[i + 2]);
+		if (b2 < 0x80 || b2 > 0xBF) {
+			cp = -1;
+			return i + 2;
+		}
+		if (i + 3 >= len) {
+			cp = -1;
+			return i + 3;
+		}
+		auto b3 = static_cast<unsigned char>(str[i + 3]);
+		if (b3 < 0x80 || b3 > 0xBF) {
+			cp = -1;
+			return i + 3;
+		}
+		cp = (static_cast<int32_t>(b0 & 0x07) << 18) |
+		     (static_cast<int32_t>(b1 & 0x3F) << 12) |
+		     (static_cast<int32_t>(b2 & 0x3F) << 6) |
+		     static_cast<int32_t>(b3 & 0x3F);
+		return i + 4;
+	}
+	cp = -1;
+	return i + 1;
+}
+} // namespace detail
+
+template <class Range>
+auto u8_advance_cp(const Range& str, size_t& i, int32_t& cp) -> void
+{
+	using std::size;
+	i = detail::u8_decode_cp(str, i, size(str), cp);
+}
+
+template <class Range>
+auto u8_advance_index(const Range& str, size_t& i) -> void
+{
+	int32_t cp;
+	u8_advance_cp(str, i, cp);
+}
+
+template <class Range>
+auto u8_reverse_cp(const Range& str, size_t& i, int32_t& cp) -> void
+{
+	if (i == 0) {
+		cp = -1;
+		return;
+	}
+	auto end = i;
+	auto start = end - 1;
+	while (start > 0 && (end - start) < 4 &&
+	       (static_cast<unsigned char>(str[start]) & 0xC0) == 0x80) {
+		--start;
+	}
+	int32_t decoded = -1;
+	if (detail::u8_decode_cp(str, start, end, decoded) == end) {
+		i = start;
+		cp = decoded;
+	}
+	else {
+		i = end - 1;
+		cp = -1;
+	}
+}
+
+template <class Range>
+auto u8_reverse_index(const Range& str, size_t& i) -> void
+{
+	int32_t cp;
+	u8_reverse_cp(str, i, cp);
+}
+
+template <class Range>
+auto u8_write_cp_and_advance(Range& buf, size_t& i, int32_t cp, bool& error)
+    -> void
+{
+	using std::size;
+	using Char = std::remove_reference_t<decltype(buf[0])>;
+	auto len = size(buf);
+	if (cp < 0 || cp > 0x10FFFF || (cp & 0xFFFFF800) == 0xD800) {
+		error = true;
+		return;
+	}
+	if (cp <= 0x7F) {
+		if (i + 1 > len) {
+			error = true;
+			return;
+		}
+		buf[i++] = static_cast<Char>(cp);
+	}
+	else if (cp <= 0x7FF) {
+		if (i + 2 > len) {
+			error = true;
+			return;
+		}
+		buf[i++] = static_cast<Char>(0xC0 | (cp >> 6));
+		buf[i++] = static_cast<Char>(0x80 | (cp & 0x3F));
+	}
+	else if (cp <= 0xFFFF) {
+		if (i + 3 > len) {
+			error = true;
+			return;
+		}
+		buf[i++] = static_cast<Char>(0xE0 | (cp >> 12));
+		buf[i++] = static_cast<Char>(0x80 | ((cp >> 6) & 0x3F));
+		buf[i++] = static_cast<Char>(0x80 | (cp & 0x3F));
+	}
+	else {
+		if (i + 4 > len) {
+			error = true;
+			return;
+		}
+		buf[i++] = static_cast<Char>(0xF0 | (cp >> 18));
+		buf[i++] = static_cast<Char>(0x80 | ((cp >> 12) & 0x3F));
+		buf[i++] = static_cast<Char>(0x80 | ((cp >> 6) & 0x3F));
+		buf[i++] = static_cast<Char>(0x80 | (cp & 0x3F));
+	}
+	error = false;
+}
+
+// UTF-8, valid
+
+template <class Range>
+auto valid_u8_advance_cp(const Range& str, size_t& i, char32_t& cp) -> void
+{
+	auto b0 = static_cast<unsigned char>(str[i]);
+	if (b0 <= 0x7F) {
+		cp = b0;
+		i += 1;
+	}
+	else if ((b0 & 0xE0) == 0xC0) {
+		auto b1 = static_cast<unsigned char>(str[i + 1]);
+		cp = (static_cast<char32_t>(b0 & 0x1F) << 6) |
+		     static_cast<char32_t>(b1 & 0x3F);
+		i += 2;
+	}
+	else if ((b0 & 0xF0) == 0xE0) {
+		auto b1 = static_cast<unsigned char>(str[i + 1]);
+		auto b2 = static_cast<unsigned char>(str[i + 2]);
+		cp = (static_cast<char32_t>(b0 & 0x0F) << 12) |
+		     (static_cast<char32_t>(b1 & 0x3F) << 6) |
+		     static_cast<char32_t>(b2 & 0x3F);
+		i += 3;
+	}
+	else {
+		auto b1 = static_cast<unsigned char>(str[i + 1]);
+		auto b2 = static_cast<unsigned char>(str[i + 2]);
+		auto b3 = static_cast<unsigned char>(str[i + 3]);
+		cp = (static_cast<char32_t>(b0 & 0x07) << 18) |
+		     (static_cast<char32_t>(b1 & 0x3F) << 12) |
+		     (static_cast<char32_t>(b2 & 0x3F) << 6) |
+		     static_cast<char32_t>(b3 & 0x3F);
+		i += 4;
+	}
+}
+
+template <class Range>
+auto valid_u8_advance_index(const Range& str, size_t& i) -> void
+{
+	auto b0 = static_cast<unsigned char>(str[i]);
+	if (b0 <= 0x7F)
+		i += 1;
+	else if ((b0 & 0xE0) == 0xC0)
+		i += 2;
+	else if ((b0 & 0xF0) == 0xE0)
+		i += 3;
+	else
+		i += 4;
+}
+
+template <class Range>
+auto valid_u8_reverse_index(const Range& str, size_t& i) -> void
+{
+	do {
+		--i;
+	} while ((static_cast<unsigned char>(str[i]) & 0xC0) == 0x80);
+}
+
+template <class Range>
+auto valid_u8_reverse_cp(const Range& str, size_t& i, char32_t& cp) -> void
+{
+	valid_u8_reverse_index(str, i);
+	auto j = i;
+	valid_u8_advance_cp(str, j, cp);
+}
+
+template <class Range>
+auto valid_u8_write_cp_and_advance(Range& buf, size_t& i, char32_t cp) -> void
+{
+	using Char = std::remove_reference_t<decltype(buf[0])>;
+	if (cp <= 0x7F) {
+		buf[i++] = static_cast<Char>(cp);
+	}
+	else if (cp <= 0x7FF) {
+		buf[i++] = static_cast<Char>(0xC0 | (cp >> 6));
+		buf[i++] = static_cast<Char>(0x80 | (cp & 0x3F));
+	}
+	else if (cp <= 0xFFFF) {
+		buf[i++] = static_cast<Char>(0xE0 | (cp >> 12));
+		buf[i++] = static_cast<Char>(0x80 | ((cp >> 6) & 0x3F));
+		buf[i++] = static_cast<Char>(0x80 | (cp & 0x3F));
+	}
+	else {
+		buf[i++] = static_cast<Char>(0xF0 | (cp >> 18));
+		buf[i++] = static_cast<Char>(0x80 | ((cp >> 12) & 0x3F));
+		buf[i++] = static_cast<Char>(0x80 | ((cp >> 6) & 0x3F));
+		buf[i++] = static_cast<Char>(0x80 | (cp & 0x3F));
+	}
+}
+
+// UTF-16, work on malformed
+
+inline constexpr int u16_max_cp_length = 2;
+
+auto inline u16_is_cp_error(int32_t cp) -> bool
+{
+	return (cp & 0xFFFFF800) == 0xD800 || cp < 0 || cp > 0x10FFFF;
+}
+
+template <class Range>
+auto u16_advance_cp(const Range& str, size_t& i, int32_t& cp) -> void
+{
+	using std::size;
+	auto len = size(str);
+	if (i >= len) {
+		cp = -1;
+		return;
+	}
+	auto c1 = static_cast<uint16_t>(str[i++]);
+	cp = c1;
+	if (0xD800 <= c1 && c1 <= 0xDBFF && i < len) {
+		auto c2 = static_cast<uint16_t>(str[i]);
+		if (0xDC00 <= c2 && c2 <= 0xDFFF) {
+			++i;
+			cp = 0x10000 +
+			     ((static_cast<int32_t>(c1 - 0xD800) << 10) |
+			      static_cast<int32_t>(c2 - 0xDC00));
+		}
+	}
+}
+
+template <class Range>
+auto u16_advance_index(const Range& str, size_t& i) -> void
+{
+	int32_t cp;
+	u16_advance_cp(str, i, cp);
+}
+
+template <class Range>
+auto u16_reverse_cp(const Range& str, size_t& i, int32_t& cp) -> void
+{
+	if (i == 0) {
+		cp = -1;
+		return;
+	}
+	auto c2 = static_cast<uint16_t>(str[--i]);
+	cp = c2;
+	if (0xDC00 <= c2 && c2 <= 0xDFFF && i > 0) {
+		auto c1 = static_cast<uint16_t>(str[i - 1]);
+		if (0xD800 <= c1 && c1 <= 0xDBFF) {
+			--i;
+			cp = 0x10000 +
+			     ((static_cast<int32_t>(c1 - 0xD800) << 10) |
+			      static_cast<int32_t>(c2 - 0xDC00));
+		}
+	}
+}
+
+template <class Range>
+auto u16_reverse_index(const Range& str, size_t& i) -> void
+{
+	int32_t cp;
+	u16_reverse_cp(str, i, cp);
+}
+
+template <class Range>
+auto u16_write_cp_and_advance(Range& buf, size_t& i, int32_t cp, bool& error)
+    -> void
+{
+	using std::size;
+	using Char = std::remove_reference_t<decltype(buf[0])>;
+	auto len = size(buf);
+	if (u16_is_cp_error(cp)) {
+		error = true;
+		return;
+	}
+	if (cp <= 0xFFFF) {
+		if (i + 1 > len) {
+			error = true;
+			return;
+		}
+		buf[i++] = static_cast<Char>(cp);
+	}
+	else {
+		if (i + 2 > len) {
+			error = true;
+			return;
+		}
+		auto u = static_cast<uint32_t>(cp - 0x10000);
+		buf[i++] = static_cast<Char>(0xD800 + (u >> 10));
+		buf[i++] = static_cast<Char>(0xDC00 + (u & 0x3FF));
+	}
+	error = false;
+}
+
+// UTF-16, valid
+
+template <class Range>
+auto valid_u16_advance_cp(const Range& str, size_t& i, char32_t& cp) -> void
+{
+	auto c1 = static_cast<uint16_t>(str[i++]);
+	if ((c1 & 0xFC00) == 0xD800) {
+		auto c2 = static_cast<uint16_t>(str[i++]);
+		cp = 0x10000 + ((static_cast<char32_t>(c1 - 0xD800) << 10) |
+		                static_cast<char32_t>(c2 - 0xDC00));
+	}
+	else {
+		cp = c1;
+	}
+}
+
+template <class Range>
+auto valid_u16_advance_index(const Range& str, size_t& i) -> void
+{
+	if ((static_cast<uint16_t>(str[i++]) & 0xFC00) == 0xD800)
+		++i;
+}
+
+template <class Range>
+auto valid_u16_reverse_cp(const Range& str, size_t& i, char32_t& cp) -> void
+{
+	auto c2 = static_cast<uint16_t>(str[--i]);
+	if ((c2 & 0xFC00) == 0xDC00) {
+		auto c1 = static_cast<uint16_t>(str[--i]);
+		cp = 0x10000 + ((static_cast<char32_t>(c1 - 0xD800) << 10) |
+		                static_cast<char32_t>(c2 - 0xDC00));
+	}
+	else {
+		cp = c2;
+	}
+}
+
+template <class Range>
+auto valid_u16_reverse_index(const Range& str, size_t& i) -> void
+{
+	if ((static_cast<uint16_t>(str[--i]) & 0xFC00) == 0xDC00)
+		--i;
+}
+
+template <class Range>
+auto valid_u16_write_cp_and_advance(Range& buf, size_t& i, char32_t cp) -> void
+{
+	using Char = std::remove_reference_t<decltype(buf[0])>;
+	if (cp <= 0xFFFF) {
+		buf[i++] = static_cast<Char>(cp);
+	}
+	else {
+		auto u = static_cast<uint32_t>(cp - 0x10000);
+		buf[i++] = static_cast<Char>(0xD800 + (u >> 10));
+		buf[i++] = static_cast<Char>(0xDC00 + (u & 0x3FF));
+	}
+}
+
+#else
 
 // UTF-8, work on malformed
 
@@ -200,6 +644,8 @@ auto valid_u16_write_cp_and_advance(Range& buf, size_t& i, char32_t cp) -> void
 {
 	U16_APPEND_UNSAFE(buf, i, cp);
 }
+
+#endif // NUSPELL_USE_QT
 
 // higer level funcs
 

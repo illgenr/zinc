@@ -23,7 +23,9 @@
 #include <algorithm>
 
 static void initializeDictionaryResources() {
+#ifdef ZINC_DESKTOP_SPELLCHECK
     Q_INIT_RESOURCE(zinc_dictionaries);
+#endif
 }
 
 namespace zinc::ui {

@@ -681,3 +681,83 @@ TEST_CASE("Table cells check existing prose and respect the spelling switch", "[
     QTest::qWait(80);
     REQUIRE(hasSpellingUnderline(control));
 }
+
+TEST_CASE("Nuspell handles UTF-8, ISO8859-1, CHECKSHARPS, Turkish casing, suggestion casing, and invalid encoding", "[qml][spellcheck]") {
+    auto write = [](const QString& path, const QByteArray& contents) {
+        QFile file(path);
+        REQUIRE(file.open(QIODevice::WriteOnly));
+        REQUIRE(file.write(contents) == contents.size());
+    };
+
+    SECTION("UTF-8 dictionary with accented Latin") {
+        QTemporaryDir source;
+        QTemporaryDir storage;
+        const auto aff = source.filePath("utf8_latin.aff");
+        write(aff, "SET UTF-8\nTRY éïücafnvb\n");
+        write(source.filePath("utf8_latin.dic"), QByteArray("3\ncafé\nnaïve\nüber\n"));
+        zinc::ui::SpellChecker spelling(storage.path(), QStringList{});
+        REQUIRE(spelling.importDictionary(QUrl::fromLocalFile(aff)).isEmpty());
+        CHECK(spelling.check(QStringLiteral("café naïve über")).isEmpty());
+        CHECK(spelling.check(QStringLiteral("Café Naïve Über CAFÉ")).isEmpty());
+        CHECK(spelling.check(QStringLiteral("naiv")).size() == 1);
+        CHECK(spelling.suggestions(QStringLiteral("naiv")).contains(QStringLiteral("naïve")));
+    }
+
+    SECTION("ISO8859-1 dictionary with Latin-1 bytes") {
+        QTemporaryDir source;
+        QTemporaryDir storage;
+        const auto aff = source.filePath("latin1_dict.aff");
+        write(aff, "SET ISO8859-1\n");
+        write(source.filePath("latin1_dict.dic"), QByteArray("2\ncaf\xe9\nstra\xdf" "e\n"));
+        zinc::ui::SpellChecker spelling(storage.path(), QStringList{});
+        REQUIRE(spelling.importDictionary(QUrl::fromLocalFile(aff)).isEmpty());
+        CHECK(spelling.check(QStringLiteral("café straße")).isEmpty());
+        CHECK(spelling.check(QStringLiteral("Café Straße")).isEmpty());
+        CHECK(spelling.check(QStringLiteral("cafe")).size() == 1);
+    }
+
+    SECTION("German CHECKSHARPS") {
+        QTemporaryDir source;
+        QTemporaryDir storage;
+        const auto aff = source.filePath("de_sharps.aff");
+        write(aff, "SET UTF-8\nCHECKSHARPS\n");
+        write(source.filePath("de_sharps.dic"), QByteArray("1\nstraße\n"));
+        zinc::ui::SpellChecker spelling(storage.path(), QStringList{});
+        REQUIRE(spelling.importDictionary(QUrl::fromLocalFile(aff)).isEmpty());
+        CHECK(spelling.check(QStringLiteral("straße STRASSE Straße")).isEmpty());
+        CHECK(spelling.check(QStringLiteral("strasse")).size() == 1);
+    }
+
+    SECTION("Turkish LANG tr_TR casing") {
+        QTemporaryDir source;
+        QTemporaryDir storage;
+        const auto aff = source.filePath("tr_dict.aff");
+        write(aff, "SET UTF-8\nLANG tr_TR\n");
+        write(source.filePath("tr_dict.dic"), QByteArray("2\nistanbul\nışık\n"));
+        zinc::ui::SpellChecker spelling(storage.path(), QStringList{});
+        REQUIRE(spelling.importDictionary(QUrl::fromLocalFile(aff)).isEmpty());
+        CHECK(spelling.check(QStringLiteral("istanbul İSTANBUL İstanbul")).isEmpty());
+        CHECK(spelling.check(QStringLiteral("ISTANBUL")).size() == 1);
+        CHECK(spelling.check(QStringLiteral("ışık IŞIK Işık")).isEmpty());
+        CHECK(spelling.check(QStringLiteral("İŞIK")).size() == 1);
+    }
+
+    SECTION("Title-casing and all-caps suggestions") {
+        QTemporaryDir storage;
+        zinc::ui::SpellChecker spelling(storage.path(), QStringList{});
+        CHECK(spelling.suggestions(QStringLiteral("Speling")).contains(QStringLiteral("Spelling")));
+        CHECK(spelling.suggestions(QStringLiteral("SPELING")).contains(QStringLiteral("SPELLING")));
+    }
+
+    SECTION("Invalid encoding is rejected cleanly") {
+        QTemporaryDir source;
+        QTemporaryDir storage;
+        const auto aff = source.filePath("bad_enc.aff");
+        write(aff, "SET invalid-encoding\n");
+        write(source.filePath("bad_enc.dic"), "1\nhello\n");
+        zinc::ui::SpellChecker spelling(storage.path(), QStringList{});
+        CHECK_FALSE(spelling.importDictionary(QUrl::fromLocalFile(aff)).isEmpty());
+        CHECK(spelling.currentDictionary() == "en_US");
+        CHECK(spelling.dictionaries().size() == 1);
+    }
+}

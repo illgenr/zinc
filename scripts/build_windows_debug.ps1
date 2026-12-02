@@ -1,6 +1,6 @@
 # Configures, builds and deploys a Windows (MinGW) debug build into build/build-debug/bin.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/build_windows_debug.ps1 [-Run]
-# Qt, MinGW, ICU, CMake and Ninja are found on any drive (see scripts/windows_toolchain.ps1);
+# Qt, MinGW, optional ICU, CMake and Ninja are found on any drive (see scripts/windows_toolchain.ps1);
 # pass -QtDir, -MingwDir or -IcuRoot to override.
 param(
     [string]$QtDir = "",

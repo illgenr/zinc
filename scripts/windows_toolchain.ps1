@@ -7,7 +7,7 @@
 #   MinGW     newest <QtRoot>/Tools/mingw<N>_64 (with bin/g++.exe)
 #   CMake     <QtRoot>/Tools/CMake_64/bin/cmake.exe, else cmake on PATH
 #   Ninja     <QtRoot>/Tools/Ninja/ninja.exe, else ninja on PATH
-#   ICU       <D>:/code/icu-mingw64 or <D>:/icu-mingw64 (a MinGW build: lib/libicuuc.dll.a)
+#   ICU       <D>:/code/icu-mingw64 or <D>:/icu-mingw64 (optional; MinGW build: lib/libicuuc.dll.a)
 #   IFW       newest <QtRoot>/Tools/QtInstallerFramework/<version>
 
 function Get-ZincDriveRoots {
@@ -117,9 +117,6 @@ function Resolve-ZincWindowsToolchain {
     }
 
     if (-not $IcuRoot) { $IcuRoot = Find-ZincIcuRoot -Candidates (Get-ZincIcuCandidates -DriveRoots $DriveRoots) }
-    if (-not $IcuRoot) {
-        throw "No MinGW ICU build found (looked for <drive>:\code\icu-mingw64 and <drive>:\icu-mingw64). Build it as described in AGENTS.md, or pass -IcuRoot."
-    }
 
     if (-not $IfwDir) { $IfwDir = Find-ZincIfwDir -QtRoot $qtRoot }
 
@@ -188,6 +185,84 @@ function Assert-ZincShippedExecutables([string]$BinDir, [string]$Hint, [bool]$Ga
     }
 }
 
+# Strips debug symbols from shipped release executables, Gambit objects and DLLs using MinGW strip.exe.
+function Invoke-ZincWindowsStrip {
+    param(
+        [Parameter(Mandatory = $true)] [string]$BinDir,
+        [Parameter(Mandatory = $true)] [string]$MingwDir,
+        [bool]$Gambit = (Test-ZincPackageGambit)
+    )
+
+    $stripExe = Join-Path $MingwDir "bin/strip.exe"
+    if (-not (Test-Path -LiteralPath $stripExe -PathType Leaf)) { return }
+
+    $targets = New-Object System.Collections.Generic.List[string]
+    foreach ($exe in Get-ZincShippedExecutables $BinDir $Gambit) {
+        if (Test-Path -LiteralPath $exe -PathType Leaf) { $targets.Add($exe) }
+    }
+    foreach ($dll in @(Get-ChildItem -LiteralPath $BinDir -Recurse -File -Filter "libgambit*.dll" -ErrorAction SilentlyContinue)) {
+        $targets.Add($dll.FullName)
+    }
+    if ($Gambit) {
+        $gsi = Join-Path $BinDir "gambit/bin/gsi.exe"
+        if (Test-Path -LiteralPath $gsi -PathType Leaf) { $targets.Add($gsi) }
+        $gambitLib = Join-Path $BinDir "gambit/lib"
+        if (Test-Path -LiteralPath $gambitLib -PathType Container) {
+            foreach ($obj in @(Get-ChildItem -LiteralPath $gambitLib -Recurse -File -Filter "*.o1" -ErrorAction SilentlyContinue)) {
+                $targets.Add($obj.FullName)
+            }
+        }
+    }
+
+    # Batch arguments to stay well below Windows' CreateProcess command-line length limit.
+    $batchSize = 50
+    for ($i = 0; $i -lt $targets.Count; $i += $batchSize) {
+        $end = [Math]::Min($i + $batchSize - 1, $targets.Count - 1)
+        $batch = @($targets[$i..$end])
+        Invoke-ZincNative $stripExe (@("--strip-unneeded") + $batch)
+    }
+}
+
+# Prunes non-SQLite SQL drivers, QML type metadata (*.qmltypes) and unused QML modules
+# deployed by windeployqt into $BinDir. Pure on $BinDir.
+function Remove-ZincUnusedWindowsDeployFiles([string]$BinDir) {
+    $sqlDriversDir = Join-Path $BinDir "sqldrivers"
+    if (Test-Path -LiteralPath $sqlDriversDir -PathType Container) {
+        Get-ChildItem -LiteralPath $sqlDriversDir -File -Filter "*.dll" |
+            Where-Object { $_.Name -notin @("qsqlite.dll", "qsqlited.dll") } |
+            Remove-Item -Force
+    }
+
+    $qmlDir = Join-Path $BinDir "qml"
+    if (Test-Path -LiteralPath $qmlDir -PathType Container) {
+        Get-ChildItem -LiteralPath $qmlDir -Recurse -File -Filter "*.qmltypes" |
+            Remove-Item -Force
+
+        $unusedQmlDirs = @(
+            "QtNetwork",
+            "QtQml/XmlListModel",
+            "QtQuick/Effects",
+            "QtQuick/LocalStorage",
+            "QtQuick/Particles",
+            "QtQuick/Shapes",
+            "QtQuick/Timeline",
+            "QtQuick/VectorImage",
+            "QtQuick/tooling",
+            "QtQuick/Controls/FluentWinUI3",
+            "QtQuick/Controls/Imagine",
+            "QtQuick/Controls/Universal",
+            "QtQuick/Controls/Material",
+            "QtQuick/Controls/designer"
+        )
+        foreach ($relDir in $unusedQmlDirs) {
+            $fullDir = Join-Path $qmlDir $relDir
+            if (Test-Path -LiteralPath $fullDir) {
+                Remove-Item -LiteralPath $fullDir -Recurse -Force
+            }
+        }
+    }
+}
+
 # Configures, builds and windeployqt-deploys zinc.exe and the extension helper; returns
 # zinc.exe's path.
 function Invoke-ZincWindowsBuild {
@@ -203,7 +278,7 @@ function Invoke-ZincWindowsBuild {
     }
     Write-Host "Qt:    $($Toolchain.QtDir)"
     Write-Host "MinGW: $($Toolchain.MingwDir)"
-    Write-Host "ICU:   $($Toolchain.IcuRoot)"
+    Write-Host "ICU:   $(if ($Toolchain.IcuRoot) { $Toolchain.IcuRoot } else { '(none)' })"
     Write-Host "CMake: $($Toolchain.CMake)"
     Write-Host "Ninja: $($Toolchain.Ninja)"
 
@@ -212,7 +287,7 @@ function Invoke-ZincWindowsBuild {
     $mingwDir = $Toolchain.MingwDir.Replace('\', '/')
     $env:Path = "$($Toolchain.MingwDir)\bin;" + $env:Path
 
-    Invoke-ZincNative $Toolchain.CMake @(
+    $cmakeArgs = @(
         "-S", $RepoRoot,
         "-B", $BuildDir,
         "-G", "Ninja",
@@ -223,22 +298,35 @@ function Invoke-ZincWindowsBuild {
         "-DZINC_BUILD_TESTS=OFF",
         "-DZINC_EXTENSIONS=ON",
         "-DZINC_GAMBIT_HELPER=$(if (Test-ZincPackageGambit) { 'ON' } else { 'OFF' })",
-        "-DICU_ROOT=$($Toolchain.IcuRoot.Replace('\', '/'))",
         "-DCMAKE_C_COMPILER:FILEPATH=$mingwDir/bin/gcc.exe",
         "-DCMAKE_CXX_COMPILER:FILEPATH=$mingwDir/bin/g++.exe"
     )
+    if ($Toolchain.IcuRoot) {
+        $cmakeArgs += "-DICU_ROOT=$($Toolchain.IcuRoot.Replace('\', '/'))"
+    }
+    if ($Config -eq "Release" -and ("$env:ZINC_LTO".ToUpperInvariant() -ne "OFF")) {
+        $cmakeArgs += "-DZINC_LTO=ON"
+    }
+
+    Invoke-ZincNative $Toolchain.CMake $cmakeArgs
 
     Invoke-ZincNative $Toolchain.Ninja @("-C", $BuildDir)
 
     $binDir = Join-Path $BuildDir "bin"
     Assert-ZincShippedExecutables $binDir "the build did not produce it (is ZINC_EXTENSIONS ON, and ZINC_GAMBIT_HELPER unless ZINC_PACKAGE_GAMBIT=OFF?)."
+    if ($Config -eq "Release") {
+        Invoke-ZincWindowsStrip -BinDir $binDir -MingwDir $Toolchain.MingwDir
+    }
     $zincExe = Join-Path $binDir "zinc.exe"
     $deployArgs = @()
     if ($Config -eq "Release") { $deployArgs += "--release" }
     Invoke-ZincNative (Join-Path $Toolchain.QtDir "bin/windeployqt.exe") ($deployArgs + @(
         "--no-translations",
+        "--no-system-d3d-compiler",
+        "--no-opengl-sw",
         "--qmldir=$(Join-Path $RepoRoot 'qml')"
     ) + (Get-ZincShippedExecutables $binDir))
+    Remove-ZincUnusedWindowsDeployFiles $binDir
     return $zincExe
 }
 
@@ -273,6 +361,7 @@ function Get-ZincInstallerPlan {
         BinaryCreator = Join-Path $IfwDir "bin/binarycreator.exe"
         Arguments     = @(
             "--offline-only",
+            "--compression", "5",
             "-c", (Join-Path $installerDir "config/config.xml"),
             "-t", (Join-Path $IfwDir "bin/installerbase.exe"),
             "-p", (Join-Path $installerDir "packages"),

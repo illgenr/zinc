@@ -1,5 +1,6 @@
 #include "ui/PlatformInfo.hpp"
 
+#include <QQuickStyle>
 #include <QSysInfo>
 
 namespace zinc::ui {
@@ -29,5 +30,9 @@ QString uiPlatformOs(const QString& override, const QString& native) {
 PlatformInfo::PlatformInfo(QObject* parent)
     : QObject(parent),
       os_(uiPlatformOs(qEnvironmentVariable("ZINC_UI_PLATFORM"), nativeQmlPlatformOs())) {}
+
+bool PlatformInfo::usesMaterialStyle() const {
+    return QQuickStyle::name().compare(QStringLiteral("Material"), Qt::CaseInsensitive) == 0; // i18n-ignore: Qt Quick Controls style name
+}
 
 } // namespace zinc::ui

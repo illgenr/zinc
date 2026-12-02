@@ -144,7 +144,6 @@ TEST_CASE("QML: desktop header controls fit resized windows", "[qml][desktop-hea
     component.setData((QStringLiteral(R"(
         import QtQuick
         import QtQuick.Controls
-        import QtQuick.Controls.Material
         import QtQuick.Layouts
         import zinc
         ApplicationWindow {

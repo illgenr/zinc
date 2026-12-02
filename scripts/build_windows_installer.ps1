@@ -2,7 +2,7 @@
 # By default it first runs a fresh release build and deploy into build/build-release/bin
 # (as scripts/build_windows_release.ps1 does); -SkipBuild packages the existing bin/ as is.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/build_windows_installer.ps1 [-SkipBuild] [-Run]
-# Qt, MinGW, ICU, CMake, Ninja and the Installer Framework are found on any drive
+# Qt, MinGW, optional ICU, CMake, Ninja and the Installer Framework are found on any drive
 # (see scripts/windows_toolchain.ps1); pass -QtDir, -MingwDir, -IcuRoot or -IfwDir to override.
 # The version comes from CMakeLists.txt (scripts/update_version.sh); upload the result
 # with scripts/upload_release.ps1 -Installer.

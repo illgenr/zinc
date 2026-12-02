@@ -18,6 +18,7 @@
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
+#include <QVariant>
 #include <cmath>
 #include <memory>
 
@@ -103,14 +104,18 @@ QStringList sorted(const QSet<QString>& set) {
     return list;
 }
 
-// Opens `dialogQml` (a dialog type with its properties) in a dark window and
-// returns the text items whose contrast against the dark background is too low.
-QStringList unreadableTextIn(const QString& dialogQml) {
+void ensureQmlTypesRegistered() {
     static bool registered = false;
     if (!registered) {
         zinc::ui::registerQmlTypes();
         registered = true;
     }
+}
+
+// Opens `dialogQml` (a dialog type with its properties) in a dark window and
+// returns the text items whose contrast against the dark background is too low.
+QStringList unreadableTextIn(const QString& dialogQml) {
+    ensureQmlTypesRegistered();
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(
@@ -206,4 +211,83 @@ TEST_CASE("QML: every dialog uses ThemedDialog", "[qml][theme][dialogs]") {
     CHECK(scanned > 50);
     INFO(offenders.join(QLatin1Char('\n')).toStdString());
     CHECK(offenders.isEmpty());
+}
+
+TEST_CASE("QML: ThemedDialog syncs Material properties only under Material style", "[qml][theme][dialogs]") {
+    ensureQmlTypesRegistered();
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        QStringLiteral("import QtQuick\n"
+                       "import QtQuick.Controls\n"
+                       "import zinc\n"
+                       "ApplicationWindow {\n"
+                       "  width: 600\n"
+                       "  height: 400\n"
+                       "  visible: true\n"
+                       "  property alias dialog: dlg\n"
+                       "  readonly property bool usesMaterial: PlatformInfo.usesMaterialStyle\n"
+                       "  Component.onCompleted: ThemeManager.setMode(ThemeManager.Mode.Dark)\n"
+                       "  ThemedDialog { id: dlg; title: \"Check\" }\n"
+                       "}\n")
+            .toUtf8(),
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/ThemedDialogMaterialSyncHost.qml")));
+    if (component.status() == QQmlComponent::Error) FAIL(formatErrors(component.errors()).toStdString());
+    REQUIRE(component.status() == QQmlComponent::Ready);
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* dialog = root->property("dialog").value<QObject*>();
+    REQUIRE(dialog);
+    auto* sync = dialog->property("_materialThemeSync").value<QObject*>();
+    REQUIRE(sync);
+    auto* bridge = sync->property("_bridge").value<QObject*>();
+    const bool usesMaterial = root->property("usesMaterial").toBool();
+
+    if (!usesMaterial) {
+        CHECK(bridge == nullptr);
+        return;
+    }
+
+    REQUIRE(bridge != nullptr);
+    QQmlComponent probeComponent(&engine);
+    probeComponent.setData(
+        QStringLiteral("import QtQuick\n"
+                       "import QtQuick.Controls.Material\n"
+                       "import zinc\n"
+                       "QtObject {\n"
+                       "  property var targetDialog\n"
+                       "  function isDarkTheme() { return targetDialog.Material.theme === Material.Dark }\n"
+                       "  function isLightTheme() { return targetDialog.Material.theme === Material.Light }\n"
+                       "  function foregroundMatches() { return Qt.colorEqual(targetDialog.Material.foreground, ThemeManager.text) }\n"
+                       "  function accentMatches() { return Qt.colorEqual(targetDialog.Material.accent, ThemeManager.accent) }\n"
+                       "  function setLight() { ThemeManager.setMode(ThemeManager.Mode.Light) }\n"
+                       "  function setDark() { ThemeManager.setMode(ThemeManager.Mode.Dark) }\n"
+                       "}\n")
+            .toUtf8(),
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/MaterialProbe.qml")));
+    if (probeComponent.status() == QQmlComponent::Error) FAIL(formatErrors(probeComponent.errors()).toStdString());
+    std::unique_ptr<QObject> probe(probeComponent.create());
+    REQUIRE(probe);
+    probe->setProperty("targetDialog", QVariant::fromValue(dialog));
+
+    QVariant result;
+    REQUIRE(QMetaObject::invokeMethod(probe.get(), "isDarkTheme", Q_RETURN_ARG(QVariant, result)));
+    CHECK(result.toBool());
+    REQUIRE(QMetaObject::invokeMethod(probe.get(), "foregroundMatches", Q_RETURN_ARG(QVariant, result)));
+    CHECK(result.toBool());
+    REQUIRE(QMetaObject::invokeMethod(probe.get(), "accentMatches", Q_RETURN_ARG(QVariant, result)));
+    CHECK(result.toBool());
+
+    REQUIRE(QMetaObject::invokeMethod(probe.get(), "setLight"));
+    QCoreApplication::processEvents();
+    REQUIRE(QMetaObject::invokeMethod(probe.get(), "isLightTheme", Q_RETURN_ARG(QVariant, result)));
+    CHECK(result.toBool());
+    REQUIRE(QMetaObject::invokeMethod(probe.get(), "foregroundMatches", Q_RETURN_ARG(QVariant, result)));
+    CHECK(result.toBool());
+
+    REQUIRE(QMetaObject::invokeMethod(probe.get(), "setDark"));
+    QCoreApplication::processEvents();
+    REQUIRE(QMetaObject::invokeMethod(probe.get(), "isDarkTheme", Q_RETURN_ARG(QVariant, result)));
+    CHECK(result.toBool());
 }

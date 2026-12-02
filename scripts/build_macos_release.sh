@@ -73,6 +73,9 @@ verify_final_bundle() {
     # The Gambit helper and every precompiled library object (*.o1) it dlopens must carry our
     # signature: the hardened runtime's library validation refuses anything else.
     assert_developer_id_signature "${app_path}/Contents/MacOS/zinc-extension-host-gambit"
+    if [[ -f "${app_path}/Contents/Frameworks/libgambit.dylib" ]]; then
+      assert_developer_id_signature "${app_path}/Contents/Frameworks/libgambit.dylib"
+    fi
     # Zinc's own gsi, which language services run (the signing loop signs it: it is executable).
     assert_developer_id_signature "${app_path}/Contents/Resources/gambit/bin/gsi"
     local object count=0
@@ -81,6 +84,47 @@ verify_final_bundle() {
       count=$((count + 1))
     done < <(find "${app_path}/Contents/Resources/gambit/lib" -type f -name '*.o1' -print0)
     [[ "${count}" -gt 0 ]] || die "no signed Gambit library objects found in the bundle"
+  fi
+}
+
+prune_and_strip_bundle() {
+  local app_path="$1"
+  local qml_dir="${app_path}/Contents/Resources/qml"
+  if [[ -d "${qml_dir}" ]]; then
+    find "${qml_dir}" -type f -name '*.qmltypes' -delete
+    local rel_dir
+    for rel_dir in \
+      QtNetwork \
+      QtQml/XmlListModel \
+      QtQuick/Effects \
+      QtQuick/LocalStorage \
+      QtQuick/Particles \
+      QtQuick/Shapes \
+      QtQuick/Timeline \
+      QtQuick/VectorImage \
+      QtQuick/tooling \
+      QtQuick/Controls/FluentWinUI3 \
+      QtQuick/Controls/Imagine \
+      QtQuick/Controls/Universal \
+      QtQuick/Controls/Material \
+      QtQuick/Controls/designer
+    do
+      rm -rf "${qml_dir:?}/${rel_dir}"
+    done
+  fi
+
+  strip -x "${app_path}/Contents/MacOS/zinc"
+  strip -x "${app_path}/Contents/MacOS/zinc-extension-host"
+  if [[ "${package_gambit}" == "ON" ]]; then
+    strip -x "${app_path}/Contents/MacOS/zinc-extension-host-gambit"
+    if [[ -f "${app_path}/Contents/Frameworks/libgambit.dylib" ]]; then
+      strip -x "${app_path}/Contents/Frameworks/libgambit.dylib"
+    fi
+    strip -x "${app_path}/Contents/Resources/gambit/bin/gsi"
+    if [[ -f "${app_path}/Contents/Resources/gambit/lib/libgambitgsi.dylib" ]]; then
+      strip -x "${app_path}/Contents/Resources/gambit/lib/libgambitgsi.dylib"
+    fi
+    find "${app_path}/Contents/Resources/gambit/lib" -type f -name '*.o1' -exec strip -x {} +
   fi
 }
 
@@ -167,7 +211,7 @@ create_dmg() {
 
   hdiutil create -volname "${dmg_volume_name}" \
     -srcfolder "${staging_dir}" \
-    -fs HFS+ -format UDZO -ov \
+    -fs HFS+ -format ULMO -ov \
     "${dmg_path}"
   rm -rf "${staging_dir}"
 
@@ -229,7 +273,8 @@ cmake -S "${repo_root}" -B "${build_dir}" -G Ninja \
   -DCMAKE_PREFIX_PATH="${cmake_prefix_path}" \
   -DZINC_BUILD_TESTS=OFF \
   -DZINC_EXTENSIONS=ON \
-  -DZINC_GAMBIT_HELPER="${package_gambit}"
+  -DZINC_GAMBIT_HELPER="${package_gambit}" \
+  -DZINC_LTO=ON
 
 cmake --build "${build_dir}" --parallel
 
@@ -277,6 +322,8 @@ if [[ -d "${sql_driver_dir}" ]]; then
     esac
   done < <(find "${sql_driver_dir}" -type f -name 'libqsql*.dylib' -print0)
 fi
+
+prune_and_strip_bundle "${signed_app}"
 
 sign_final_bundle "${signed_app}"
 verify_final_bundle "${signed_app}"

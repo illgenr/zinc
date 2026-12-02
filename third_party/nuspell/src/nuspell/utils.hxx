@@ -26,7 +26,11 @@
 #include <string_view>
 #include <vector>
 
+#ifdef NUSPELL_USE_QT
+#include <QLocale>
+#else
 #include <unicode/locid.h>
+#endif
 
 #ifdef __GNUC__
 #define likely(expr) __builtin_expect(!!(expr), 1)
@@ -36,10 +40,27 @@
 #define unlikely(expr) (expr)
 #endif
 
+#ifndef NUSPELL_USE_QT
 struct UConverter; // unicode/ucnv.h
+#endif
 
 namespace nuspell {
 NUSPELL_BEGIN_INLINE_NAMESPACE
+
+#ifdef NUSPELL_USE_QT
+struct Locale {
+	QLocale qlocale = QLocale::c();
+	bool bogus = false;
+	bool turkic = false;
+
+	Locale() = default;
+	NUSPELL_EXPORT explicit Locale(const char* name);
+	auto isBogus() const -> bool { return bogus; }
+};
+using Locale_Type = Locale;
+#else
+using Locale_Type = icu::Locale;
+#endif
 
 NUSPELL_DEPRECATED_EXPORT auto split_on_any_of(std::string_view s,
                                                const char* sep,
@@ -68,25 +89,25 @@ NUSPELL_EXPORT auto is_all_bmp(std::u16string_view s) -> bool;
 auto to_upper_ascii(std::string& s) -> void;
 
 [[nodiscard]] NUSPELL_EXPORT auto to_upper(std::string_view in,
-                                           const icu::Locale& loc)
+                                           const Locale_Type& loc)
     -> std::string;
 [[nodiscard]] NUSPELL_EXPORT auto to_title(std::string_view in,
-                                           const icu::Locale& loc)
+                                           const Locale_Type& loc)
     -> std::string;
 [[nodiscard]] NUSPELL_EXPORT auto to_lower(std::string_view in,
-                                           const icu::Locale& loc)
+                                           const Locale_Type& loc)
     -> std::string;
 
-auto to_upper(std::string_view in, const icu::Locale& loc, std::string& out)
+auto to_upper(std::string_view in, const Locale_Type& loc, std::string& out)
     -> void;
-auto to_title(std::string_view in, const icu::Locale& loc, std::string& out)
+auto to_title(std::string_view in, const Locale_Type& loc, std::string& out)
     -> void;
-auto to_lower(std::u32string_view in, const icu::Locale& loc,
+auto to_lower(std::u32string_view in, const Locale_Type& loc,
               std::u32string& out) -> void;
-auto to_lower(std::string_view in, const icu::Locale& loc, std::string& out)
+auto to_lower(std::string_view in, const Locale_Type& loc, std::string& out)
     -> void;
-auto to_lower_char_at(std::string& s, size_t i, const icu::Locale& loc) -> void;
-auto to_title_char_at(std::string& s, size_t i, const icu::Locale& loc) -> void;
+auto to_lower_char_at(std::string& s, size_t i, const Locale_Type& loc) -> void;
+auto to_title_char_at(std::string& s, size_t i, const Locale_Type& loc) -> void;
 
 /**
  * @internal
@@ -109,6 +130,42 @@ auto has_uppercase_at_compound_word_boundary(std::string_view word, size_t i)
     -> bool;
 
 class Encoding_Converter {
+#ifdef NUSPELL_USE_QT
+	enum class Mode { INVALID, UTF8, QT_DECODER, LATIN1, ISO8859_15, CP1252 };
+	Mode mode = Mode::INVALID;
+	std::string encoding_name;
+
+      public:
+	Encoding_Converter() = default;
+	explicit Encoding_Converter(const char* enc);
+	explicit Encoding_Converter(const std::string& enc)
+	    : Encoding_Converter(enc.c_str())
+	{
+	}
+	~Encoding_Converter() = default;
+	Encoding_Converter(const Encoding_Converter& other) = delete;
+	Encoding_Converter(Encoding_Converter&& other) noexcept
+	    : mode(other.mode), encoding_name(std::move(other.encoding_name))
+	{
+		other.mode = Mode::INVALID;
+		other.encoding_name.clear();
+	}
+	auto operator=(const Encoding_Converter& other)
+	    -> Encoding_Converter& = delete;
+	auto operator=(Encoding_Converter&& other) noexcept
+	    -> Encoding_Converter&
+	{
+		if (this != &other) {
+			mode = other.mode;
+			encoding_name = std::move(other.encoding_name);
+			other.mode = Mode::INVALID;
+			other.encoding_name.clear();
+		}
+		return *this;
+	}
+	auto to_utf8(std::string_view in, std::string& out) -> bool;
+	auto valid() const -> bool { return mode != Mode::INVALID; }
+#else
 	UConverter* cnv = nullptr;
 
       public:
@@ -135,6 +192,7 @@ class Encoding_Converter {
 	}
 	auto to_utf8(std::string_view in, std::string& out) -> bool;
 	auto valid() -> bool { return cnv != nullptr; }
+#endif
 };
 
 auto replace_ascii_char(std::string& s, char from, char to) -> void;
