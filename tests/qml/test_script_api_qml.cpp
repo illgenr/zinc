@@ -404,11 +404,12 @@ TEST_CASE("Script API: cells of other runtimes and a missing service get structu
     ProviderReset reset;
     const QString call = "(zinc-call \"api.describe\" '())";
 
-    SECTION("a Biwa cell") {
+    SECTION("a Biwa cell when the process has no service") {
         auto h = makeHost(call, "zinc-repl");
+        zinc::ui::ScriptApi::setContextProvider({});
         REQUIRE(h->runCell());
         REQUIRE(waitUntil([&] { return !h->cellRunning(); }));
-        CHECK(h->lastOf("error").contains("unsupported-operation"));
+        CHECK(h->lastOf("error").contains("permission-denied"));
     }
     SECTION("a Gambit cell when the process has no service") {
         auto h = makeHost(call);
@@ -430,6 +431,64 @@ TEST_CASE("Script API: cells of other runtimes and a missing service get structu
         CHECK(h->lastOf("error").isEmpty());
         CHECK(h->lastOf("value") == "(#t \"permission-denied\" \"p1\")");
     }
+}
+
+TEST_CASE("Script API: a Biwa cell reads context/pages, inserts blocks with undo/redo/persistence, and cannot create pages",
+          "[qml][script-api][repl][biwa]") {
+    EnvVar biwa("ZINC_EXTENSION_HOST", ZINC_EXTENSION_HOST_PATH);
+    ProviderReset reset;
+
+    const QString source = QStringLiteral(
+        "(define ctx (zinc-context))\n"
+        "(define page-id (cdr (assoc \"pageId\" ctx)))\n"
+        "(define page (zinc-call \"pages.get\" (list (cons \"pageId\" page-id))))\n"
+        "(define title (cdr (assoc \"title\" (cdr (assoc \"page\" page)))))\n"
+        "(define created (with-exception-catcher\n"
+        "  (lambda (e) (zinc-api-error-code e))\n"
+        "  (lambda () (zinc-call \"pages.create\" '((\"title\" . \"x\"))))))\n"
+        "(define inserted (zinc-call \"blocks.insert\"\n"
+        "  (list (cons \"position\" \"after\")\n"
+        "        (cons \"target\" (list (cons \"kind\" \"origin\")))\n"
+        "        (cons \"blocks\" (vector (list (cons \"type\" \"code\")\n"
+        "                                     (cons \"text\" \"from biwa\\nline 2\")\n"
+        "                                     (cons \"language\" \"\")))))))\n"
+        "(list page-id title created (cdr (assoc \"durability\" inserted)))");
+    auto h = makeHost(source, "zinc-repl");
+    const int undoBefore = h->undoIndex(h->a);
+
+    REQUIRE(h->runCell());
+    REQUIRE(waitUntil([&] { return !h->cellRunning(); }));
+    INFO("error: " << h->lastOf("error").toStdString());
+    CHECK(h->lastOf("error").isEmpty());
+    CHECK(h->lastOf("value") == "(\"p1\" \"One\" \"permission-denied\" \"accepted\")");
+
+    // Inserted code block sits right after the Biwa cell.
+    REQUIRE(h->count(h->a) == 4);
+    CHECK(h->type(h->a, 1) == "code");
+    CHECK(h->type(h->a, 2) == "code");
+    CHECK(h->content(h->a, 2) == "from biwa\nline 2");
+    CHECK(h->content(h->a, 3) == "after");
+
+    // One Undo removes the insertion, Redo restores it.
+    CHECK(h->undoIndex(h->a) == undoBefore + 1);
+    QMetaObject::invokeMethod(h->model(h->a), "undo");
+    CHECK(h->count(h->a) == 3);
+    QMetaObject::invokeMethod(h->model(h->a), "redo");
+    REQUIRE(h->count(h->a) == 4);
+    CHECK(h->content(h->a, 2) == "from biwa\nline 2");
+
+    // Autosave persists it; reopening shows the same block.
+    REQUIRE(waitUntil([&] { return !h->dirty(h->a); }, 6000));
+    zinc::ui::MarkdownBlocks codec;
+    const auto blocks = codec.parse(h->stored("p1"));
+    REQUIRE(blocks.size() == 4);
+    CHECK(blocks.at(1).toMap().value("language").toString() == "zinc-repl");
+    CHECK(blocks.at(2).toMap().value("blockType").toString() == "code");
+    CHECK(blocks.at(2).toMap().value("content").toString() == "from biwa\nline 2");
+    CHECK(blocks.at(2).toMap().value("language").toString().isEmpty());
+    QMetaObject::invokeMethod(h->a, "loadPage", Q_ARG(QVariant, "p1"));
+    REQUIRE(waitUntil([&] { return h->count(h->a) == 4; }, 5000));
+    CHECK(h->content(h->a, 2) == "from biwa\nline 2");
 }
 
 #endif

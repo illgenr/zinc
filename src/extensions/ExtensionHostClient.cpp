@@ -15,6 +15,7 @@ struct ExtensionHostClient::Run {
     QString packageId;
     QStringList granted;
     Completion done;
+    ApiHandler apiHandler;
     QProcess* process = nullptr;
     QTimer* timer = nullptr;
     QByteArray stdoutData;
@@ -23,6 +24,10 @@ struct ExtensionHostClient::Run {
     enum class Phase { Startup, Init, Command } phase = Phase::Startup;
     bool expectInit = false;
     int commandTimeoutMs = 0;
+    bool apiPending = false;
+    quint64 apiPendingId = 0;
+    quint64 lastApiId = 0;
+    std::shared_ptr<bool> apiCancelled;
     ProcessGroup group;
 };
 
@@ -42,6 +47,11 @@ ExtensionHostClient::ExtensionHostClient(QObject* parent)
 ExtensionHostClient::~ExtensionHostClient() {
     // Terminate children without invoking callbacks: their owners may already be gone.
     for (const auto& run : std::as_const(runs_)) {
+        if (run->apiCancelled) {
+            *run->apiCancelled = true;
+        }
+        run->apiCancelled.reset();
+        run->apiPending = false;
         teardownNow(run->process, run->group);
     }
     runs_.clear();
@@ -63,7 +73,7 @@ void ExtensionHostClient::completeLater(Completion done, RunOutcome outcome) {
     });
 }
 
-quint64 ExtensionHostClient::run(const RunRequest& request, Completion done) {
+quint64 ExtensionHostClient::run(const RunRequest& request, Completion done, ApiHandler apiHandler) {
     const quint64 id = nextId_++;
     if (activeCount() >= maxConcurrent_) {
         completeLater(std::move(done), failure(codes::kBusy,
@@ -87,6 +97,7 @@ quint64 ExtensionHostClient::run(const RunRequest& request, Completion done) {
     run->packageId = request.packageId;
     run->granted = request.capabilities;
     run->done = std::move(done);
+    run->apiHandler = std::move(apiHandler);
     run->process = new QProcess(this);
     run->timer = new QTimer(this);
     run->expectInit = !request.initPath.isEmpty();
@@ -123,7 +134,6 @@ quint64 ExtensionHostClient::run(const RunRequest& request, Completion done) {
     }
     run->group = ProcessGroup::attach(*process);
     process->write(encodeFrame(payload));
-    process->closeWriteChannel();
     return id;
 }
 
@@ -134,32 +144,139 @@ void ExtensionHostClient::onReadyRead(quint64 id) {
     }
     Run& run = **it;
     run.stdoutData.append(run.process->readAllStandardOutput());
-    // Control frames move the deadline phases along; the response is the first other frame.
+    const qsizetype maxFrame = std::max(limits::kMaxResponseFrameBytes, limits::kMaxReplApiFrameBytes);
+    // Control frames move the deadline phases along, apiRequest frames are answered inline over
+    // stdin, and the final response is the first other frame.
     for (;;) {
-        const FrameRead lead = decodeFrame(run.stdoutData, limits::kMaxResponseFrameBytes);
-        const auto control = lead.status == FrameStatus::Complete
-                                 ? parseHelperControlFrame(lead.payload)
-                                 : std::nullopt;
-        if (!control) {
+        const FrameRead lead = decodeFrame(run.stdoutData, maxFrame);
+        if (lead.status == FrameStatus::TooLarge) {
+            finishRun(id, failure(codes::kResponseTooLarge,
+                                  QStringLiteral("helper response exceeds the size limit")));
+            return;
+        }
+        if (lead.status != FrameStatus::Complete) {
             break;
         }
-        run.stdoutData.remove(0, lead.consumed);
-        if (control->kind == HelperControlKind::Ready && run.phase == Run::Phase::Startup) {
-            run.phase = run.expectInit ? Run::Phase::Init : Run::Phase::Command;
-        } else if (control->kind == HelperControlKind::InitDone && run.phase == Run::Phase::Init) {
-            run.phase = Run::Phase::Command;
-        } else {
+        if (const auto control = parseHelperControlFrame(lead.payload)) {
+            run.stdoutData.remove(0, lead.consumed);
+            if (control->kind == HelperControlKind::Ready && run.phase == Run::Phase::Startup) {
+                run.phase = run.expectInit ? Run::Phase::Init : Run::Phase::Command;
+            } else if (control->kind == HelperControlKind::InitDone && run.phase == Run::Phase::Init) {
+                run.phase = Run::Phase::Command;
+            } else {
+                continue;
+            }
+            run.timer->start(run.phase == Run::Phase::Init ? initTimeoutMs_
+                                                           : run.commandTimeoutMs + killGraceMs_);
             continue;
         }
-        run.timer->start(run.phase == Run::Phase::Init ? initTimeoutMs_
-                                                       : run.commandTimeoutMs + killGraceMs_);
+        if (isReplApiRequest(lead.payload)) {
+            run.stdoutData.remove(0, lead.consumed);
+            onApiRequest(id, lead.payload);
+            if (!runs_.contains(id)) {
+                return;
+            }
+            continue;
+        }
+        if (lead.payload.size() > limits::kMaxResponseFrameBytes) {
+            finishRun(id, failure(codes::kResponseTooLarge,
+                                  QStringLiteral("helper response exceeds the size limit")));
+            return;
+        }
+        break;
     }
-    if (run.stdoutData.size() > 4 + limits::kMaxResponseFrameBytes
-        || decodeFrame(run.stdoutData, limits::kMaxResponseFrameBytes).status
-               == FrameStatus::TooLarge) {
+    if (run.stdoutData.size() > 4 + maxFrame) {
         finishRun(id, failure(codes::kResponseTooLarge,
                               QStringLiteral("helper response exceeds the size limit")));
     }
+}
+
+void ExtensionHostClient::onApiRequest(quint64 id, const QByteArray& payload) {
+    auto it = runs_.find(id);
+    if (it == runs_.end()) {
+        return;
+    }
+    Run& run = **it;
+    auto parsed = parseReplApiRequest(payload);
+    if (parsed.is_err()) {
+        const ExtensionError e = parsed.unwrap_err();
+        finishRun(id, failure(e.code, e.message));
+        return;
+    }
+    const ReplApiRequest request = std::move(parsed).unwrap();
+    if (request.apiId <= run.lastApiId) {
+        finishRun(id, failure(codes::kProtocolError,
+                              QStringLiteral("extension helper reused an application API call ID")));
+        return;
+    }
+    run.lastApiId = request.apiId;
+    const auto refuse = [this, id, &request](const QString& code, const QString& message) {
+        ApiAnswer answer;
+        answer.error = QJsonObject{{QStringLiteral("code"), code}, {QStringLiteral("message"), message}};
+        sendApiReply(id, request.apiId, answer);
+    };
+    if (run.apiPending) {
+        refuse(QStringLiteral("document-busy"),  // i18n-ignore: protocol text
+               QStringLiteral("Another application call from this command is still running"));
+        return;
+    }
+    if (run.phase != Run::Phase::Command) {
+        refuse(QStringLiteral("permission-denied"),  // i18n-ignore: protocol text
+               QStringLiteral("The application API is only available while a command is running"));
+        return;
+    }
+    if (!run.apiHandler) {
+        refuse(QStringLiteral("permission-denied"),  // i18n-ignore: protocol text
+               QStringLiteral("The application API is not enabled for this command"));
+        return;
+    }
+    run.apiPending = true;
+    run.apiPendingId = request.apiId;
+    run.apiCancelled = std::make_shared<bool>(false);
+    const std::shared_ptr<bool> cancelled = run.apiCancelled;
+    const std::weak_ptr<Run> weakRun = *it;
+    QPointer<ExtensionHostClient> self(this);
+    QTimer::singleShot(0, this, [self, id, weakRun, request, cancelled] {
+        const auto liveRun = weakRun.lock();
+        if (!self || !liveRun || *cancelled || !liveRun->apiPending
+            || liveRun->apiPendingId != request.apiId || !self->runs_.contains(id)) {
+            return;
+        }
+        ApiCall call;
+        call.apiId = request.apiId;
+        call.method = request.method;
+        call.params = request.params;
+        call.generation = id;
+        call.evalId = id;
+        call.cancelled = [cancelled] { return *cancelled; };
+        const quint64 apiId = request.apiId;
+        liveRun->apiHandler(call, [self, id, weakRun, apiId, cancelled](const ApiAnswer& answer) {
+            const auto r = weakRun.lock();
+            if (!self || !r || *cancelled || !r->apiPending || r->apiPendingId != apiId
+                || !self->runs_.contains(id)) {
+                return;
+            }
+            r->apiPending = false;
+            self->sendApiReply(id, apiId, answer);
+        });
+    });
+}
+
+void ExtensionHostClient::sendApiReply(quint64 id, quint64 apiId, const ApiAnswer& answer) {
+    auto it = runs_.find(id);
+    if (it == runs_.end() || !(*it)->process) {
+        return;
+    }
+    ReplApiReply reply{apiId, answer.ok, answer.result, answer.error};
+    QByteArray payload = serializeReplApiReply(reply);
+    if (payload.size() > limits::kMaxReplApiFrameBytes) {
+        reply.ok = false;
+        reply.result = {};
+        reply.error = QJsonObject{{QStringLiteral("code"), QStringLiteral("limit-exceeded")},  // i18n-ignore: protocol text
+                                  {QStringLiteral("message"), QStringLiteral("The reply is larger than the frame limit")}};
+        payload = serializeReplApiReply(reply);
+    }
+    (*it)->process->write(encodeFrame(payload));
 }
 
 void ExtensionHostClient::onTimeout(quint64 id) {
@@ -234,6 +351,11 @@ void ExtensionHostClient::finishRun(quint64 id, RunOutcome outcome) {
     if (!run) {
         return;
     }
+    if (run->apiCancelled) {
+        *run->apiCancelled = true;
+    }
+    run->apiCancelled.reset();
+    run->apiPending = false;
     run->timer->stop();
     run->timer->deleteLater();
     outcome.diagnostics = QString::fromUtf8(run->stderrData);

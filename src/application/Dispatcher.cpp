@@ -135,6 +135,11 @@ ResponseEnvelope Dispatcher::dispatch(const ParsedRequest& request, const Execut
                                                     request.params.value(QStringLiteral("blocks")).toArray().size(),
                                                     QStringLiteral("Too many blocks in one insert")))); // i18n-ignore: API protocol text stays English
         }
+        if (violation->keyword == QLatin1String("maxItems") && violation->path == QLatin1String("params.operations")) {
+            return done(failure(id, ctx, limitError(QStringLiteral("maxOperationsPerBatch"), limits::kMaxBatchSteps,
+                                                    request.params.value(QStringLiteral("operations")).toArray().size(),
+                                                    QStringLiteral("Too many operations in one batch")))); // i18n-ignore: API protocol text stays English
+        }
         QString message = violation->message;
         if (op->rewriteViolation) {
             if (const auto rewritten = op->rewriteViolation(*violation)) message = *rewritten;

@@ -31,10 +31,23 @@ public:
     [[nodiscard]] QList<application::PageRow> pages() override;
     [[nodiscard]] std::optional<application::PageRecord> page(const QString& pageId) override;
     [[nodiscard]] bool notebookExists(const QString& notebookId) override;
+    [[nodiscard]] QList<application::SearchHit> searchPages(const QString& query, int limit) override;
+    [[nodiscard]] QList<application::TrashedPageSummary> trashedPages() override;
+    [[nodiscard]] QString journalPathPattern() override;
+    [[nodiscard]] QString dailyPageId(const QString& date) override;
+    [[nodiscard]] QList<application::PageHistoryEntry> pageHistory(const QString& pageId) override;
     [[nodiscard]] QString createNotebook(const QString& name) override;
+    [[nodiscard]] bool renameNotebook(const QString& notebookId, const QString& name) override;
     void deleteNotebook(const QString& notebookId, bool deletePages) override;
     void savePage(const application::NewPageRow& row) override;
+    [[nodiscard]] QString createPageFromTemplate(const QString& templatePageId, const QString& title,
+                                                 const QString& parentId, const QString& notebookId,
+                                                 int depth, bool expandMacros) override;
+    [[nodiscard]] QString ensureDailyPage(const QString& date) override;
+    [[nodiscard]] bool renamePage(const QString& pageId, const QString& title) override;
+    [[nodiscard]] bool movePage(const QString& pageId, const QString& targetNotebookId, const QString& targetParentId, bool toLoose) override;
     void deletePage(const QString& pageId) override;
+    [[nodiscard]] bool restoreTrashedPage(const QString& pageId) override;
 
 private:
     DataStore& store_;
@@ -66,6 +79,7 @@ public:
 
 private:
     DataStore& store_;
+    LiveDocumentRegistry* registry_ = nullptr;
     mutable DataStoreWorkspace workspace_;
     mutable HeadlessDocumentAdapterFactory documents_;
     std::unique_ptr<LiveDocumentAdapterFactory> live_;

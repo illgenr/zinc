@@ -22,6 +22,9 @@
 #include "ui/DataStore.hpp"
 #include "ui/ExtensionCommandController.hpp"
 #include "ui/ExtensionRegistry.hpp"
+#include "ui/application/DataStoreServices.hpp"
+#include "ui/application/LiveDocumentRegistry.hpp"
+#include "ui/application/ScriptApi.hpp"
 #include "ui/qml_types.hpp"
 
 using zinc::ui::ExtensionCommandController;
@@ -640,6 +643,211 @@ TEST_CASE("QML: editor context menus carry an Extensions submenu", "[extension-c
         CHECK(menuRows(menu) == R"j(["No extension commands (off)"])j");
     }
 }
+
+namespace {
+
+struct EnvOverride {
+    EnvOverride(const char* name, const QByteArray& value)
+        : name_(name), had_(qEnvironmentVariableIsSet(name)), previous_(qgetenv(name)) {
+        qputenv(name, value);
+    }
+    ~EnvOverride() {
+        if (had_) qputenv(name_, previous_);
+        else qunsetenv(name_);
+    }
+    const char* name_;
+    bool had_;
+    QByteArray previous_;
+};
+
+struct ApiBlockFixture {
+    QQmlEngine engine;
+    std::unique_ptr<QObject> host;
+    QObject* editor = nullptr;
+    QObject* controller = nullptr;
+    zinc::ui::DataStore* store = nullptr;
+    std::unique_ptr<zinc::ui::DataStoreServices> services;
+
+    explicit ApiBlockFixture(ExtensionRegistry& registry) {
+        host.reset(createWindow(
+            engine, registry,
+            QStringLiteral("BlockEditor { objectName: 'ed'; cursorTabId: 'tab1'; anchors.fill: parent;\n"
+                           "  extensionRegistry: testRegistry }")));
+        editor = host->findChild<QObject*>("ed");
+        REQUIRE(editor);
+        controller = editor->property("extensionCommands").value<QObject*>();
+        REQUIRE(controller);
+        store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+        REQUIRE(store);
+        REQUIRE(store->resetDatabase());
+        QVariantList updates{QVariantMap{
+            {QStringLiteral("pageId"), QStringLiteral("p1")},
+            {QStringLiteral("title"), QStringLiteral("API Page")},
+            {QStringLiteral("parentId"), QString()},
+            {QStringLiteral("depth"), 0},
+            {QStringLiteral("sortOrder"), 0},
+            {QStringLiteral("updatedAt"), QStringLiteral("2026-01-01 00:00:00")},
+            {QStringLiteral("contentMarkdown"), QStringLiteral("first block\n\nsecond block")},
+        }};
+        QMetaObject::invokeMethod(store, "applyPageUpdates", Q_ARG(QVariantList, updates));
+        services = std::make_unique<zinc::ui::DataStoreServices>(*store, &zinc::ui::LiveDocumentRegistry::instance());
+        zinc::ui::DataStoreServices* svc = services.get();
+        zinc::ui::ScriptApi::setContextProvider([svc] { return svc->context(false); });
+        QMetaObject::invokeMethod(editor, "loadPage", Q_ARG(QVariant, QStringLiteral("p1")));
+        REQUIRE(QTest::qWaitFor([&] { return blockCount() == 2; }, 5000));
+    }
+
+    ~ApiBlockFixture() { zinc::ui::ScriptApi::setContextProvider({}); }
+
+    QObject* model() const { return editor->property("blocksModel").value<QObject*>(); }
+    int blockCount() const { return model()->property("count").toInt(); }
+    QString content(int row) const {
+        QVariantMap map;
+        QMetaObject::invokeMethod(model(), "get", Q_RETURN_ARG(QVariantMap, map), Q_ARG(int, row));
+        return map.value(QStringLiteral("content")).toString();
+    }
+    QString blockType(int row) const {
+        QVariantMap map;
+        QMetaObject::invokeMethod(model(), "get", Q_RETURN_ARG(QVariantMap, map), Q_ARG(int, row));
+        return map.value(QStringLiteral("blockType")).toString();
+    }
+    int undoIndex() const {
+        int out = -1;
+        QMetaObject::invokeMethod(model(), "undoIndex", Q_RETURN_ARG(int, out));
+        return out;
+    }
+    QVariantMap target(int index) const {
+        evalIn(editor, QStringLiteral("currentBlockIndex = %1").arg(index));
+        return evalIn(editor, QStringLiteral("captureExtensionTarget(%1)").arg(index)).toMap();
+    }
+    bool run(const QString& pkg, const QString& cmd, const QVariantMap& t) {
+        QVariant ok;
+        REQUIRE(QMetaObject::invokeMethod(editor, "runExtensionCommand", Q_RETURN_ARG(QVariant, ok),
+                                          Q_ARG(QVariant, pkg), Q_ARG(QVariant, cmd),
+                                          Q_ARG(QVariant, t)));
+        return ok.toBool();
+    }
+};
+
+}  // namespace
+
+TEST_CASE("QML: Biwa extension command uses Application API with manifest capabilities and undo/redo",
+          "[extension-commands][script-api][biwa]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QTemporaryDir root;
+    writePackage(
+        root.path(), "api-insert",
+        R"({"id":"org.example.api-insert","version":"1.0.0","apiVersion":1,"name":"API Insert",
+            "entry":"main.scm",
+            "commands":[
+              {"id":"insert-note","title":"Insert Note",
+               "capabilities":["workspace.read","document.read","document.write","context.read"]},
+              {"id":"read-only","title":"Read Only",
+               "capabilities":["workspace.read"]}
+            ]})",
+        "(define-command \"insert-note\" (lambda ()\n"
+        "  (let* ((ctx (zinc-context))\n"
+        "         (pid (cdr (assoc \"pageId\" ctx)))\n"
+        "         (page (zinc-call \"pages.get\" (list (cons \"pageId\" pid))))\n"
+        "         (title (cdr (assoc \"title\" (cdr (assoc \"page\" page)))))\n"
+        "         (ins (zinc-call \"blocks.insert\"\n"
+        "                (list (cons \"position\" \"after\")\n"
+        "                      (cons \"target\" (list (cons \"kind\" \"origin\")))\n"
+        "                      (cons \"blocks\" (vector (list (cons \"type\" \"paragraph\")\n"
+        "                                                   (cons \"text\" (string-append \"inserted on \" title)))))))))\n"
+        "    (message (string-append pid \":\" (cdr (assoc \"durability\" ins)))))))\n"
+        "(define-command \"read-only\" (lambda ()\n"
+        "  (let* ((tree (zinc-call \"tree.get\" '()))\n"
+        "         (ins-err (with-exception-catcher (lambda (e) (zinc-api-error-code e))\n"
+        "                    (lambda () (zinc-call \"blocks.insert\"\n"
+        "                      (list (cons \"position\" \"after\")\n"
+        "                            (cons \"target\" (list (cons \"kind\" \"origin\")))\n"
+        "                            (cons \"blocks\" (vector (list (cons \"type\" \"paragraph\") (cons \"text\" \"x\")))))))))\n"
+        "         (create-err (with-exception-catcher (lambda (e) (zinc-api-error-code e))\n"
+        "                       (lambda () (zinc-call \"pages.create\" '((\"title\" . \"Nope\")))))))\n"
+        "    (message (string-append (if (pair? tree) \"tree-ok\" \"tree-bad\") \":\" ins-err \":\" create-err)))))\n");
+
+    ExtensionRegistry registry(root.path());
+    if (!registry.available()) SKIP("built without ZINC_EXTENSIONS");
+    ApiBlockFixture f(registry);
+    auto* notice = f.host->findChild<QObject*>("extensionCommandNotice");
+    REQUIRE(notice);
+
+    SECTION("full API capabilities: context, pages.get, blocks.insert, undo/redo, and message") {
+        const int undoBefore = f.undoIndex();
+        REQUIRE(f.run("org.example.api-insert", "insert-note", f.target(0)));
+        REQUIRE(QTest::qWaitFor([&] { return !f.controller->property("busy").toBool(); }, 15000));
+        INFO("notice: " << notice->property("kind").toString().toStdString()
+                        << " | " << notice->property("message").toString().toStdString());
+        CHECK(notice->property("kind").toString() == "message");
+        CHECK(notice->property("message").toString() == "p1:accepted");
+
+        REQUIRE(f.blockCount() == 3);
+        CHECK(f.content(0) == "first block");
+        CHECK(f.content(1) == "inserted on API Page");
+        CHECK(f.content(2) == "second block");
+
+        CHECK(f.undoIndex() == undoBefore + 1);
+        QMetaObject::invokeMethod(f.model(), "undo");
+        CHECK(f.blockCount() == 2);
+        QMetaObject::invokeMethod(f.model(), "redo");
+        REQUIRE(f.blockCount() == 3);
+        CHECK(f.content(1) == "inserted on API Page");
+    }
+
+    SECTION("workspace.read only: tree.get succeeds while blocks.insert and pages.create get permission-denied") {
+        REQUIRE(f.run("org.example.api-insert", "read-only", f.target(0)));
+        REQUIRE(QTest::qWaitFor([&] { return !f.controller->property("busy").toBool(); }, 15000));
+        INFO("notice: " << notice->property("kind").toString().toStdString()
+                        << " | " << notice->property("message").toString().toStdString());
+        CHECK(notice->property("kind").toString() == "message");
+        CHECK(notice->property("message").toString() == "tree-ok:permission-denied:permission-denied");
+        CHECK(f.blockCount() == 2);
+    }
+}
+
+#if defined(ZINC_EXTENSION_GAMBIT_HOST_PATH)
+TEST_CASE("QML: Gambit extension command inserts a block via Application API",
+          "[extension-commands][script-api][gambit]") {
+    EnvOverride gambit("ZINC_EXTENSION_HOST_GAMBIT", ZINC_EXTENSION_GAMBIT_HOST_PATH);
+    EnvOverride noInit("ZINC_GAMBIT_NO_INIT", "1");
+    QTemporaryDir root;
+    writePackage(
+        root.path(), "gambit-api",
+        R"({"id":"org.example.gambit-api","version":"1.0.0","apiVersion":1,"name":"Gambit API",
+            "runtime":"gambit","entry":"main.scm",
+            "commands":[{"id":"insert","title":"Gambit Insert",
+                         "capabilities":["document.write","context.read"]}]})",
+        "(define-command \"insert\" (lambda ()\n"
+        "  (let* ((ctx (zinc-context))\n"
+        "         (pid (cdr (assoc \"pageId\" ctx))))\n"
+        "    (zinc-call \"blocks.insert\"\n"
+        "      (list (cons \"position\" \"after\")\n"
+        "            (cons \"target\" (list (cons \"kind\" \"origin\")))\n"
+        "            (cons \"blocks\" (vector (list (cons \"type\" \"code\")\n"
+        "                                         (cons \"text\" \"from gambit command\")\n"
+        "                                         (cons \"language\" \"\"))))))\n"
+        "    (message (string-append \"gambit:\" pid)))))\n");
+
+    ExtensionRegistry registry(root.path());
+    if (!registry.available()) SKIP("built without ZINC_EXTENSIONS");
+    ApiBlockFixture f(registry);
+    auto* notice = f.host->findChild<QObject*>("extensionCommandNotice");
+    REQUIRE(notice);
+
+    REQUIRE(f.run("org.example.gambit-api", "insert", f.target(0)));
+    REQUIRE(QTest::qWaitFor([&] { return !f.controller->property("busy").toBool(); }, 15000));
+    INFO("notice: " << notice->property("kind").toString().toStdString()
+                    << " | " << notice->property("message").toString().toStdString());
+    CHECK(notice->property("kind").toString() == "message");
+    CHECK(notice->property("message").toString() == "gambit:p1");
+
+    REQUIRE(f.blockCount() == 3);
+    CHECK(f.blockType(1) == "code");
+    CHECK(f.content(1) == "from gambit command");
+    CHECK(f.content(2) == "second block");
+}
+#endif
 
 #endif
 

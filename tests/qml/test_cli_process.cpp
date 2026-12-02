@@ -415,7 +415,7 @@ TEST_CASE("zinc api: describe, tree and exit statuses without a display", "[qml]
     CHECK(described.value("workspace").toString() == "compatibility");
     const auto result = described.value("result").toObject();
     CHECK(result.value("mode").toString() == "headless");
-    CHECK(result.value("operations").toArray().size() == 10);  // + blocks.insert, context.get
+    CHECK(result.value("operations").toArray().size() == 33);
     // Envelope keys keep the documented order (not Qt's sorted order).
     CHECK(describe.out.startsWith("{\"apiVersion\":1,\"id\":\"d1\",\"ok\":true,\"workspace\":\"compatibility\",\"result\":{"));
 
@@ -506,8 +506,12 @@ TEST_CASE("zinc api: pretty output and unavailable storage", "[qml][cli-process]
     bool anyAvailable = false;
     for (const auto& op : json.value("result").toObject().value("operations").toArray()) {
         if (op.toObject().value("available").toBool()) anyAvailable = true;
-        else CHECK(op.toObject().value("unavailableReason").toString()
-                   == (op.toObject().value("name").toString() == "context.get" ? "missing-capability" : "no-workspace"));
+        else {
+            const auto name = op.toObject().value("name").toString();
+            const bool missingCap = (name == "context.get" || name == "pages.open" || name == "selection.get");
+            CHECK(op.toObject().value("unavailableReason").toString()
+                  == (missingCap ? "missing-capability" : "no-workspace"));
+        }
     }
     // Only api.describe itself is available without a workspace.
     CHECK(anyAvailable);

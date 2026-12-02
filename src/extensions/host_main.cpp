@@ -123,27 +123,6 @@ void setBinaryStdio() {
 #endif
 }
 
-// Reads exactly one frame from stdin. Returns false on EOF, oversize or a short read.
-bool readRequestFrame(QByteArray* payload) {
-    QByteArray buffer;
-    char chunk[64 * 1024];
-    for (;;) {
-        const FrameRead frame = decodeFrame(buffer, limits::kMaxRequestFrameBytes);
-        if (frame.status == FrameStatus::Complete) {
-            *payload = frame.payload;
-            return true;
-        }
-        if (frame.status == FrameStatus::TooLarge) {
-            return false;
-        }
-        const size_t n = std::fread(chunk, 1, sizeof chunk, g_channels.in);
-        if (n == 0) {
-            return false;
-        }
-        buffer.append(chunk, static_cast<qsizetype>(n));
-    }
-}
-
 // Reads one frame of at most `maxPayloadBytes`. fread returns once it has the bytes asked
 // for, so this never waits for more input than the frame holds.
 enum class ReadResult { Frame, Eof, Invalid };
@@ -393,17 +372,18 @@ int main(int argc, char* argv[]) {
     // Start the runtime (Gambit has one per process) before the request, so "ready" means it
     // is up. The address-space cap goes on first, as it did when the runtime started later.
     applyMemoryLimit();
+    installApiHooks();
     const QString startError = schemeRuntimeStartError();
     QByteArray payload;
     if (!startError.isEmpty()) {
-        readRequestFrame(&payload);  // keep the app's write from hitting a closed pipe
+        readExactFrame(&payload, limits::kMaxRequestFrameBytes);  // keep the app's write from hitting a closed pipe
         return writeResponse(
             errorResponse(ExtensionError{codes::kRuntimeUnavailable, startError, {}, 0}));
     }
-    if (const int rc = writeResponse(serializeReadyFrame()); rc != 0) {
+    if (const int rc = writeResponse(serializeReadyFrame({}, SchemeRepl::applicationApi())); rc != 0) {
         return rc;
     }
-    if (!readRequestFrame(&payload)) {
+    if (readExactFrame(&payload, limits::kMaxRequestFrameBytes) != ReadResult::Frame) {
         std::fputs("zinc-extension-host: no valid request frame on stdin\n", stderr);
         return 2;
     }

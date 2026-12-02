@@ -625,12 +625,9 @@
         ((eq? zinc-api-phase 'init)
          (zinc-api-raise "permission-denied"
                          "the application API is not available while the init file loads"))
-        ((eq? zinc-api-phase 'command)
-         (zinc-api-raise "unsupported-operation"
-                         "the application API is not available to extension commands"))
         (else
          (zinc-api-raise "permission-denied"
-                         "the application API is only available while a cell evaluates"))))
+                         "the application API is only available while a cell or command runs"))))
 
 (define (zinc-api-reply-text)
   (let* ((n (zinc-host-api-reply-size)) (v (make-u8vector n 0)))
@@ -661,7 +658,8 @@
   (let ((name (cond ((string? method) method)
                     ((symbol? method) (symbol->string method))
                     (else (zinc-api-raise "invalid-arguments" "zinc-call: the method must be a string")))))
-    (if (not (eq? zinc-api-phase 'eval)) (zinc-api-unavailable-error))
+    (if (not (or (eq? zinc-api-phase 'eval) (eq? zinc-api-phase 'command)))
+        (zinc-api-unavailable-error))
     (if (= (zinc-host-api-available) 0) (zinc-api-unavailable-error))
     (let ((json (zinc-json-encode params)))
       (if (eq? (mutex-state zinc-api-mutex) (current-thread))

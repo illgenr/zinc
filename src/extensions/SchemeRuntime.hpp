@@ -80,7 +80,7 @@ public:
     // The ops this runtime serves, for the ready frame.
     static QStringList assistOps();
     // The application API bridge version this runtime offers (limits::kReplApiVersion), or 0:
-    // Biwa has none, and the Gambit helper only once the host installed complete hooks.
+    // offered once the host installed complete hooks.
     static int applicationApi();
 
 private:

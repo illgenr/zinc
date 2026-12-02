@@ -181,7 +181,7 @@ TEST_CASE("application: insert validation rejects what it cannot store exactly",
     for (int i = 0; i <= limits::kMaxBlocksPerInsert; ++i) many.append(para("x"));
     CHECK(validateInsertBlocks(many)->code == ErrorCode::LimitExceeded);
 
-    CHECK(reason({BlockSpec{"heading", "x", {}}}) == "unsupported-block-type");
+    CHECK(reason({BlockSpec{"table", "x", {}}}) == "unsupported-block-type");
     CHECK(reason({code("x", "zinc-repl")}) == "reserved-language");
     CHECK(reason({code("x", "zinc-repl-gambit")}) == "reserved-language");
     CHECK(reason({code("x", "ZINC-REPL:p/q")}) == "pattern");  // ':' is not in the language pattern anyway
@@ -380,7 +380,7 @@ TEST_CASE("blocks.insert: validation and preconditions leave the page untouched"
 
     CHECK(codeOf(f.call("blocks.insert", HeadlessFixture::insertParams(id, handle, {codeBlock("a"), codeBlock("b", "zinc-repl")}))) == "invalid-arguments");
     CHECK(unchanged());
-    CHECK(codeOf(f.call("blocks.insert", HeadlessFixture::insertParams(id, handle, {QJsonObject{{"type", "heading"}, {"text", "x"}}}))) == "invalid-arguments");
+    CHECK(codeOf(f.call("blocks.insert", HeadlessFixture::insertParams(id, handle, {QJsonObject{{"type", "table"}, {"text", "x"}}}))) == "invalid-arguments");
     CHECK(codeOf(f.call("blocks.insert", HeadlessFixture::insertParams(id, handle, {QJsonObject{{"type", "code"}, {"text", "x"}, {"extra", 1}}}))) == "invalid-arguments");
     CHECK(codeOf(f.call("blocks.insert", HeadlessFixture::insertParams(id, handle, {}))) == "invalid-arguments");
     QJsonArray many;

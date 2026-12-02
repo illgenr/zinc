@@ -61,8 +61,20 @@ public:
     [[nodiscard]] quint64 epoch() const override;
     [[nodiscard]] quint64 textSeq() const override { return textSeq_; }
     [[nodiscard]] bool hasBlock(const QString& blockId) const override;
+    [[nodiscard]] application::ApiResult<QList<application::BlockItem>> listBlocks() const override;
     [[nodiscard]] application::ApiResult<QList<application::InsertedBlock>> insertAfter(
         const application::BlockHandle& target, const QList<application::BlockSpec>& blocks) override;
+    [[nodiscard]] application::ApiResult<QString> updateBlock(
+        const application::BlockHandle& target, const application::BlockSpec& block) override;
+    [[nodiscard]] application::ApiResult<bool> deleteBlock(const application::BlockHandle& target) override;
+    [[nodiscard]] application::ApiResult<QString> moveBlock(
+        const application::BlockHandle& from, const application::BlockHandle& target, bool before) override;
+    [[nodiscard]] application::ApiResult<bool> replaceMarkdown(const QString& markdown) override;
+    [[nodiscard]] application::ApiResult<QList<application::InsertedBlock>> applyBatch(
+        const QList<application::DocumentEditStep>& steps) override;
+    [[nodiscard]] application::ApiResult<bool> replaceSelection(
+        const QString& anchorId, int start, int end, const QString& expectedText,
+        const QString& replacementText) override;
     void syncFromStorage() override;
     [[nodiscard]] bool flush() override;
 
@@ -82,6 +94,7 @@ private:
                                                                                const QList<application::BlockSpec>& blocks);
     application::ApiResult<QList<application::InsertedBlock>> insertIntoText(const application::BlockHandle& target,
                                                                              const QList<application::BlockSpec>& blocks);
+    void applyTextEdit(QTextDocument* doc, qsizetype removeStart, qsizetype removeEnd, const QString& insertText);
 
     QPointer<QObject> host_;
     QPointer<BlockModel> model_;

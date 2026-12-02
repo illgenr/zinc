@@ -26,9 +26,21 @@ struct DocumentSnapshot {
 };
 
 struct BlockSpec {
-    QString type;       // "paragraph" | "code"
+    QString type;       // "paragraph" | "code" | "heading" | "todo" | "quote" | "divider"
     QString text;
     QString language;   // code only; empty = plain
+    int headingLevel = 0;  // heading only: 1..6 (0 = unset)
+    bool checked = false;  // todo only
+};
+
+struct DocumentEditStep {
+    enum class Kind { InsertAfter, Update, Delete, Move };
+    Kind kind = Kind::Update;
+    QString handle;
+    QList<BlockSpec> blocks;  // InsertAfter
+    BlockSpec block;          // Update
+    QString position;         // Move: "before" | "after"
+    QString targetHandle;     // Move
 };
 
 struct InsertedBlock {
@@ -36,13 +48,45 @@ struct InsertedBlock {
     QString type;
 };
 
-// What to do to the document. `ReplaceMarkdown` is implemented headlessly; `InsertBlocksAfterOrigin`
-// is the version-1 blocks.insert (milestone 3) and is declared so the seam does not change.
+struct BlockItem {
+    QString handle;
+    QString type;
+    std::optional<QString> text;
+    std::optional<QString> language;
+    std::optional<int> headingLevel;
+    std::optional<bool> checked;
+    std::optional<bool> collapsed;
+    std::optional<int> depth;
+};
+
+struct DocumentBlocks {
+    QString revision;
+    QList<BlockItem> blocks;
+};
+
+// What to do to the document.
 struct EditPlan {
-    enum class Kind { ReplaceMarkdown, InsertBlocksAfterOrigin };
+    enum class Kind {
+        ReplaceMarkdown,
+        InsertBlocksAfterOrigin,
+        UpdateBlock,
+        DeleteBlock,
+        MoveBlock,
+        BatchEdit,
+        ReplaceSelection,
+    };
     Kind kind = Kind::ReplaceMarkdown;
-    QString markdown;          // ReplaceMarkdown
-    QList<BlockSpec> blocks;   // InsertBlocksAfterOrigin
+    QString markdown;              // ReplaceMarkdown
+    QList<BlockSpec> blocks;       // InsertBlocksAfterOrigin
+    BlockSpec block;               // UpdateBlock
+    QString position;              // MoveBlock: "before" | "after"
+    QString targetHandle;          // MoveBlock: destination block handle
+    QList<DocumentEditStep> steps; // BatchEdit
+    QString anchorId;              // ReplaceSelection: block ID in BlockEditor, empty in MarkdownEditor
+    int selectionStart = 0;        // ReplaceSelection: UTF-16 start offset
+    int selectionEnd = 0;          // ReplaceSelection: UTF-16 end offset
+    QString expectedText;          // ReplaceSelection: captured text at [start, end)
+    QString replacementText;       // ReplaceSelection: replacement text
 };
 
 struct Precondition {
@@ -59,7 +103,10 @@ struct ApplyOptions {
 struct EditOutcome {
     QString revision;                          // token of the text the document now persists
     QString durability = QStringLiteral("persisted");  // "accepted" | "persisted"
-    QList<InsertedBlock> inserted;
+    QList<InsertedBlock> inserted;             // InsertBlocksAfterOrigin, BatchEdit
+    QString handle;                            // UpdateBlock, MoveBlock
+    QString type;                              // UpdateBlock
+    int appliedCount = 0;                      // BatchEdit
 };
 
 class DocumentAdapter {
@@ -68,6 +115,8 @@ public:
     [[nodiscard]] virtual QString pageId() const = 0;
     // Current content. File pages and built-in pages are readable.
     [[nodiscard]] virtual ApiResult<DocumentSnapshot> read() = 0;
+    // Current blocks with ephemeral handles valid for this adapter's authority.
+    [[nodiscard]] virtual ApiResult<DocumentBlocks> listBlocks() = 0;
     // Applies the plan atomically (all or nothing). Errors: not-found, read-only, stale-target
     // (expected revision or origin no longer matches), document-busy, save-failed, unsupported-operation.
     [[nodiscard]] virtual ApiResult<EditOutcome> apply(const EditPlan& plan, const Precondition& precondition,

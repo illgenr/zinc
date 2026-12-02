@@ -665,7 +665,7 @@ QString MarkdownBlocks::serialize(const QVariantList& blocks) const {
         const auto headingLevel = block.value("headingLevel").toInt();
 
         if (type == "heading") {
-            const int level = std::clamp(headingLevel == 0 ? 1 : headingLevel, 1, 3);
+            const int level = std::clamp(headingLevel == 0 ? 1 : headingLevel, 1, 6);
             emit_block(QString(level, QChar('#')) + " " + content);
         } else if (type == "todo") {
             const auto indent = QString(depth * 2, QChar(' '));
@@ -740,7 +740,7 @@ QString MarkdownBlocks::serializeContent(const QVariantList& blocks) const {
         const auto headingLevel = block.value("headingLevel").toInt();
 
         if (type == "heading") {
-            const int level = std::clamp(headingLevel == 0 ? 1 : headingLevel, 1, 3);
+            const int level = std::clamp(headingLevel == 0 ? 1 : headingLevel, 1, 6);
             emit_block(QString(level, QChar('#')) + " " + content);
         } else if (type == "todo") {
             const auto indent = QString(depth * 2, QChar(' '));
@@ -946,7 +946,7 @@ QVariantList MarkdownBlocks::parse(const QString& markdown) const {
             continue;
         }
 
-        static const QRegularExpression headingRe(R"(^(#{1,3})\s+(.*)$)");
+        static const QRegularExpression headingRe(R"(^(#{1,6})\s+(.*)$)");
         if (auto m = headingRe.match(trimmed); m.hasMatch()) {
             emit_paragraph(paragraph);
             const int level = m.captured(1).size();
@@ -1154,7 +1154,7 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
             continue;
         }
 
-        static const QRegularExpression headingRe(R"(^(#{1,3})\s+(.*)$)");
+        static const QRegularExpression headingRe(R"(^(#{1,6})\s+(.*)$)");
         if (auto m = headingRe.match(trimmed); m.hasMatch()) {
             const int level = m.captured(1).size();
             addBlock(make_block("heading", m.captured(2), 0, false, false, {}, level),
@@ -1218,7 +1218,7 @@ QVariantList MarkdownBlocks::parseWithSpans(const QString& markdown) const {
 
         // A paragraph ends where parse() would start another block, not only at a blank line.
         const auto startsBlock = [&](const Line& line) {
-            static const QRegularExpression headingStart(R"(^(#{1,3})\s+(.*)$)");
+            static const QRegularExpression headingStart(R"(^(#{1,6})\s+(.*)$)");
             static const QRegularExpression todoStart(R"(^(\s*)-\s+\[([ xX])\]\s+(.*)$)");
             return is_bulleted_list_item(line.view) || parse_columns(line.view) || parse_table(line.view)
                 || parse_kanban(line.view) || parse_recurring_marker(line.view) || parse_calendar_marker(line.view) || parse_chat(line.view) || parse_image(line.view)

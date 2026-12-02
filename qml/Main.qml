@@ -210,6 +210,7 @@ ApplicationWindow {
         }
     }
     Component.onDestruction: {
+        if (root.hostsAppServices) LiveDocuments.unregisterNavigationHost(root)
         for (const tabId of root._replKnownTabIds) replTabOwners.releaseTab(tabId)
     }
     property string activeEditorTabId: ""
@@ -4823,6 +4824,7 @@ ApplicationWindow {
     
     // Initial page (desktop only)
     Component.onCompleted: {
+        if (root.hostsAppServices) LiveDocuments.registerNavigationHost(root)
         root.refreshShareContacts()
         if (root.debugUi) {
             console.log("DEBUG_UI: Main startup",
@@ -5420,6 +5422,11 @@ ApplicationWindow {
         root.editorTabs = (root.editorTabs || []).concat([tab])
         root.activeEditorTabId = tab.tabId
         return root.setCurrentPageFromEditorTab(tab)
+    }
+
+    // Invoked by LiveDocumentRegistry::openPage (application API `pages.open`).
+    function openPageFromApi(pageId, newTab) {
+        return newTab ? root.openPageInNewTab(pageId) : root.navigateToPage(pageId)
     }
 
     function openCurrentPageInNewTab() {

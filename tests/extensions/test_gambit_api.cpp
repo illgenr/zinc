@@ -77,7 +77,7 @@ QString valueOf(const ReplReply& reply) {
 
 }  // namespace
 
-TEST_CASE("the Gambit helper advertises the application API and Biwa does not",
+TEST_CASE("both the Gambit and Biwa helpers advertise the application API",
           "[gambit][repl-api][negotiation]") {
     Gambit gambit;
     gambit.grant();
@@ -94,7 +94,7 @@ TEST_CASE("the Gambit helper advertises the application API and Biwa does not",
     REQUIRE(reply.has_value());
     CHECK_FALSE(reply->error.has_value());
     CHECK(reply->value == QString("3"));
-    CHECK_FALSE(biwa.helperHasApi());
+    CHECK(biwa.helperHasApi());
 }
 
 TEST_CASE("zinc-call encodes Scheme data as JSON", "[gambit][repl-api][encoding]") {
@@ -343,20 +343,98 @@ TEST_CASE("the cell's own deadline still applies while it waits for the applicat
     CHECK_FALSE(gambit.session.isStarted());
 }
 
-TEST_CASE("extension commands cannot use the application API", "[gambit][repl-api][negotiation]") {
+TEST_CASE("Gambit extension commands can call the application API while init.scm still refuses it",
+          "[gambit][repl-api][negotiation][command]") {
     ExtensionHostClient client;
     client.setHelperProgram(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH));
-    RunRequest request = test::sourceRequest(
-        "(define-command \"c\" (lambda ()\n"
-        "  (message (with-exception-catcher (lambda (e) (zinc-api-error-code e))\n"
-        "    (lambda () (zinc-call \"api.describe\" '()))))))",
-        "c", {});
-    std::optional<RunOutcome> outcome;
-    QEventLoop loop;
-    client.run(request, [&](const RunOutcome& o) { outcome = o; loop.quit(); });
-    QTimer::singleShot(30000, &loop, &QEventLoop::quit);
-    if (!outcome) loop.exec();
-    REQUIRE(outcome.has_value());
-    REQUIRE_FALSE(outcome->error.has_value());
-    CHECK(outcome->result->text == QString("unsupported-operation"));
+
+    SECTION("without an ApiHandler, zinc-call raises permission-denied") {
+        RunRequest request = test::sourceRequest(
+            "(define-command \"c\" (lambda ()\n"
+            "  (message (with-exception-catcher (lambda (e) (zinc-api-error-code e))\n"
+            "    (lambda () (zinc-call \"api.describe\" '()))))))",
+            "c", {});
+        std::optional<RunOutcome> outcome;
+        QEventLoop loop;
+        client.run(request, [&](const RunOutcome& o) { outcome = o; loop.quit(); });
+        QTimer::singleShot(30000, &loop, &QEventLoop::quit);
+        if (!outcome) loop.exec();
+        REQUIRE(outcome.has_value());
+        REQUIRE_FALSE(outcome->error.has_value());
+        CHECK(outcome->result->text == QString("permission-denied"));
+    }
+
+    SECTION("with an ApiHandler, a command calls zinc-context and multiple zinc-call methods, while init.scm is still denied") {
+        QTemporaryDir dir;
+        QFile init(dir.filePath("init.scm"));
+        REQUIRE(init.open(QIODevice::WriteOnly));
+        init.write("(define init-saw (with-exception-catcher\n"
+                   "  (lambda (e) (zinc-api-error-code e))\n"
+                   "  (lambda () (zinc-call \"api.describe\" '()))))\n");
+        init.close();
+
+        std::vector<ApiCall> calls;
+        RunRequest request = test::sourceRequest(
+            "(define-command \"c\" (lambda ()\n"
+            "  (let* ((ctx (zinc-context))\n"
+            "         (p (cdr (assoc \"pageId\" ctx)))\n"
+            "         (r (zinc-call \"test.echo\" (list (cons \"page\" p)))))\n"
+            "    (message (string-append init-saw \":\" p \":\" (cdr (assoc \"echo\" r)))))))",
+            "c", {});
+        request.initPath = init.fileName();
+        std::optional<RunOutcome> outcome;
+        QEventLoop loop;
+        client.run(
+            request,
+            [&](const RunOutcome& o) { outcome = o; loop.quit(); },
+            [&](const ApiCall& call, ApiCompletion done) {
+                calls.push_back(call);
+                ApiAnswer a;
+                a.ok = true;
+                if (call.method == QStringLiteral("context.get")) {
+                    a.result = QJsonObject{{QStringLiteral("pageId"), QStringLiteral("p9")}};
+                } else {
+                    a.result = QJsonObject{{QStringLiteral("echo"), call.params.value(QStringLiteral("page")).toString()}};
+                }
+                done(a);
+            });
+        QTimer::singleShot(30000, &loop, &QEventLoop::quit);
+        if (!outcome) loop.exec();
+        REQUIRE(outcome.has_value());
+        REQUIRE_FALSE(outcome->error.has_value());
+        CHECK(outcome->result->text == QString("permission-denied:p9:p9"));
+        REQUIRE(calls.size() == 2);
+        CHECK(calls[0].method == QStringLiteral("context.get"));
+        CHECK(calls[1].method == QStringLiteral("test.echo"));
+    }
+
+    SECTION("command timeout aborts an in-flight API call promptly") {
+        std::vector<ApiCompletion> held;
+        std::optional<ApiCall> captured;
+        RunRequest request = test::sourceRequest(
+            "(define-command \"c\" (lambda ()\n"
+            "  (zinc-call \"test.slow\" '())\n"
+            "  (message \"done\")))",
+            "c", {});
+        request.timeoutMs = 600;
+        std::optional<RunOutcome> outcome;
+        QEventLoop loop;
+        QElapsedTimer timer;
+        timer.start();
+        client.run(
+            request,
+            [&](const RunOutcome& o) { outcome = o; loop.quit(); },
+            [&](const ApiCall& call, ApiCompletion done) {
+                captured = call;
+                held.push_back(std::move(done));
+            });
+        QTimer::singleShot(30000, &loop, &QEventLoop::quit);
+        if (!outcome) loop.exec();
+        REQUIRE(outcome.has_value());
+        REQUIRE(outcome->error.has_value());
+        CHECK(outcome->error->code == QStringLiteral("timeout"));
+        CHECK(timer.elapsed() < 5000);
+        REQUIRE(captured.has_value());
+        CHECK(captured->cancelled());
+    }
 }

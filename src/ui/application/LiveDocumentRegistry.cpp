@@ -39,6 +39,36 @@ void LiveDocumentRegistry::clear() {
     emit changed(QString());
 }
 
+void LiveDocumentRegistry::registerNavigationHost(QObject* host) {
+    navigationHost_ = host;
+}
+
+void LiveDocumentRegistry::unregisterNavigationHost(QObject* host) {
+    if (navigationHost_ == host) navigationHost_.clear();
+}
+
+void LiveDocumentRegistry::setOpenPageHandler(OpenPageHandler handler) {
+    openPageHandler_ = std::move(handler);
+}
+
+application::ApiResult<bool> LiveDocumentRegistry::openPage(const QString& pageId, bool newTab) const {
+    if (openPageHandler_) return openPageHandler_(pageId, newTab);
+    if (!navigationHost_) {
+        return application::fail<bool>(application::ErrorCode::UiRequired,
+                                       QStringLiteral("This operation needs a running Zinc window")); // i18n-ignore: API protocol text stays English
+    }
+    QVariant ok;
+    const bool invoked = QMetaObject::invokeMethod(navigationHost_, "openPageFromApi",
+                                                   Q_RETURN_ARG(QVariant, ok),
+                                                   Q_ARG(QVariant, pageId),
+                                                   Q_ARG(QVariant, newTab));
+    if (!invoked) {
+        return application::fail<bool>(application::ErrorCode::InternalError,
+                                       QStringLiteral("Navigation host did not accept openPageFromApi")); // i18n-ignore: API protocol text stays English
+    }
+    return application::ApiResult<bool>::ok(ok.toBool());
+}
+
 QList<LiveDocumentEndpoint*> LiveDocumentRegistry::endpointsFor(const QString& pageId) const {
     QList<LiveDocumentEndpoint*> out;
     for (const auto& e : endpoints_) {

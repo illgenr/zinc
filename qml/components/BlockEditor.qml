@@ -223,8 +223,63 @@ FocusScope {
         cursorRedoStack = cursorRedoStack.map(remapEntry)
     }
 
+    function remapRowStateForDelete(at) {
+        const dropOrShift = (i) => (i > at ? i - 1 : (i === at ? -1 : i))
+        if (currentBlockIndex > at) currentBlockIndex = currentBlockIndex - 1
+        else if (currentBlockIndex === at) currentBlockIndex = blockModel.count > 0 ? Math.min(at, blockModel.count - 1) : -1
+        if (selectionAnchorBlockIndex >= 0) selectionAnchorBlockIndex = dropOrShift(selectionAnchorBlockIndex)
+        if (selectionFocusBlockIndex >= 0) selectionFocusBlockIndex = dropOrShift(selectionFocusBlockIndex)
+        if (searchHighlightBlockIndex >= 0) searchHighlightBlockIndex = dropOrShift(searchHighlightBlockIndex)
+        if (textEditContextBlockIndex >= 0) textEditContextBlockIndex = dropOrShift(textEditContextBlockIndex)
+        if (pendingSlashBlockIndex >= 0) pendingSlashBlockIndex = dropOrShift(pendingSlashBlockIndex)
+        if (pendingLinkBlockIndex >= 0) pendingLinkBlockIndex = dropOrShift(pendingLinkBlockIndex)
+        if (pendingDateInsertBlockIndex >= 0) pendingDateInsertBlockIndex = dropOrShift(pendingDateInsertBlockIndex)
+        if (focusTimer.targetIndex >= 0) focusTimer.targetIndex = dropOrShift(focusTimer.targetIndex)
+        const clamp = (i) => {
+            if (i < 0) return i
+            if (i > at) return i - 1
+            if (i === at) return blockModel.count > 0 ? Math.min(at, blockModel.count - 1) : -1
+            return i
+        }
+        const remapEntry = (entry) => {
+            const out = Object.assign({}, entry)
+            if (out.beforeIndex >= 0) out.beforeIndex = clamp(out.beforeIndex)
+            if (out.afterIndex >= 0) out.afterIndex = clamp(out.afterIndex)
+            return out
+        }
+        cursorUndoStack = cursorUndoStack.map(remapEntry)
+        cursorRedoStack = cursorRedoStack.map(remapEntry)
+    }
+
+    function remapRowStateForMove(from, to) {
+        if (from === to) return
+        const remap = (i) => {
+            if (i < 0) return i
+            if (i === from) return to
+            if (from < to) return (i > from && i <= to) ? i - 1 : i
+            return (i >= to && i < from) ? i + 1 : i
+        }
+        if (currentBlockIndex >= 0) currentBlockIndex = remap(currentBlockIndex)
+        if (selectionAnchorBlockIndex >= 0) selectionAnchorBlockIndex = remap(selectionAnchorBlockIndex)
+        if (selectionFocusBlockIndex >= 0) selectionFocusBlockIndex = remap(selectionFocusBlockIndex)
+        if (searchHighlightBlockIndex >= 0) searchHighlightBlockIndex = remap(searchHighlightBlockIndex)
+        if (textEditContextBlockIndex >= 0) textEditContextBlockIndex = remap(textEditContextBlockIndex)
+        if (pendingSlashBlockIndex >= 0) pendingSlashBlockIndex = remap(pendingSlashBlockIndex)
+        if (pendingLinkBlockIndex >= 0) pendingLinkBlockIndex = remap(pendingLinkBlockIndex)
+        if (pendingDateInsertBlockIndex >= 0) pendingDateInsertBlockIndex = remap(pendingDateInsertBlockIndex)
+        if (focusTimer.targetIndex >= 0) focusTimer.targetIndex = remap(focusTimer.targetIndex)
+        const remapEntry = (entry) => {
+            const out = Object.assign({}, entry)
+            if (out.beforeIndex >= 0) out.beforeIndex = remap(out.beforeIndex)
+            if (out.afterIndex >= 0) out.afterIndex = remap(out.afterIndex)
+            return out
+        }
+        cursorUndoStack = cursorUndoStack.map(remapEntry)
+        cursorRedoStack = cursorRedoStack.map(remapEntry)
+    }
+
     // Applies an edit planned by the application API. Returns false (nothing changed) when this editor
-    // cannot take it. Kinds: "insertAfter" {afterBlockId, blocks:[row maps]}.
+    // cannot take it. Kinds: "insertAfter", "updateBlock", "deleteBlock", "moveBlock", "replaceAll".
     function applyDocumentEdit(plan) {
         if (!plan || readOnly || isFilePage || pageId === "") return false
         if (plan.kind === "insertAfter") {
@@ -236,6 +291,129 @@ FocusScope {
                 for (let i = 0; i < rows.length; i++) blockModel.insert(at + i, rows[i])
             })
             remapRowStateForInsert(at, rows.length)
+            return true
+        }
+        if (plan.kind === "updateBlock") {
+            const idx = blockIndexForId(plan.blockId)
+            if (idx < 0 || !plan.block) return false
+            runDocumentEdit("API edit", function() {
+                blockModel.setProperty(idx, "blockType", plan.block.blockType)
+                blockModel.setProperty(idx, "content", plan.block.content)
+                blockModel.setProperty(idx, "language", plan.block.language || "")
+                blockModel.setProperty(idx, "headingLevel", plan.block.headingLevel || 0)
+                blockModel.setProperty(idx, "depth", plan.block.depth || 0)
+                blockModel.setProperty(idx, "checked", !!plan.block.checked)
+                blockModel.setProperty(idx, "collapsed", !!plan.block.collapsed)
+            })
+            return true
+        }
+        if (plan.kind === "deleteBlock") {
+            const idx = blockIndexForId(plan.blockId)
+            if (idx < 0) return false
+            runDocumentEdit("API edit", function() {
+                blockModel.remove(idx, 1)
+            })
+            remapRowStateForDelete(idx)
+            return true
+        }
+        if (plan.kind === "moveBlock") {
+            const from = blockIndexForId(plan.blockId)
+            const target = blockIndexForId(plan.targetBlockId)
+            if (from < 0 || target < 0 || from === target) return false
+            const to = (plan.position === "before")
+                ? (from < target ? target - 1 : target)
+                : (from < target ? target : target + 1)
+            if (from !== to) {
+                runDocumentEdit("API edit", function() {
+                    blockModel.move(from, to, 1)
+                })
+                remapRowStateForMove(from, to)
+            }
+            return true
+        }
+        if (plan.kind === "replaceAll") {
+            const rows = plan.blocks || []
+            if (rows.length === 0) return false
+            runDocumentEdit("API edit", function() {
+                if (blockModel.count > 0) blockModel.remove(0, blockModel.count)
+                for (let i = 0; i < rows.length; i++) blockModel.insert(i, rows[i])
+            })
+            currentBlockIndex = blockModel.count > 0 ? Math.min(Math.max(currentBlockIndex, 0), blockModel.count - 1) : -1
+            selectionAnchorBlockIndex = -1
+            selectionFocusBlockIndex = -1
+            searchHighlightBlockIndex = -1
+            textEditContextBlockIndex = -1
+            pendingSlashBlockIndex = -1
+            pendingLinkBlockIndex = -1
+            pendingDateInsertBlockIndex = -1
+            focusTimer.targetIndex = -1
+            cursorUndoStack = []
+            cursorRedoStack = []
+            return true
+        }
+        if (plan.kind === "batch") {
+            const ops = plan.operations || []
+            if (ops.length === 0) return false
+            runDocumentEdit("Apply document batch", function() {
+                for (let s = 0; s < ops.length; s++) {
+                    const step = ops[s]
+                    if (step.kind === "insertAfter") {
+                        const anchor = blockIndexForId(step.afterBlockId)
+                        const rows = step.blocks || []
+                        if (anchor >= 0 && rows.length > 0) {
+                            const at = anchor + 1
+                            for (let i = 0; i < rows.length; i++) blockModel.insert(at + i, rows[i])
+                            remapRowStateForInsert(at, rows.length)
+                        }
+                    } else if (step.kind === "updateBlock") {
+                        const idx = blockIndexForId(step.blockId)
+                        if (idx >= 0 && step.block) {
+                            blockModel.setProperty(idx, "blockType", step.block.blockType)
+                            blockModel.setProperty(idx, "content", step.block.content)
+                            blockModel.setProperty(idx, "language", step.block.language || "")
+                            blockModel.setProperty(idx, "headingLevel", step.block.headingLevel || 0)
+                            blockModel.setProperty(idx, "depth", step.block.depth || 0)
+                            blockModel.setProperty(idx, "checked", !!step.block.checked)
+                            blockModel.setProperty(idx, "collapsed", !!step.block.collapsed)
+                        }
+                    } else if (step.kind === "deleteBlock") {
+                        const idx = blockIndexForId(step.blockId)
+                        if (idx >= 0) {
+                            blockModel.remove(idx, 1)
+                            remapRowStateForDelete(idx)
+                        }
+                    } else if (step.kind === "moveBlock") {
+                        const from = blockIndexForId(step.blockId)
+                        const target = blockIndexForId(step.targetBlockId)
+                        if (from >= 0 && target >= 0 && from !== target) {
+                            const to = (step.position === "before")
+                                ? (from < target ? target - 1 : target)
+                                : (from < target ? target : target + 1)
+                            if (from !== to) {
+                                blockModel.move(from, to, 1)
+                                remapRowStateForMove(from, to)
+                            }
+                        }
+                    }
+                }
+            })
+            return true
+        }
+        if (plan.kind === "replaceSelection") {
+            const idx = blockIndexForId(plan.blockId)
+            if (idx < 0) return false
+            const row = blockModel.get(idx)
+            const current = row && ("content" in row) ? (row.content || "") : ""
+            const a = Math.max(0, Math.min(plan.start, plan.end))
+            const b = Math.max(0, Math.max(plan.start, plan.end))
+            if (b > current.length) return false
+            const next = current.substring(0, a) + (plan.text || "") + current.substring(b)
+            runDocumentEdit("API edit", function() {
+                blockModel.setProperty(idx, "content", next)
+            })
+            const item = blockRepeater.itemAt(idx)
+            const tc = item && item.textControl ? item.textControl : null
+            if (tc && ("text" in tc) && tc.text !== next) tc.text = next
             return true
         }
         return false

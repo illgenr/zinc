@@ -98,26 +98,6 @@ struct ReplOutcome {
     ReplPhase lostPhase = ReplPhase::None;  // set iff the session ended (reply.error is set)
 };
 
-// One application API call made by a helper (see the session comment).
-struct ApiCall {
-    quint64 apiId = 0;
-    QString method;
-    QJsonObject params;
-    quint64 generation = 0;        // the helper start that made it (SchemeReplSession::generation())
-    quint64 evalId = 0;            // the evaluation it was made in
-    std::function<bool()> cancelled;  // true once the answer would be dropped
-};
-
-struct ApiAnswer {
-    bool ok = false;
-    QJsonObject result;  // ok
-    QJsonObject error;   // !ok: {code, message, details?}
-};
-
-using ApiCompletion = std::function<void(const ApiAnswer&)>;
-// Runs on the session's thread, for one call at a time. Answers (once) now or later.
-using ApiHandler = std::function<void(const ApiCall&, ApiCompletion)>;
-
 class SchemeReplSession : public QObject {
     Q_OBJECT
 

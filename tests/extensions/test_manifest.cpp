@@ -229,6 +229,14 @@ TEST_CASE("manifest gates contributions behind ui capabilities", "[extensions][m
     // Unknown capability names are still rejected.
     CHECK(hasIssue(issuesFor(uiManifest(QJsonObject{}, QJsonArray{"ui.everything"})), "unknown-capability",
                    "$.commands[0].capabilities[0]"));
+    // Application API capabilities are known and accepted in manifests.
+    for (const QString& cap : {kCapWorkspaceRead, kCapWorkspaceWrite, kCapDocumentRead,
+                               kCapDocumentWrite, kCapContextRead, kCapUiNavigate}) {
+        CHECK(knownCapabilities().contains(cap));
+    }
+    const QJsonArray apiCaps{kCapWorkspaceRead, kCapWorkspaceWrite, kCapDocumentRead,
+                             kCapDocumentWrite, kCapContextRead, kCapUiNavigate};
+    CHECK(parseManifest(QJsonDocument(uiManifest(QJsonObject{}, apiCaps)).toJson()).is_ok());
 }
 
 TEST_CASE("manifest icon rules", "[extensions][manifest][contributes]") {

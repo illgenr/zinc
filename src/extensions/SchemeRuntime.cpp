@@ -8,7 +8,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QObject>
 
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -16,6 +18,9 @@
 namespace zinc::extensions {
 
 namespace {
+
+HostApiHooks g_apiHooks;
+quint64 g_apiId = 0;
 
 QString readResource(const QString& path) {
     QFile file(path);
@@ -55,8 +60,8 @@ QByteArray errorReply(const QString& code, const QString& message) {
 // Interrupts the engine when the deadline passes; stops early when the run finishes.
 class Watchdog {
 public:
-    Watchdog(QJSEngine& engine, int timeoutMs)
-        : thread_([this, &engine, timeoutMs] {
+    Watchdog(QJSEngine& engine, int timeoutMs, std::atomic<bool>* timedOut = nullptr)
+        : thread_([this, &engine, timeoutMs, timedOut] {
               std::unique_lock lock(mutex_);
               if (timeoutMs <= limits::kUnlimitedTimeoutMs) {
                   cv_.wait(lock, [this] { return done_; });  // no deadline
@@ -65,6 +70,9 @@ public:
               if (!cv_.wait_for(lock, std::chrono::milliseconds(timeoutMs),
                                 [this] { return done_; })) {
                   fired_ = true;
+                  if (timedOut) {
+                      timedOut->store(true, std::memory_order_release);
+                  }
                   engine.setInterrupted(true);
               }
           }) {}
@@ -97,6 +105,86 @@ private:
 
 }  // namespace
 
+// Private C++ bridge passed only as a closure argument to run() and startRepl(), never exposed on
+// the QJSEngine global object. Serializes one ReplApiRequest, polls for its reply while respecting
+// the evaluation watchdog, and returns a compact JSON envelope {ok, result|error} to JS.
+class BiwaApiBridge : public QObject {
+    Q_OBJECT
+public:
+    BiwaApiBridge(QJSEngine* engine, std::atomic<bool>* timedOut)
+        : engine_(engine), timedOut_(timedOut) {}
+
+    Q_INVOKABLE QString apiExchange(const QString& method, const QString& paramsJson) {
+        auto errJson = [](const QString& code, const QString& message) {
+            const QJsonObject body{
+                {QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QJsonObject{{QStringLiteral("code"), code},
+                             {QStringLiteral("message"), message}}},
+            };
+            return QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
+        };
+        if (!g_apiHooks.complete()) {
+            return errJson(QStringLiteral("unsupported-operation"),
+                           QStringLiteral("this helper has no application API"));
+        }
+        QJsonParseError parseError;
+        const QJsonDocument params = QJsonDocument::fromJson(paramsJson.toUtf8(), &parseError);
+        if (parseError.error != QJsonParseError::NoError || !params.isObject()) {
+            return errJson(QStringLiteral("invalid-arguments"),
+                           QStringLiteral("the parameters are not a JSON object"));
+        }
+        const quint64 expectedId = ++g_apiId;
+        const QByteArray payload =
+            serializeReplApiRequest(ReplApiRequest{expectedId, method, params.object()});
+        if (payload.size() > limits::kMaxReplApiFrameBytes) {
+            return errJson(QStringLiteral("limit-exceeded"),
+                           QStringLiteral("the request is larger than the frame limit"));
+        }
+        if (!g_apiHooks.send(payload)) {
+            return errJson(QStringLiteral("workspace-unavailable"),
+                           QStringLiteral("the application is not reachable"));
+        }
+        for (;;) {
+            if ((timedOut_ && timedOut_->load(std::memory_order_acquire))
+                || (engine_ && engine_->isInterrupted())) {
+                return errJson(QStringLiteral("timeout"),
+                               QStringLiteral("evaluation timed out while waiting for the application"));
+            }
+            const int ready = g_apiHooks.wait(5);
+            if (ready < 0) {
+                return errJson(QStringLiteral("workspace-unavailable"),
+                               QStringLiteral("the application closed the connection"));
+            }
+            if (ready == 0) {
+                continue;
+            }
+            QByteArray replyPayload;
+            if (!g_apiHooks.receive(&replyPayload)) {
+                return errJson(QStringLiteral("workspace-unavailable"),
+                               QStringLiteral("the application closed the connection"));
+            }
+            const auto parsed = parseReplApiReply(replyPayload);
+            if (parsed.is_err()) {
+                return errJson(QStringLiteral("workspace-unavailable"),
+                               QStringLiteral("the application closed the connection"));
+            }
+            const ReplApiReply reply = parsed.unwrap();
+            if (reply.apiId != expectedId) {
+                continue;  // an answer to an earlier call: nobody waits for it
+            }
+            QJsonObject body{{QStringLiteral("ok"), reply.ok}};
+            body.insert(reply.ok ? QStringLiteral("result") : QStringLiteral("error"),
+                        reply.ok ? reply.result : reply.error);
+            return QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
+        }
+    }
+
+private:
+    QJSEngine* engine_ = nullptr;
+    std::atomic<bool>* timedOut_ = nullptr;
+};
+
 QString schemeRuntimeDescription() {
     return QStringLiteral("BiwaScheme 0.8.3 core on QJSEngine %1").arg(QString::fromLatin1(qVersion()));
 }
@@ -112,9 +200,12 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
     }
 
     // A fresh engine per run, with no Qt extensions installed (no console, no Qt.*, no
-    // timers), so the only JavaScript reachable is the ECMAScript built-ins.
+    // timers), so the only JavaScript reachable is the ECMAScript built-ins. Declared after
+    // timedOut and apiBridge so engine teardown finishes while both are still alive.
+    std::atomic<bool> timedOut{false};
+    std::unique_ptr<BiwaApiBridge> apiBridge;
     QJSEngine engine;
-    Watchdog watchdog(engine, request.timeoutMs);
+    Watchdog watchdog(engine, request.timeoutMs, &timedOut);
 
     QElapsedTimer timer;
     timer.start();
@@ -133,6 +224,13 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
                               .arg(runtime.property(QStringLiteral("lineNumber")).toInt()));
     }
 
+    QJSValue bridgeValue(QJSValue::NullValue);
+    if (g_apiHooks.complete()) {
+        apiBridge = std::make_unique<BiwaApiBridge>(&engine, &timedOut);
+        QJSEngine::setObjectOwnership(apiBridge.get(), QJSEngine::CppOwnership);
+        bridgeValue = engine.newQObject(apiBridge.get());
+    }
+
     const QJsonObject runtimeRequest{
         {QStringLiteral("apiVersion"), kApiVersion},
         {QStringLiteral("capabilities"), QJsonArray::fromStringList(request.capabilities)},
@@ -144,6 +242,7 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
         QJSValue(request.source),
         QJSValue(request.entry),
         QJSValue(QString::fromUtf8(QJsonDocument(runtimeRequest).toJson(QJsonDocument::Compact))),
+        bridgeValue,
     });
     s.runMs = timer.elapsed();
     watchdog.stop();
@@ -174,6 +273,9 @@ ReplInitReply runSchemeInit(const QString&, SchemeRunStats*) {
 }
 
 struct SchemeRepl::Impl {
+    // Declared before engine so engine teardown finishes while bridge and timedOut are still alive.
+    std::atomic<bool> timedOut{false};
+    std::unique_ptr<BiwaApiBridge> apiBridge;
     QJSEngine engine;
     QJSValue evaluate;
     QString startError;
@@ -197,8 +299,16 @@ SchemeRepl::SchemeRepl() : impl_(std::make_unique<Impl>()) {
         {QStringLiteral("outputLimit"), static_cast<int>(limits::kMaxReplOutputBytes / 3)},
         {QStringLiteral("valueLimit"), static_cast<int>(limits::kMaxReplValueBytes / 3)},
     };
-    const QJSValue evaluate = start.call(
-        {QJSValue(QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact)))});
+    QJSValue bridgeValue(QJSValue::NullValue);
+    if (g_apiHooks.complete()) {
+        impl_->apiBridge = std::make_unique<BiwaApiBridge>(&impl_->engine, &impl_->timedOut);
+        QJSEngine::setObjectOwnership(impl_->apiBridge.get(), QJSEngine::CppOwnership);
+        bridgeValue = impl_->engine.newQObject(impl_->apiBridge.get());
+    }
+    const QJSValue evaluate = start.call({
+        QJSValue(QString::fromUtf8(QJsonDocument(options).toJson(QJsonDocument::Compact))),
+        bridgeValue,
+    });
     if (evaluate.isError() || !evaluate.isCallable()) {
         impl_->startError = QStringLiteral("Scheme REPL failed to start: %1").arg(evaluate.toString());
         return;
@@ -228,10 +338,12 @@ ReplInitReply SchemeRepl::init(const ReplInitRequest& request, SchemeRunStats* s
     return reply;
 }
 
-void setHostApiHooks(const HostApiHooks&) {}  // Biwa cells have no application API
+void setHostApiHooks(const HostApiHooks& hooks) {
+    g_apiHooks = hooks;
+}
 
 int SchemeRepl::applicationApi() {
-    return 0;
+    return g_apiHooks.complete() ? limits::kReplApiVersion : 0;
 }
 
 QStringList SchemeRepl::assistOps() {
@@ -293,7 +405,8 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
 
     QElapsedTimer timer;
     timer.start();
-    Watchdog watchdog(impl_->engine, request.timeoutMs);
+    impl_->timedOut.store(false, std::memory_order_release);
+    Watchdog watchdog(impl_->engine, request.timeoutMs, &impl_->timedOut);
     const QJSValue result = impl_->evaluate.call({QJSValue(request.source)});
     watchdog.stop();
     if (stats) {
@@ -324,3 +437,5 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
 }
 
 }  // namespace zinc::extensions
+
+#include "SchemeRuntime.moc"

@@ -12,6 +12,7 @@
 #include <memory>
 
 #include "ui/application/ApiServer.hpp"
+#include "ui/application/LiveDocumentRegistry.hpp"
 #include "ui/application/OwnershipClaim.hpp"
 
 namespace zinc::ui {
@@ -34,6 +35,9 @@ public:
     void attachStore(DataStore* store);
     // Closes the endpoint and releases the claim (queued requests answer workspace-unavailable).
     void shutdown();
+
+    // Optional C++ override for pages.open (tests); in production Main.qml registers via LiveDocuments.
+    void setOpenPageHandler(LiveDocumentRegistry::OpenPageHandler handler);
 
     [[nodiscard]] bool serving() const { return server_ && server_->isListening(); }
     [[nodiscard]] QString lastError() const { return lastError_; }

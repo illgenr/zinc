@@ -25,7 +25,7 @@ const ZINC_CORE_GROUPS = [
    + "record-constructor-descriptor _record-constructor-descriptor define-enumeration "
    + "define-macro gensym delay delay-force force promise? make-promise make-parameter "
    + "parameterize dynamic-wind call-with-current-continuation values call-with-values apply "
-   + "identity raise"],
+   + "identity raise with-exception-catcher with-exception-handler"],
   ["Equality and booleans", "eqv? eq? equal? procedure? not boolean? boolean=?"],
   ["Numbers",
    "number? complex? real? rational? integer? exact? inexact? = < > <= >= zero? positive? "
@@ -62,6 +62,9 @@ const ZINC_CORE_GROUPS = [
    + "hashtable-copy hashtable-clear! hashtable-keys hashtable-entries hashtable-mutable? "
    + "equal-hash string-hash string-ci-hash symbol-hash"],
   ["Output", "display write newline write-char write-shared write-simple print error"],
+  ["Application API",
+   "zinc-call zinc-context zinc-api-error? zinc-api-error-code zinc-api-error-message "
+   + "zinc-api-error-details"],
 ].map(function (group) {
   return [group[0], group[1].split(/\s+/).filter(function (name) { return name.length > 0; })];
 });
@@ -181,6 +184,52 @@ class ZincCapabilityError extends BiwaError {
     this.zincCode = "capability-denied";
   }
 }
+
+class ZincApiError extends BiwaError {
+  constructor(code, message, details) {
+    super(code + ": " + message);
+    this.zincApiCode = String(code);
+    this.zincApiMessage = String(message);
+    this.zincApiDetails = details === undefined ? nil : details;
+  }
+  to_write() { return "#<zinc-api-error " + this.zincApiCode + ">"; }
+}
+
+const zincInvoke = function (proc, args, intp) {
+  if (proc instanceof Closure) {
+    const sub = new Interpreter(intp);
+    return sub.invoke_closure(proc, args);
+  }
+  if (typeof proc === "function") {
+    return proc(args, intp);
+  }
+  throw new BiwaError("expected a procedure", proc);
+};
+
+const zincInstallExceptions = function () {
+  define_libfunc("raise", 1, 1, function (ar) {
+    if (ar[0] instanceof ZincApiError || ar[0] instanceof BiwaError) throw ar[0];
+    const err = new UserError(to_write(ar[0]));
+    err.zincRaisedValue = ar[0];
+    throw err;
+  });
+  const installCatcher = function (name) {
+    define_libfunc(name, 2, 2, function (ar, intp) {
+      assert_procedure(ar[0]);
+      assert_procedure(ar[1]);
+      try {
+        return zincInvoke(ar[1], [], intp);
+      } catch (e) {
+        if (e && e.message && /^interrupted/i.test(e.message)) throw e;
+        const obj = (e && Object.prototype.hasOwnProperty.call(e, "zincRaisedValue"))
+          ? e.zincRaisedValue : e;
+        return zincInvoke(ar[0], [obj], intp);
+      }
+    });
+  };
+  installCatcher("with-exception-catcher");
+  installCatcher("with-exception-handler");
+};
 
 const zincInstallError = function () {
   define_libfunc("error", 1, null, function (ar) {
@@ -438,6 +487,7 @@ const zincErrorReply = function (code, message, entryName, line, log) {
 
 const zincMessageOf = function (e) {
   if (e === null || e === undefined) return "unknown error";
+  if (e instanceof ZincApiError) return e.zincApiCode + ": " + e.zincApiMessage;
   if (e instanceof BiwaError || e instanceof Error) return e.message;
   return to_write(e);
 };
@@ -459,9 +509,9 @@ const zincFailureLine = function (state, intp) {
   return state.commandLines.get(state.input.command) || 0;
 };
 
-// run(source, entryName, requestJson) -> JSON reply string.
+// run(source, entryName, requestJson, apiBridge) -> JSON reply string.
 // requestJson carries {apiVersion, command, capabilities, input, logLimit}.
-const zincRun = function (source, entryName, requestJson) {
+const zincRun = function (source, entryName, requestJson, apiBridge) {
   const request = JSON.parse(requestJson);
   if (request.apiVersion !== ZINC_API_VERSION)
     return zincErrorReply("unsupported-api", "unsupported extension API version", null, 0, "");
@@ -478,7 +528,9 @@ const zincRun = function (source, entryName, requestJson) {
   };
   zincRemoveDisallowed();
   zincInstallFastSorts();
+  zincInstallExceptions();
   zincInstallLibrary(state);
+  zincInstallApi(apiBridge || null, function () { return "command"; });
 
   let forms;
   try {
@@ -536,7 +588,7 @@ const ZINC_REPL_HELP_INTRO = [
   "Write Scheme in the cell and press Run (Ctrl+Return). Every form runs in order; text from",
   "display, write and print appears first, then the value of the last form.",
   "Definitions persist between runs of the same cell until a timeout (10 s), Stop or crash.",
-  "The cell cannot read files, the network, the note or JavaScript.",
+  "The cell cannot read files, the network or JavaScript; use (zinc-call ...) for the application API.",
   "",
   "  (help)          this overview",
   "  (help 'name)    whether name is available, and what it is",
@@ -567,8 +619,18 @@ const zincHelpOverview = function () {
   }).join("\n") + "\n";
 };
 
+const ZINC_API_HELP = {
+  "zinc-call": "(zinc-call method params): calls the Zinc application API from a cell. Objects are association lists with string keys, arrays are vectors, null is the symbol null. Returns the decoded result or raises a zinc-api-error.",
+  "zinc-context": "(zinc-context): the cell's origin as an association list: workspace, pageId, blockHandle, generation. Same as (zinc-call \"context.get\" '()).",
+  "zinc-api-error?": "(zinc-api-error? obj): true for the condition raised when a zinc-call fails.",
+  "zinc-api-error-code": "(zinc-api-error-code e): the error code string of a zinc-api-error, e.g. \"stale-target\".",
+  "zinc-api-error-message": "(zinc-api-error-message e): the human message string of a zinc-api-error.",
+  "zinc-api-error-details": "(zinc-api-error-details e): the details alist of a zinc-api-error ('() when none).",
+};
+
 const zincDescribeName = function (name) {
   if (name === "help") return "help: built-in procedure. (help) or (help 'name).";
+  if (Object.prototype.hasOwnProperty.call(ZINC_API_HELP, name)) return ZINC_API_HELP[name];
   if (TopEnv.hasOwnProperty(name)) {
     const value = TopEnv[name];
     if (value instanceof Syntax) return name + ": macro defined in this cell.";
@@ -600,36 +662,187 @@ const zincInstallHelp = function () {
   });
 };
 
-// The application API (docs/application-api.md section 13) belongs to Gambit cells. A Biwa cell
-// gets the same names so that calling them is a clear error with the API's own code, not an
-// unbound variable.
-const zincInstallApiStubs = function () {
-  ["zinc-call", "zinc-context"].forEach(function (name) {
-    define_libfunc(name, 0, 2, function () {
-      throw new BiwaError("unsupported-operation: " + name
-        + " is not available in Biwa cells; use a Gambit cell (Scheme REPL (Gambit))");
-    });
+// Application API bridge (docs/application-api.md section 13).
+// Bidirectional JSON <-> Scheme conversion:
+//   null <-> symbol null; true/false <-> #t/#f; numbers <-> Biwa numbers; string <-> string;
+//   array <-> vector; object <-> alist of (string . value) pairs ('() is {}, #() is []).
+const ZINC_API_MAX_DEPTH = 64;
+
+const zincHasLoneSurrogate = function (s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xD800 && c <= 0xDBFF) {
+      if (i + 1 >= s.length) return true;
+      const lo = s.charCodeAt(i + 1);
+      if (lo < 0xDC00 || lo > 0xDFFF) return true;
+      i++;
+    } else if (c >= 0xDC00 && c <= 0xDFFF) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const zincApiEncFail = function (path, what) {
+  const details = array_to_list([new Pair("path", path), new Pair("reason", "unencodable-value")]);
+  throw new ZincApiError("invalid-arguments", "cannot send " + what + " (at " + path + ")", details);
+};
+
+const zincJsonEncode = function (v, path, depth) {
+  if (depth > ZINC_API_MAX_DEPTH) zincApiEncFail(path, "data nested too deeply");
+  if (typeof v === "string") {
+    if (zincHasLoneSurrogate(v))
+      zincApiEncFail(path, "a string with a character that is not a Unicode scalar value");
+    return v;
+  }
+  if (typeof v === "boolean") return v;
+  if (v instanceof BiwaSymbol) {
+    if (v.name === "null") return null;
+    zincApiEncFail(path, "a value that has no JSON form");
+  }
+  if (v === nil) return {};
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) zincApiEncFail(path, "a number that is not finite");
+    if (Number.isInteger(v) && !Number.isSafeInteger(v))
+      zincApiEncFail(path, "an integer beyond +/-2^53");
+    return v;
+  }
+  if (Array.isArray(v)) {
+    const out = new Array(v.length);
+    for (let i = 0; i < v.length; i++)
+      out[i] = zincJsonEncode(v[i], path + "[" + i + "]", depth + 1);
+    return out;
+  }
+  if (v instanceof Pair) {
+    const obj = {};
+    const seen = new Set();
+    let cur = v;
+    while (cur instanceof Pair) {
+      const entry = cur.car;
+      if (!(entry instanceof Pair))
+        zincApiEncFail(path, "a list that is not an association list (arrays are vectors)");
+      const rawKey = entry.car;
+      let key;
+      if (typeof rawKey === "string") key = rawKey;
+      else if (rawKey instanceof BiwaSymbol) key = rawKey.name;
+      else zincApiEncFail(path, "an object key that is not a string or symbol");
+      const sub = path + "." + key;
+      if (zincHasLoneSurrogate(key))
+        zincApiEncFail(sub, "a string with a character that is not a Unicode scalar value");
+      if (seen.has(key)) zincApiEncFail(sub, "an object with a duplicate key");
+      seen.add(key);
+      Object.defineProperty(obj, key, {
+        value: zincJsonEncode(entry.cdr, sub, depth + 1),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+      cur = cur.cdr;
+    }
+    if (cur !== nil)
+      zincApiEncFail(path, "a list that is not an association list (arrays are vectors)");
+    return obj;
+  }
+  zincApiEncFail(path, "a value that has no JSON form");
+};
+
+const zincJsonDecode = function (v) {
+  if (v === null) return Sym("null");
+  if (typeof v === "boolean" || typeof v === "number" || typeof v === "string") return v;
+  if (Array.isArray(v)) return v.map(zincJsonDecode);
+  if (typeof v === "object") {
+    const keys = Object.keys(v);
+    if (keys.length === 0) return nil;
+    return array_to_list(keys.map(function (k) { return new Pair(k, zincJsonDecode(v[k])); }));
+  }
+  return Sym("null");
+};
+
+const zincInstallApi = function (apiBridge, getPhase) {
+  let inFlight = false;
+  const assertApiError = function (who, obj) {
+    if (!(obj instanceof ZincApiError)) throw new BiwaError(who + ": expected a zinc-api-error", obj);
+    return obj;
+  };
+  const apiCall = function (method, params) {
+    let name;
+    if (typeof method === "string") name = method;
+    else if (method instanceof BiwaSymbol) name = method.name;
+    else throw new ZincApiError("invalid-arguments", "zinc-call: the method must be a string", nil);
+
+    const phase = getPhase();
+    if (phase !== "eval" && phase !== "command")
+      throw new ZincApiError("permission-denied",
+                             "the application API is only available while a cell or command runs", nil);
+    if (!apiBridge)
+      throw new ZincApiError("unsupported-operation", "this helper has no application API", nil);
+
+    const encoded = zincJsonEncode(params, "params", 0);
+    if (encoded === null || typeof encoded !== "object" || Array.isArray(encoded))
+      throw new ZincApiError("invalid-arguments", "the parameters are not a JSON object", nil);
+    const paramsJson = JSON.stringify(encoded);
+
+    if (inFlight)
+      throw new ZincApiError("document-busy", "an application call is already running", nil);
+    inFlight = true;
+    let replyText;
+    try {
+      replyText = apiBridge.apiExchange(name, paramsJson);
+    } finally {
+      inFlight = false;
+    }
+
+    let reply;
+    try {
+      reply = JSON.parse(replyText);
+    } catch (e) {
+      throw new ZincApiError("internal-error", "the application reply is not valid JSON", nil);
+    }
+    if (reply && reply.ok === true) {
+      return zincJsonDecode(reply.result !== undefined ? reply.result : {});
+    }
+    const err = (reply && reply.error && typeof reply.error === "object") ? reply.error : {};
+    const code = typeof err.code === "string" ? err.code : "internal-error";
+    const message = typeof err.message === "string" ? err.message : "";
+    const details = (err.details && typeof err.details === "object" && !Array.isArray(err.details))
+      ? zincJsonDecode(err.details) : nil;
+    throw new ZincApiError(code, message, details);
+  };
+
+  define_libfunc("zinc-call", 2, 2, function (ar) { return apiCall(ar[0], ar[1]); });
+  define_libfunc("zinc-context", 0, 0, function () { return apiCall("context.get", nil); });
+  define_libfunc("zinc-api-error?", 1, 1, function (ar) { return ar[0] instanceof ZincApiError; });
+  define_libfunc("zinc-api-error-code", 1, 1, function (ar) {
+    return assertApiError("zinc-api-error-code", ar[0]).zincApiCode;
+  });
+  define_libfunc("zinc-api-error-message", 1, 1, function (ar) {
+    return assertApiError("zinc-api-error-message", ar[0]).zincApiMessage;
+  });
+  define_libfunc("zinc-api-error-details", 1, 1, function (ar) {
+    return assertApiError("zinc-api-error-details", ar[0]).zincApiDetails;
   });
 };
 
-// REPL mode (plan/scheme-repl.md). startRepl(optionsJson) prepares this engine once and returns
-// evaluate(source) -> JSON string {ok, output, value?, error?: {code, message, line?},
+// REPL mode (plan/scheme-repl.md). startRepl(optionsJson, apiBridge) prepares this engine once
+// and returns evaluate(source) -> JSON string {ok, output, value?, error?: {code, message, line?},
 // truncated?}. optionsJson carries {outputLimit, valueLimit} in UTF-16 units. Definitions live
 // in the interpreter's top-level environment, so they survive successive evaluations. The
 // extension library (define-command, selection, ...) is not installed: a REPL cell is not a
-// command and has no note to read or change.
-const zincStartRepl = function (optionsJson) {
+// command.
+const zincStartRepl = function (optionsJson, apiBridge) {
   const options = JSON.parse(optionsJson);
   const outputLimit = options.outputLimit || 0;
   const valueLimit = options.valueLimit || 0;
   const state = { output: "", truncated: false };
+  let apiPhase = "none";
 
   zincRemoveDisallowed();
   zincInstallFastSorts();
+  zincInstallExceptions();
   zincInstallError();
   zincInstallPrint();
   zincInstallHelp();
-  zincInstallApiStubs();
+  zincInstallApi(apiBridge || null, function () { return apiPhase; });
   Port.current_output = new Port.CustomOutput(function (str) {
     const text = String(str);
     const room = outputLimit - state.output.length;
@@ -664,16 +877,21 @@ const zincStartRepl = function (optionsJson) {
     let failure = null;
     let value = undef;
     const intp = new Interpreter(function (e) { failure = e; return undef; });
-    for (const form of forms) {
-      failure = null;
-      try {
-        value = intp.evaluate(source.slice(form.start, form.end));
-      } catch (e) {
-        failure = e;
+    apiPhase = "eval";
+    try {
+      for (const form of forms) {
+        failure = null;
+        try {
+          value = intp.evaluate(source.slice(form.start, form.end));
+        } catch (e) {
+          failure = e;
+        }
+        if (failure !== null)
+          return failed(zincCodeOf(failure, "scheme-error"), zincMessageOf(failure),
+                        zincLineAt(source, form.start));
       }
-      if (failure !== null)
-        return failed(zincCodeOf(failure, "scheme-error"), zincMessageOf(failure),
-                      zincLineAt(source, form.start));
+    } finally {
+      apiPhase = "none";
     }
 
     if (value === undef || value === undefined) return reply({ ok: true });

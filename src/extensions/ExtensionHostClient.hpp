@@ -19,6 +19,7 @@
 
 #include "extensions/ExtensionProtocol.hpp"
 #include "extensions/ExtensionRuntime.hpp"
+#include "extensions/ReplProtocol.hpp"
 
 #include <QHash>
 #include <QObject>
@@ -58,8 +59,10 @@ public:
     void setTerminateGraceMs(int ms) { terminateGraceMs_ = std::max(0, ms); }
 
     // Starts a run; returns its ID. Rejections (busy, too large) still complete through
-    // `done`, asynchronously.
-    quint64 run(const RunRequest& request, Completion done);
+    // `done`, asynchronously. When `apiHandler` is set, application API requests from the helper
+    // are dispatched through it on this object's thread; without one, API calls are answered
+    // permission-denied.
+    quint64 run(const RunRequest& request, Completion done, ApiHandler apiHandler = {});
 
     // Kills the run and reports kCancelled to its callback. Unknown IDs are ignored.
     void cancel(quint64 id);
@@ -76,6 +79,8 @@ private:
     void finishRun(quint64 id, RunOutcome outcome);
     void completeLater(Completion done, RunOutcome outcome);
     void onReadyRead(quint64 id);
+    void onApiRequest(quint64 id, const QByteArray& payload);
+    void sendApiReply(quint64 id, quint64 apiId, const ApiAnswer& answer);
     void onFinished(quint64 id);
     void onTimeout(quint64 id);
 

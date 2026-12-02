@@ -42,18 +42,31 @@ private:
     std::shared_ptr<std::atomic_bool> flag_;
 };
 
-// The UI origin of a request made from a cell (milestone 3). Opaque to the core.
+// Selection snapshot captured by the host when an editor command starts (docs/application-api.md
+// sections 12.27-12.28). Offsets are UTF-16 code units in the target block (BlockEditor) or full
+// document (MarkdownEditor).
+struct SelectionContext {
+    QString anchorId;  // block ID in BlockEditor; empty in MarkdownEditor
+    QString text;      // selected text
+    int start = 0;     // UTF-16 start offset
+    int end = 0;       // UTF-16 end offset
+    bool editable = false;
+};
+
+// The UI origin of a request made from a cell or extension command (milestone 3 / 5). Opaque to the core.
 struct Origin {
     QString pageId;
     QString blockHandle;
     quint64 epoch = 0;
     quint64 generation = 0;
+    std::optional<SelectionContext> selection;
 };
 
 struct Services {
     WorkspaceStore* workspace = nullptr;          // null: no workspace is open
     DocumentAdapterFactory* documents = nullptr;  // null: content operations are unavailable
     std::function<QString(const QString&)> markdownToHtml;  // pages.export format "html"
+    std::function<ApiResult<bool>(const QString& pageId, bool newTab)> openPage;  // pages.open (requiresUi)
     QString applicationVersion;
     QString mode = QStringLiteral("headless");    // "headless" | "live"
     bool hasUi = false;                           // a live UI instance owns the workspace

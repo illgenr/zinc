@@ -13,12 +13,19 @@
 
 namespace zinc::application {
 
+// Validates one block spec: paragraph, code, heading, todo, quote, or divider
+// (shared by blocks.insert, blocks.update, and documents.edit).
+[[nodiscard]] std::optional<ApiError> validateBlock(const BlockSpec& block,
+                                                    const QString& pathPrefix = QStringLiteral("params.block"));
+
 // All-or-nothing validation of a batch before any document is touched: 1 to maxBlocksPerInsert blocks;
-// type "paragraph" or "code"; `language` only on code, matching ^[A-Za-z0-9_+#.-]*$ and at most
-// maxCodeLanguageBytes; `zinc-repl*` languages are reserved (invalid-arguments, reason "reserved-language");
-// text without unpaired surrogates; a paragraph is non-empty and has no blank line (it would become
-// several blocks). Errors carry `details.path` ("params.blocks[i]...") and `details.reason`.
+// valid types and fields; `zinc-repl*` languages are reserved (invalid-arguments, reason "reserved-language");
+// text without unpaired surrogates. Errors carry `details.path` ("params.blocks[i]...") and `details.reason`.
 [[nodiscard]] std::optional<ApiError> validateInsertBlocks(const QList<BlockSpec>& blocks);
+
+// All-or-nothing validation of a documents.edit batch before any document is touched: 1 to maxBatchSteps
+// operations, total inserted blocks <= maxBlocksPerInsert, valid handles, non-self moves, valid block specs.
+[[nodiscard]] std::optional<ApiError> validateBatchSteps(const QList<DocumentEditStep>& steps);
 
 // The backtick fence for a code body: three backticks, or one more than the longest line of the body
 // that consists only of backticks (so no body line can close it).

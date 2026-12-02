@@ -10,9 +10,14 @@
 #include <QTextDocument>
 
 #if defined(ZINC_HAS_EXTENSIONS)
+#include "application/ApiError.hpp"
+#include "application/BlockHandle.hpp"
+#include "application/Dispatcher.hpp"
 #include "extensions/ExtensionHostClient.hpp"
 #include "extensions/GambitInit.hpp"
 #include "extensions/UiSchema.hpp"
+#include "ui/application/LiveDocumentRegistry.hpp"
+#include "ui/application/ScriptApi.hpp"
 #else
 // ExtensionHostClient is not built without extensions, but the member's unique_ptr still needs a
 // complete type where the constructor and destructor are defined.
@@ -177,17 +182,88 @@ bool ExtensionCommandController::start(const CommandSpec& spec, const CommandTar
     const quint64 token = nextToken_++;
     setPending(Pending{spec, captured, token});
     QPointer<ExtensionCommandController> self(this);
-    client_->run(request, [self, token](const extensions::RunOutcome& outcome) {
-        if (!self || !self->pending_ || self->pending_->token != token) {
-            return;  // cancelled or superseded: drop the result
+
+    extensions::ApiHandler apiHandler;
+    if (ScriptApi::available()) {
+        struct CommandScript {
+            ScriptOrigin origin;
+            application::RequestLedger ledger;
+            QSet<QString> capabilities;
+            QString caller;
+        };
+        auto script = std::make_shared<CommandScript>();
+        script->origin.workspace = ScriptApi::workspaceToken();
+        script->origin.pageId = captured.pageId;
+        script->origin.generation = token;
+        if (!captured.pageId.isEmpty()) {
+            application::SelectionContext sel;
+            sel.anchorId = captured.anchorId;
+            sel.text = captured.text;
+            sel.start = captured.start;
+            sel.end = captured.end;
+            sel.editable = captured.editable;
+            script->origin.selection = std::move(sel);
         }
-        const Pending done = *self->pending_;
-        self->setPending(std::nullopt);
-        // All or nothing: decideAll() answers a single Failed when any effect is not allowed.
-        for (const auto& disposition : extensions::decideAll(outcome, done.spec, done.target)) {
-            self->apply(disposition, done);
+        if (!captured.pageId.isEmpty() && !captured.anchorId.isEmpty()) {
+            LiveDocumentEndpoint* chosen = nullptr;
+            for (LiveDocumentEndpoint* ep : LiveDocumentRegistry::instance().endpointsFor(captured.pageId)) {
+                const auto info = ep->info();
+                if (info.kind != application::EndpointKind::Block || !ep->hasBlock(captured.anchorId)) {
+                    continue;
+                }
+                if (!chosen || (info.visible && !chosen->info().visible)) {
+                    chosen = ep;
+                }
+            }
+            if (chosen) {
+                application::BlockHandle h;
+                h.kind = application::BlockHandle::Kind::Block;
+                h.registrationId = chosen->info().registrationId;
+                h.epoch = chosen->epoch();
+                h.blockId = captured.anchorId;
+                script->origin.blockHandle = application::encodeBlockHandle(h);
+                script->origin.epoch = h.epoch;
+            }
         }
-    });
+        script->capabilities = ScriptApi::extensionCapabilitiesFor(spec.capabilities);
+        script->caller = QStringLiteral("extension:%1/%2").arg(spec.packageId, spec.commandId);  // i18n-ignore: API caller id
+        apiHandler = [self, token, script](const extensions::ApiCall& call, extensions::ApiCompletion done) {
+            extensions::ApiAnswer answer;
+            if (!self || !self->pending_ || self->pending_->token != token || call.cancelled()) {
+                answer.error = QJsonObject{
+                    {QStringLiteral("code"), QStringLiteral("cancelled")},  // i18n-ignore: API protocol text
+                    {QStringLiteral("message"), QStringLiteral("The command was stopped")},  // i18n-ignore: API protocol text
+                };
+                done(answer);
+                return;
+            }
+            const application::ResponseEnvelope response = ScriptApi::call(
+                script->origin, script->ledger, call.evalId, call.apiId, call.method,
+                call.params, false, script->capabilities, script->caller);
+            answer.ok = response.ok;
+            if (response.ok) {
+                answer.result = response.result;
+            } else {
+                answer.error = application::errorToJson(response.error);
+            }
+            done(answer);
+        };
+    }
+
+    client_->run(
+        request,
+        [self, token](const extensions::RunOutcome& outcome) {
+            if (!self || !self->pending_ || self->pending_->token != token) {
+                return;  // cancelled or superseded: drop the result
+            }
+            const Pending done = *self->pending_;
+            self->setPending(std::nullopt);
+            // All or nothing: decideAll() answers a single Failed when any effect is not allowed.
+            for (const auto& disposition : extensions::decideAll(outcome, done.spec, done.target)) {
+                self->apply(disposition, done);
+            }
+        },
+        std::move(apiHandler));
     return true;
 #else
     Q_UNUSED(spec)

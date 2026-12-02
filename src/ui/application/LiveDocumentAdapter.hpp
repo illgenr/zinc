@@ -20,6 +20,7 @@ public:
 
     [[nodiscard]] QString pageId() const override { return pageId_; }
     [[nodiscard]] application::ApiResult<application::DocumentSnapshot> read() override;
+    [[nodiscard]] application::ApiResult<application::DocumentBlocks> listBlocks() override;
     [[nodiscard]] application::ApiResult<application::EditOutcome> apply(const application::EditPlan& plan,
                                                                          const application::Precondition& precondition,
                                                                          const application::ApplyOptions& options) override;

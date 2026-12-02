@@ -48,6 +48,13 @@ inline const QString kCapUiContextMenu = QStringLiteral("ui.contextMenu");  // m
 inline const QString kCapUiStatusBar = QStringLiteral("ui.statusBar");    // may return setStatus; owns status items
 inline const QString kCapUiPanel = QStringLiteral("ui.panel");            // may return updatePanel; owns panels
 inline const QString kCapUiDialog = QStringLiteral("ui.dialog");          // may return showDialog
+// Application API capabilities (docs/application-api.md):
+inline const QString kCapWorkspaceRead = QStringLiteral("workspace.read");
+inline const QString kCapWorkspaceWrite = QStringLiteral("workspace.write");
+inline const QString kCapDocumentRead = QStringLiteral("document.read");
+inline const QString kCapDocumentWrite = QStringLiteral("document.write");
+inline const QString kCapContextRead = QStringLiteral("context.read");
+inline const QString kCapUiNavigate = QStringLiteral("ui.navigate");
 
 namespace limits {
 // Decoded content limits, in UTF-8 bytes.

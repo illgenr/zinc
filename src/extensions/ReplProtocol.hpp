@@ -78,6 +78,7 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <functional>
 #include <optional>
 #include <variant>
 
@@ -187,6 +188,26 @@ QByteArray serializeReplApiReply(const ReplApiReply& reply);
 Result<ReplApiReply, ExtensionError> parseReplApiReply(const QByteArray& json);
 // True when `json` is an object whose "op" is "apiRequest" (one parse; false for anything else).
 bool isReplApiRequest(const QByteArray& json);
+
+// App-side types for handling application API calls from a helper (REPL session or one-shot command).
+struct ApiCall {
+    quint64 apiId = 0;
+    QString method;
+    QJsonObject params;
+    quint64 generation = 0;           // the helper start (REPL) or run ID (one-shot) that made it
+    quint64 evalId = 0;               // the evaluation (REPL) or run ID (one-shot) it was made in
+    std::function<bool()> cancelled;  // true once the answer would be dropped
+};
+
+struct ApiAnswer {
+    bool ok = false;
+    QJsonObject result;  // ok
+    QJsonObject error;   // !ok: {code, message, details?}
+};
+
+using ApiCompletion = std::function<void(const ApiAnswer&)>;
+// Runs on the client's/session's thread, for one call at a time. Answers (once) now or later.
+using ApiHandler = std::function<void(const ApiCall&, ApiCompletion)>;
 
 // An inbound request of any op. parseReplRequest accepts "eval" only. An apiReply can only
 // answer a call the helper made; the helper reads it itself, so a stray one is ignored there.

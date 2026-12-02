@@ -178,10 +178,7 @@ TEST_CASE("application: dispatcher checks version, method, capability, workspace
         v2.insert("method", "api.describe");
         CHECK(f.dispatcher.dispatch(QJsonDocument(v2).toJson(), f.ctx()).ok);
         CHECK(codeOf(f.call("nope.nothing")) == "unsupported-operation");
-        for (const char* reserved : {"blocks.update", "pages.list", "selection.get", "pages.open", "documents.edit"}) {
-            INFO(reserved);
-            CHECK(codeOf(f.call(reserved)) == "unsupported-operation");
-        }
+        CHECK(codeOf(f.call("future.reserved")) == "unsupported-operation");
     }
 
     SECTION("arguments") {
@@ -291,28 +288,45 @@ TEST_CASE("application: api.describe advertises exactly the implemented operatio
         CHECK(op.value("since").toInt() == 1);
         CHECK(op.value("params").isObject());
         CHECK(op.value("result").isObject());
-        // context.get needs an origin: the caller of this fixture has none.
-        CHECK(op.value("available").toBool() == (op.value("name").toString() != "context.get"));
-        if (op.value("name").toString() == "context.get") {
-            CHECK(op.value("unavailableReason").toString() == "missing-capability");
+        // context.get, selection.get, selection.replace need an origin and pages.open needs UI + ui.navigate:
+        // the headless fixture has none of these.
+        const auto name = op.value("name").toString();
+        const bool expectedAvailable = (name != "context.get" && name != "pages.open"
+                                        && name != "selection.get" && name != "selection.replace");
+        CHECK(op.value("available").toBool() == expectedAvailable);
+        if (!expectedAvailable) {
+            const QString expectedReason = (name == "selection.replace") ? QStringLiteral("origin-required")
+                                                                         : QStringLiteral("missing-capability");
+            CHECK(op.value("unavailableReason").toString() == expectedReason);
         }
     }
     names.sort();
-    CHECK(names == QStringList{"api.describe", "blocks.insert", "context.get", "notebooks.create", "notebooks.delete", "pages.create", "pages.delete",
-                               "pages.export", "pages.get", "tree.get"});
+    CHECK(names == QStringList{"api.describe", "blocks.delete", "blocks.insert", "blocks.list", "blocks.move", "blocks.update",
+                               "context.get", "documents.edit", "journal.daily", "journal.ensureDaily",
+                               "notebooks.create", "notebooks.delete", "notebooks.list", "notebooks.rename",
+                               "pages.create", "pages.createFromTemplate", "pages.delete", "pages.export", "pages.get",
+                               "pages.history.get", "pages.history.list", "pages.list", "pages.move",
+                               "pages.open", "pages.rename", "pages.search", "pages.setMarkdown",
+                               "selection.get", "selection.replace", "templates.list", "trash.list", "trash.restore", "tree.get"});
     CHECK(r.result.value("supportedVersions").toArray().at(0).toInt() == 1);
     CHECK(r.result.value("limits").toObject().value("maxFrameBytes").toInteger() == limits::kMaxFrameBytes);
     CHECK(r.result.value("capabilities").toArray().size() == 4);
     const auto one = f.call("api.describe", {{"operation", "pages.get"}});
     REQUIRE(one.ok);
     CHECK(one.result.value("operations").toArray().size() == 1);
-    CHECK(codeOf(f.call("api.describe", {{"operation", "blocks.update"}})) == "unsupported-operation");
+    CHECK(codeOf(f.call("api.describe", {{"operation", "future.reserved"}})) == "unsupported-operation");
     checkConforms(f, "api.describe", r);
     // Mutating operations are marked so transports never retry them.
     for (const auto& value : r.result.value("operations").toArray()) {
         const auto op = value.toObject();
         const auto name = op.value("name").toString();
-        CHECK(op.value("mutates").toBool() == (name == "notebooks.create" || name == "notebooks.delete" || name == "pages.create" || name == "pages.delete" || name == "blocks.insert"));
+        CHECK(op.value("mutates").toBool() == (name == "notebooks.create" || name == "notebooks.delete" || name == "notebooks.rename"
+                                               || name == "pages.create" || name == "pages.createFromTemplate"
+                                               || name == "pages.delete" || name == "pages.move" || name == "pages.rename"
+                                               || name == "pages.setMarkdown" || name == "blocks.insert" || name == "blocks.update"
+                                               || name == "blocks.delete" || name == "blocks.move" || name == "documents.edit"
+                                               || name == "journal.ensureDaily"
+                                               || name == "selection.replace" || name == "trash.restore"));
     }
 }
 
@@ -575,7 +589,7 @@ TEST_CASE("application: the contract documents exactly the operations api.descri
     const auto text = QString::fromUtf8(doc.readAll());
     // Section 12 has one "### 12.N `name`" heading per implemented operation; the reserved list names the rest.
     QStringList documented;
-    auto it = QRegularExpression(QStringLiteral("^### 12\\.\\d+a? `([a-z]+\\.[A-Za-z]+)`"), QRegularExpression::MultilineOption).globalMatch(text);
+    auto it = QRegularExpression(QStringLiteral("^### 12\\.\\d+a? `([a-z]+(?:\\.[A-Za-z]+)+)`"), QRegularExpression::MultilineOption).globalMatch(text);
     while (it.hasNext()) documented << it.next().captured(1);
     documented.sort();
     CHECK(documented == advertised);

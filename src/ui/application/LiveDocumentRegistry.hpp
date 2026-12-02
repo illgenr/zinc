@@ -13,6 +13,8 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
+
 #include "application/ApiError.hpp"
 #include "application/Authority.hpp"
 #include "application/BlockHandle.hpp"
@@ -37,12 +39,40 @@ public:
     [[nodiscard]] virtual quint64 textSeq() const = 0;
     [[nodiscard]] virtual bool hasBlock(const QString& blockId) const = 0;
 
+    // Lists all blocks of this endpoint with handles valid for its current state.
+    [[nodiscard]] virtual application::ApiResult<QList<application::BlockItem>> listBlocks() const = 0;
+
     // Inserts the blocks right after the block the (already validated) handle names, as one undo step
     // through the editor's own edit path and without touching focus, caret, scroll or tabs. Returns the
     // new blocks' handles, or an error with no effect (unsupported-operation when the Markdown splice
     // cannot be placed exactly).
     [[nodiscard]] virtual application::ApiResult<QList<application::InsertedBlock>> insertAfter(
         const application::BlockHandle& target, const QList<application::BlockSpec>& blocks) = 0;
+
+    // Replaces a single block in place (one undo step, no focus change). Returns its handle.
+    [[nodiscard]] virtual application::ApiResult<QString> updateBlock(
+        const application::BlockHandle& target, const application::BlockSpec& block) = 0;
+
+    // Deletes a single block (one undo step, no focus change).
+    [[nodiscard]] virtual application::ApiResult<bool> deleteBlock(const application::BlockHandle& target) = 0;
+
+    // Moves `from` before or after `target` (one undo step, no focus change). Returns moved block's handle.
+    [[nodiscard]] virtual application::ApiResult<QString> moveBlock(
+        const application::BlockHandle& from, const application::BlockHandle& target, bool before) = 0;
+
+    // Replaces the full Markdown content (one undo step, no focus change).
+    [[nodiscard]] virtual application::ApiResult<bool> replaceMarkdown(const QString& markdown) = 0;
+
+    // Atomically applies a batch of block operations as one undo step (no focus change).
+    // Returns handles of all newly inserted blocks in order, or an error with nothing modified.
+    [[nodiscard]] virtual application::ApiResult<QList<application::InsertedBlock>> applyBatch(
+        const QList<application::DocumentEditStep>& steps) = 0;
+
+    // Replaces [start, end) in `anchorId` (BlockEditor) or full text (MarkdownEditor) when the
+    // current text at [start, end) still equals `expectedText` (one undo step, no focus change).
+    [[nodiscard]] virtual application::ApiResult<bool> replaceSelection(
+        const QString& anchorId, int start, int end, const QString& expectedText,
+        const QString& replacementText) = 0;
 
     // A clean endpoint that is behind storage adopts it (may bump the epoch). Dirty endpoints do nothing.
     virtual void syncFromStorage() = 0;
@@ -53,6 +83,8 @@ public:
 class LiveDocumentRegistry : public QObject {
     Q_OBJECT
 public:
+    using OpenPageHandler = std::function<application::ApiResult<bool>(const QString& pageId, bool newTab)>;
+
     // One registry per process: all editors of all windows share one workspace (ownership doc 1.1).
     static LiveDocumentRegistry& instance();
 
@@ -65,6 +97,13 @@ public:
     void unregisterEndpoint(LiveDocumentEndpoint* endpoint);
     // Workspace change: forget every endpoint (the editors are being destroyed with their caches).
     Q_INVOKABLE void clear();
+
+    // UI navigation hook for pages.open: Main.qml registers itself as the navigation host; tests may
+    // install a C++ handler instead.
+    Q_INVOKABLE void registerNavigationHost(QObject* host);
+    Q_INVOKABLE void unregisterNavigationHost(QObject* host);
+    void setOpenPageHandler(OpenPageHandler handler);
+    [[nodiscard]] application::ApiResult<bool> openPage(const QString& pageId, bool newTab) const;
 
     [[nodiscard]] QList<LiveDocumentEndpoint*> endpointsFor(const QString& pageId) const;
     [[nodiscard]] LiveDocumentEndpoint* find(const QString& registrationId) const;
@@ -103,6 +142,8 @@ private:
     QSet<QString> claims_;
     int nextOrder_ = 0;
     int claimViolations_ = 0;
+    QPointer<QObject> navigationHost_;
+    OpenPageHandler openPageHandler_;
 };
 
 } // namespace zinc::ui

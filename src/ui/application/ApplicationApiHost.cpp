@@ -66,6 +66,10 @@ void ApplicationApiHost::attachStore(DataStore* store) {
     }
 }
 
+void ApplicationApiHost::setOpenPageHandler(LiveDocumentRegistry::OpenPageHandler handler) {
+    LiveDocumentRegistry::instance().setOpenPageHandler(std::move(handler));
+}
+
 void ApplicationApiHost::shutdown() {
     ScriptApi::setContextProvider({});
     if (server_) server_->close();

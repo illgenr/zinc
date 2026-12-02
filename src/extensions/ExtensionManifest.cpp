@@ -507,9 +507,11 @@ Contributions parseContributions(Checker& c, const QJsonValue& value, const QLis
 }  // namespace
 
 QStringList knownCapabilities() {
-    return {kCapSelectionRead, kCapSelectionReplace, kCapUiToolbar,
-            kCapUiContextMenu,  kCapUiStatusBar,     kCapUiPanel,
-            kCapUiDialog};
+    return {kCapSelectionRead,  kCapSelectionReplace, kCapUiToolbar,
+            kCapUiContextMenu,  kCapUiStatusBar,      kCapUiPanel,
+            kCapUiDialog,       kCapWorkspaceRead,    kCapWorkspaceWrite,
+            kCapDocumentRead,   kCapDocumentWrite,    kCapContextRead,
+            kCapUiNavigate};
 }
 
 namespace {

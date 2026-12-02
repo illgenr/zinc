@@ -224,9 +224,9 @@ procedure	string-join	(string-join strings [separator])	Joins strings with a sep
 procedure	string-split	(string-split string separator)	Splits a string at a separator.
 procedure	print	(print obj ...)	Zinc: displays each argument, then a newline.
 procedure	help	(help ['name])	Zinc: describes the REPL or one name.
-procedure	zinc-call	(zinc-call method params)	Zinc (Gambit cells): calls the application API; returns the decoded result or raises a zinc-api-error.
-procedure	zinc-context	(zinc-context)	Zinc (Gambit cells): the cell origin (workspace, pageId, blockHandle, generation) as an alist.
-procedure	zinc-api-error?	(zinc-api-error? obj)	Zinc (Gambit cells): true for the error a failed zinc-call raises.
-procedure	zinc-api-error-code	(zinc-api-error-code e)	Zinc (Gambit cells): the error code string, e.g. "stale-target".
-procedure	zinc-api-error-message	(zinc-api-error-message e)	Zinc (Gambit cells): the error message.
-procedure	zinc-api-error-details	(zinc-api-error-details e)	Zinc (Gambit cells): the error details as an alist.
+procedure	zinc-call	(zinc-call method params)	Zinc: calls the application API; returns the decoded result or raises a zinc-api-error.
+procedure	zinc-context	(zinc-context)	Zinc: the cell origin (workspace, pageId, blockHandle, generation) as an alist.
+procedure	zinc-api-error?	(zinc-api-error? obj)	Zinc: true for the error a failed zinc-call raises.
+procedure	zinc-api-error-code	(zinc-api-error-code e)	Zinc: the error code string, e.g. "stale-target".
+procedure	zinc-api-error-message	(zinc-api-error-message e)	Zinc: the error message.
+procedure	zinc-api-error-details	(zinc-api-error-details e)	Zinc: the error details as an alist.

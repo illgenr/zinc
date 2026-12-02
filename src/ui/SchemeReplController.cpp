@@ -68,13 +68,16 @@ QVariantList capped(QVariantList transcript, const QVariantList& added) {
 
 
 #if defined(ZINC_HAS_EXTENSIONS)
-// What the host keeps for one evaluation of a trusted Gambit cell: the origin captured when Run
-// started (never from helper frames), the evaluation and helper start it belongs to, and its own
-// request ledger. Dropped when the evaluation ends, which revokes the origin.
+// What the host keeps for one evaluation of a built-in Scheme cell (Gambit or Biwa): the origin
+// captured when Run started (never from helper frames), the evaluation and helper start it belongs
+// to, its capability grant and caller identity, and its own request ledger. Dropped when the
+// evaluation ends, which revokes the origin.
 struct ScriptEval {
     ScriptOrigin origin;
     application::RequestLedger ledger;
     quint64 evalId = 0;
+    QSet<QString> capabilities;
+    QString caller;
 };
 #endif
 
@@ -309,7 +312,8 @@ extensions::ApiAnswer answerScriptCall(const CellPtr& cell, const extensions::Ap
                       QStringLiteral("evaluation-replaced"));
     }
     const application::ResponseEnvelope response = ScriptApi::call(
-        script->origin, script->ledger, call.evalId, call.apiId, call.method, call.params, false);
+        script->origin, script->ledger, call.evalId, call.apiId, call.method, call.params, false,
+        script->capabilities, script->caller);
     extensions::ApiAnswer answer;
     answer.ok = response.ok;
     if (response.ok) {
@@ -991,11 +995,12 @@ bool SchemeReplController::run(const QString& cellId, const QString& source,
     cancelAssist(cellId);  // a Run has priority over a query in flight
     appendTo(cellPtr, {entry(QStringLiteral("input"), source)});
     setRunningOn(cellPtr, true);
-    // The application API belongs to trusted interactive Gambit cells only. Biwa cells, extension
+    // The application API is available to built-in Scheme cells (Gambit and Biwa). Extension
     // commands and external providers get no handler: a call is answered permission-denied.
     const auto* builtinProvider = provider.builtin();
-    const bool scriptApi = builtinProvider && builtinProvider->runtime == extensions::SchemeRuntimeKind::Gambit
-                           && ScriptApi::available();
+    const bool isGambit = builtinProvider && builtinProvider->runtime == extensions::SchemeRuntimeKind::Gambit;
+    const bool isBiwa = builtinProvider && builtinProvider->runtime == extensions::SchemeRuntimeKind::Biwa;
+    const bool scriptApi = (isGambit || isBiwa) && ScriptApi::available();
     std::shared_ptr<ScriptEval> script;
     if (scriptApi) {
         // Captured now, at Run: where the cell is and which workspace it belongs to. Nothing a helper
@@ -1007,6 +1012,9 @@ bool SchemeReplController::run(const QString& cellId, const QString& source,
         if (const auto handle = application::decodeBlockHandle(documentHandle)) {
             script->origin.epoch = handle->epoch;
         }
+        script->capabilities = isBiwa ? ScriptApi::biwaCellCapabilities()
+                                      : ScriptApi::gambitCellCapabilities();
+        script->caller = isBiwa ? QStringLiteral("biwa-cell") : QStringLiteral("gambit-cell");  // i18n-ignore: API caller id
         c.script = script;
         c.session->setApiHandler([weak](const extensions::ApiCall& call, extensions::ApiCompletion done) {
             done(answerScriptCall(weak.lock(), call));

@@ -24,12 +24,6 @@ void writeAll(const QByteArray& bytes) {
     std::fflush(stdout);
 }
 
-void drainStdin() {
-    char chunk[4096];
-    while (std::fread(chunk, 1, sizeof chunk, stdin) > 0) {
-    }
-}
-
 // Reads one frame from stdin; false on EOF.
 bool readFrame() {
     unsigned char header[4];
@@ -239,7 +233,7 @@ int main(int argc, char* argv[]) {
         hangForever();
     }
     writeAll(encodeFrame(serializeReadyFrame()));
-    drainStdin();
+    readFrame();
 
     if (mode == "spawn-child") {
         spawnChildThenMisbehave();

@@ -3,14 +3,15 @@
 #include <QRegularExpression>
 #include <QStringList>
 
+#include "application/BlockHandle.hpp"
 #include "application/Limits.hpp"
 
 namespace zinc::application {
 
 namespace {
 
-QJsonObject detailsFor(int index, const QString& field, const QString& reason) {
-    return QJsonObject{{QStringLiteral("path"), QStringLiteral("params.blocks[%1].%2").arg(index).arg(field)},
+QJsonObject detailsFor(const QString& prefix, const QString& field, const QString& reason) {
+    return QJsonObject{{QStringLiteral("path"), prefix + QLatin1Char('.') + field},
                        {QStringLiteral("reason"), reason}};
 }
 
@@ -70,6 +71,128 @@ QString escapeParagraphLine(const QString& line) {
 
 } // namespace
 
+std::optional<ApiError> validateBlock(const BlockSpec& b, const QString& pathPrefix) {
+    const bool isParagraph = b.type == QLatin1String("paragraph");
+    const bool isCode = b.type == QLatin1String("code");
+    const bool isHeading = b.type == QLatin1String("heading");
+    const bool isTodo = b.type == QLatin1String("todo");
+    const bool isQuote = b.type == QLatin1String("quote");
+    const bool isDivider = b.type == QLatin1String("divider");
+
+    if (!isParagraph && !isCode && !isHeading && !isTodo && !isQuote && !isDivider) {
+        return makeError(ErrorCode::InvalidArguments, QStringLiteral("Unsupported block type: ") + b.type, // i18n-ignore: API protocol text stays English
+                         detailsFor(pathPrefix, QStringLiteral("type"), QStringLiteral("unsupported-block-type")));
+    }
+
+    if (!isCode && !b.language.isEmpty()) {
+        return makeError(ErrorCode::InvalidArguments, QStringLiteral("Only code blocks may specify a language"), // i18n-ignore: API protocol text stays English
+                         detailsFor(pathPrefix, QStringLiteral("language"), QStringLiteral("unknown-field")));
+    }
+    if (!isHeading && b.headingLevel != 0) {
+        return makeError(ErrorCode::InvalidArguments, QStringLiteral("Only heading blocks may specify headingLevel"), // i18n-ignore: API protocol text stays English
+                         detailsFor(pathPrefix, QStringLiteral("headingLevel"), QStringLiteral("unknown-field")));
+    }
+    if (!isTodo && b.checked) {
+        return makeError(ErrorCode::InvalidArguments, QStringLiteral("Only todo blocks may specify checked"), // i18n-ignore: API protocol text stays English
+                         detailsFor(pathPrefix, QStringLiteral("checked"), QStringLiteral("unknown-field")));
+    }
+
+    const auto textBytes = b.text.toUtf8().size();
+    if (textBytes > limits::kMaxStringBytes) {
+        return makeError(ErrorCode::LimitExceeded, QStringLiteral("Block text exceeds maximum string size"), // i18n-ignore: API protocol text stays English
+                         QJsonObject{{QStringLiteral("limit"), QStringLiteral("maxStringBytes")},
+                                     {QStringLiteral("max"), limits::kMaxStringBytes},
+                                     {QStringLiteral("actual"), static_cast<qint64>(textBytes)}});
+    }
+    if (hasUnpairedSurrogate(b.text)) {
+        return makeError(ErrorCode::InvalidArguments, QStringLiteral("Block text is not valid Unicode"), // i18n-ignore: API protocol text stays English
+                         detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("invalid-text")));
+    }
+
+    if (isParagraph) {
+        const auto lines = b.text.split(QLatin1Char('\n'));
+        bool blank = b.text.isEmpty();
+        for (const auto& line : lines) {
+            if (line.trimmed().isEmpty()) blank = true;
+        }
+        if (blank) {
+            return makeError(ErrorCode::InvalidArguments, // i18n-ignore: API protocol text stays English
+                             QStringLiteral("A paragraph must not be empty or contain a blank line; use one block per paragraph"),
+                             detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("paragraph-not-representable")));
+        }
+        return std::nullopt;
+    }
+
+    if (isCode) {
+        if (b.language.toUtf8().size() > limits::kMaxCodeLanguageBytes) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("Code language is too long"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("language"), QStringLiteral("maxLength")));
+        }
+        if (!languageCharsOk(b.language)) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("Code language has unsupported characters"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("language"), QStringLiteral("pattern")));
+        }
+        if (b.language.startsWith(QStringLiteral("zinc-repl"), Qt::CaseInsensitive)) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("Inserting runnable cells is not supported"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("language"), QStringLiteral("reserved-language")));
+        }
+        return std::nullopt;
+    }
+
+    if (isHeading) {
+        if (b.headingLevel < 1 || b.headingLevel > 6) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("headingLevel must be between 1 and 6"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("headingLevel"), QStringLiteral("range")));
+        }
+        if (b.text.trimmed().isEmpty()) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("A heading must not be empty"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("empty-text")));
+        }
+        if (b.text.contains(QLatin1Char('\n')) || b.text.contains(QLatin1Char('\r'))) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("A heading must be a single line"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("single-line-required")));
+        }
+        return std::nullopt;
+    }
+
+    if (isTodo) {
+        if (b.text.trimmed().isEmpty()) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("A todo item must not be empty"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("empty-text")));
+        }
+        if (b.text.contains(QLatin1Char('\n')) || b.text.contains(QLatin1Char('\r'))) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("A todo item must be a single line"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("single-line-required")));
+        }
+        return std::nullopt;
+    }
+
+    if (isQuote) {
+        if (b.text.contains(QLatin1Char('\r'))) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("A quote must use LF line endings"), // i18n-ignore: API protocol text stays English
+                             detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("quote-not-representable")));
+        }
+        const auto lines = b.text.split(QLatin1Char('\n'));
+        bool blank = b.text.isEmpty();
+        for (const auto& line : lines) {
+            if (line.trimmed().isEmpty()) blank = true;
+        }
+        if (blank) {
+            return makeError(ErrorCode::InvalidArguments, // i18n-ignore: API protocol text stays English
+                             QStringLiteral("A quote must not be empty or contain a blank line"),
+                             detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("quote-not-representable")));
+        }
+        return std::nullopt;
+    }
+
+    // divider
+    if (!b.text.isEmpty()) {
+        return makeError(ErrorCode::InvalidArguments, QStringLiteral("A divider block must not carry text"), // i18n-ignore: API protocol text stays English
+                         detailsFor(pathPrefix, QStringLiteral("text"), QStringLiteral("unknown-field")));
+    }
+    return std::nullopt;
+}
+
 std::optional<ApiError> validateInsertBlocks(const QList<BlockSpec>& blocks) {
     if (blocks.isEmpty()) {
         return makeError(ErrorCode::InvalidArguments, QStringLiteral("blocks must contain at least one block"), // i18n-ignore: API protocol text stays English
@@ -82,44 +205,72 @@ std::optional<ApiError> validateInsertBlocks(const QList<BlockSpec>& blocks) {
                                      {QStringLiteral("actual"), static_cast<qint64>(blocks.size())}});
     }
     for (int i = 0; i < blocks.size(); ++i) {
-        const auto& b = blocks.at(i);
-        const bool code = b.type == QLatin1String("code");
-        if (!code && b.type != QLatin1String("paragraph")) {
-            return makeError(ErrorCode::InvalidArguments, QStringLiteral("Unsupported block type: ") + b.type, // i18n-ignore: API protocol text stays English
-                             detailsFor(i, QStringLiteral("type"), QStringLiteral("unsupported-block-type")));
+        if (const auto err = validateBlock(blocks.at(i), QStringLiteral("params.blocks[%1]").arg(i))) {
+            return err;
         }
-        if (hasUnpairedSurrogate(b.text)) {
-            return makeError(ErrorCode::InvalidArguments, QStringLiteral("Block text is not valid Unicode"), // i18n-ignore: API protocol text stays English
-                             detailsFor(i, QStringLiteral("text"), QStringLiteral("invalid-text")));
+    }
+    return std::nullopt;
+}
+
+std::optional<ApiError> validateBatchSteps(const QList<DocumentEditStep>& steps) {
+    if (steps.isEmpty()) {
+        return makeError(ErrorCode::InvalidArguments, QStringLiteral("operations must contain at least one step"), // i18n-ignore: API protocol text stays English
+                         QJsonObject{{QStringLiteral("path"), QStringLiteral("params.operations")}, {QStringLiteral("reason"), QStringLiteral("minItems")}});
+    }
+    if (steps.size() > limits::kMaxBatchSteps) {
+        return makeError(ErrorCode::LimitExceeded, QStringLiteral("Too many operations in one batch"), // i18n-ignore: API protocol text stays English
+                         QJsonObject{{QStringLiteral("limit"), QStringLiteral("maxOperationsPerBatch")},
+                                     {QStringLiteral("max"), limits::kMaxBatchSteps},
+                                     {QStringLiteral("actual"), static_cast<qint64>(steps.size())}});
+    }
+    int totalInserted = 0;
+    for (int i = 0; i < steps.size(); ++i) {
+        const auto& step = steps.at(i);
+        const QString prefix = QStringLiteral("params.operations[%1]").arg(i);
+        if (!decodeBlockHandle(step.handle)) {
+            return makeError(ErrorCode::InvalidArguments, QStringLiteral("The block handle is not valid"), // i18n-ignore: API protocol text stays English
+                             detailsFor(prefix, QStringLiteral("handle"), QStringLiteral("malformed-handle")));
         }
-        if (!code) {
-            if (!b.language.isEmpty()) {
-                return makeError(ErrorCode::InvalidArguments, QStringLiteral("A paragraph has no language"), // i18n-ignore: API protocol text stays English
-                                 detailsFor(i, QStringLiteral("language"), QStringLiteral("unknown-field")));
+        switch (step.kind) {
+        case DocumentEditStep::Kind::InsertAfter:
+            if (step.blocks.isEmpty()) {
+                return makeError(ErrorCode::InvalidArguments, QStringLiteral("blocks must contain at least one block"), // i18n-ignore: API protocol text stays English
+                                 detailsFor(prefix, QStringLiteral("blocks"), QStringLiteral("minItems")));
             }
-            const auto lines = b.text.split(QLatin1Char('\n'));
-            bool blank = b.text.isEmpty();
-            for (const auto& line : lines) {
-                if (line.trimmed().isEmpty()) blank = true;
+            totalInserted += static_cast<int>(step.blocks.size());
+            if (totalInserted > limits::kMaxBlocksPerInsert) {
+                return makeError(ErrorCode::LimitExceeded, QStringLiteral("Too many inserted blocks in one batch"), // i18n-ignore: API protocol text stays English
+                                 QJsonObject{{QStringLiteral("limit"), QStringLiteral("maxBlocksPerInsert")},
+                                             {QStringLiteral("max"), limits::kMaxBlocksPerInsert},
+                                             {QStringLiteral("actual"), static_cast<qint64>(totalInserted)}});
             }
-            if (blank) {
-                return makeError(ErrorCode::InvalidArguments, // i18n-ignore: API protocol text stays English
-                                 QStringLiteral("A paragraph must not be empty or contain a blank line; use one block per paragraph"),
-                                 detailsFor(i, QStringLiteral("text"), QStringLiteral("paragraph-not-representable")));
+            for (int j = 0; j < step.blocks.size(); ++j) {
+                if (const auto err = validateBlock(step.blocks.at(j), prefix + QStringLiteral(".blocks[%1]").arg(j))) {
+                    return err;
+                }
             }
-            continue;
-        }
-        if (b.language.toUtf8().size() > limits::kMaxCodeLanguageBytes) {
-            return makeError(ErrorCode::InvalidArguments, QStringLiteral("Code language is too long"), // i18n-ignore: API protocol text stays English
-                             detailsFor(i, QStringLiteral("language"), QStringLiteral("maxLength")));
-        }
-        if (!languageCharsOk(b.language)) {
-            return makeError(ErrorCode::InvalidArguments, QStringLiteral("Code language has unsupported characters"), // i18n-ignore: API protocol text stays English
-                             detailsFor(i, QStringLiteral("language"), QStringLiteral("pattern")));
-        }
-        if (b.language.startsWith(QStringLiteral("zinc-repl"), Qt::CaseInsensitive)) {
-            return makeError(ErrorCode::InvalidArguments, QStringLiteral("Inserting runnable cells is not supported"), // i18n-ignore: API protocol text stays English
-                             detailsFor(i, QStringLiteral("language"), QStringLiteral("reserved-language")));
+            break;
+        case DocumentEditStep::Kind::Update:
+            if (const auto err = validateBlock(step.block, prefix + QStringLiteral(".block"))) {
+                return err;
+            }
+            break;
+        case DocumentEditStep::Kind::Delete:
+            break;
+        case DocumentEditStep::Kind::Move:
+            if (step.position != QLatin1String("before") && step.position != QLatin1String("after")) {
+                return makeError(ErrorCode::InvalidArguments, QStringLiteral("position must be 'before' or 'after'"), // i18n-ignore: API protocol text stays English
+                                 detailsFor(prefix, QStringLiteral("position"), QStringLiteral("enum")));
+            }
+            if (step.handle == step.targetHandle) {
+                return makeError(ErrorCode::InvalidArguments, QStringLiteral("handle and targetHandle must refer to different blocks"), // i18n-ignore: API protocol text stays English
+                                 detailsFor(prefix, QStringLiteral("targetHandle"), QStringLiteral("same-block")));
+            }
+            if (!decodeBlockHandle(step.targetHandle)) {
+                return makeError(ErrorCode::InvalidArguments, QStringLiteral("The target block handle is not valid"), // i18n-ignore: API protocol text stays English
+                                 detailsFor(prefix, QStringLiteral("targetHandle"), QStringLiteral("malformed-handle")));
+            }
+            break;
         }
     }
     return std::nullopt;
@@ -134,16 +285,36 @@ QString codeFenceFor(const QString& text) {
 }
 
 QString blockContent(const BlockSpec& block) {
-    if (block.type == QLatin1String("code")) return block.text;
-    QStringList lines = block.text.split(QLatin1Char('\n'));
-    for (auto& line : lines) line = escapeParagraphLine(line);
-    return lines.join(QLatin1Char('\n'));
+    if (block.type == QLatin1String("divider")) return {};
+    if (block.type == QLatin1String("paragraph")) {
+        QStringList lines = block.text.split(QLatin1Char('\n'));
+        for (auto& line : lines) line = escapeParagraphLine(line);
+        return lines.join(QLatin1Char('\n'));
+    }
+    return block.text;
 }
 
 QString blockMarkdown(const BlockSpec& block) {
     if (block.type == QLatin1String("code")) {
         const auto fence = codeFenceFor(block.text);
         return fence + block.language + QLatin1Char('\n') + block.text + QLatin1Char('\n') + fence;
+    }
+    if (block.type == QLatin1String("heading")) {
+        const int level = std::clamp(block.headingLevel == 0 ? 1 : block.headingLevel, 1, 6);
+        return QString(level, QLatin1Char('#')) + QLatin1Char(' ') + block.text;
+    }
+    if (block.type == QLatin1String("todo")) {
+        return (block.checked ? QStringLiteral("- [x] ") : QStringLiteral("- [ ] ")) + block.text;
+    }
+    if (block.type == QLatin1String("quote")) {
+        const auto lines = block.text.split(QLatin1Char('\n'));
+        QStringList quoted;
+        quoted.reserve(lines.size());
+        for (const auto& line : lines) quoted << (QStringLiteral("> ") + line);
+        return quoted.join(QLatin1Char('\n'));
+    }
+    if (block.type == QLatin1String("divider")) {
+        return QStringLiteral("---");
     }
     return blockContent(block);
 }

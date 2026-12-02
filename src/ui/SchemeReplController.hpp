@@ -156,8 +156,8 @@ public:
     //
     // `documentHandle` is the cell's block handle in its editor (BlockEditor.documentHandleForBlock),
     // captured now: it is the origin of the application API calls the evaluation makes
-    // (docs/application-api.md section 13). Only trusted Gambit cells get the API; for any other
-    // provider the handle is ignored.
+    // (docs/application-api.md section 13). Built-in Scheme cells (Gambit and Biwa) get the API;
+    // for external providers the handle is ignored.
     Q_INVOKABLE bool run(const QString& cellId, const QString& source,
                          const QString& language = kReplLanguage,
                          const QString& documentHandle = QString());

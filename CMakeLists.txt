@@ -1344,6 +1344,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_block_editor_remote_refresh_focus_qml.cpp
                     tests/qml/test_live_document_seam_qml.cpp
                     tests/qml/test_script_api_qml.cpp
+                    tests/qml/test_milestone5_api.cpp
 			        tests/qml/test_block_editor_enter_logic_qml.cpp
                     tests/qml/test_sync_conflict_queue_qml.cpp
                     tests/qml/test_pairing_logic_qml.cpp
@@ -1533,6 +1534,7 @@ if(ZINC_BUILD_TESTS)
             tests/extensions/test_helper_control.cpp
             tests/extensions/test_session_lifecycle.cpp
             tests/extensions/test_repl_api.cpp
+            tests/extensions/test_biwa_api.cpp
             tests/extensions/test_language_service.cpp
         )
         target_link_libraries(zinc_extension_tests PRIVATE
