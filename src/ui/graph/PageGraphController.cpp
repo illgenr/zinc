@@ -83,7 +83,7 @@ PageGraphController* PageGraphController::create(QQmlEngine* engine, QJSEngine*)
 QVariantMap PageGraphController::localGraph(const QString& currentPageId,
                                             bool includeAllNotebooks,
                                             int maxLinkedPages) const {
-    auto* store = DataStore::create(nullptr, nullptr);
+    auto* store = DataStore::sharedInstance(nullptr);
     if (!store || !store->isReady()) {
         return {};
     }

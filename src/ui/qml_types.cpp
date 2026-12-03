@@ -43,14 +43,37 @@ void registerQmlTypes() {
     registered = true;
 
     // Data Store singleton (registered under "zinc" module to match QML imports)
-    qmlRegisterSingletonType<DataStore>("zinc", 1, 0, "DataStore", DataStore::create);
-    qmlRegisterSingletonType<SnapshotBuilder>("zinc", 1, 0, "SyncSnapshotBuilder", SnapshotBuilder::create);
-    qmlRegisterSingletonType<TextDiff>("zinc", 1, 0, "TextDiff", TextDiff::create);
+    qmlRegisterSingletonType<DataStore>("zinc", 1, 0, "DataStore",
+        [](QQmlEngine* engine, QJSEngine*) -> QObject* {
+            auto* store = DataStore::sharedInstance(engine);
+            QQmlEngine::setObjectOwnership(store, QQmlEngine::CppOwnership);
+            return store;
+        });
+    qmlRegisterSingletonType<SnapshotBuilder>("zinc", 1, 0, "SyncSnapshotBuilder",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* builder = &SnapshotBuilder::instance();
+            QQmlEngine::setObjectOwnership(builder, QQmlEngine::CppOwnership);
+            return builder;
+        });
+    qmlRegisterSingletonType<TextDiff>("zinc", 1, 0, "TextDiff",
+        [](QQmlEngine* engine, QJSEngine*) -> QObject* {
+            return new TextDiff(engine);
+        });
     qmlRegisterSingletonType<Clipboard>("zinc", 1, 0, "Clipboard", Clipboard::create);
     qmlRegisterSingletonType<AutoUpdater>("zinc", 1, 0, "AutoUpdater", AutoUpdater::create);
     qmlRegisterSingletonType<WindowManager>("zinc", 1, 0, "WindowManager", WindowManager::create);
-	qmlRegisterSingletonType<MarkdownBlocks>("zinc", 1, 0, "MarkdownBlocks", MarkdownBlocks::create);
-	qmlRegisterSingletonType<Cmark>("zinc", 1, 0, "Cmark", Cmark::create);
+	qmlRegisterSingletonType<MarkdownBlocks>("zinc", 1, 0, "MarkdownBlocks",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* blocks = &MarkdownBlocks::instance();
+            QQmlEngine::setObjectOwnership(blocks, QQmlEngine::CppOwnership);
+            return blocks;
+        });
+	qmlRegisterSingletonType<Cmark>("zinc", 1, 0, "Cmark",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* cmark = &Cmark::instance();
+            QQmlEngine::setObjectOwnership(cmark, QQmlEngine::CppOwnership);
+            return cmark;
+        });
 	qmlRegisterSingletonType<InlineFormatting>("zinc", 1, 0, "InlineFormatting", InlineFormatting::create);
 	qmlRegisterSingletonType<InlineRichText>("zinc", 1, 0, "InlineRichText", InlineRichText::create);
 	qmlRegisterSingletonType<FontUtils>("zinc", 1, 0, "FontUtils", FontUtils::create);

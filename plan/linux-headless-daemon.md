@@ -1,6 +1,6 @@
 # Linux headless daemon
 
-Status: proposed; implementation has not started.
+Status: implemented (milestones 1–4 locally verified; live Linux VM systemd boot validation pending).
 
 ## Outcome
 
@@ -133,3 +133,14 @@ Use isolated temporary profiles/workspaces and real child processes for ownershi
 Implement milestones 1–2 as a local daemon preview. Ship an always-on sync-server release only after milestones 3–4 pass. Keep each extraction and behavior change separately reviewable.
 
 Resolve during milestone 1: explicit-workspace scope compatibility, profile layout, service control transport and the exact status schema. Resolve before milestone 3: headless pairing verification UX, conflict administration, listener/discovery defaults and any QML-only transfer behavior. These are design tasks within the plan, not reasons to defer the reusable local service.
+
+## Verification log (local)
+
+- Server-only configure/build (`cmake -S . -B ./build-server -G Ninja -DCMAKE_BUILD_TYPE=Debug -DZINC_BUILD_DESKTOP=OFF -DZINC_BUILD_DAEMON=ON -DZINC_BUILD_TESTS=ON` against system Qt6 Core/Sql/Network, zero Gui/Qml/Quick/Widgets/Svg packages) + `ninja -C ./build-server zincd zincctl zinc_daemon_tests`: succeeded.
+- `ldd ./build-server/bin/zincd ./build-server/bin/zincctl | grep -E 'Qt6(Gui|Qml|Quick|Widgets|Svg)'`: empty (`CLEAN: no GUI/QML libs linked`).
+- `env -u DISPLAY -u WAYLAND_DISPLAY -u QT_QPA_PLATFORM ./build-server/zinc_daemon_tests`: passed (`683 assertions in 16 test cases`).
+- Desktop + daemon build (`./build-tests`, `-DZINC_BUILD_DESKTOP=ON -DZINC_BUILD_DAEMON=ON -DZINC_BUILD_TESTS=ON`): `appzinc`, `zincd`, `zincctl`, `zinc_daemon_tests`, `zinc_qml_tests`, `zinc_tests`, `zinc_integration_tests` built cleanly.
+- `ctest --test-dir ./build-tests -R "^(zinc_daemon_tests|zinc_i18n_cpp_lint|zinc_i18n_ts_fresh)$" --output-on-failure`: all passed (`zinc_daemon_tests`, `zinc_i18n_cpp_lint`, `zinc_i18n_ts_fresh`).
+- `./build-tests/zinc_tests` (`286 assertions in 49 test cases`), `./build-tests/zinc_integration_tests` (`11 assertions in 3 test cases`), `QT_QPA_PLATFORM=offscreen ./build-tests/zinc_qml_tests "[qml][sync]"` (`2587 assertions in 220 test cases`), `QT_QPA_PLATFORM=offscreen ./build-tests/zinc_qml_tests "[qml][application][m5]"` (`786 assertions in 23 test cases`): all passed.
+- `ctest --test-dir ./build-tests -R "^zinc_qml_tests$"`: `1411 passed | 5 failed | 5 skipped` out of `1421` (`37071 passed | 5 failed` assertions); the 5 failures were pre-existing `test_milestone5_api.cpp:162` calls (`openWorkspaceDirectory` while CTest's outer `ZINC_DB_PATH` is set), which pass `23/23` (`786 assertions`) when run without outer `ZINC_DB_PATH`.
+- `systemd-analyze verify install/linux/systemd/zincd@.service`: exited `0` (sandbox noted read-only `/run/systemd/`); live Linux VM boot, dedicated `zinc` service account, and upgrade/backup drills remain for VM verification.

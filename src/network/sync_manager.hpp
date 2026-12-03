@@ -73,7 +73,7 @@ struct PeerConnection {
 
 /**
  * SyncManager - Manages synchronization with multiple peers.
- * 
+ *
  * Responsibilities:
  * - Discovery of peers via mDNS
  * - Connection management (connect, reconnect, disconnect)
@@ -82,14 +82,14 @@ struct PeerConnection {
  */
 class SyncManager : public QObject {
     Q_OBJECT
-    
+
     Q_PROPERTY(bool syncing READ isSyncing NOTIFY syncingChanged)
     Q_PROPERTY(int connectedPeerCount READ connectedPeerCount NOTIFY peersChanged)
-    
+
 public:
     explicit SyncManager(QObject* parent = nullptr);
     ~SyncManager() override;
-    
+
     /**
      * Initialize with our identity. legacy_workspace_name only fills the wire fields legacy
      * clients compare (Hello `ws`, discovery `ws`); an empty one is replaced by a generated name.
@@ -99,18 +99,25 @@ public:
                    const QString& device_name,
                    const Uuid& device_id,
                    const QString& user_name = {});
-    
+
     /**
      * Start discovery and listening for connections.
      */
-    Q_INVOKABLE bool start(uint16_t port = 0);
-    
+    Q_INVOKABLE bool start(uint16_t port = 0,
+                           const QHostAddress& bindAddress = QHostAddress::Any,
+                           bool allowFallbackPort = true);
+
+    void setDiscoveryEnabled(bool enabled);
+    [[nodiscard]] bool discoveryEnabled() const { return discovery_enabled_; }
+    void setDiscoveryBackend(const QString& backend);
+    [[nodiscard]] QString discoveryBackend() const { return discovery_backend_; }
+
     /**
      * Stop all sync activity.
      */
     Q_INVOKABLE void stop();
     [[nodiscard]] quint64 sessionGeneration() const { return session_generation_; }
-    
+
     /**
      * Connect to a specific peer.
      */
@@ -213,18 +220,26 @@ public:
     [[nodiscard]] Connection* documentConnection(const Uuid& device_id) const;
     bool sendDocumentReceipt(const Uuid& device_id, const QByteArray& payload);
     static constexpr int MAX_DOCUMENT_PAYLOAD_BYTES = 512 * 1024;
-    
+
     /**
      * Disconnect from a peer.
      */
     Q_INVOKABLE void disconnectFromPeer(const Uuid& device_id);
-    
+
     [[nodiscard]] bool isSyncing() const { return syncing_; }
     [[nodiscard]] int connectedPeerCount() const;
+    [[nodiscard]] std::vector<Uuid> connectedPeerIds() const;
     [[nodiscard]] bool isPeerConnected(const Uuid& device_id) const;
     // True once the peer's Hello arrived, approved or not: pairing messages travel on unapproved links.
     [[nodiscard]] bool isPeerReadyForPairing(const Uuid& device_id) const;
     [[nodiscard]] uint16_t listeningPort() const;
+    [[nodiscard]] QHostAddress listeningAddress() const;
+    [[nodiscard]] const Uuid& deviceId() const { return device_id_; }
+    [[nodiscard]] static QString formatPublicKeyFingerprint(const crypto::PublicKey& key);
+    [[nodiscard]] QString localPublicKeyFingerprint() const;
+    [[nodiscard]] QString peerPublicKeyFingerprint(const Uuid& device_id) const;
+    [[nodiscard]] QString peerHost(const Uuid& device_id) const;
+    [[nodiscard]] uint16_t peerPort(const Uuid& device_id) const;
     [[nodiscard]] DiscoveryService* discovery() { return discovery_.get(); }
 
     class LoopbackSyncTransport* loopbackTransport() const { return loopback_transport_; }
@@ -336,8 +351,8 @@ private:
     std::unique_ptr<DiscoveryService> discovery_;
     std::unique_ptr<TransportServer> server_;
     std::map<Uuid, std::unique_ptr<PeerConnection>> peers_;
-    
-    crypto::KeyPair identity_;
+
+    crypto::KeyPair identity_{};
     QString workspace_name_;
     Uuid device_id_;
     QString device_name_;
@@ -349,11 +364,13 @@ private:
     bool document_chunks_enabled_ = false;
     bool document_offers_enabled_ = false;
     bool document_tombstones_enabled_ = false;
-    
+
     quint64 session_generation_ = 0;
     bool syncing_ = false;
     bool started_ = false;
     bool stopping_ = false;
+    bool discovery_enabled_ = true;
+    QString discovery_backend_;
 
     // Prevent repeated auto-connect attempts on every discovery heartbeat.
     std::set<Uuid> autoconnect_attempted_;
@@ -363,7 +380,9 @@ private:
     int hello_wait_ms_ = HELLO_WAIT_MS;
     class LoopbackSyncTransport* loopback_transport_ = nullptr;
     std::set<Uuid> loopback_connected_peer_ids_;
-    
+
+    void bindDiscoverySignals();
+
     void setupConnection(PeerConnection& peer);
     void sendHello(Connection& conn, const QString& legacy_workspace_name);
     void observePeerLegacyName(const Uuid& device_id, const QString& legacy_name);

@@ -11,7 +11,13 @@ class WorkspaceDirectory {
     Q_DECLARE_TR_FUNCTIONS(WorkspaceDirectory)
 
 public:
-    static std::unique_ptr<WorkspaceDirectory> open(const QString& directory, QString& error, bool legacyMigration = false);
+    enum class OpenMode { CreateOrOpen, ExistingOnly };
+
+    static std::unique_ptr<WorkspaceDirectory> open(const QString& directory,
+                                                    QString& error,
+                                                    bool legacyMigration = false,
+                                                    OpenMode mode = OpenMode::CreateOrOpen);
+    static std::unique_ptr<WorkspaceDirectory> openExisting(const QString& directory, QString& error);
     QString rootPath() const { return m_root; }
     QString storageId() const { return m_storageId; }
     QString databasePath() const;

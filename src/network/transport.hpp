@@ -170,9 +170,13 @@ public:
     /**
      * Start listening on a port.
      * @param port Port to listen on (0 for auto-assign)
+     * @param bindAddress Address to bind to (default Any)
+     * @param allowLocalhostFallback Fall back to LocalHost if binding bindAddress fails
      * @return The actual port being listened on
      */
-    Result<uint16_t, Error> listen(uint16_t port = 0);
+    Result<uint16_t, Error> listen(uint16_t port = 0,
+                                   const QHostAddress& bindAddress = QHostAddress::Any,
+                                   bool allowLocalhostFallback = true);
     
     /**
      * Stop listening.
@@ -183,6 +187,11 @@ public:
      * Get the port we're listening on.
      */
     [[nodiscard]] uint16_t port() const;
+
+    /**
+     * Get the address we're listening on.
+     */
+    [[nodiscard]] QHostAddress address() const;
     
     /**
      * Check if we're listening.

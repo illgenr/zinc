@@ -20,11 +20,13 @@ struct RoutingOptions {
     int claimTimeoutMs = 5000;  // how long to wait for an owner that is starting or a peer headless command
     int exchangeTimeoutMs = 0;  // 0: defaultClientTimeoutMs()
     bool disabled = false;      // ZINC_API_DISABLE=1: no owner is looked for and no claim is taken
+    bool conflictingSelectors = false;
+    QString selectorError;
     QString error;              // runtime directory problems (headless proceeds without a claim)
 };
 
-// Options for this process: scope from the environment (ZINC_DB_PATH, ZINC_ATTACHMENTS_DIR, profile),
-// ZINC_API_RUNTIME_DIR, ZINC_API_DISABLE, ZINC_API_CLAIM_TIMEOUT_MS.
+// Options for this process: scope from the environment (ZINC_WORKSPACE_PATH, ZINC_DB_PATH,
+// ZINC_ATTACHMENTS_DIR, profile), ZINC_API_RUNTIME_DIR, ZINC_API_DISABLE, ZINC_API_CLAIM_TIMEOUT_MS.
 [[nodiscard]] RoutingOptions routingOptionsFromEnvironment();
 
 struct RoutedOutcome {

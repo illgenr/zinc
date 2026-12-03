@@ -6,14 +6,14 @@
 // event loop ends. Windows share this one host: every editor of every window is in the process-wide
 // LiveDocumentRegistry, so there is one service per process.
 
+#include <QMetaObject>
 #include <QObject>
 #include <QString>
 
 #include <memory>
 
-#include "ui/application/ApiServer.hpp"
+#include "ui/application/ApplicationApiServiceHost.hpp"
 #include "ui/application/LiveDocumentRegistry.hpp"
-#include "ui/application/OwnershipClaim.hpp"
 
 namespace zinc::ui {
 
@@ -39,15 +39,18 @@ public:
     // Optional C++ override for pages.open (tests); in production Main.qml registers via LiveDocuments.
     void setOpenPageHandler(LiveDocumentRegistry::OpenPageHandler handler);
 
-    [[nodiscard]] bool serving() const { return server_ && server_->isListening(); }
+    [[nodiscard]] bool serving() const { return serviceHost_.serving(); }
     [[nodiscard]] QString lastError() const { return lastError_; }
-    [[nodiscard]] ApiServer* server() const { return server_.get(); }
+    [[nodiscard]] ApiServer* server() const { return serviceHost_.server(); }
 
 private:
-    std::unique_ptr<OwnershipClaim> claim_;
-    std::unique_ptr<ApiServer> server_;
+    [[nodiscard]] ApiServerHooks makeHooks() const;
+    void syncWorkspaceAlias();
+
+    ApplicationApiServiceHost serviceHost_;
     std::unique_ptr<DataStoreServices> services_;
     DataStore* store_ = nullptr;
+    QMetaObject::Connection storeChangedConnection_;
     QString lastError_;
 };
 

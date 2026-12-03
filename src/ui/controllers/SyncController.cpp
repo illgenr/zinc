@@ -351,6 +351,19 @@ SyncController::SyncController(QObject* parent)
     : QObject(parent)
     , sync_manager_(std::make_unique<network::SyncManager>(this))
 {
+    init();
+    setDataStore(DataStore::sharedInstance(nullptr));
+}
+
+SyncController::SyncController(DataStore* dataStore, QObject* parent)
+    : QObject(parent)
+    , sync_manager_(std::make_unique<network::SyncManager>(this))
+{
+    init();
+    setDataStore(dataStore);
+}
+
+void SyncController::init() {
     snapshot_parse_pool_.setMaxThreadCount(1);
     snapshot_parse_pool_.setExpiryTimeout(-1);
     sync_activity_hold_timer_.setSingleShot(true);
@@ -367,7 +380,6 @@ SyncController::SyncController(QObject* parent)
         scheduleAutomaticDocumentSync();
     });
 
-    auto* data_store = DataStore::create(nullptr, nullptr);
     sync_manager_->setCompatibilityInfo(QString{}, DataStore::kCurrentSchemaVersion);
     connect(sync_manager_.get(), &network::SyncManager::documentPayloadReceived,
             this, [this](const Uuid& peer, const QByteArray& payload) {
@@ -834,7 +846,6 @@ SyncController::SyncController(QObject* parent)
                     outbound_coordinator_->setApplyingIncomingSnapshots(applyingIncomingSnapshots());
                 }
             });
-    setDataStore(data_store);
 }
 
 SyncController::~SyncController() {
@@ -1237,6 +1248,127 @@ void SyncController::setSyncEnabled(bool enabled) {
     emit syncEnabledChanged();
 }
 
+void SyncController::setIdentitySettingsPath(const QString& path) {
+    identity_settings_path_ = path.trimmed();
+}
+
+QString SyncController::identitySettingsPath() const {
+    return identity_settings_path_;
+}
+
+std::unique_ptr<QSettings> SyncController::makeIdentitySettings() const {
+    if (!identity_settings_path_.isEmpty()) {
+        return std::make_unique<QSettings>(identity_settings_path_, QSettings::IniFormat);
+    }
+    return std::make_unique<QSettings>();
+}
+
+void SyncController::setBindAddress(const QHostAddress& address) {
+    bind_address_ = address.isNull() ? QHostAddress::Any : address;
+}
+
+QHostAddress SyncController::bindAddress() const {
+    return bind_address_;
+}
+
+void SyncController::setPreferredPort(std::optional<uint16_t> port) {
+    preferred_port_ = port;
+}
+
+std::optional<uint16_t> SyncController::preferredPort() const {
+    return preferred_port_;
+}
+
+void SyncController::setAllowPortFallback(bool allow) {
+    allow_port_fallback_ = allow;
+}
+
+bool SyncController::allowPortFallback() const {
+    return allow_port_fallback_;
+}
+
+void SyncController::setDiscoveryEnabled(bool enabled) {
+    if (sync_manager_) {
+        sync_manager_->setDiscoveryEnabled(enabled);
+    }
+}
+
+bool SyncController::discoveryEnabled() const {
+    return sync_manager_ ? sync_manager_->discoveryEnabled() : false;
+}
+
+void SyncController::setDiscoveryBackend(const QString& backend) {
+    if (sync_manager_) {
+        sync_manager_->setDiscoveryBackend(backend);
+    }
+}
+
+void SyncController::setSyncEnabledInMemory(bool enabled) {
+    if (sync_enabled_ == enabled) {
+        return;
+    }
+    sync_enabled_ = enabled;
+    if (!enabled && sync_manager_ && sync_manager_->isSyncing()) {
+        stopSync();
+    }
+    emit syncEnabledChanged();
+}
+
+QString SyncController::localDeviceId() const {
+    if (!sync_manager_ || sync_manager_->deviceId().is_nil()) {
+        return {};
+    }
+    return QString::fromStdString(sync_manager_->deviceId().to_string());
+}
+
+QString SyncController::localPublicKeyFingerprint() const {
+    return sync_manager_ ? sync_manager_->localPublicKeyFingerprint() : QString{};
+}
+
+QString SyncController::peerPublicKeyFingerprint(const QString& deviceId) const {
+    const auto parsed = Uuid::parse(deviceId.toStdString());
+    if (!parsed || !sync_manager_) {
+        return {};
+    }
+    return sync_manager_->peerPublicKeyFingerprint(*parsed);
+}
+
+QVariantList SyncController::connectedPeersInfo() const {
+    QVariantList out;
+    if (!sync_manager_) {
+        return out;
+    }
+    auto* store = qobject_cast<DataStore*>(data_store_.data());
+    const auto paired = store ? store->getPairedDevices() : QVariantList{};
+    for (const auto& id : sync_manager_->connectedPeerIds()) {
+        const auto idStr = QString::fromStdString(id.to_string());
+        auto name = sync_manager_->peerDeviceName(id);
+        if (name.isEmpty()) {
+            name = paired_device_name(store, idStr);
+        }
+        auto host = sync_manager_->peerHost(id);
+        auto port = static_cast<int>(sync_manager_->peerPort(id));
+        if (host.isEmpty() || port <= 0) {
+            for (const auto& entry : paired) {
+                const auto map = entry.toMap();
+                if (map.value(QStringLiteral("deviceId")).toString() == idStr) {
+                    if (host.isEmpty()) host = map.value(QStringLiteral("host")).toString();
+                    if (port <= 0) port = map.value(QStringLiteral("port")).toInt();
+                    break;
+                }
+            }
+        }
+        out.append(QVariantMap{
+            {QStringLiteral("deviceId"), idStr},
+            {QStringLiteral("deviceName"), name},
+            {QStringLiteral("host"), host},
+            {QStringLiteral("port"), port},
+            {QStringLiteral("publicKeyFingerprint"), sync_manager_->peerPublicKeyFingerprint(id)},
+        });
+    }
+    return out;
+}
+
 bool SyncController::localAutoSyncEnabled() const {
     return local_auto_sync_enabled_;
 }
@@ -1375,20 +1507,20 @@ bool SyncController::configureInternal(const QString& legacyWorkspaceName,
     const QString resolved_name = deviceName.isEmpty()
         ? QStringLiteral("This Device") // i18n-ignore: advertised to peers
         : deviceName.trimmed();
-    QSettings settings;
+    auto settings = makeIdentitySettings();
     Uuid device_id = Uuid::generate();
     if (use_persisted_device_id) {
         const auto key = device_id_key_for_store(data_store_);
         const auto* ds = qobject_cast<DataStore*>(data_store_);
         const auto storage_id = ds ? ds->workspaceStorageId() : QString{};
-        const auto resolution = resolveDeviceId(settings, key);
+        const auto resolution = resolveDeviceId(*settings, key);
         device_id = resolution.id;
         qInfo().noquote() << "SYNC: device identity" // i18n-ignore: log text
                           << "source=" + deviceIdSourceName(resolution.source)
                           << "id=" + QString::fromStdString(device_id.to_string())
                           << "key=" + key
                           << "storageId=" + (storage_id.isEmpty() ? QStringLiteral("none") : storage_id)
-                          << "settings=" + settings.fileName()
+                          << "settings=" + settings->fileName()
                           << QString("persisted=%1").arg(resolution.persisted ? "yes" : "no");
         if (resolution.source == DeviceIdResolution::Source::GeneratedInvalid) {
             qInfo().noquote() << "SYNC: device identity previous invalid value=" // i18n-ignore: log text
@@ -1550,7 +1682,10 @@ bool SyncController::startSync() {
     sync_manager_->setDocumentOffersEnabled(true);
     sync_manager_->setDocumentChunksEnabled(true);
     sync_manager_->setDocumentTombstonesEnabled(true);
-    const auto started = sync_manager_->start(network::preferred_sync_port());
+    const auto started = sync_manager_->start(
+        preferred_port_.value_or(network::preferred_sync_port()),
+        bind_address_,
+        allow_port_fallback_);
     if (outbound_coordinator_) {
         outbound_coordinator_->setSyncing(sync_manager_->isSyncing());
         outbound_coordinator_->setPeerCount(sync_manager_->connectedPeerCount());
@@ -1605,8 +1740,8 @@ void SyncController::connectToPeer(const QString& deviceId,
         return;
     }
 
-    QSettings settings;
-    const auto stored = settings.value(device_id_key_for_store(data_store_)).toString();
+    auto settings = makeIdentitySettings();
+    const auto stored = settings->value(device_id_key_for_store(data_store_)).toString();
     if (!stored.isEmpty()) {
         auto parsedLocal = Uuid::parse(stored.toStdString());
         if (parsedLocal && *parsedLocal == *parsed) {

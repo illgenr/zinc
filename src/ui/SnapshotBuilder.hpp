@@ -1,8 +1,6 @@
 #pragma once
 
 #include <QObject>
-#include <QJSEngine>
-#include <QQmlEngine>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -10,13 +8,11 @@ namespace zinc::ui {
 
 class SnapshotBuilder : public QObject {
     Q_OBJECT
-    QML_ELEMENT
-    QML_SINGLETON
 
 public:
     explicit SnapshotBuilder(QObject* parent = nullptr);
 
-    static SnapshotBuilder* create(QQmlEngine* engine, QJSEngine*);
+    static SnapshotBuilder& instance();
 
     Q_INVOKABLE QVariantMap buildPayloadBase(const QString& workspaceId,
                                              const QVariantMap& options = {}) const;

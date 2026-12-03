@@ -10,6 +10,7 @@ class DataStore;
 
 class DeveloperConsoleController : public QObject {
     Q_OBJECT
+    Q_MOC_INCLUDE("ui/DataStore.hpp")
     Q_PROPERTY(DataStore* dataStore READ dataStore WRITE setDataStore NOTIFY dataStoreChanged)
     Q_PROPERTY(QString consoleText READ consoleText NOTIFY consoleTextChanged)
     Q_PROPERTY(QString logText READ logText NOTIFY logTextChanged)

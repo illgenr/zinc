@@ -317,7 +317,7 @@ TEST_CASE("SyncController: workspace shutdown clears runtime state and preserves
 
 TEST_CASE("SyncController: disabling sync takes the device offline live and re-enabling reconnects", "[qml][sync][sync-enabled]") {
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());

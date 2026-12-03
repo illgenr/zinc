@@ -164,24 +164,32 @@ public:
 };
 
 std::unique_ptr<DiscoveryBackend> createDiscoveryBackend() {
+    return createDiscoveryBackend({});
+}
+
+std::unique_ptr<DiscoveryBackend> createDiscoveryBackend(const QString& preferredBackend) {
+    QString backend = preferredBackend.trimmed().toLower();
+    if (backend.isEmpty() || backend == QLatin1String("auto")) {
 #if QT_CONFIG(processenvironment)
-    const auto backend = qEnvironmentVariable("ZINC_DISCOVERY_BACKEND").trimmed().toLower();
-    if (backend == "udp") {
+        backend = qEnvironmentVariable("ZINC_DISCOVERY_BACKEND").trimmed().toLower();
+#else
+        backend.clear();
+#endif
+    }
+
+    if (backend == QLatin1String("udp")) {
         return std::make_unique<UdpDiscoveryBackend>();
     }
-#endif
 
 #ifdef Q_OS_ANDROID
     // Prefer UDP to avoid platform-specific Java/JNI glue.
     return std::make_unique<UdpDiscoveryBackend>();
 #elif defined(ZINC_HAS_AVAHI)
     // Allow forcing UDP even when Avahi is available.
-#if QT_CONFIG(processenvironment)
-    if (backend == "mdns") {
+    if (backend == QLatin1String("mdns") || backend == QLatin1String("avahi")) {
         extern std::unique_ptr<DiscoveryBackend> createAvahiBackend();
         return createAvahiBackend();
     }
-#endif
     // Will be implemented in platform/linux/avahi_discovery.cpp
     extern std::unique_ptr<DiscoveryBackend> createAvahiBackend();
     return createAvahiBackend();

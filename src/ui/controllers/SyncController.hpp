@@ -1,12 +1,12 @@
 #pragma once
 
 #include "network/sync_manager.hpp"
+#include <QHostAddress>
 #include <QObject>
 #include <QPointer>
 #include <QList>
 #include <QThreadPool>
 #include <QTimer>
-#include <QQmlEngine>
 #include <QHash>
 #include <QSet>
 #include <QVariantList>
@@ -15,8 +15,11 @@
 
 #include "ui/controllers/sync_presence.hpp"
 
+class QSettings;
+
 namespace zinc::ui {
 
+class DataStore;
 struct ParsedPageSnapshot;
 class SyncInboundCoordinator;
 class SyncOutboundCoordinator;
@@ -26,7 +29,6 @@ class SyncOutboundCoordinator;
  */
 class SyncController : public QObject {
     Q_OBJECT
-    QML_ELEMENT
     
     Q_PROPERTY(bool documentTransferBusy READ documentTransferBusy NOTIFY documentTransferBusyChanged)
     // True only for transfers worth offering Cancel on: manual batches and large (chunked) copies.
@@ -53,7 +55,27 @@ class SyncController : public QObject {
     
 public:
     explicit SyncController(QObject* parent = nullptr);
+    explicit SyncController(DataStore* dataStore, QObject* parent = nullptr);
     ~SyncController() override;
+
+    void setIdentitySettingsPath(const QString& path);
+    [[nodiscard]] QString identitySettingsPath() const;
+    void setBindAddress(const QHostAddress& address);
+    [[nodiscard]] QHostAddress bindAddress() const;
+    void setPreferredPort(std::optional<uint16_t> port);
+    [[nodiscard]] std::optional<uint16_t> preferredPort() const;
+    void setAllowPortFallback(bool allow);
+    [[nodiscard]] bool allowPortFallback() const;
+    void setDiscoveryEnabled(bool enabled);
+    [[nodiscard]] bool discoveryEnabled() const;
+    void setDiscoveryBackend(const QString& backend);
+    void setSyncEnabledInMemory(bool enabled);
+
+    [[nodiscard]] QString localDeviceId() const;
+    [[nodiscard]] QString localPublicKeyFingerprint() const;
+    [[nodiscard]] QString peerPublicKeyFingerprint(const QString& deviceId) const;
+    [[nodiscard]] QVariantList connectedPeersInfo() const;
+    [[nodiscard]] network::SyncManager* syncManager() const { return sync_manager_.get(); }
     
     [[nodiscard]] bool isSyncing() const;
     [[nodiscard]] QObject* dataStore() const;
@@ -271,6 +293,8 @@ private slots:
                                     const QString& peerDeviceName);
 
 private:
+    void init();
+    std::unique_ptr<QSettings> makeIdentitySettings() const;
     bool configureInternal(const QString& legacyWorkspaceName,
                            const QString& deviceName,
                            bool persist_settings,
@@ -282,6 +306,10 @@ private:
     void recordDiscoveredPeerFailure(const QString& deviceId);
     bool removeDiscoveredPeer(const QString& deviceId);
     std::unique_ptr<network::SyncManager> sync_manager_;
+    QString identity_settings_path_;
+    QHostAddress bind_address_{QHostAddress::Any};
+    std::optional<uint16_t> preferred_port_;
+    bool allow_port_fallback_ = true;
     QThreadPool snapshot_parse_pool_;
     QTimer sync_activity_hold_timer_;
     bool configured_ = false;

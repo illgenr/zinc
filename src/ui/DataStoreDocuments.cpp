@@ -9,7 +9,6 @@
 #include <QSqlQuery>
 #include <QUuid>
 #include <QThread>
-#include <QDesktopServices>
 #include <atomic>
 #include <optional>
 #include <QJsonDocument>
@@ -1222,7 +1221,7 @@ QVariantList DataStore::workspaceFileEntries(const QString& relativePath) const 
 bool DataStore::openWorkspaceFile(const QString& relativePath) {
     const auto path = workspaceFilePath(relativePath);
     if (path.isEmpty() || !QFileInfo(path).isFile() || !QFileInfo(path).isReadable()
-        || !QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+        || !DataStore::openExternalUrl(QUrl::fromLocalFile(path))) {
         emit error(tr("Cannot open this workspace file; it may be missing, redirected, or unsupported by the platform."));
         return false;
     }
@@ -1358,7 +1357,7 @@ bool DataStore::openLocalLink(const QString& id) {
     for (const auto& value : localLinks()) {
         const auto entry = value.toMap();
         if (entry.value("linkId").toString() == id && entry.value("available").toBool())
-            return QDesktopServices::openUrl(QUrl::fromLocalFile(entry.value("target").toString()));
+            return DataStore::openExternalUrl(QUrl::fromLocalFile(entry.value("target").toString()));
     }
     emit error(tr("This local link is missing, inaccessible, or has been redirected."));
     return false;
@@ -1699,6 +1698,22 @@ QVariantList DataStore::placeFilePages(const QVariantList& pages) {
     return notes;
 }
 
+namespace {
+DataStore::ExternalUrlOpener& externalUrlOpenerStorage() {
+    static DataStore::ExternalUrlOpener opener;
+    return opener;
+}
+} // namespace
+
+void DataStore::setExternalUrlOpener(ExternalUrlOpener opener) {
+    externalUrlOpenerStorage() = std::move(opener);
+}
+
+bool DataStore::openExternalUrl(const QUrl& url) {
+    const auto& opener = externalUrlOpenerStorage();
+    return opener ? opener(url) : false;
+}
+
 bool DataStore::openFileReference(const QString& reference) {
     const auto ref = parseFilePageId(reference);
     if (!ref || !m_workspace || !m_ready) return false;
@@ -1709,7 +1724,7 @@ bool DataStore::openFileReference(const QString& reference) {
     const auto path = row.exec() && row.next()
         ? workspaceFilePath(ref->id + '/' + row.value(0).toString() + (ref->inner.isEmpty() ? QString() : '/' + ref->inner))
         : QString();
-    if (path.isEmpty() || !QFileInfo::exists(path) || !QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+    if (path.isEmpty() || !QFileInfo::exists(path) || !DataStore::openExternalUrl(QUrl::fromLocalFile(path))) {
         emit error(tr("This workspace file is missing on this device or cannot be opened."));
         return false;
     }
@@ -1718,7 +1733,7 @@ bool DataStore::openFileReference(const QString& reference) {
 
 bool DataStore::openFilePageExternally(const QString& pageId) {
     const auto path = filePagePath(pageId);
-    if (path.isEmpty() || !QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+    if (path.isEmpty() || !DataStore::openExternalUrl(QUrl::fromLocalFile(path))) {
         emit error(tr("Cannot open this file in its default application."));
         return false;
     }

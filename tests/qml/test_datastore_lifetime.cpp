@@ -6,7 +6,7 @@
 
 TEST_CASE("DataStore singleton is parented to the QQmlEngine", "[qml][datastore]") {
     QQmlEngine engine;
-    auto* store = zinc::ui::DataStore::create(&engine, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(&engine);
     REQUIRE(store != nullptr);
     REQUIRE(store->parent() == &engine);
 }

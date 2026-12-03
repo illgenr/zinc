@@ -1,26 +1,19 @@
 #pragma once
 
 #include <QObject>
-#include <QJSEngine>
-#include <QQmlEngine>
 #include <QVariantList>
 
 namespace zinc::ui {
 
 class MarkdownBlocks : public QObject {
     Q_OBJECT
-    QML_ELEMENT
-    QML_SINGLETON
 
 public:
     explicit MarkdownBlocks(QObject* parent = nullptr);
 
-    static MarkdownBlocks* create(QQmlEngine* engine, QJSEngine*) {
-        static MarkdownBlocks instance;
-        if (engine) {
-            QQmlEngine::setObjectOwnership(&instance, QQmlEngine::CppOwnership);
-        }
-        return &instance;
+    static MarkdownBlocks& instance() {
+        static MarkdownBlocks inst;
+        return inst;
     }
 
     Q_INVOKABLE QString serialize(const QVariantList& blocks) const;

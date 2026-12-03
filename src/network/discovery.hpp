@@ -151,6 +151,11 @@ private:
  */
 std::unique_ptr<DiscoveryBackend> createDiscoveryBackend();
 
+/**
+ * Create a discovery backend honoring an explicit preference ("udp", "mdns", "avahi", or "auto"/empty).
+ */
+std::unique_ptr<DiscoveryBackend> createDiscoveryBackend(const QString& preferredBackend);
+
 } // namespace zinc::network
 
 // Register metatypes for Qt signals

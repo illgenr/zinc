@@ -1,3 +1,4 @@
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QSysInfo>
 #include <QCommandLineParser>
@@ -66,6 +67,7 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+    zinc::ui::DataStore::setExternalUrlOpener([](const QUrl& url) { return QDesktopServices::openUrl(url); });
     app.styleHints()->setCursorFlashTime(500);
 
     // Set application metadata

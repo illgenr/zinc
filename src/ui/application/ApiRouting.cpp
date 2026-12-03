@@ -39,13 +39,25 @@ RoutingOptions routingOptionsFromEnvironment() {
     bool ok = false;
     const int fromEnv = qEnvironmentVariable("ZINC_API_CLAIM_TIMEOUT_MS").toInt(&ok);
     if (ok && fromEnv >= 0) o.claimTimeoutMs = fromEnv;
-    o.key = ep::scopeKey(ep::currentScopeInputs());
+    const auto inputs = ep::currentScopeInputs();
+    o.conflictingSelectors = ep::hasConflictingSelectors(inputs, &o.selectorError);
+    o.key = ep::scopeKey(inputs);
     o.directory = ep::runtimeDirectory();
     return o;
 }
 
 RoutedOutcome routeRequest(const application::ParsedRequest& request, const RoutingOptions& options) {
     RoutedOutcome out;
+    if (options.conflictingSelectors) {
+        out.kind = RoutedOutcome::Kind::Unavailable;
+        out.response = unavailableResponse(
+            request, QStringLiteral("conflicting-selectors"),
+            options.selectorError.isEmpty()
+                ? QStringLiteral("Conflicting workspace and database selectors") // i18n-ignore: API protocol text stays English
+                : options.selectorError,
+            {}, false);
+        return out;
+    }
     if (options.disabled) {
         out.kind = RoutedOutcome::Kind::Headless;
         return out;

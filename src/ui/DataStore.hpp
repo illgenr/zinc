@@ -2,7 +2,6 @@
 
 #include <QDateTime>
 #include <QObject>
-#include <QQmlEngine>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -13,13 +12,14 @@
 #include <QJsonObject>
 #include <QSqlDatabase>
 #include <QTimer>
+#include <functional>
 #include <memory>
+
+#include "ui/WorkspaceDirectory.hpp"
 
 class QSettings;
 
 namespace zinc::ui {
-
-class WorkspaceDirectory;
 
 /**
  * DataStore - SQLite-backed storage for pages and blocks.
@@ -27,8 +27,6 @@ class WorkspaceDirectory;
  */
 class DataStore : public QObject {
     Q_OBJECT
-    QML_ELEMENT
-    QML_SINGLETON
 
     Q_PROPERTY(bool documentImportBusy READ documentImportBusy NOTIFY documentImportBusyChanged)
     Q_PROPERTY(bool documentRefreshBusy READ documentRefreshBusy NOTIFY documentImportBusyChanged)
@@ -43,10 +41,14 @@ class DataStore : public QObject {
     Q_PROPERTY(int trashRetentionDays READ trashRetentionDays WRITE setTrashRetentionDays NOTIFY trashRetentionDaysChanged)
     
 public:
+    using ExternalUrlOpener = std::function<bool(const QUrl&)>;
+
     explicit DataStore(QObject* parent = nullptr);
     ~DataStore() override;
     
-    static DataStore* create(QQmlEngine* engine, QJSEngine*);
+    static DataStore* sharedInstance(QObject* parent = nullptr);
+    static void setExternalUrlOpener(ExternalUrlOpener opener);
+    static bool openExternalUrl(const QUrl& url);
     static constexpr int kCurrentSchemaVersion = 29;
     
     // Page operations
@@ -353,6 +355,7 @@ public:
 
     // Native lifecycle API; UI orchestration must flush editors and stop sync before calling.
     bool openWorkspaceDirectory(const QUrl& directory);
+    bool openExistingWorkspaceDirectory(const QUrl& directory);
     Q_INVOKABLE bool openAndRememberWorkspace(const QUrl& directory);
     Q_INVOKABLE bool closeAndRememberWorkspace();
     // Remember only after a coordinated switch/close succeeds; restore only at startup.
@@ -559,7 +562,9 @@ private:
     QHash<QString, FilePageState> m_filePages;
     bool closeConnection();
     bool closeWorkspace(bool rememberSelection);
-    bool openWorkspace(const QUrl& directory, bool rememberSelection);
+    bool openWorkspace(const QUrl& directory,
+                       bool rememberSelection,
+                       WorkspaceDirectory::OpenMode mode = WorkspaceDirectory::OpenMode::CreateOrOpen);
     QString attachmentFilePath(QString id) const;
     QTimer* m_pageHistoryTimer = nullptr;
     void createTables();

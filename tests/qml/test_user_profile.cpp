@@ -21,6 +21,7 @@
 #include "ui/Clipboard.hpp"
 #include "ui/DataStore.hpp"
 #include "ui/UserProfile.hpp"
+#include "ui/UserProfileGui.hpp"
 #include "ui/qml_types.hpp"
 
 namespace profile = zinc::ui::user_profile;

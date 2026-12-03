@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QObject>
-#include <QQmlEngine>
 #include <QString>
 
 namespace zinc::ui {
@@ -12,12 +11,9 @@ namespace zinc::ui {
  */
 class TextDiff : public QObject {
     Q_OBJECT
-    QML_ELEMENT
-    QML_SINGLETON
 
 public:
     explicit TextDiff(QObject* parent = nullptr);
-    static TextDiff* create(QQmlEngine* engine, QJSEngine*);
 
     /**
      * Compute patch from base to target. Returns JSON string or empty on error.

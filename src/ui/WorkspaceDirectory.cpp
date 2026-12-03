@@ -49,6 +49,15 @@ QString validatedStorageId(const QDir& root, QString& error) {
     }
     return id;
 }
+
+bool checkExistingDatabase(const QDir& root, QString& error) {
+    const QFileInfo database(root.filePath(".zinc/zinc.db"));
+    if (!database.exists() || !database.isFile() || database.isSymLink() || !database.isWritable()) {
+        error = WorkspaceDirectory::tr("Workspace database does not exist: %1").arg(root.filePath(".zinc/zinc.db"));
+        return false;
+    }
+    return true;
+}
 }
 
 WorkspaceDirectory::WorkspaceDirectory(QString root, QString storageId, std::unique_ptr<QLockFile> lock)
@@ -73,24 +82,38 @@ bool WorkspaceDirectory::validate(QString& error) const {
     return true;
 }
 
-std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::open(const QString& directory, QString& error, bool legacyMigration) {
+std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::openExisting(const QString& directory, QString& error) {
+    return open(directory, error, false, OpenMode::ExistingOnly);
+}
+
+std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::open(const QString& directory,
+                                                             QString& error,
+                                                             bool legacyMigration,
+                                                             OpenMode mode) {
     error.clear();
     if (!legacyMigration && exists(QDir(directory).filePath(".zinc-legacy-migration"))) {
         error = tr("Legacy migration is incomplete; restart Zinc to retry it.");
         return nullptr;
     }
     const QFileInfo selected(directory);
-    if (!selected.isDir() || !selected.isWritable()) {
+    if (!selected.exists() || !selected.isDir() || !selected.isWritable()) {
         error = tr("Select an existing writable local directory.");
         return nullptr;
     }
     const QDir root(selected.canonicalFilePath());
     const auto metadataPath = root.filePath(".zinc/workspace.json");
     const bool reopening = exists(metadataPath);
+    if (mode == OpenMode::ExistingOnly && !reopening) {
+        error = tr("Workspace directory has not been initialized: %1").arg(root.absolutePath());
+        return nullptr;
+    }
     QString id;
     if (reopening) {
         id = validatedStorageId(root, error);
         if (id.isEmpty()) return nullptr;
+        if (mode == OpenMode::ExistingOnly && !checkExistingDatabase(root, error)) {
+            return nullptr;
+        }
     } else {
         for (const auto& name : {".zinc", "files", "links"}) {
             if (exists(root.filePath(name))) {
@@ -106,7 +129,10 @@ std::unique_ptr<WorkspaceDirectory> WorkspaceDirectory::open(const QString& dire
         error = tr("Cannot lock workspace; it may already be open in another Zinc process.");
         return nullptr;
     }
-    if (!reopening) {
+    if (mode == OpenMode::ExistingOnly) {
+        id = validatedStorageId(root, error);
+        if (id.isEmpty() || !checkExistingDatabase(root, error)) return nullptr;
+    } else if (!reopening) {
         QStringList created;
         const auto rollback = [&] {
             for (auto it = created.crbegin(); it != created.crend(); ++it)

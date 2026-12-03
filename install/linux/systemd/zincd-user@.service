@@ -1,0 +1,23 @@
+[Unit]
+Description=Zinc Headless Daemon (%i)
+Documentation=https://github.com/illgenr/zinc
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+UMask=0077
+Environment=ZINC_API_RUNTIME_DIR=%t/zinc/%i
+ExecStart=/usr/bin/zincd --config %h/.config/zinc/%i.ini --state-dir %S/zinc/%i --runtime-dir %t/zinc/%i
+Restart=on-failure
+RestartSec=5s
+RestartPreventExitStatus=2
+TimeoutStopSec=25s
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

@@ -1,6 +1,7 @@
 #include "ui/application/ApplicationApiHost.hpp"
 
 #include <QDebug>
+#include <QUrl>
 
 #include "application/Endpoint.hpp"
 #include "ui/DataStore.hpp"
@@ -13,24 +14,10 @@ namespace zinc::ui {
 ApplicationApiHost::ApplicationApiHost(QObject* parent) : QObject(parent) {}
 ApplicationApiHost::~ApplicationApiHost() { shutdown(); }
 
-bool ApplicationApiHost::start(int claimTimeoutMs) {
-    if (server_) return serving();
-    namespace ep = application::endpoint;
-    if (qEnvironmentVariable("ZINC_API_DISABLE") == QLatin1String("1")) {
-        lastError_ = QStringLiteral("disabled by ZINC_API_DISABLE");
-        return false;
-    }
-    const auto directory = ep::runtimeDirectory();
-    if (!ep::preparePrivateDirectory(directory, &lastError_)) return false;
-    const auto paths = ep::pathsFor(directory, ep::scopeKey(ep::currentScopeInputs()));
-    claim_ = OwnershipClaim::acquire(paths.claimLock, claimTimeoutMs);
-    if (!claim_) {
-        lastError_ = QStringLiteral("another process holds the storage ownership claim");
-        return false;
-    }
+ApiServerHooks ApplicationApiHost::makeHooks() const {
     ApiServerHooks hooks;
     hooks.context = [this] {
-        if (!store_ || !store_->isReady()) {
+        if (!store_ || !store_->isReady() || !services_) {
             return unavailableContext(store_ ? QStringLiteral("none-open") : QStringLiteral("starting"),
                                       QStringLiteral("No workspace is open. Open a workspace in Zinc or use --db for compatibility storage.")); // i18n-ignore: API protocol text stays English
         }
@@ -41,16 +28,47 @@ bool ApplicationApiHost::start(int claimTimeoutMs) {
         const auto ctx = services_->context(false);
         return ctx.services.workspace ? ctx.services.workspace->token() : QString();
     };
-    server_ = std::make_unique<ApiServer>(std::move(hooks));
-    if (server_->listen(paths.socket, &lastError_) != ApiServer::ListenResult::Listening) {
-        server_.reset();
-        claim_.reset();
-        return false;
+    return hooks;
+}
+
+void ApplicationApiHost::syncWorkspaceAlias() {
+    if (!serviceHost_.serving()) {
+        serviceHost_.detachAlias(QStringLiteral("switched"));
+        return;
     }
+    const QString workspacePath = store_ ? store_->workspaceFolder().toLocalFile() : QString();
+    if (!store_ || !store_->isReady() || !store_->workspaceMode() || workspacePath.isEmpty()) {
+        serviceHost_.detachAlias(QStringLiteral("switched"));
+        return;
+    }
+    namespace ep = application::endpoint;
+    const auto current = ep::currentScopeInputs();
+    ep::ScopeInputs workspaceInputs;
+    workspaceInputs.user = current.user;
+    workspaceInputs.workspacePath = workspacePath;
+    const QString workspaceKey = ep::scopeKey(workspaceInputs);
+    QString aliasError;
+    if (!serviceHost_.attachAlias(workspaceKey, serviceHost_.runtimeDirectory(), makeHooks(), &aliasError)) {
+        qWarning().noquote() << "Zinc: workspace API alias not served:" << aliasError;
+    }
+}
+
+bool ApplicationApiHost::start(int claimTimeoutMs) {
+    if (serviceHost_.serving()) return true;
+    namespace ep = application::endpoint;
+    if (ep::hasConflictingSelectors(ep::currentScopeInputs(), &lastError_)) return false;
+    ApplicationApiServiceHost::StartOptions options;
+    options.claimTimeoutMs = claimTimeoutMs;
+    options.respectDisableEnv = true;
+    if (!serviceHost_.start(options, makeHooks(), &lastError_)) return false;
+    lastError_.clear();
+    syncWorkspaceAlias();
     return true;
 }
 
 void ApplicationApiHost::attachStore(DataStore* store) {
+    QObject::disconnect(storeChangedConnection_);
+    storeChangedConnection_ = {};
     store_ = store;
     services_ = store ? std::make_unique<DataStoreServices>(*store, &LiveDocumentRegistry::instance()) : nullptr;
     // Scheme cells call the same service in process (no IPC), whether or not the endpoint is served.
@@ -61,9 +79,14 @@ void ApplicationApiHost::attachStore(DataStore* store) {
             }
             return services_->context(false);
         });
+        storeChangedConnection_ = connect(store_, &DataStore::databasePathChanged, this, [this] {
+            serviceHost_.revokeQueued(QStringLiteral("switched"));
+            syncWorkspaceAlias();
+        });
     } else {
         ScriptApi::setContextProvider({});
     }
+    syncWorkspaceAlias();
 }
 
 void ApplicationApiHost::setOpenPageHandler(LiveDocumentRegistry::OpenPageHandler handler) {
@@ -71,12 +94,12 @@ void ApplicationApiHost::setOpenPageHandler(LiveDocumentRegistry::OpenPageHandle
 }
 
 void ApplicationApiHost::shutdown() {
+    QObject::disconnect(storeChangedConnection_);
+    storeChangedConnection_ = {};
     ScriptApi::setContextProvider({});
-    if (server_) server_->close();
-    server_.reset();
+    serviceHost_.shutdown(QStringLiteral("shutdown"));
     services_.reset();
     store_ = nullptr;
-    claim_.reset();
 }
 
 } // namespace zinc::ui

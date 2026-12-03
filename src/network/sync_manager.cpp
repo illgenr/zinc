@@ -72,7 +72,18 @@ SyncManager::SyncManager(QObject* parent)
     , discovery_(std::make_unique<DiscoveryService>(this))
     , server_(std::make_unique<TransportServer>(this))
     , client_version_(QStringLiteral(ZINC_APP_VERSION))
+    , discovery_enabled_(!sync_discovery_disabled())
 {
+    bindDiscoverySignals();
+
+    connect(server_.get(), &TransportServer::newConnection,
+            this, &SyncManager::onNewConnection);
+}
+
+void SyncManager::bindDiscoverySignals() {
+    if (!discovery_) {
+        return;
+    }
     connect(discovery_.get(), &DiscoveryService::peerDiscovered,
             this, &SyncManager::onPeerDiscovered);
     // Treat periodic "peer updated" events as presence refresh so that
@@ -81,9 +92,26 @@ SyncManager::SyncManager(QObject* parent)
             this, &SyncManager::onPeerDiscovered);
     connect(discovery_.get(), &DiscoveryService::peerLost,
             this, &SyncManager::onPeerLost);
-    
-    connect(server_.get(), &TransportServer::newConnection,
-            this, &SyncManager::onNewConnection);
+}
+
+void SyncManager::setDiscoveryEnabled(bool enabled) {
+    discovery_enabled_ = enabled;
+}
+
+void SyncManager::setDiscoveryBackend(const QString& backend) {
+    const auto normalized = backend.trimmed();
+    if (discovery_backend_ == normalized) {
+        return;
+    }
+    discovery_backend_ = normalized;
+    if (!started_) {
+        if (discovery_) {
+            QObject::disconnect(discovery_.get(), nullptr, this, nullptr);
+        }
+        discovery_ = std::make_unique<DiscoveryService>(
+            createDiscoveryBackend(discovery_backend_), this);
+        bindDiscoverySignals();
+    }
 }
 
 void SyncManager::setCompatibilityInfo(const QString& client_version,
@@ -120,7 +148,9 @@ void SyncManager::initialize(const crypto::KeyPair& identity,
     }
 }
 
-bool SyncManager::start(uint16_t port) {
+bool SyncManager::start(uint16_t port,
+                        const QHostAddress& bindAddress,
+                        bool allowFallbackPort) {
     if (started_) return true;
 
     if (loopback_transport_) {
@@ -132,10 +162,10 @@ bool SyncManager::start(uint16_t port) {
     }
     
     // Start listening for incoming connections
-    auto listen_result = server_->listen(port);
-    if (listen_result.is_err() && port != 0) {
+    auto listen_result = server_->listen(port, bindAddress, allowFallbackPort);
+    if (listen_result.is_err() && port != 0 && allowFallbackPort) {
         // Fall back to ephemeral port (e.g., if preferred port is in use).
-        listen_result = server_->listen(0);
+        listen_result = server_->listen(0, bindAddress, allowFallbackPort);
     }
     if (listen_result.is_err()) {
         emit error(QString::fromStdString(listen_result.unwrap_err().message));
@@ -145,11 +175,12 @@ bool SyncManager::start(uint16_t port) {
     uint16_t actual_port = listen_result.unwrap();
     if (sync_debug_enabled()) {
         qInfo() << "SYNC: listen port=" << actual_port
+                << "bind=" << server_->address().toString()
                 << "device_id=" << QString::fromStdString(device_id_.to_string())
                 << "workspace_name=" << workspace_name_;
     }
 
-    if (sync_discovery_disabled()) {
+    if (!discovery_enabled_) {
         started_ = true;
         syncing_ = true;
         emit syncingChanged();
@@ -650,6 +681,25 @@ int SyncManager::connectedPeerCount() const {
     return count;
 }
 
+std::vector<Uuid> SyncManager::connectedPeerIds() const {
+    std::vector<Uuid> ids;
+    if (loopback_transport_) {
+        ids.reserve(loopback_connected_peer_ids_.size());
+        for (const auto& id : loopback_connected_peer_ids_) {
+            if (loopback_transport_->isConnected(device_id_, id)) {
+                ids.push_back(id);
+            }
+        }
+        return ids;
+    }
+    for (const auto& [id, peer] : peers_) {
+        if (peer && peer->approved && peer->connection && peer->connection->isConnected()) {
+            ids.push_back(id);
+        }
+    }
+    return ids;
+}
+
 bool SyncManager::isPeerConnected(const Uuid& device_id) const {
     if (loopback_transport_) {
         return loopback_connected_peer_ids_.find(device_id) != loopback_connected_peer_ids_.end()
@@ -668,6 +718,30 @@ QString SyncManager::peerDeviceName(const Uuid& device_id) const {
     return it == peers_.end() || !it->second ? QString{} : it->second->device_name.trimmed();
 }
 
+QString SyncManager::peerHost(const Uuid& device_id) const {
+    const auto it = peers_.find(device_id);
+    if (it == peers_.end() || !it->second) {
+        return {};
+    }
+    const auto& peer = *it->second;
+    if (!peer.host.isNull()) {
+        return peer.host.toString();
+    }
+    return peer.connection ? peer.connection->peerAddress().toString() : QString{};
+}
+
+uint16_t SyncManager::peerPort(const Uuid& device_id) const {
+    const auto it = peers_.find(device_id);
+    if (it == peers_.end() || !it->second) {
+        return 0;
+    }
+    const auto& peer = *it->second;
+    if (peer.port != 0) {
+        return peer.port;
+    }
+    return peer.connection ? peer.connection->peerPort() : 0;
+}
+
 bool SyncManager::isPeerReadyForPairing(const Uuid& device_id) const {
     if (loopback_transport_) {
         return isPeerConnected(device_id);
@@ -679,6 +753,41 @@ bool SyncManager::isPeerReadyForPairing(const Uuid& device_id) const {
 
 uint16_t SyncManager::listeningPort() const {
     return server_ ? server_->port() : 0;
+}
+
+QHostAddress SyncManager::listeningAddress() const {
+    return (server_ && server_->isListening()) ? server_->address() : QHostAddress{};
+}
+
+QString SyncManager::formatPublicKeyFingerprint(const crypto::PublicKey& key) {
+    if (std::all_of(key.begin(), key.end(), [](uint8_t b) { return b == 0; })) {
+        return {};
+    }
+    const auto fp = crypto::fingerprint(key);
+    QString out;
+    out.reserve(static_cast<qsizetype>(fp.size() * 2 + fp.size() / 2));
+    for (size_t i = 0; i < fp.size(); ++i) {
+        if (i > 0 && (i % 2) == 0) {
+            out.append(QLatin1Char('-'));
+        }
+        out.append(QStringLiteral("%1").arg(fp[i], 2, 16, QLatin1Char('0')).toUpper());
+    }
+    return out;
+}
+
+QString SyncManager::localPublicKeyFingerprint() const {
+    return device_id_.is_nil() ? QString{} : formatPublicKeyFingerprint(identity_.public_key);
+}
+
+QString SyncManager::peerPublicKeyFingerprint(const Uuid& device_id) const {
+    const auto it = peers_.find(device_id);
+    if (it == peers_.end() || !it->second || !it->second->connection) {
+        return {};
+    }
+    if (it->second->connection->state() != Connection::State::Connected) {
+        return {};
+    }
+    return formatPublicKeyFingerprint(it->second->connection->remotePeerKey());
 }
 
 void SyncManager::attachLoopbackTransport(LoopbackSyncTransport* transport) {

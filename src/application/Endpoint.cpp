@@ -33,13 +33,35 @@ QString absolute(const QString& path) {
 }
 } // namespace
 
+QString canonicalWorkspacePath(const QString& path) {
+    return absolute(path);
+}
+
+bool hasConflictingSelectors(const ScopeInputs& inputs, QString* error) {
+    if (!inputs.workspacePath.trimmed().isEmpty()
+        && (!inputs.dbPath.trimmed().isEmpty() || !inputs.attachmentsDir.trimmed().isEmpty())) {
+        if (error) {
+            *error = QStringLiteral("ZINC_WORKSPACE_PATH cannot be combined with ZINC_DB_PATH or ZINC_ATTACHMENTS_DIR");
+        }
+        return true;
+    }
+    return false;
+}
+
 QString scopeKey(const ScopeInputs& in) {
+    // Explicit workspace path (--workspace / ZINC_WORKSPACE_PATH) identifies one workspace folder.
     // Compatibility storage (--db / ZINC_DB_PATH) is identified by the database file itself, so the
     // profile directories do not matter and two profiles pointing at one file are one instance.
-    // Workspace storage is identified by the profile, which names the remembered workspace.
-    const QStringList parts = in.dbPath.isEmpty()
-        ? QStringList{QStringLiteral("zinc-api-v1-profile"), in.user, in.configLocation, in.appName, absolute(in.attachmentsDir)}
-        : QStringList{QStringLiteral("zinc-api-v1-db"), in.user, absolute(in.dbPath), absolute(in.attachmentsDir)};
+    // Workspace storage without an explicit path is identified by the profile, which names the
+    // remembered workspace.
+    QStringList parts;
+    if (!in.workspacePath.trimmed().isEmpty()) {
+        parts = QStringList{QStringLiteral("zinc-api-v1-workspace"), in.user, absolute(in.workspacePath)};
+    } else if (in.dbPath.isEmpty()) {
+        parts = QStringList{QStringLiteral("zinc-api-v1-profile"), in.user, in.configLocation, in.appName, absolute(in.attachmentsDir)};
+    } else {
+        parts = QStringList{QStringLiteral("zinc-api-v1-db"), in.user, absolute(in.dbPath), absolute(in.attachmentsDir)};
+    }
     return QString::fromLatin1(QCryptographicHash::hash(parts.join(QLatin1Char('\n')).toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
 }
 
@@ -53,6 +75,7 @@ ScopeInputs currentScopeInputs() {
     in.appName = QCoreApplication::applicationName();
     in.dbPath = qEnvironmentVariable("ZINC_DB_PATH");
     in.attachmentsDir = qEnvironmentVariable("ZINC_ATTACHMENTS_DIR");
+    in.workspacePath = qEnvironmentVariable("ZINC_WORKSPACE_PATH");
     return in;
 }
 
@@ -102,6 +125,18 @@ Paths pathsFor(const QString& directory, const QString& key) {
     p.socket = QStringLiteral("zinc-api-") + key;
 #else
     p.socket = QDir(directory).filePath(QStringLiteral("a-") + key + QStringLiteral(".s"));
+#endif
+    p.claimLock = QDir(directory).filePath(QStringLiteral("a-") + key + QStringLiteral(".lock"));
+    return p;
+}
+
+Paths controlPathsFor(const QString& directory, const QString& key) {
+    Paths p;
+    p.directory = directory;
+#ifdef Q_OS_WIN
+    p.socket = QStringLiteral("zinc-ctl-") + key;
+#else
+    p.socket = QDir(directory).filePath(QStringLiteral("c-") + key + QStringLiteral(".s"));
 #endif
     p.claimLock = QDir(directory).filePath(QStringLiteral("a-") + key + QStringLiteral(".lock"));
     return p;

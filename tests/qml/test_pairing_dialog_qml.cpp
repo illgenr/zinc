@@ -95,7 +95,7 @@ TEST_CASE("QML: PairingDialog pairs from available devices", "[qml]") {
 
 TEST_CASE("QML: PairingDialog lists blocked devices so they can be paired again", "[qml][sync][unpair]") {
     registerTypesOnce();
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());

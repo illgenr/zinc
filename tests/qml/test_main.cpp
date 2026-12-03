@@ -1,5 +1,6 @@
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QDir>
 #include <QLocale>
@@ -10,6 +11,7 @@
 #include <optional>
 #include <vector>
 
+#include "ui/DataStore.hpp"
 #include "ui/LocaleManager.hpp"
 
 int main(int argc, char** argv) {
@@ -19,6 +21,7 @@ int main(int argc, char** argv) {
     qtArguments.push_back(nullptr);
     int qtArgumentCount = argc + 1;
     QGuiApplication app(qtArgumentCount, qtArguments.data());
+    zinc::ui::DataStore::setExternalUrlOpener([](const QUrl& url) { return QDesktopServices::openUrl(url); });
     QCoreApplication::setOrganizationName("zinc");
     QCoreApplication::setOrganizationDomain("zinc.app");
     QCoreApplication::setApplicationName("zinc_qml_tests");

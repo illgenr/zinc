@@ -1,11 +1,12 @@
 #include "ui/UserProfile.hpp"
 
-#include <QBuffer>
+#include <QByteArray>
 #include <QCryptographicHash>
-#include <QPainter>
-#include <QPainterPath>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QtEndian>
+
+#include <cstring>
 
 namespace zinc::ui::user_profile {
 
@@ -13,45 +14,102 @@ namespace {
 
 const QString kPngDataUrlPrefix = QStringLiteral("data:image/png;base64,");
 
+constexpr qsizetype kPngSignatureSize = 8;
+constexpr qsizetype kChunkHeaderSize = 8;
+constexpr qsizetype kChunkCrcSize = 4;
+constexpr qsizetype kIhdrDataSize = 13;
+constexpr qsizetype kMinPngWithIhdrSize =
+    kPngSignatureSize + kChunkHeaderSize + kIhdrDataSize + kChunkCrcSize;
+
+// Standard IEEE 802.3 CRC32 (ISO 3309) as used by PNG chunks.
+quint32 crc32(const unsigned char* data, qsizetype len) {
+    quint32 crc = 0xFFFFFFFFu;
+    for (qsizetype i = 0; i < len; ++i) {
+        crc ^= static_cast<quint32>(data[i]);
+        for (int bit = 0; bit < 8; ++bit) {
+            crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+        }
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+quint32 read_be32(const unsigned char* data) {
+    return qFromBigEndian<quint32>(data);
+}
+
+bool is_valid_bit_depth(unsigned char bitDepth) {
+    return bitDepth == 1 || bitDepth == 2 || bitDepth == 4 || bitDepth == 8 || bitDepth == 16;
+}
+
+bool is_valid_color_type(unsigned char colorType) {
+    return colorType == 0 || colorType == 2 || colorType == 3 || colorType == 4 || colorType == 6;
+}
+
+bool is_valid_ihdr(const unsigned char* data) {
+    if (read_be32(data + 8) != kIhdrDataSize) return false;
+    if (std::memcmp(data + 12, "IHDR", 4) != 0) return false;
+    if (crc32(data + 12, 4 + kIhdrDataSize) != read_be32(data + 29)) return false;
+
+    const quint32 width = read_be32(data + 16);
+    const quint32 height = read_be32(data + 20);
+    if (width < 1 || width > static_cast<quint32>(kMaxAvatarSourceSize)) return false;
+    if (height < 1 || height > static_cast<quint32>(kMaxAvatarSourceSize)) return false;
+
+    const unsigned char bitDepth = data[24];
+    const unsigned char colorType = data[25];
+    const unsigned char compression = data[26];
+    const unsigned char filter = data[27];
+    const unsigned char interlace = data[28];
+
+    return is_valid_bit_depth(bitDepth) && is_valid_color_type(colorType) && compression == 0
+           && filter == 0 && (interlace == 0 || interlace == 1);
+}
+
+bool is_valid_png(const QByteArray& bytes) {
+    static constexpr unsigned char kPngSignature[kPngSignatureSize] = {
+        0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n',
+    };
+    if (bytes.size() < kMinPngWithIhdrSize) return false;
+
+    const auto* data = reinterpret_cast<const unsigned char*>(bytes.constData());
+    if (std::memcmp(data, kPngSignature, kPngSignatureSize) != 0) return false;
+    if (!is_valid_ihdr(data)) return false;
+
+    qsizetype offset = kMinPngWithIhdrSize;
+    bool sawIend = false;
+    while (offset < bytes.size()) {
+        if (bytes.size() - offset < kChunkHeaderSize + kChunkCrcSize) return false;
+
+        const quint32 chunkLength = read_be32(data + offset);
+        const qsizetype remainingAfterHeader = bytes.size() - offset - (kChunkHeaderSize + kChunkCrcSize);
+        if (static_cast<quint64>(chunkLength) > static_cast<quint64>(remainingAfterHeader)) {
+            return false;
+        }
+
+        const qsizetype typeOffset = offset + 4;
+        const qsizetype crcOffset = offset + kChunkHeaderSize + static_cast<qsizetype>(chunkLength);
+        if (crc32(data + typeOffset, 4 + static_cast<qsizetype>(chunkLength)) != read_be32(data + crcOffset)) {
+            return false;
+        }
+
+        offset = crcOffset + kChunkCrcSize;
+        if (std::memcmp(data + typeOffset, "IEND", 4) == 0) {
+            if (chunkLength != 0 || offset != bytes.size()) return false;
+            sawIend = true;
+            break;
+        }
+    }
+
+    return sawIend;
+}
+
 } // namespace
-
-QImage avatar_image(const QImage& source) {
-    if (source.isNull()) return {};
-    const int side = std::min(source.width(), source.height());
-    const QRect crop((source.width() - side) / 2, (source.height() - side) / 2, side, side);
-    const auto scaled = source.copy(crop).scaled(kAvatarSize, kAvatarSize,
-                                                 Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-
-    QImage result(kAvatarSize, kAvatarSize, QImage::Format_ARGB32_Premultiplied);
-    result.fill(Qt::transparent);
-    QPainter painter(&result);
-    painter.setRenderHint(QPainter::Antialiasing);
-    QPainterPath circle;
-    circle.addEllipse(QRectF(0, 0, kAvatarSize, kAvatarSize));
-    painter.setClipPath(circle);
-    painter.drawImage(0, 0, scaled);
-    painter.end();
-    return result;
-}
-
-QString avatar_data_url(const QImage& source) {
-    const auto image = avatar_image(source);
-    if (image.isNull()) return {};
-    QByteArray bytes;
-    QBuffer buffer(&bytes);
-    if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG")) return {};
-    return kPngDataUrlPrefix + QString::fromLatin1(bytes.toBase64());
-}
 
 QString sanitized_avatar_data_url(const QString& dataUrl) {
     if (!dataUrl.startsWith(kPngDataUrlPrefix) || dataUrl.size() > kMaxAvatarDataUrlLength) return {};
     const auto decoded = QByteArray::fromBase64Encoding(dataUrl.mid(kPngDataUrlPrefix.size()).toLatin1(),
                                                         QByteArray::AbortOnBase64DecodingErrors);
-    if (!decoded) return {};
-    const auto image = QImage::fromData(*decoded, "PNG");
-    if (image.isNull() || image.width() > kMaxAvatarSourceSize || image.height() > kMaxAvatarSourceSize) {
-        return {};
-    }
+    if (!decoded || !is_valid_png(*decoded)) return {};
     return dataUrl;
 }
 

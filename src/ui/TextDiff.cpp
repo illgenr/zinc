@@ -107,10 +107,6 @@ std::optional<zinc::LinePatch> patch_from_json(const QString& json) {
 
 TextDiff::TextDiff(QObject* parent) : QObject(parent) {}
 
-TextDiff* TextDiff::create(QQmlEngine* engine, QJSEngine*) {
-    return new TextDiff(engine);
-}
-
 QString TextDiff::computeContentPatch(const QString& baseMarkdown,
                                       const QString& targetMarkdown) {
     const auto base = baseMarkdown.toStdString();

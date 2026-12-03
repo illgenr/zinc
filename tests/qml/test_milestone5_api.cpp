@@ -258,7 +258,7 @@ std::unique_ptr<LiveHost> makeLiveHost() {
     host->a = host->root->property("a").value<QObject*>();
     host->m = host->root->property("m").value<QObject*>();
     qobject_cast<QQuickWindow*>(host->root.get())->show();
-    host->store = zinc::ui::DataStore::create(&host->engine, nullptr);
+    host->store = zinc::ui::DataStore::sharedInstance(&host->engine);
     host->services = std::make_unique<zinc::ui::DataStoreServices>(*host->store, &zinc::ui::LiveDocumentRegistry::instance());
     return host;
 }
@@ -1174,7 +1174,7 @@ TEST_CASE("M5 Scheme REPL: Biwa cell lists blocks and updates a sibling paragrap
     std::unique_ptr<QObject> root(component.create());
     REQUIRE(root);
     auto* editor = root->property("editor").value<QObject*>();
-    auto* store = zinc::ui::DataStore::create(&engine, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(&engine);
     auto services = std::make_unique<zinc::ui::DataStoreServices>(*store, &zinc::ui::LiveDocumentRegistry::instance());
     zinc::ui::ScriptApi::setContextProvider([&services] { return services->context(false); });
     qobject_cast<QQuickWindow*>(root.get())->show();

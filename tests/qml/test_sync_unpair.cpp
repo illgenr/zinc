@@ -188,7 +188,7 @@ TEST_CASE("SyncManager: blocked peer hello is disconnected without approval prom
 }
 
 TEST_CASE("SyncController: unpairDevice removes pairing and blocks the device", "[qml][sync][unpair]") {
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());
@@ -218,7 +218,7 @@ TEST_CASE("SyncController: unpairDevice removes pairing and blocks the device", 
 }
 
 TEST_CASE("SyncController: remote unpair removes local pairing without blocking", "[qml][sync][unpair]") {
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());
@@ -246,7 +246,7 @@ TEST_CASE("SyncController: remote unpair removes local pairing without blocking"
 }
 
 TEST_CASE("SyncController: remote unpair notifies only for a paired device", "[qml][sync][unpair]") {
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());
@@ -291,7 +291,7 @@ TEST_CASE("SyncController: pairing with a blocked device unblocks it", "[qml][sy
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());
@@ -317,7 +317,7 @@ TEST_CASE("SyncController: requestDevicePairing delivers the request over TCP", 
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());
@@ -351,7 +351,7 @@ TEST_CASE("SyncController: an accepted pairing response saves the paired device"
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());
@@ -408,7 +408,7 @@ TEST_CASE("SyncController: requestDevicePairingByHost pairs with a device known 
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());
@@ -551,7 +551,7 @@ TEST_CASE("SyncController: accepting a pairing request keeps this device's legac
     EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
     qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
 
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());

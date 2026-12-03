@@ -569,22 +569,28 @@ TransportServer::~TransportServer() {
     close();
 }
 
-Result<uint16_t, Error> TransportServer::listen(uint16_t port) {
-    if (server_->listen(QHostAddress::Any, port)) {
+Result<uint16_t, Error> TransportServer::listen(uint16_t port,
+                                                const QHostAddress& bindAddress,
+                                                bool allowLocalhostFallback) {
+    if (server_->listen(bindAddress, port)) {
         return Result<uint16_t, Error>::ok(server_->serverPort());
     }
 
-    const auto anyError = server_->errorString();
-    // Fallback for restricted environments where binding to all interfaces is disallowed.
-    if (server_->listen(QHostAddress::LocalHost, port)) {
-        return Result<uint16_t, Error>::ok(server_->serverPort());
+    const auto primaryError = server_->errorString();
+    if (allowLocalhostFallback && bindAddress != QHostAddress::LocalHost) {
+        // Fallback for restricted environments where binding to all interfaces is disallowed.
+        if (server_->listen(QHostAddress::LocalHost, port)) {
+            return Result<uint16_t, Error>::ok(server_->serverPort());
+        }
+
+        const auto localhostError = server_->errorString();
+        return Result<uint16_t, Error>::err(
+            Error{QStringLiteral("%1 (fallback: %2)")
+                      .arg(primaryError, localhostError)
+                      .toStdString()});
     }
 
-    const auto localhostError = server_->errorString();
-    return Result<uint16_t, Error>::err(
-        Error{QStringLiteral("%1 (fallback: %2)")
-                  .arg(anyError, localhostError)
-                  .toStdString()});
+    return Result<uint16_t, Error>::err(Error{primaryError.toStdString()});
 }
 
 void TransportServer::close() {
@@ -593,6 +599,10 @@ void TransportServer::close() {
 
 uint16_t TransportServer::port() const {
     return server_->serverPort();
+}
+
+QHostAddress TransportServer::address() const {
+    return server_->serverAddress();
 }
 
 bool TransportServer::isListening() const {

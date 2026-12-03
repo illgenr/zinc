@@ -392,7 +392,7 @@ std::unique_ptr<ApiHost> makeApiHost() {
     host->b = host->root->property("b").value<QObject*>();
     host->m = host->root->property("m").value<QObject*>();
     qobject_cast<QQuickWindow*>(host->root.get())->show();
-    host->store = zinc::ui::DataStore::create(&host->engine, nullptr);
+    host->store = zinc::ui::DataStore::sharedInstance(&host->engine);
     host->services = std::make_unique<zinc::ui::DataStoreServices>(*host->store, &zinc::ui::LiveDocumentRegistry::instance());
     return host;
 }

@@ -17,9 +17,21 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_AUTOMOC ON)
 
 # Options
+option(ZINC_BUILD_DESKTOP "Build the Zinc desktop GUI application" ON)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    option(ZINC_BUILD_DAEMON "Build the Linux headless daemon (zincd) and CLI (zincctl)" ON)
+else()
+    set(ZINC_BUILD_DAEMON OFF CACHE BOOL "Build the Linux headless daemon (zincd) and CLI (zincctl)" FORCE)
+endif()
 option(ZINC_BUILD_TESTS "Build unit tests" OFF)
 option(ZINC_USE_SYSTEM_SODIUM "Use system libsodium" OFF)
 option(ZINC_LTO "Enable link-time optimization (IPO) for Release builds" OFF)
+
+if(NOT ZINC_BUILD_DESKTOP OR ANDROID OR IOS)
+    set(ZINC_EXTENSIONS OFF CACHE BOOL "Desktop extensions: settings page and helper" FORCE)
+else()
+    option(ZINC_EXTENSIONS "Desktop extensions: settings page and helper" ON)
+endif()
 
 if(ZINC_LTO)
     include(CheckIPOSupported)
@@ -60,12 +72,16 @@ if(MINGW)
 endif()
 
 # Find Qt packages
-find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg LinguistTools)
-
-qt_standard_project_setup(REQUIRES 6.8
-    I18N_SOURCE_LANGUAGE en
-    I18N_TRANSLATED_LANGUAGES ja
-)
+find_package(Qt6 REQUIRED COMPONENTS Core Sql Network)
+if(ZINC_BUILD_DESKTOP)
+    find_package(Qt6 REQUIRED COMPONENTS Quick QuickControls2 Svg LinguistTools)
+    qt_standard_project_setup(REQUIRES 6.8
+        I18N_SOURCE_LANGUAGE en
+        I18N_TRANSLATED_LANGUAGES ja
+    )
+else()
+    qt_standard_project_setup(REQUIRES 6.8)
+endif()
 
 # Remove -fno-limit-debug-info flag for Android builds (not supported by Android NDK Clang)
 # This flag is added by Qt but causes issues with Android NDK's Clang compiler
@@ -232,90 +248,191 @@ target_compile_definitions(zinc_network PRIVATE
     ZINC_DB_SCHEMA_VERSION=16
 )
 
+# GitHub Flavored Markdown renderer (vendored cmark-gfm)
+set(CMARK_LIB_FUZZER OFF CACHE BOOL "" FORCE)
+set(CMARK_TESTS OFF CACHE BOOL "" FORCE)
+set(CMARK_SHARED OFF CACHE BOOL "" FORCE)
+set(CMARK_STATIC ON CACHE BOOL "" FORCE)
+set(_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM ${CMAKE_POLICY_VERSION_MINIMUM})
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+set(_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063 ${CMAKE_POLICY_DEFAULT_CMP0063})
+set(CMAKE_POLICY_DEFAULT_CMP0063 NEW)
+set(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE ${CMAKE_MACOSX_BUNDLE})
+set(CMAKE_MACOSX_BUNDLE OFF)
+add_subdirectory(third_party/cmark-gfm EXCLUDE_FROM_ALL)
+set(CMAKE_MACOSX_BUNDLE ${_ZINC_SAVED_CMAKE_MACOSX_BUNDLE})
+unset(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE)
+set(CMAKE_POLICY_DEFAULT_CMP0063 ${_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063})
+unset(_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063)
+set(CMAKE_POLICY_VERSION_MINIMUM ${_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM})
+unset(_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM)
+
+if(ZINC_BUILD_DESKTOP OR ZINC_BUILD_DAEMON)
+    # Headless storage, sync, Markdown, and application-API service library (Core/Sql/Network only).
+    add_library(zinc_service STATIC
+        src/ui/logging.hpp
+        src/ui/logging.cpp
+        src/ui/process_signals.hpp
+        src/ui/process_signals.cpp
+        src/ui/LocaleManager.hpp
+        src/ui/LocaleManager.cpp
+        src/ui/TextCollation.hpp
+        src/ui/TextCollation.cpp
+        src/ui/LocaleFormat.hpp
+        src/ui/LocaleFormat.cpp
+        src/ui/UserProfile.hpp
+        src/ui/UserProfile.cpp
+        src/ui/WorkspaceDirectory.hpp
+        src/ui/WorkspaceDirectory.cpp
+        src/ui/DataStore.hpp
+        src/ui/DataStore.cpp
+        src/ui/DataStoreHistory.cpp
+        src/ui/DataStoreTrash.cpp
+        src/ui/DataStoreJournal.cpp
+        src/ui/DataStoreDocuments.cpp
+        src/ui/Cmark.hpp
+        src/ui/Cmark.cpp
+        src/ui/MarkdownBlocks.hpp
+        src/ui/MarkdownBlocks.cpp
+        src/ui/SnapshotBuilder.hpp
+        src/ui/SnapshotBuilder.cpp
+        src/ui/PageSyncDelta.hpp
+        src/ui/PageSyncDelta.cpp
+        src/ui/TextDiff.hpp
+        src/ui/TextDiff.cpp
+        src/ui/TemplateMacros.hpp
+        src/ui/TemplateMacros.cpp
+        src/ui/Journal.hpp
+        src/ui/Journal.cpp
+        src/ui/DeviceIdentity.hpp
+        src/ui/DeviceIdentity.cpp
+        src/ui/controllers/sync_presence.hpp
+        src/ui/controllers/sync_presence.cpp
+        src/ui/controllers/SyncController.hpp
+        src/ui/controllers/SyncController.cpp
+        src/ui/controllers/SyncInboundCoordinator.hpp
+        src/ui/controllers/SyncInboundCoordinator.cpp
+        src/ui/controllers/SyncOutboundCoordinator.hpp
+        src/ui/controllers/SyncOutboundCoordinator.cpp
+        src/ui/controllers/SyncServicePolicy.hpp
+        src/ui/controllers/SyncServicePolicy.cpp
+        src/ui/application/MarkdownSplice.hpp
+        src/ui/application/MarkdownSplice.cpp
+        src/ui/application/DataStoreServices.hpp
+        src/ui/application/DataStoreServices.cpp
+        src/ui/application/LiveDocumentRegistry.hpp
+        src/ui/application/LiveDocumentRegistry.cpp
+        src/ui/application/LiveDocumentAdapter.hpp
+        src/ui/application/LiveDocumentAdapter.cpp
+        src/ui/application/OwnershipClaim.hpp
+        src/ui/application/OwnershipClaim.cpp
+        src/ui/application/ApiServer.hpp
+        src/ui/application/ApiServer.cpp
+        src/ui/application/ApiClient.hpp
+        src/ui/application/ApiClient.cpp
+        src/ui/application/ApiRouting.hpp
+        src/ui/application/ApiRouting.cpp
+        src/ui/application/ApiCommand.hpp
+        src/ui/application/ApiCommand.cpp
+        src/ui/application/ApplicationApiServiceHost.hpp
+        src/ui/application/ApplicationApiServiceHost.cpp
+        src/ui/application/ScriptApi.hpp
+        src/ui/application/ScriptApi.cpp
+        src/ui/application/LegacyRemote.hpp
+        src/ui/application/LegacyRemote.cpp
+        src/ui/cli/list_tree.hpp
+        src/ui/cli/list_tree.cpp
+        src/ui/cli/note.hpp
+        src/ui/cli/note.cpp
+        src/ui/cli/mutations.hpp
+        src/ui/cli/mutations.cpp
+    )
+
+    set(ZINC_DEFAULT_PAGE_FILES
+        src/assets/default_pages/My_Notebook/Getting_Started.md
+        src/assets/default_pages/My_Notebook/Projects.md
+        src/assets/default_pages/My_Notebook/Work_Project.md
+        src/assets/default_pages/My_Notebook/Personal.md
+        src/assets/default_pages/Templates/Template_Variables.md
+        # One folder per language with the same file names (L5.1).
+        src/assets/default_pages/ja/My_Notebook/Getting_Started.md
+        src/assets/default_pages/ja/My_Notebook/Projects.md
+        src/assets/default_pages/ja/My_Notebook/Work_Project.md
+        src/assets/default_pages/ja/My_Notebook/Personal.md
+        src/assets/default_pages/ja/Templates/Template_Variables.md
+    )
+
+    qt_add_resources(zinc_service zinc_default_pages
+        PREFIX "/zinc"
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/assets"
+        FILES
+            ${ZINC_DEFAULT_PAGE_FILES}
+    )
+
+    target_include_directories(zinc_service PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    target_include_directories(zinc_service PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmark-gfm/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmark-gfm/extensions
+        ${CMAKE_CURRENT_BINARY_DIR}/third_party/cmark-gfm/src
+    )
+
+    target_link_libraries(zinc_service PUBLIC
+        zinc_core
+        zinc_application
+        zinc_crypto
+        zinc_network
+        Qt6::Core
+        Qt6::Sql
+        Qt6::Network
+    )
+    target_link_libraries(zinc_service PRIVATE
+        libcmark-gfm-extensions_static
+        libcmark-gfm_static
+    )
+
+    target_compile_definitions(zinc_service PRIVATE
+        ZINC_APP_VERSION="${PROJECT_VERSION}"
+        ZINC_DB_SCHEMA_VERSION=16
+    )
+endif()
+
+if(ZINC_BUILD_DESKTOP)
 # UI library (Qt/QML bridge)
 add_library(zinc_ui STATIC
     src/ui/qml_types.hpp
     src/ui/qml_types.cpp
-    src/ui/logging.hpp
-    src/ui/logging.cpp
-    src/ui/LocaleManager.hpp
-    src/ui/LocaleManager.cpp
-    src/ui/TextCollation.hpp
-    src/ui/TextCollation.cpp
-    src/ui/LocaleFormat.hpp
-    src/ui/LocaleFormat.cpp
+    src/ui/UserProfileGui.hpp
+    src/ui/UserProfileGui.cpp
     src/ui/TextAnalysis.hpp
     src/ui/TextAnalysis.cpp
     src/ui/AutoUpdater.hpp
     src/ui/AutoUpdater.cpp
     src/ui/UpdateInstall.hpp
     src/ui/UpdateInstall.cpp
-    src/ui/process_signals.hpp
-    src/ui/process_signals.cpp
-    src/ui/cli/list_tree.hpp
-    src/ui/cli/list_tree.cpp
-    src/ui/cli/note.hpp
-    src/ui/cli/note.cpp
-    src/ui/cli/mutations.hpp
-    src/ui/cli/mutations.cpp
-    src/ui/application/DataStoreServices.hpp
-    src/ui/application/DataStoreServices.cpp
-    src/ui/application/ApiCommand.hpp
-    src/ui/application/ApiCommand.cpp
-    src/ui/application/OwnershipClaim.hpp
-    src/ui/application/OwnershipClaim.cpp
-    src/ui/application/ApiServer.hpp
-    src/ui/application/ApiServer.cpp
-    src/ui/application/ApiClient.hpp
-    src/ui/application/ApiClient.cpp
-    src/ui/application/ApiRouting.hpp
-    src/ui/application/ApiRouting.cpp
     src/ui/application/ApplicationApiHost.hpp
     src/ui/application/ApplicationApiHost.cpp
-    src/ui/application/ScriptApi.hpp
-    src/ui/application/ScriptApi.cpp
-    src/ui/application/LegacyRemote.hpp
-    src/ui/application/LegacyRemote.cpp
-    src/ui/application/LiveDocumentRegistry.hpp
-    src/ui/application/LiveDocumentRegistry.cpp
     src/ui/application/EditorDocumentBridge.hpp
     src/ui/application/EditorDocumentBridge.cpp
-    src/ui/application/LiveDocumentAdapter.hpp
-    src/ui/application/LiveDocumentAdapter.cpp
-    src/ui/application/MarkdownSplice.hpp
-    src/ui/application/MarkdownSplice.cpp
     src/ui/FontUtils.hpp
     src/ui/FontUtils.cpp
     src/ui/PlatformInfo.hpp
     src/ui/PlatformInfo.cpp
     src/ui/ExtensionRegistry.hpp
     src/ui/ExtensionRegistry.cpp
-    src/ui/SchemeReplController.hpp
     src/ui/ExtensionCommandController.hpp
     src/ui/ExtensionCommandController.cpp
+    src/ui/SchemeReplController.hpp
     src/ui/SchemeReplController.cpp
     src/ui/Clipboard.hpp
     src/ui/Clipboard.cpp
     src/ui/AttachmentAsyncImageProvider.hpp
     src/ui/AttachmentAsyncImageProvider.cpp
-    src/ui/Cmark.hpp
-    src/ui/Cmark.cpp
-    src/ui/WorkspaceDirectory.cpp
-    src/ui/WorkspaceDirectory.hpp
-    src/ui/WindowManager.cpp
     src/ui/WindowManager.hpp
-    src/ui/SingleInstance.cpp
+    src/ui/WindowManager.cpp
     src/ui/SingleInstance.hpp
-    src/ui/DataStore.hpp
-    src/ui/DataStore.cpp
-    src/ui/DataStoreHistory.cpp
-    src/ui/DataStoreTrash.cpp
-    src/ui/DataStoreJournal.cpp
-    src/ui/DataStoreDocuments.cpp
-    src/ui/SnapshotBuilder.hpp
-    src/ui/SnapshotBuilder.cpp
-    src/ui/MarkdownBlocks.hpp
-    src/ui/MarkdownBlocks.cpp
+    src/ui/SingleInstance.cpp
     src/ui/InlineFormatting.hpp
     src/ui/InlineFormatting.cpp
     src/ui/InlineRichText.hpp
@@ -325,11 +442,11 @@ add_library(zinc_ui STATIC
     src/ui/SpellChecker.hpp
     src/ui/SpellChecker.cpp
     src/ui/InlineRichTextHighlighter.hpp
+    src/ui/InlineRichTextHighlighter.cpp
     src/ui/CodeHighlighter.hpp
     src/ui/CodeHighlighter.cpp
     src/ui/CodeTokenizer.hpp
     src/ui/CodeTokenizer.cpp
-    src/ui/InlineRichTextHighlighter.cpp
     src/ui/models/BlockModel.hpp
     src/ui/models/BlockModel.cpp
     src/ui/models/PageTreeModel.hpp
@@ -344,41 +461,12 @@ add_library(zinc_ui STATIC
     src/ui/graph/PageGraphController.cpp
     src/ui/controllers/EditorController.hpp
     src/ui/controllers/EditorController.cpp
-    src/ui/DeviceIdentity.hpp
-    src/ui/DeviceIdentity.cpp
-    src/ui/controllers/SyncController.hpp
-    src/ui/controllers/SyncController.cpp
-    src/ui/controllers/SyncInboundCoordinator.hpp
-    src/ui/controllers/SyncInboundCoordinator.cpp
-    src/ui/controllers/SyncOutboundCoordinator.hpp
-    src/ui/controllers/SyncOutboundCoordinator.cpp
     src/ui/controllers/DeveloperConsoleController.hpp
     src/ui/controllers/DeveloperConsoleController.cpp
     src/ui/controllers/LlmController.hpp
     src/ui/controllers/LlmController.cpp
     src/platform/android/android_utils.hpp
     src/platform/android/android_utils.cpp
-)
-
-set(ZINC_DEFAULT_PAGE_FILES
-    src/assets/default_pages/My_Notebook/Getting_Started.md
-    src/assets/default_pages/My_Notebook/Projects.md
-    src/assets/default_pages/My_Notebook/Work_Project.md
-    src/assets/default_pages/My_Notebook/Personal.md
-    src/assets/default_pages/Templates/Template_Variables.md
-    # One folder per language with the same file names (L5.1).
-    src/assets/default_pages/ja/My_Notebook/Getting_Started.md
-    src/assets/default_pages/ja/My_Notebook/Projects.md
-    src/assets/default_pages/ja/My_Notebook/Work_Project.md
-    src/assets/default_pages/ja/My_Notebook/Personal.md
-    src/assets/default_pages/ja/Templates/Template_Variables.md
-)
-
-qt_add_resources(zinc_ui zinc_default_pages
-    PREFIX "/zinc"
-    BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/assets"
-    FILES
-        ${ZINC_DEFAULT_PAGE_FILES}
 )
 
 # Desktop self-update helpers, extracted and run after Zinc exits (src/ui/AutoUpdater.cpp).
@@ -407,24 +495,6 @@ if(NOT ANDROID AND NOT IOS)
     )
 endif()
 
-# GitHub Flavored Markdown renderer (vendored cmark-gfm)
-set(CMARK_LIB_FUZZER OFF CACHE BOOL "" FORCE)
-set(CMARK_TESTS OFF CACHE BOOL "" FORCE)
-set(CMARK_SHARED OFF CACHE BOOL "" FORCE)
-set(CMARK_STATIC ON CACHE BOOL "" FORCE)
-set(_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM ${CMAKE_POLICY_VERSION_MINIMUM})
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-set(_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063 ${CMAKE_POLICY_DEFAULT_CMP0063})
-set(CMAKE_POLICY_DEFAULT_CMP0063 NEW)
-set(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE ${CMAKE_MACOSX_BUNDLE})
-set(CMAKE_MACOSX_BUNDLE OFF)
-add_subdirectory(third_party/cmark-gfm EXCLUDE_FROM_ALL)
-set(CMAKE_MACOSX_BUNDLE ${_ZINC_SAVED_CMAKE_MACOSX_BUNDLE})
-unset(_ZINC_SAVED_CMAKE_MACOSX_BUNDLE)
-set(CMAKE_POLICY_DEFAULT_CMP0063 ${_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063})
-unset(_ZINC_SAVED_CMAKE_POLICY_DEFAULT_CMP0063)
-set(CMAKE_POLICY_VERSION_MINIMUM ${_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM})
-unset(_ZINC_SAVED_CMAKE_POLICY_VERSION_MINIMUM)
 target_include_directories(zinc_ui PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmark-gfm/src
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmark-gfm/extensions
@@ -440,34 +510,13 @@ target_include_directories(zinc_ui PUBLIC
 )
 
 target_link_libraries(zinc_ui PUBLIC
-    Qt6::Sql
-)
-
-target_link_libraries(zinc_ui PUBLIC
-    zinc_core
-    zinc_application
-    zinc_network
-    Qt6::Network
+    zinc_service
     Qt6::Quick
     Qt6::QuickControls2
 )
 
 target_compile_definitions(zinc_ui PRIVATE
     ZINC_APP_VERSION="${PROJECT_VERSION}"
-)
-
-target_sources(zinc_ui PRIVATE
-    src/ui/controllers/sync_presence.cpp
-    src/ui/PageSyncDelta.hpp
-    src/ui/PageSyncDelta.cpp
-    src/ui/TextDiff.hpp
-    src/ui/TextDiff.cpp
-    src/ui/TemplateMacros.hpp
-    src/ui/TemplateMacros.cpp
-    src/ui/Journal.hpp
-    src/ui/Journal.cpp
-    src/ui/UserProfile.hpp
-    src/ui/UserProfile.cpp
 )
 
 
@@ -667,12 +716,12 @@ qt_add_qml_module(appzinc
         src/ui/qml_types.cpp
 )
 
-# Translations: lupdate scans the app's QML and the C++ in zinc_ui and zinc_network (sync errors);
+# Translations: lupdate scans the app's QML and the C++ in zinc_ui, zinc_service and zinc_network (sync errors);
 # the .qm files are embedded in zinc_ui under :/i18n so the app and the test runner share them.
 # Refresh i18n/*.ts with `update_translations`; `release_translations` builds the .qm files.
 qt_add_translations(
     TARGETS zinc_ui
-    SOURCE_TARGETS appzinc zinc_ui zinc_network
+    SOURCE_TARGETS appzinc zinc_ui zinc_service zinc_network
     TS_FILE_DIR i18n
     TS_FILE_BASE zinc
     RESOURCE_PREFIX /i18n
@@ -755,12 +804,6 @@ endif()
 # Desktop extensions (plan/desktop-extensions.md, src/extensions/RUNTIME_FINDINGS.md).
 # ZINC_EXTENSIONS adds Settings > Extensions and ships the zinc-extension-host helper with the
 # app. Tests build the helper either way. Never built for Android or iOS.
-if(ANDROID OR IOS)
-    set(ZINC_EXTENSIONS OFF CACHE BOOL "Desktop extensions: settings page and helper" FORCE)
-else()
-    option(ZINC_EXTENSIONS "Desktop extensions: settings page and helper" ON)
-endif()
-
 if(NOT ANDROID AND NOT IOS AND (ZINC_EXTENSIONS OR ZINC_BUILD_TESTS))
     find_package(Qt6 REQUIRED COMPONENTS Qml)
 
@@ -952,27 +995,6 @@ if(ZINC_GAMBIT_HELPER AND TARGET zinc_extensions)
     endif()
 endif()
 
-# Hide internal symbols in static archives so Release builds can dead-strip unused code/typeinfo.
-foreach(_zinc_static_target IN ITEMS
-        zinc_core
-        zinc_application
-        zinc_crypto
-        zinc_network
-        zinc_ui
-        zinc_extensions
-        zinc_extensions_runtime
-        zinc_extensions_runtime_gambit
-        zinc_nuspell
-        libcmark-gfm_static
-        libcmark-gfm-extensions_static)
-    if(TARGET ${_zinc_static_target})
-        set_target_properties(${_zinc_static_target} PROPERTIES
-            C_VISIBILITY_PRESET hidden
-            CXX_VISIBILITY_PRESET hidden
-            VISIBILITY_INLINES_HIDDEN ON)
-    endif()
-endforeach()
-
 # FindICU only exposes MinGW import libraries, so copy the matching ICU runtime
 # DLLs beside zinc.exe when building Nuspell against external ICU.
 if(WIN32 AND NOT ANDROID AND NOT ZINC_NUSPELL_USE_QT)
@@ -1108,14 +1130,6 @@ if(APPLE)
     )
 endif()
 
-add_custom_target(zinc_apple_localizations_check
-    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
-        "-DZINC_LANGUAGES=${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}"
-        -P ${CMAKE_SOURCE_DIR}/cmake/check_apple_localizations.cmake
-    COMMENT "Checking iOS/macOS bundle localizations"
-    VERBATIM
-)
-
   if(IOS AND ZINC_IOS_SIMULATOR)
       qt_import_plugins(appzinc
           EXCLUDE
@@ -1210,6 +1224,108 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
         )
     endif()
 endif()
+endif() # ZINC_BUILD_DESKTOP
+
+if(ZINC_BUILD_DAEMON)
+    add_library(zinc_daemon_lib STATIC
+        src/daemon/DaemonConfig.hpp
+        src/daemon/DaemonConfig.cpp
+        src/daemon/SignalWatcher.hpp
+        src/daemon/SignalWatcher.cpp
+        src/daemon/DaemonControlProtocol.hpp
+        src/daemon/DaemonControlProtocol.cpp
+        src/daemon/DaemonControlServer.hpp
+        src/daemon/DaemonControlServer.cpp
+        src/daemon/DaemonControlClient.hpp
+        src/daemon/DaemonControlClient.cpp
+        src/daemon/DaemonApplication.hpp
+        src/daemon/DaemonApplication.cpp
+    )
+    target_link_libraries(zinc_daemon_lib PUBLIC zinc_service)
+    target_compile_definitions(zinc_daemon_lib PRIVATE
+        ZINC_APP_VERSION="${PROJECT_VERSION}"
+    )
+
+    add_executable(zincd
+        src/daemon/zincd_main.cpp
+    )
+    target_link_libraries(zincd PRIVATE zinc_daemon_lib)
+    set_target_properties(zincd PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin
+    )
+
+    add_executable(zincctl
+        src/daemon/zincctl_main.cpp
+    )
+    target_link_libraries(zincctl PRIVATE zinc_daemon_lib)
+    set_target_properties(zincctl PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin
+    )
+
+    include(GNUInstallDirs)
+    set(ZINC_SYSTEMD_UNIT_DIR "${CMAKE_INSTALL_LIBDIR}/systemd/system"
+        CACHE PATH "Install directory for systemd system unit files")
+    set(ZINC_SYSTEMD_USER_UNIT_DIR "${CMAKE_INSTALL_LIBDIR}/systemd/user"
+        CACHE PATH "Install directory for systemd user unit files")
+
+    install(TARGETS zincd zincctl
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+    install(FILES install/linux/systemd/zincd@.service
+        DESTINATION "${ZINC_SYSTEMD_UNIT_DIR}"
+    )
+    install(FILES install/linux/systemd/zincd-user@.service
+        DESTINATION "${ZINC_SYSTEMD_USER_UNIT_DIR}"
+    )
+    install(FILES install/linux/systemd/zinc.sysusers.conf
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/sysusers.d"
+        RENAME "zinc.conf"
+    )
+    install(FILES install/linux/systemd/zinc.tmpfiles.conf
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/tmpfiles.d"
+        RENAME "zinc.conf"
+    )
+    install(FILES install/linux/systemd/zincd.ini.example
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/zincd"
+    )
+endif()
+
+# Hide internal symbols in static archives so Release builds can dead-strip unused code/typeinfo.
+foreach(_zinc_static_target IN ITEMS
+        zinc_core
+        zinc_application
+        zinc_crypto
+        zinc_network
+        zinc_service
+        zinc_ui
+        zinc_daemon_lib
+        zinc_extensions
+        zinc_extensions_runtime
+        zinc_extensions_runtime_gambit
+        zinc_nuspell
+        libcmark-gfm_static
+        libcmark-gfm-extensions_static)
+    if(TARGET ${_zinc_static_target})
+        set_target_properties(${_zinc_static_target} PROPERTIES
+            C_VISIBILITY_PRESET hidden
+            CXX_VISIBILITY_PRESET hidden
+            VISIBILITY_INLINES_HIDDEN ON)
+    endif()
+endforeach()
+
+if(DEFINED QT_I18N_SOURCE_LANGUAGE AND DEFINED QT_I18N_TRANSLATED_LANGUAGES)
+    set(_zinc_check_i18n_languages "${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}")
+else()
+    set(_zinc_check_i18n_languages "en;ja")
+endif()
+
+add_custom_target(zinc_apple_localizations_check
+    COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+        "-DZINC_LANGUAGES=${_zinc_check_i18n_languages}"
+        -P ${CMAKE_SOURCE_DIR}/cmake/check_apple_localizations.cmake
+    COMMENT "Checking iOS/macOS bundle localizations"
+    VERBATIM
+)
 
 add_custom_target(zinc_android_icon_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/check_android_icons.cmake
@@ -1219,7 +1335,7 @@ add_custom_target(zinc_android_icon_check
 
 add_custom_target(zinc_android_locales_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
-        "-DZINC_LANGUAGES=${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}"
+        "-DZINC_LANGUAGES=${_zinc_check_i18n_languages}"
         -P ${CMAKE_SOURCE_DIR}/cmake/check_android_locales.cmake
     COMMENT "Checking Android per-app languages"
     VERBATIM
@@ -1233,7 +1349,7 @@ add_custom_target(zinc_ios_launchscreen_check
 
 add_custom_target(zinc_ios_local_network_check
     COMMAND ${CMAKE_COMMAND} -DZINC_SOURCE_DIR=${CMAKE_SOURCE_DIR}
-        "-DZINC_LANGUAGES=${QT_I18N_SOURCE_LANGUAGE};${QT_I18N_TRANSLATED_LANGUAGES}"
+        "-DZINC_LANGUAGES=${_zinc_check_i18n_languages}"
         -P ${CMAKE_SOURCE_DIR}/cmake/check_ios_local_network.cmake
     COMMENT "Checking iOS local network permission wiring"
     VERBATIM
@@ -1372,6 +1488,31 @@ if(ZINC_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
 
+    if(ZINC_BUILD_DAEMON)
+        add_executable(zinc_daemon_tests
+            tests/daemon/test_main.cpp
+            tests/daemon/test_daemon_config.cpp
+            tests/daemon/test_daemon_endpoint_ownership.cpp
+            tests/daemon/test_daemon_process.cpp
+            tests/daemon/test_daemon_sync.cpp
+        )
+        target_link_libraries(zinc_daemon_tests PRIVATE
+            zinc_daemon_lib
+            Qt6::Test
+            Catch2::Catch2
+        )
+        target_include_directories(zinc_daemon_tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+        )
+        add_dependencies(zinc_daemon_tests zincd zincctl)
+        target_compile_definitions(zinc_daemon_tests PRIVATE
+            ZINCD_BINARY_PATH="$<TARGET_FILE:zincd>"
+            ZINCCTL_BINARY_PATH="$<TARGET_FILE:zincctl>"
+            ZINC_APP_VERSION="${PROJECT_VERSION}"
+        )
+    endif()
+
+    if(ZINC_BUILD_DESKTOP)
     add_executable(zinc_sync_scenario_runner
         tools/sync_scenario_runner.cpp
     )
@@ -1655,30 +1796,39 @@ if(ZINC_BUILD_TESTS)
             add_dependencies(zinc_extension_tests zinc_extension_host_gambit zinc_gambit_resources)
         endif()
     endif()
+    endif() # ZINC_BUILD_DESKTOP
 
     include(CTest)
     include(Catch)
     catch_discover_tests(zinc_tests)
     catch_discover_tests(zinc_property_tests)
     catch_discover_tests(zinc_integration_tests)
-    if(TARGET zinc_extension_tests)
-        add_test(NAME zinc_extension_tests COMMAND $<TARGET_FILE:zinc_extension_tests>)
-        if(TARGET zinc_extension_host_gambit)
-            # Phase 1 acceptance: the relocated helper imports bundled and git-installed modules.
-            add_test(NAME zinc_gambit_relocate
-                COMMAND $<TARGET_FILE:zinc_extension_tests> "[gambit-dir],[relocate]")
-        endif()
+    if(ZINC_BUILD_DAEMON)
+        add_test(NAME zinc_daemon_tests
+            COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY --unset=QT_QPA_PLATFORM $<TARGET_FILE:zinc_daemon_tests>
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        )
     endif()
-    add_test(NAME zinc_qml_tests
-        COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests.db $<TARGET_FILE:zinc_qml_tests>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    )
-    # Android runs Qt's Material style, whose button insets and padding differ from the Basic
-    # style the suite uses; re-run the custom pairing/device controls under it.
-    add_test(NAME zinc_qml_tests_material_style
-        COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen QT_QUICK_CONTROLS_STYLE=Material ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests_material.db $<TARGET_FILE:zinc_qml_tests> "-#" "[#test_peer_request_dialog_qml]"
-        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    )
+    if(ZINC_BUILD_DESKTOP)
+        if(TARGET zinc_extension_tests)
+            add_test(NAME zinc_extension_tests COMMAND $<TARGET_FILE:zinc_extension_tests>)
+            if(TARGET zinc_extension_host_gambit)
+                # Phase 1 acceptance: the relocated helper imports bundled and git-installed modules.
+                add_test(NAME zinc_gambit_relocate
+                    COMMAND $<TARGET_FILE:zinc_extension_tests> "[gambit-dir],[relocate]")
+            endif()
+        endif()
+        add_test(NAME zinc_qml_tests
+            COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests.db $<TARGET_FILE:zinc_qml_tests>
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        )
+        # Android runs Qt's Material style, whose button insets and padding differ from the Basic
+        # style the suite uses; re-run the custom pairing/device controls under it.
+        add_test(NAME zinc_qml_tests_material_style
+            COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen QT_QUICK_CONTROLS_STYLE=Material ZINC_DB_PATH=${CMAKE_CURRENT_BINARY_DIR}/zinc_qml_tests_material.db $<TARGET_FILE:zinc_qml_tests> "-#" "[#test_peer_request_dialog_qml]"
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        )
+    endif()
     find_program(ZINC_BASH_EXECUTABLE bash)
     find_program(ZINC_PERL_EXECUTABLE perl)
     if(ZINC_BASH_EXECUTABLE AND ZINC_PERL_EXECUTABLE)
@@ -1710,20 +1860,22 @@ if(ZINC_BUILD_TESTS)
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_apply_update.sh
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
-        add_test(NAME zinc_i18n_pseudo_selftest
-            COMMAND ${CMAKE_COMMAND} -E env LRELEASE=$<TARGET_FILE:Qt6::lrelease>
-                ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_pseudo_translate.sh
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        )
-        # L6.3: lupdate on copies of i18n/*.ts must not change them.
-        add_test(NAME zinc_i18n_ts_fresh
-            COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_translations_fresh.sh
-                --build-dir ${CMAKE_CURRENT_BINARY_DIR}
-                --lupdate $<TARGET_FILE:Qt6::lupdate>
-                --lconvert $<TARGET_FILE:Qt6::lconvert>
-                --generator ${Qt6LinguistTools_DIR}/GenerateLUpdateProject.cmake
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        )
+        if(ZINC_BUILD_DESKTOP)
+            add_test(NAME zinc_i18n_pseudo_selftest
+                COMMAND ${CMAKE_COMMAND} -E env LRELEASE=$<TARGET_FILE:Qt6::lrelease>
+                    ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_pseudo_translate.sh
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            )
+            # L6.3: lupdate on copies of i18n/*.ts must not change them.
+            add_test(NAME zinc_i18n_ts_fresh
+                COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_translations_fresh.sh
+                    --build-dir ${CMAKE_CURRENT_BINARY_DIR}
+                    --lupdate $<TARGET_FILE:Qt6::lupdate>
+                    --lconvert $<TARGET_FILE:Qt6::lconvert>
+                    --generator ${Qt6LinguistTools_DIR}/GenerateLUpdateProject.cmake
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            )
+        endif()
     endif()
     add_test(NAME zinc_find_mingw_icu_selftest
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_find_mingw_icu.cmake
@@ -1739,9 +1891,11 @@ if(ZINC_BUILD_TESTS)
             )
         endif()
     endif()
-    add_test(NAME zinc_sync_scenario_realtime_two_client_typing
-        COMMAND $<TARGET_FILE:zinc_sync_scenario_runner>
-            --scenario ${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/realtime_two_client_typing.json
-        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    )
+    if(ZINC_BUILD_DESKTOP)
+        add_test(NAME zinc_sync_scenario_realtime_two_client_typing
+            COMMAND $<TARGET_FILE:zinc_sync_scenario_runner>
+                --scenario ${CMAKE_CURRENT_SOURCE_DIR}/tests/scenarios/realtime_two_client_typing.json
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        )
+    endif()
 endif()

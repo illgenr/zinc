@@ -1,0 +1,64 @@
+# Example configuration for zincd (Zinc headless daemon).
+# Copy to /etc/zinc/<instance>.ini (mode 0640, root:zinc) for zincd@<instance>.service,
+# or to ~/.config/zinc/<instance>.ini for zincd-user@<instance>.service.
+# CLI flags override values set in this file.
+
+[daemon]
+# Required: path to an existing, initialized Zinc workspace directory.
+# Create and initialize it first with:
+#   sudo -u zinc zincd --init-workspace --workspace /srv/zinc/workspace
+workspace=/srv/zinc/workspace
+
+# Persistent daemon state directory (identity.ini, pending-pairings.json, sync state).
+# When run under zincd@.service, --state-dir /var/lib/zinc/%i is passed on the command line.
+# state_dir=/var/lib/zinc/default
+
+# Base directory for private IPC sockets and ownership locks.
+# Zinc creates a private 0700 "zinc-api" subdirectory under this path.
+# When run under zincd@.service, --runtime-dir /run/zinc/%i is passed on the command line.
+# runtime_dir=/run/zinc/default
+
+# Logging verbosity: debug | info | warning | error
+log_level=info
+
+# Bounded shutdown deadline in milliseconds before forcing teardown.
+shutdown_timeout_ms=20000
+
+# Timeout in milliseconds when acquiring the API ownership claim at startup.
+claim_timeout_ms=5000
+
+[sync]
+# Enable the encrypted peer sync listener and reconnect policy (default: false).
+enabled=false
+
+# Friendly device name advertised to peers (defaults to hostname when empty).
+# device_name=zinc-server
+
+# Network interface address and TCP port to bind for peer sync.
+bind_address=0.0.0.0
+port=47888
+
+# Allow binding another port if the configured port is unavailable (default: false).
+allow_port_fallback=false
+
+# Enable LAN peer discovery (default: false). Disable on servers using static peers.
+discovery=false
+
+# Discovery backend override (empty = platform default; e.g. udp or avahi on Linux).
+# discovery_backend=
+
+# Automatically trigger outbound sync after local mutations (default: true).
+auto_sync=true
+
+# Reconnect backoff bounds in milliseconds for offline paired peers.
+reconnect_min_ms=5000
+reconnect_max_ms=60000
+
+# Expiry window in seconds for unapproved incoming pairing requests.
+pairing_request_ttl_sec=300
+
+# Maximum number of queued pending pairing/approval requests.
+max_pending_pairings=32
+
+# Policy for incoming direct-share requests from peers: reject | queue
+incoming_direct_shares=reject

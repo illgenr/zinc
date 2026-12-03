@@ -44,26 +44,20 @@
 #include "ui/TextDiff.hpp"
 #include "ui/UserProfile.hpp"
 
+static void initDefaultPagesResource() {
+    Q_INIT_RESOURCE(zinc_default_pages);
+}
+
 namespace zinc::ui {
 
-DataStore* DataStore::create(QQmlEngine* engine, QJSEngine*) {
+DataStore* DataStore::sharedInstance(QObject* parent) {
     static QPointer<DataStore> instance = nullptr;
 
     if (!instance) {
-        QObject* parent = nullptr;
-        if (engine) {
-            parent = engine;
-        } else if (auto* app = QCoreApplication::instance()) {
-            parent = app;
-        }
-
-        instance = new DataStore(parent);
-        if (engine) {
-            QQmlEngine::setObjectOwnership(instance, QQmlEngine::CppOwnership);
-        }
-    } else if (engine && instance->parent() == nullptr) {
-        instance->setParent(engine);
-        QQmlEngine::setObjectOwnership(instance, QQmlEngine::CppOwnership);
+        QObject* resolvedParent = parent ? parent : QCoreApplication::instance();
+        instance = new DataStore(resolvedParent);
+    } else if (parent && (instance->parent() == nullptr || instance->parent() == QCoreApplication::instance())) {
+        instance->setParent(parent);
     }
 
     return instance;
@@ -1546,6 +1540,8 @@ QString DataStore::getDatabasePath() {
 bool DataStore::initialize() {
     if (m_ready) return true;
     if (m_workspaceClosed) return false;
+
+    initDefaultPagesResource();
     
     QString dbPath = getDatabasePath();
     qDebug() << "DataStore: Opening database at" << dbPath;
@@ -10592,11 +10588,15 @@ bool DataStore::openWorkspaceDirectory(const QUrl& directory) {
     return openWorkspace(directory, false);
 }
 
+bool DataStore::openExistingWorkspaceDirectory(const QUrl& directory) {
+    return openWorkspace(directory, false, WorkspaceDirectory::OpenMode::ExistingOnly);
+}
+
 bool DataStore::openAndRememberWorkspace(const QUrl& directory) {
     return openWorkspace(directory, true);
 }
 
-bool DataStore::openWorkspace(const QUrl& directory, bool rememberSelection) {
+bool DataStore::openWorkspace(const QUrl& directory, bool rememberSelection, WorkspaceDirectory::OpenMode mode) {
     if (documentImportBusy()) { emit error(tr("Cancel or finish the current file operation before changing workspaces.")); return false; }
     if (qEnvironmentVariableIsSet("ZINC_DB_PATH") || qEnvironmentVariableIsSet("ZINC_ATTACHMENTS_DIR")) {
         emit error(tr("Workspace changes are disabled while storage paths are controlled by environment variables."));
@@ -10619,9 +10619,13 @@ bool DataStore::openWorkspace(const QUrl& directory, bool rememberSelection) {
         return !rememberSelection || rememberWorkspaceSelection();
     }
     QString failure;
-    auto candidate = WorkspaceDirectory::open(directory.toLocalFile(), failure);
+    auto candidate = WorkspaceDirectory::open(directory.toLocalFile(), failure, false, mode);
     if (!candidate) {
         emit error(failure);
+        return false;
+    }
+    if (mode == WorkspaceDirectory::OpenMode::ExistingOnly && !QFileInfo(candidate->databasePath()).isFile()) {
+        emit error(tr("Workspace database does not exist: %1").arg(candidate->databasePath()));
         return false;
     }
     // Validate existing SQLite content read-only before releasing the usable session.

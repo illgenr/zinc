@@ -221,7 +221,7 @@ std::unique_ptr<Host> makeHost(const QString& cellSource, const QString& languag
     REQUIRE(host->root);
     host->a = host->root->property("a").value<QObject*>();
     host->b = host->root->property("b").value<QObject*>();
-    host->store = zinc::ui::DataStore::create(&host->engine, nullptr);
+    host->store = zinc::ui::DataStore::sharedInstance(&host->engine);
     host->services = std::make_unique<zinc::ui::DataStoreServices>(*host->store, &zinc::ui::LiveDocumentRegistry::instance());
     Host* h = host.get();
     zinc::ui::ScriptApi::setContextProvider([h] {

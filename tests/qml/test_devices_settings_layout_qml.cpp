@@ -157,7 +157,7 @@ TEST_CASE("Devices settings cards place actions beside the name on wide screens"
 }
 
 TEST_CASE("Devices settings lets a blocked available device be unblocked", "[qml][settings][devices]") {
-    auto* store = zinc::ui::DataStore::create(nullptr, nullptr);
+    auto* store = zinc::ui::DataStore::sharedInstance(nullptr);
     REQUIRE(store != nullptr);
     REQUIRE(store->initialize());
     REQUIRE(store->resetDatabase());

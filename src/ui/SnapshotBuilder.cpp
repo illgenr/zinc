@@ -49,12 +49,9 @@ QVariantMap chunk_payload(const QVariantMap& basePayload,
 SnapshotBuilder::SnapshotBuilder(QObject* parent)
     : QObject(parent) {}
 
-SnapshotBuilder* SnapshotBuilder::create(QQmlEngine* engine, QJSEngine*) {
-    static SnapshotBuilder instance;
-    if (engine) {
-        QQmlEngine::setObjectOwnership(&instance, QQmlEngine::CppOwnership);
-    }
-    return &instance;
+SnapshotBuilder& SnapshotBuilder::instance() {
+    static SnapshotBuilder inst;
+    return inst;
 }
 
 QVariantMap SnapshotBuilder::buildPayloadBase(const QString& workspaceId,

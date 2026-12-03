@@ -1310,7 +1310,7 @@ struct EditorHost {
         a = root->property("a").value<QObject*>();
         b = root->property("b").value<QObject*>();
         qobject_cast<QQuickWindow*>(root.get())->show();
-        store = zinc::ui::DataStore::create(&engine, nullptr);
+        store = zinc::ui::DataStore::sharedInstance(&engine);
         services = std::make_unique<zinc::ui::DataStoreServices>(*store, &zinc::ui::LiveDocumentRegistry::instance());
         QString error;
         REQUIRE(ep::preparePrivateDirectory(ep::runtimeDirectory(), &error));

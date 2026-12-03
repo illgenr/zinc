@@ -15,9 +15,16 @@ struct ScopeInputs {
     QString appName;
     QString dbPath;          // ZINC_DB_PATH / --db (compatibility storage); empty for the workspace profile
     QString attachmentsDir;  // ZINC_ATTACHMENTS_DIR; empty when unset
+    QString workspacePath;   // ZINC_WORKSPACE_PATH / --workspace; empty when unset
 };
 
-// Hex digest naming the instance. dbPath and attachmentsDir are compared as absolute paths.
+// Canonical absolute workspace path whose spelling does not change when folders are created later.
+[[nodiscard]] QString canonicalWorkspacePath(const QString& path);
+
+// True when workspacePath is combined with compatibility storage selectors (dbPath or attachmentsDir).
+[[nodiscard]] bool hasConflictingSelectors(const ScopeInputs& inputs, QString* error = nullptr);
+
+// Hex digest naming the instance. dbPath, attachmentsDir, and workspacePath are compared as absolute paths.
 [[nodiscard]] QString scopeKey(const ScopeInputs& inputs);
 
 // Scope of the running process (reads the environment and QStandardPaths).
@@ -38,5 +45,6 @@ struct Paths {
     QString claimLock;  // ownership lock file
 };
 [[nodiscard]] Paths pathsFor(const QString& directory, const QString& scopeKey);
+[[nodiscard]] Paths controlPathsFor(const QString& directory, const QString& scopeKey);
 
 } // namespace zinc::application::endpoint

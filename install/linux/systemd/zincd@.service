@@ -1,0 +1,45 @@
+[Unit]
+Description=Zinc Headless Daemon (%i)
+Documentation=https://github.com/illgenr/zinc
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=zinc
+Group=zinc
+UMask=0077
+ConfigurationDirectory=zinc
+StateDirectory=zinc/%i
+RuntimeDirectory=zinc/%i
+RuntimeDirectoryMode=0700
+Environment=ZINC_API_RUNTIME_DIR=/run/zinc/%i
+Environment=HOME=/var/lib/zinc/%i
+ExecStart=/usr/bin/zincd --config /etc/zinc/%i.ini --state-dir /var/lib/zinc/%i --runtime-dir /run/zinc/%i
+Restart=on-failure
+RestartSec=5s
+RestartPreventExitStatus=2
+TimeoutStopSec=25s
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/srv/zinc
+
+[Install]
+WantedBy=multi-user.target

@@ -6148,6 +6148,10 @@ This will delete all your notes.</source>
         <translation>ワークスペースのデータベースは、書き込み可能なローカルファイルである必要があります。</translation>
     </message>
     <message>
+        <source>Workspace database does not exist: %1</source>
+        <translation>ワークスペースのデータベースが存在しません: %1</translation>
+    </message>
+    <message>
         <source>Select an existing writable local directory.</source>
         <translation>書き込み可能な既存のローカルディレクトリを選択してください。</translation>
     </message>
@@ -6158,6 +6162,10 @@ This will delete all your notes.</source>
     <message>
         <source>Legacy migration is incomplete; restart Zinc to retry it.</source>
         <translation>旧形式からの移行が完了していません。Zinc を再起動して再試行してください。</translation>
+    </message>
+    <message>
+        <source>Workspace directory has not been initialized: %1</source>
+        <translation>ワークスペースのディレクトリが初期化されていません: %1</translation>
     </message>
     <message>
         <source>Workspace path already exists: %1</source>
@@ -6993,6 +7001,10 @@ This will delete all your notes.</source>
     <message>
         <source>The active workspace database is missing or is not a file.</source>
         <translation>使用中のワークスペースのデータベースがないか、ファイルではありません。</translation>
+    </message>
+    <message>
+        <source>Workspace database does not exist: %1</source>
+        <translation>ワークスペースのデータベースが存在しません: %1</translation>
     </message>
     <message>
         <source>Workspace database is invalid or uses an unsupported schema.</source>

@@ -1,5 +1,5 @@
 #include "ui/Clipboard.hpp"
-#include "ui/UserProfile.hpp"
+#include "ui/UserProfileGui.hpp"
 
 #include <QClipboard>
 #include <QGuiApplication>
