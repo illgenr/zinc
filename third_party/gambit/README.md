@@ -63,8 +63,9 @@ cmake -S . -B build/build-gambit -G Ninja -DZINC_GAMBIT_HELPER=ON \
     -DZINC_GAMBIT_SOURCE_TARBALL=/path/to/gambit-v4_9_8.tgz
 ```
 
-Needs a C compiler, `make`/`gmake` and a POSIX shell (Linux, macOS; Windows needs MSYS2 and is
-untested). Smoke test: `ninja zinc_gambit_embed_smoke` then `ctest -R zinc_gambit_embed_smoke`
+Needs a C compiler, `make`/`gmake` and a POSIX shell (Linux, macOS). On Windows the C compiler is Qt's MinGW GCC and
+MSYS2 (`C:\msys64`, override `-DZINC_GAMBIT_MSYS_ROOT=...`) supplies only `sh` and `make`; see "Windows
+(MinGW)" below. Smoke test: `ninja zinc_gambit_embed_smoke` then `ctest -R zinc_gambit_embed_smoke`
 (also needs `-DZINC_BUILD_TESTS=ON`).
 
 ## Run-time resources and relocation (phase 1 and 6 of `plan/gambit-scheme.md`)
@@ -115,6 +116,30 @@ Tested (Linux, relocated helper, fresh `HOME`, no network): a local bare reposit
 `GIT_CONFIG_VALUE_0=https://zinc.test/fix/mymod`). The first helper whitelists `zinc.test/fix`,
 imports and calls it; `~/.gambit_userlib/zinc.test/fix/mymod/@/mymod.scm` appears; a second
 helper, with the repository deleted, imports it from the userlib. So an embedded installer works
-and the bundled-driver fallback is not needed on Linux. Not yet tested: macOS, Windows (Gambit
-there runs `git` through `CreateProcess`; MSYS2 build still unverified), and a source-only
+and the bundled-driver fallback is not needed on Linux. Windows: see "Windows (MinGW)" below. Not yet tested: macOS and
+a source-only
 module's compile time (the fixture is loaded from source).
+
+## Windows (MinGW)
+
+Verified on Windows 10 with Qt 6.10.3's MinGW 13.1, the same compiler as the app. `cmake/ZincGambit.cmake`
+runs Gambit's `configure` and `make` through MSYS2's `sh` (default `C:\msys64`, `-DZINC_GAMBIT_MSYS_ROOT=...`)
+via a generated wrapper `<build>/gambit/msys_run.sh` that sets `PATH` to Qt's MinGW `bin` followed by MSYS
+`/usr/bin`; only `sh`, `make` and the usual coreutils are taken from MSYS2, never its compiler.
+
+- `CC` is passed as a Windows path (`C:/Qt/Tools/mingw1310_64/bin/gcc.exe`) and the prefix too
+  (`--prefix=C:/.../gambit/install`). An MSYS `/c/...` compiler path is baked into the native `gsc.exe`,
+  which then cannot start `gcc`: the build "succeeds" but every library module stops at its `.c` file and
+  no `*.o1` is produced (`import` then fails with `Unbound variable: srfi/1#map`).
+- Gambit detects the host as `x86_64-pc-msys` and takes `-lws2_32 -lnetapi32` as its libraries; static
+  `libgambit.a` (`--disable-shared`). `zinc_gambit` adds those two libraries. The Gambit build runs in about
+  15 minutes here (configure alone about 2.5 minutes; MSYS2 starts processes slowly).
+- `gsi.exe` imports `libwinpthread-1.dll`; `ZincGambitStage.cmake` copies it from the MinGW `bin` (`-DMINGW_BIN`)
+  next to the staged `gsi.exe`.
+- On MinGW Gambit's `##process-status` never returns when called outside the primordial thread (plain
+  `gsi` with `(thread-start! (make-thread (lambda () (shell-command "exit 3"))))` reproduces it). Zinc runs
+  every evaluation in a Scheme thread, so `zinc_gambit_runtime.scm` replaces it on Windows with a loop polling
+  `##os-device-process-status` (10 ms). That fixes `shell-command`, `process-status` and the module
+  installer (`git clone`), checked with a local bare repository and a `~/.gitconfig` `insteadOf` rewrite.
+- Not verified: `ZINC_GAMBIT_SHARED=ON`, the release/installer scripts end to end, Windows `gsc` use
+  by users, a clean machine without MinGW DLLs on `PATH`.

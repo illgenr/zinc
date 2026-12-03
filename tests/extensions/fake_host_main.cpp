@@ -13,7 +13,11 @@
 #include <cstdlib>
 #include <string>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -37,6 +41,15 @@ bool readFrame() {
 }
 
 [[noreturn]] void hangForever();
+
+// A real crash (QProcess::CrashExit). On Windows std::abort() is a plain exit with code 3.
+[[noreturn]] void crashNow() {
+#if defined(_WIN32)
+    SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);  // no error-reporting delay
+    *static_cast<volatile int*>(nullptr) = 1;
+#endif
+    std::abort();
+}
 
 bool readPayload(QByteArray* out) {
     unsigned char header[4];
@@ -168,11 +181,11 @@ int runApiRepl(const std::string& mode) {
     const char* pidFile = std::getenv("ZINC_FAKE_PIDFILE");
     const std::string command = std::string("sleep 30 & echo $! > '") + (pidFile ? pidFile : "/dev/null") + "'";
     if (std::system(command.c_str()) != 0) {
-        std::abort();
+        crashNow();
     }
     const char* after = std::getenv("ZINC_FAKE_AFTER");
     if (after && std::string(after) == "crash") {
-        std::abort();
+        crashNow();
     }
     hangForever();
 }
@@ -199,7 +212,7 @@ int runRepl(const std::string& mode) {
         hangForever();
     }
     if (mode == "crash") {
-        std::abort();
+        crashNow();
     }
     if (mode == "hang") {
         for (;;) {
@@ -226,6 +239,10 @@ int main(int argc, char* argv[]) {
     using namespace zinc::extensions;
     const char* env = std::getenv("ZINC_FAKE_HOST_MODE");
     const std::string mode = env ? env : "";
+#if defined(_WIN32)
+    _setmode(_fileno(stdin), _O_BINARY);  // frames are binary; text mode rewrites 0x0A and 0x1A
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     if (argc > 1 && std::string(argv[1]) == "--repl") {
         return runRepl(mode);
     }
@@ -249,7 +266,7 @@ int main(int argc, char* argv[]) {
         hangForever();
     }
     if (mode == "crash") {
-        std::abort();
+        crashNow();
     }
     if (mode == "hang") {
         for (;;) {

@@ -15,7 +15,12 @@
 
 #include <optional>
 
-#if !defined(Q_OS_WIN)
+#if defined(Q_OS_WIN)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <csignal>
 #include <sys/types.h>
 #endif
@@ -24,6 +29,15 @@ using namespace zinc::extensions;
 using namespace zinc::extensions::test;
 
 namespace {
+
+// A shell command that takes about `seconds` (cmd.exe has no sleep; ping waits 1 s between echoes).
+QString sleepCommand(int seconds) {
+#if defined(Q_OS_WIN)
+    return QStringLiteral("ping -n %1 127.0.0.1 >NUL").arg(seconds + 1);
+#else
+    return QStringLiteral("sleep %1").arg(seconds);
+#endif
+}
 
 template <typename Pred>
 bool waitUntil(Pred done, int maxMs) {
@@ -127,7 +141,7 @@ TEST_CASE("an unlimited Gambit evaluation outlasts any parent deadline",
     QElapsedTimer timer;
     timer.start();
     const ReplOutcome outcome =
-        evalDetailed(session, "(shell-command \"sleep 2\") 'done", limits::kUnlimitedTimeoutMs);
+        evalDetailed(session, QStringLiteral("(shell-command \"%1\") 'done").arg(sleepCommand(2)), limits::kUnlimitedTimeoutMs);
     REQUIRE(outcome.reply.ok());
     CHECK(outcome.reply.value == QStringLiteral("done"));
     CHECK(timer.elapsed() >= 2000);
@@ -141,7 +155,7 @@ TEST_CASE("a one-shot Gambit init longer than the command deadline still runs th
     client.setKillGraceMs(100);
     RunRequest request = sourceRequest("(define-command \"c\" (lambda () (message \"ok\")))", "c", {});
     request.timeoutMs = 700;
-    request.initPath = writeFile(dir, "init.scm", "(shell-command \"sleep 1.5\")\n");
+    request.initPath = writeFile(dir, "init.scm", QStringLiteral("(shell-command \"%1\")\n").arg(sleepCommand(2)));
     std::optional<RunOutcome> outcome;
     client.run(request, [&](const RunOutcome& o) { outcome = o; });
     REQUIRE(waitUntil([&] { return outcome.has_value(); }, 30000));
@@ -166,5 +180,38 @@ TEST_CASE("stopping a Gambit session kills a background process its code started
     REQUIRE(::kill(static_cast<pid_t>(child), 0) == 0);
     session.stop();
     CHECK(waitUntil([&] { return ::kill(static_cast<pid_t>(child), 0) != 0; }, 3000));
+}
+#endif
+
+#if defined(Q_OS_WIN)
+namespace {
+bool processAlive(qint64 pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    if (!h) {
+        return false;
+    }
+    DWORD code = 0;
+    const bool alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return alive;
+}
+}  // namespace
+
+// Windows counterpart: the helper runs in a kill-on-close Job Object (ProcessGroup), so a child
+// that user code started dies with the session.
+TEST_CASE("stopping a Gambit session kills a background process its code started (Job Object)",
+          "[extensions][gambit][group]") {
+    SchemeReplSession session;
+    useGambit(session);
+    const ReplOutcome started = evalDetailed(
+        session,
+        QStringLiteral("(process-pid (open-process (list path: \"ping.exe\" arguments: (list \"-n\" \"60\" \"127.0.0.1\")"
+                       " stdin-redirection: #f stdout-redirection: #f stderr-redirection: #f)))"));
+    REQUIRE(started.reply.ok());
+    const qint64 child = started.reply.value.value_or(QString()).toLongLong();
+    REQUIRE(child > 0);
+    REQUIRE(processAlive(child));
+    session.stop();
+    CHECK(waitUntil([&] { return !processAlive(child); }, 5000));
 }
 #endif

@@ -410,6 +410,9 @@ TEST_CASE("launch resolution stays inside the package", "[external-repl][provide
         CHECK(r.unwrap().workingDirectory == dir.path());
     }
     SECTION("package executable") {
+#if defined(_WIN32)
+        SKIP("a POSIX shell script with the owner exec bit is not an executable on Windows");
+#endif
         const auto r = resolveReplLaunch({"./bin/run", {}}, dir.path(), fake);
         REQUIRE(r.is_ok());
         CHECK(r.unwrap().program == QFileInfo(exe).canonicalFilePath());

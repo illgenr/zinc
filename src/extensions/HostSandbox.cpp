@@ -8,8 +8,12 @@
 #include <cstring>
 
 #if defined(Q_OS_WIN)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <unistd.h>
@@ -94,6 +98,15 @@ FrameChannels isolateStdio() {
         if (nullFd != 0) closeFd(nullFd);
     }
     dup2Fd(2, 1);
+#if defined(Q_OS_WIN)
+    // The CRT descriptors are not what child processes inherit: Windows hands them the OS standard
+    // handles. Repoint those too (a `shell-command` child must not write into the frame pipe or read
+    // the request pipe), and keep the private frame handles out of every child.
+    SetStdHandle(STD_INPUT_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(0)));
+    SetStdHandle(STD_OUTPUT_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(1)));
+    SetHandleInformation(reinterpret_cast<HANDLE>(_get_osfhandle(inFd)), HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(reinterpret_cast<HANDLE>(_get_osfhandle(outFd)), HANDLE_FLAG_INHERIT, 0);
+#endif
     std::setvbuf(stdout, nullptr, _IONBF, 0);
 
     FrameChannels channels;

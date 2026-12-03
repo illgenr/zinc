@@ -71,7 +71,11 @@ TEST_CASE("the session factory picks helper, init file and timeout per provider"
 TEST_CASE("availability follows the provider's own helper", "[repl-providers]") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
+    #if defined(Q_OS_WIN)
+    const QString exe = dir.filePath("helper.exe");  // Windows only calls a file executable by its suffix
+#else
     const QString exe = dir.filePath("helper");
+#endif
     QFile f(exe);
     REQUIRE(f.open(QIODevice::WriteOnly));
     f.write("#!/bin/sh\n");

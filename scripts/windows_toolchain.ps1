@@ -304,8 +304,13 @@ function Invoke-ZincWindowsBuild {
     if ($Toolchain.IcuRoot) {
         $cmakeArgs += "-DICU_ROOT=$($Toolchain.IcuRoot.Replace('\', '/'))"
     }
-    if ($Config -eq "Release" -and ("$env:ZINC_LTO".ToUpperInvariant() -ne "OFF")) {
+    # LTO is opt-in on Windows (ZINC_LTO=ON): MinGW GCC 13.1 hits an internal compiler error
+    # (binds_to_current_def_p, symtab.cc) in the LTO link of zinc.exe. Passed explicitly either
+    # way so a reused build dir does not keep an old cached value.
+    if ($Config -eq "Release" -and ("$env:ZINC_LTO".ToUpperInvariant() -eq "ON")) {
         $cmakeArgs += "-DZINC_LTO=ON"
+    } else {
+        $cmakeArgs += "-DZINC_LTO=OFF"
     }
 
     Invoke-ZincNative $Toolchain.CMake $cmakeArgs
@@ -313,7 +318,7 @@ function Invoke-ZincWindowsBuild {
     Invoke-ZincNative $Toolchain.Ninja @("-C", $BuildDir)
 
     $binDir = Join-Path $BuildDir "bin"
-    Assert-ZincShippedExecutables $binDir "the build did not produce it (is ZINC_EXTENSIONS ON, and ZINC_GAMBIT_HELPER unless ZINC_PACKAGE_GAMBIT=OFF?)."
+    Assert-ZincShippedExecutables $binDir "the build did not produce it (is ZINC_EXTENSIONS ON, and ZINC_GAMBIT_HELPER unless ZINC_PACKAGE_GAMBIT=OFF, which needs MSYS2 sh and make at C:\msys64 or -DZINC_GAMBIT_MSYS_ROOT?)."
     if ($Config -eq "Release") {
         Invoke-ZincWindowsStrip -BinDir $binDir -MingwDir $Toolchain.MingwDir
     }

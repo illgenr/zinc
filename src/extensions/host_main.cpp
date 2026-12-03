@@ -28,8 +28,12 @@
 #include <new>
 
 #if defined(Q_OS_WIN)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
 #endif
 #if !defined(Q_OS_WIN)
 #include <fcntl.h>
@@ -200,11 +204,34 @@ int runSandboxSelfTest() {
 // helper's private channels. The channel is unbuffered on the read side so that a poll on its
 // descriptor sees every byte the app wrote; nothing here is reachable from Scheme code except
 // through the runtime's own wrappers.
-#if !defined(Q_OS_WIN)
 bool apiSend(const QByteArray& payload) {
     return writeResponse(payload) == 0;
 }
 
+#if defined(Q_OS_WIN)
+// Windows has no poll() for pipes: PeekNamedPipe on the private stdin duplicate reports whether
+// bytes (or a closed writer, which the read then turns into EOF) are waiting. Polled every 2 ms.
+int apiWait(int timeoutMs) {
+    const HANDLE pipe = reinterpret_cast<HANDLE>(_get_osfhandle(g_channels.inFd));
+    if (pipe == INVALID_HANDLE_VALUE) {
+        return -1;
+    }
+    const ULONGLONG deadline = GetTickCount64() + static_cast<ULONGLONG>(timeoutMs < 0 ? 0 : timeoutMs);
+    for (;;) {
+        DWORD available = 0;
+        if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr)) {
+            return GetLastError() == ERROR_BROKEN_PIPE ? 1 : -1;  // writer gone: the read sees EOF
+        }
+        if (available > 0) {
+            return 1;
+        }
+        if (GetTickCount64() >= deadline) {
+            return 0;
+        }
+        Sleep(2);
+    }
+}
+#else
 int apiWait(int timeoutMs) {
     pollfd descriptor{g_channels.inFd, POLLIN, 0};
     const int rc = ::poll(&descriptor, 1, timeoutMs);
@@ -216,6 +243,7 @@ int apiWait(int timeoutMs) {
     }
     return (descriptor.revents & (POLLIN | POLLHUP)) != 0 ? 1 : -1;
 }
+#endif
 
 bool apiReceive(QByteArray* payload) {
     return readExactFrame(payload, limits::kMaxReplApiFrameBytes) == ReadResult::Frame;
@@ -225,9 +253,6 @@ void installApiHooks() {
     std::setvbuf(g_channels.in, nullptr, _IONBF, 0);
     setHostApiHooks(HostApiHooks{&apiSend, &apiWait, &apiReceive});
 }
-#else
-void installApiHooks() {}  // no application API for the helper on Windows yet
-#endif
 
 QByteArray errorResponse(const ExtensionError& error) {
     const QJsonObject reply{
@@ -366,6 +391,8 @@ int main(int argc, char* argv[]) {
         std::fputs("STRAY fputs output\n", stdout);
 #if !defined(Q_OS_WIN)
         if (::write(1, "STRAY write output\n", 19) < 0) {}
+#else
+        if (_write(1, "STRAY write output\n", 19) < 0) {}
 #endif
     }
 

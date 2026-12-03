@@ -22,6 +22,13 @@ namespace {
 HostApiHooks g_apiHooks;
 quint64 g_apiId = 0;
 
+// Biwa's reader treats a carriage return as part of a symbol, so CRLF source (written on
+// Windows or checked out with autocrlf) is normalised to LF before it is read.
+QString normalizeLineEndings(QString source) {
+    return source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"))
+        .replace(QLatin1Char('\r'), QLatin1Char('\n'));
+}
+
 QString readResource(const QString& path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -239,7 +246,7 @@ QByteArray runSchemeRequest(const RunRequest& request, SchemeRunStats* stats) {
         {QStringLiteral("logLimit"), static_cast<int>(limits::kMaxLogBytes / 3)},
     };
     const QJSValue reply = run.call({
-        QJSValue(request.source),
+        QJSValue(normalizeLineEndings(request.source)),
         QJSValue(request.entry),
         QJSValue(QString::fromUtf8(QJsonDocument(runtimeRequest).toJson(QJsonDocument::Compact))),
         bridgeValue,
@@ -407,7 +414,7 @@ ReplReply SchemeRepl::evaluate(const ReplRequest& request, SchemeRunStats* stats
     timer.start();
     impl_->timedOut.store(false, std::memory_order_release);
     Watchdog watchdog(impl_->engine, request.timeoutMs, &impl_->timedOut);
-    const QJSValue result = impl_->evaluate.call({QJSValue(request.source)});
+    const QJSValue result = impl_->evaluate.call({QJSValue(normalizeLineEndings(request.source))});
     watchdog.stop();
     if (stats) {
         stats->runMs = timer.elapsed();

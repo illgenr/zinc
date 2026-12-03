@@ -226,6 +226,38 @@
 (define (zinc-define-global! name value)
   (eval (list 'define name (list 'quote value))))
 
+
+;; ---- Windows: process-status --------------------------------------------------------------------
+;; On MinGW builds Gambit's own `##process-status` hangs forever when it runs in any thread but
+;; the primordial one (every evaluation here does): the process device's timer event never fires
+;; (reproduced with plain gsi). Process exit is only noticed by polling GetExitCodeProcess, which
+;; `##os-device-process-status` does. So on Windows `##process-status`, used by `process-status`,
+;; `shell-command` and by Gambit's module installer (git clone), is replaced by a loop that polls
+;; that and sleeps 10 ms between polls (other threads keep running). Unix is not touched.
+(c-declare "static int zinc_is_windows(void) {\n#ifdef _WIN32\n  return 1;\n#else\n  return 0;\n#endif\n}\n")
+(define zinc-windows? ((c-lambda () bool "___return(zinc_is_windows());")))
+
+(define zinc-no-timeout-val (list 'no-timeout-val))
+
+(define (zinc-windows-process-status port #!optional (absrel-timeout #f) (timeout-val zinc-no-timeout-val))
+  (let ((deadline (cond ((not absrel-timeout) #f)
+                        ((real? absrel-timeout) (+ (real-time) absrel-timeout))
+                        (else (time->seconds absrel-timeout)))))
+    (let loop ()
+      (let ((result (##os-device-process-status (##port-device port))))
+        (cond ((##fixnum? result)
+               (if (##fx< result 0)
+                   (##raise-os-io-exception port #f result 'process-status port)
+                   result))
+              ((and deadline (>= (real-time) deadline))
+               (if (eq? timeout-val zinc-no-timeout-val)
+                   (##raise-unterminated-process-exception port 'process-status port timeout-val)
+                   timeout-val))
+              (else (thread-sleep! 0.01) (loop)))))))
+
+(if zinc-windows?
+    (##global-var-set! (##make-global-var '##process-status) zinc-windows-process-status))
+
 (define (zinc-print . args) (for-each display args) (newline))
 
 (define (zinc-match-at? str i sep m)

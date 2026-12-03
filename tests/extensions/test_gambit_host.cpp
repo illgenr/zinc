@@ -322,13 +322,18 @@ TEST_CASE("gambit code can write and read files", "[extensions][gambit][fullacce
     QFile written(path);
     REQUIRE(written.open(QIODevice::ReadOnly));
     CHECK(written.readAll() == "hello file");
+    written.close();  // Windows cannot delete a file that is still open
     CHECK(evalRepl(QStringLiteral("(file-exists? \"%1\")").arg(path)) == "#t");
     REQUIRE(evalRepl(QStringLiteral("(delete-file \"%1\")").arg(path)).startsWith("ERR") == false);
     CHECK_FALSE(QFile::exists(path));
 }
 
 TEST_CASE("gambit code can run shell commands", "[extensions][gambit][fullaccess]") {
+#if defined(Q_OS_WIN)
+    CHECK(evalRepl("(cdr (shell-command \"echo hi\" #t))") == "\"hi\\r\\n\"");  // cmd.exe line ending
+#else
     CHECK(evalRepl("(cdr (shell-command \"echo hi\" #t))") == "\"hi\\n\"");
+#endif
     // A command's own stdout cannot reach the frame channel.
     const RunOutcome o = runSource("(shell-command \"echo stray\")\n"
                                    "(define-command \"c\" (lambda () (message \"ok\")))");

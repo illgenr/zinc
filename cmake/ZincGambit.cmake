@@ -38,12 +38,52 @@ else()
     set(_zinc_gambit_url "${ZINC_GAMBIT_URL}")
 endif()
 
-find_program(ZINC_GAMBIT_MAKE NAMES gmake make REQUIRED)
 cmake_host_system_information(RESULT _zinc_gambit_jobs QUERY NUMBER_OF_LOGICAL_CORES)
+
+# Windows host: Gambit's configure and makefiles need a POSIX shell and GNU make. They come from
+# MSYS2 (ZINC_GAMBIT_MSYS_ROOT, default C:/msys64: `sh` and `make` only), while the C compiler stays
+# the one building Zinc (Qt's MinGW), so the ABI matches. Every Gambit command runs through a small
+# generated wrapper script that puts that compiler and MSYS /usr/bin on PATH.
+if(CMAKE_HOST_WIN32)
+    set(ZINC_GAMBIT_MSYS_ROOT "C:/msys64" CACHE PATH
+        "MSYS2 root; its usr/bin provides sh and make for building Gambit on Windows")
+    find_program(ZINC_GAMBIT_SH NAMES sh
+        PATHS "${ZINC_GAMBIT_MSYS_ROOT}/usr/bin" NO_DEFAULT_PATH)
+    find_program(ZINC_GAMBIT_MAKE NAMES make
+        PATHS "${ZINC_GAMBIT_MSYS_ROOT}/usr/bin" NO_DEFAULT_PATH)
+    if(NOT ZINC_GAMBIT_SH OR NOT ZINC_GAMBIT_MAKE)
+        message(WARNING "Gambit helper disabled: MSYS2 sh and make were not found under "
+            "${ZINC_GAMBIT_MSYS_ROOT}/usr/bin (install MSYS2, or pass -DZINC_GAMBIT_MSYS_ROOT=<dir>, "
+            "or -DZINC_GAMBIT_HELPER=OFF to silence this)")
+        set(ZINC_GAMBIT_HELPER OFF CACHE BOOL "Build the Gambit Scheme runtime and helper" FORCE)
+        return()
+    endif()
+    # "C:/x/y" -> "/c/x/y" (the form MSYS tools understand).
+    function(_zinc_gambit_msys_path out in)
+        set(_p "${in}")
+        if(_p MATCHES "^([A-Za-z]):(.*)$")
+            string(TOLOWER "${CMAKE_MATCH_1}" _drive)
+            set(_p "/${_drive}${CMAKE_MATCH_2}")
+        endif()
+        set(${out} "${_p}" PARENT_SCOPE)
+    endfunction()
+    get_filename_component(_zinc_gambit_cc_dir "${CMAKE_C_COMPILER}" DIRECTORY)
+    _zinc_gambit_msys_path(_zinc_gambit_cc_dir_msys "${_zinc_gambit_cc_dir}")
+    set(_zinc_gambit_msys_wrapper "${CMAKE_BINARY_DIR}/gambit/msys_run.sh")
+    file(WRITE "${_zinc_gambit_msys_wrapper}"
+        "#!/bin/sh\nexport PATH=\"${_zinc_gambit_cc_dir_msys}:/usr/bin:$PATH\"\nexec \"$@\"\n")
+    set(_zinc_gambit_run "${ZINC_GAMBIT_SH}" "${_zinc_gambit_msys_wrapper}")
+    # MSYS `env` sets the compiler for configure; `sh` runs the script (CMake cannot exec it).
+    set(_zinc_gambit_configure_cmd env "CC=${CMAKE_C_COMPILER}" "CFLAGS=-O2" sh)
+else()
+    find_program(ZINC_GAMBIT_MAKE NAMES gmake make REQUIRED)
+    set(_zinc_gambit_run)
+    set(_zinc_gambit_configure_cmd ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}" "CFLAGS=-O2")
+endif()
 
 set(ZINC_GAMBIT_ROOT "${CMAKE_BINARY_DIR}/gambit")
 set(ZINC_GAMBIT_INSTALL "${ZINC_GAMBIT_ROOT}/install")
-set(ZINC_GAMBIT_GSC "${ZINC_GAMBIT_INSTALL}/bin/gsc")
+set(ZINC_GAMBIT_GSC "${ZINC_GAMBIT_INSTALL}/bin/gsc${CMAKE_EXECUTABLE_SUFFIX}")
 set(ZINC_GAMBIT_INCLUDE_DIR "${ZINC_GAMBIT_INSTALL}/include")
 file(MAKE_DIRECTORY "${ZINC_GAMBIT_INCLUDE_DIR}")
 
@@ -59,7 +99,7 @@ else()
 endif()
 
 set(_zinc_gambit_install_commands
-    COMMAND ${ZINC_GAMBIT_MAKE} install)
+    COMMAND ${_zinc_gambit_run} ${ZINC_GAMBIT_MAKE} install)
 if(APPLE AND ZINC_GAMBIT_SHARED)
     list(APPEND _zinc_gambit_install_commands
         COMMAND install_name_tool -id "@rpath/libgambit.dylib" "${ZINC_GAMBIT_LIBRARY}")
@@ -79,12 +119,12 @@ ExternalProject_Add(zinc_gambit_build
     URL_HASH SHA256=${ZINC_GAMBIT_SHA256}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     BUILD_IN_SOURCE TRUE
-    CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env "CC=${CMAKE_C_COMPILER}" "CFLAGS=-O2"
+    CONFIGURE_COMMAND ${_zinc_gambit_run} ${_zinc_gambit_configure_cmd}
         <SOURCE_DIR>/configure
             --prefix=${ZINC_GAMBIT_INSTALL}
             ${_zinc_gambit_shared_args}
             --enable-pic
-    BUILD_COMMAND ${ZINC_GAMBIT_MAKE} -j${_zinc_gambit_jobs}
+    BUILD_COMMAND ${_zinc_gambit_run} ${ZINC_GAMBIT_MAKE} -j${_zinc_gambit_jobs}
     INSTALL_COMMAND ${_zinc_gambit_install_commands}
     BUILD_BYPRODUCTS ${_zinc_gambit_byproducts}
     USES_TERMINAL_BUILD TRUE
@@ -99,6 +139,10 @@ if(UNIX)
     if(NOT APPLE)
         target_link_libraries(zinc_gambit INTERFACE util)
     endif()
+endif()
+if(WIN32)
+    # LIBS of Gambit's own makefile on MinGW (sockets, network info).
+    target_link_libraries(zinc_gambit INTERFACE ws2_32 netapi32)
 endif()
 
 # zinc_gambit_add_scheme(<out-var> LINK_NAME <name> SOURCES <a.scm> [<b.scm> ...])
@@ -181,6 +225,7 @@ function(zinc_gambit_stage_resources dest)
             "-DSHARED_LIB_DEST=${ARG_SHARED_LIB_DEST}"
             -DSTRIP_BINARIES=${_strip_binaries}
             -DSYSTEM_NAME=${CMAKE_SYSTEM_NAME}
+            "-DMINGW_BIN=$<$<BOOL:${MINGW}>:${_zinc_gambit_cc_dir}>"
             "-DSTRIP_TOOL=${CMAKE_STRIP}"
             -P "${CMAKE_SOURCE_DIR}/cmake/ZincGambitStage.cmake"
         COMMAND ${CMAKE_COMMAND} -E touch "${_stamp}"

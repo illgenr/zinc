@@ -1,5 +1,5 @@
 # cmake -DSRC=<gambit install dir> -DDEST=<resource dir> -DLICENSES=<dir> [-DSHARED=ON/OFF]
-#       [-DSHARED_LIB_DEST=<dir>] [-DSTRIP_BINARIES=ON/OFF] [-DSYSTEM_NAME=<name>] -P ZincGambitStage.cmake
+#       [-DSHARED_LIB_DEST=<dir>] [-DMINGW_BIN=<MinGW bin dir>] [-DSTRIP_BINARIES=ON/OFF] [-DSYSTEM_NAME=<name>] -P ZincGambitStage.cmake
 # Copies the part of Gambit's install lib/ that `import` needs at run time (module sources
 # *.scm/*.sld, the precompiled *.o1 objects in the <name>@gambit<ver>@C folders, which Gambit
 # 4.9.8 needs: the sources alone do not load, "Unbound variable: srfi/1#map") into <DEST>/lib.
@@ -40,6 +40,12 @@ else()
 endif()
 
 set(_staged_gsi "${DEST}/bin/gsi${EXE_SUFFIX}")
+
+# MinGW's gsi.exe imports libwinpthread-1.dll, which sits next to the compiler, not on a user's
+# PATH. MINGW_BIN is that directory; the DLL goes beside gsi.exe.
+if(MINGW_BIN AND EXISTS "${MINGW_BIN}/libwinpthread-1.dll")
+    file(COPY "${MINGW_BIN}/libwinpthread-1.dll" DESTINATION "${DEST}/bin")
+endif()
 set(_staged_shared_lib "")
 set(_staged_gsi_lib "")
 

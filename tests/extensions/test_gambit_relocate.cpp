@@ -11,8 +11,10 @@
 #include <QFile>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QUrl>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -21,6 +23,12 @@
 using namespace zinc::extensions;
 
 namespace {
+
+#if defined(Q_OS_WIN)
+constexpr const char* kExeSuffix = ".exe";
+#else
+constexpr const char* kExeSuffix = "";
+#endif
 
 bool copyTree(const QString& from, const QString& to) {
     if (!QDir().mkpath(to)) {
@@ -97,7 +105,7 @@ struct Relocated {
         const QString app = root.filePath("pkg");
         REQUIRE(QDir().mkpath(app));
         const QFileInfo srcHelper(QStringLiteral(ZINC_EXTENSION_GAMBIT_HOST_PATH));
-        helper = app + "/zinc-extension-host-gambit";
+        helper = app + "/zinc-extension-host-gambit" + QString::fromLatin1(kExeSuffix);
         REQUIRE(QFile::copy(srcHelper.absoluteFilePath(), helper));
         QFile(helper).setPermissions(QFile::permissions(srcHelper.absoluteFilePath()));
 #if defined(Q_OS_MACOS)
@@ -124,6 +132,7 @@ struct Relocated {
         env.remove(QStringLiteral("GAMBOPT"));
         env.insert(QStringLiteral("ZINC_GAMBIT_NO_BUILD_FALLBACK"), QStringLiteral("1"));
         env.insert(QStringLiteral("HOME"), home);
+        env.insert(QStringLiteral("USERPROFILE"), home);  // Windows spelling of HOME
         env.insert(QStringLiteral("ZINC_EXTENSION_NO_SANDBOX"), QStringLiteral("1"));
     }
 };
@@ -173,7 +182,7 @@ QString runToString(const QString& program, const QStringList& args, const QProc
 TEST_CASE("a relocated gsi runs and imports from the relocated library", "[gambit][relocate][gsi]") {
     Relocated pkg(true);
     const QString gambitDir = pkg.root.filePath("pkg/gambit");
-    const QString gsi = gambitDir + "/bin/gsi";
+    const QString gsi = gambitDir + "/bin/gsi" + QString::fromLatin1(kExeSuffix);
     REQUIRE(QFileInfo(gsi).isExecutable());
     const QString dirArg = QStringLiteral("-:~~=") + gambitDir;
 
@@ -221,6 +230,18 @@ TEST_CASE("a relocated Gambit helper installs a source-only module from git into
     if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
         SKIP("git is not on PATH");
     }
+    // The fixture redirects the clone with GIT_CONFIG_COUNT, which git reads from 2.31 on; an older git
+    // would go to the network.
+    {
+        QProcess v;
+        v.start(QStringLiteral("git"), {QStringLiteral("--version")});
+        v.waitForFinished(10000);
+        const QRegularExpressionMatch m =
+            QRegularExpression(QStringLiteral("(\\d+)\\.(\\d+)")).match(QString::fromUtf8(v.readAllStandardOutput()));
+        if (!m.hasMatch() || m.captured(1).toInt() < 2 || (m.captured(1).toInt() == 2 && m.captured(2).toInt() < 31)) {
+            SKIP("git older than 2.31 does not read GIT_CONFIG_COUNT");
+        }
+    }
     Relocated pkg(true);
     const QString work = pkg.root.filePath("work");
     const QString bare = pkg.root.filePath("srv/mymod.git");
@@ -242,7 +263,7 @@ TEST_CASE("a relocated Gambit helper installs a source-only module from git into
     // Gambit clones https://<host>/<user>/<name>; git rewrites that to the local bare repository.
     pkg.env.insert(QStringLiteral("GIT_CONFIG_COUNT"), QStringLiteral("1"));
     pkg.env.insert(QStringLiteral("GIT_CONFIG_KEY_0"),
-                   QStringLiteral("url.file://%1.insteadOf").arg(bare));
+                   QStringLiteral("url.%1.insteadOf").arg(QUrl::fromLocalFile(bare).toString()));  // file:///C:/... on Windows
     pkg.env.insert(QStringLiteral("GIT_CONFIG_VALUE_0"),
                    QStringLiteral("https://zinc.test/fix/mymod"));
     const QStringList setup{QStringLiteral("(module-whitelist-add! \"zinc.test/fix\")")};

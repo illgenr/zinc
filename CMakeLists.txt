@@ -67,8 +67,16 @@ endif()
 
 # Large qmlcache translation units (e.g. Main_qml.cpp) exceed the default COFF
 # section limit in MinGW debug builds ("file too big").
+# With LTO (Release/MinSizeRel), MinGW's linker plugin cannot read IR objects in the big-obj
+# format ("plugin needed to handle lto object"); those objects hold only LTO sections, so they
+# never hit the limit. The code is assembled at link time instead, so big-obj goes there.
 if(MINGW)
-    add_compile_options(-Wa,-mbig-obj)
+    if(ZINC_LTO AND _zinc_ipo_supported)
+        add_compile_options($<$<NOT:$<CONFIG:Release,MinSizeRel>>:-Wa,-mbig-obj>)
+        add_link_options($<$<CONFIG:Release,MinSizeRel>:-Wa,-mbig-obj>)
+    else()
+        add_compile_options(-Wa,-mbig-obj)
+    endif()
 endif()
 
 # Find Qt packages

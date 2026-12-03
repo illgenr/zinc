@@ -330,9 +330,19 @@ void SchemeReplSession::onReadyRead() {
         outcome.reply = std::move(reply);
         outcome.init = std::move(initReply_);
         initReply_.reset();
+        const bool moreBuffered = !stdoutData_.isEmpty();        QPointer<SchemeReplSession> self(this);
         done(outcome);
         // `done` may have destroyed or stopped this session, or started the next evaluation,
-        // whose reply cannot be in this buffer yet.
+        // whose reply cannot be in this buffer yet. Frames the helper sent after the reply (an
+        // apiRequest made while idle) may already be buffered, though, when both arrived in one
+        // read (usual with Windows pipes): handle them on the next turn, as a later read would.
+        if (moreBuffered && self) {
+            QTimer::singleShot(0, self, [self] {
+                if (self && self->process_ && !self->stdoutData_.isEmpty()) {
+                    self->onReadyRead();
+                }
+            });
+        }
         return;
     }
 }

@@ -409,7 +409,11 @@ TEST_CASE("parity: files, processes and network are denied in Biwa and open in G
 
     const QString shell = valueOnce(h, "(shell-command \"echo hi\" #t)");
     if (gambit) {
+#if defined(Q_OS_WIN)
+        CHECK(shell == "(0 . \"hi\\r\\n\")");  // cmd.exe line ending
+#else
         CHECK(shell == "(0 . \"hi\\n\")");
+#endif
     } else {
         CHECK(shell.startsWith("ERR "));
         CHECK(isUnbound(shell));
