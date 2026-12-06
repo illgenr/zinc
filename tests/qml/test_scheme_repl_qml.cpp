@@ -32,6 +32,7 @@
 #include <memory>
 
 #include "extensions/PackageTrust.hpp"
+#include "ui/DataStore.hpp"
 #include "ui/ExtensionRegistry.hpp"
 #include "ui/SchemeReplController.hpp"
 #include "ui/qml_types.hpp"
@@ -1865,4 +1866,223 @@ TEST_CASE("QML: REPL output takes keyboard focus; Tab returns to the input, Retu
     CHECK(evalIn(f.editor, "blocksModel.get(2).blockType").toString() == "paragraph");
     CHECK(evalIn(f.editor, "blocksModel.get(2).blockId").toString() != "c");
     CHECK(evalIn(f.editor, "blocksModel.get(1).content").toString() == inputText);
+}
+
+TEST_CASE("QML: the REPL cell's Script menu saves and loads files", "[repl][repl-script][blockeditor]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QQmlEngine engine;
+    auto host = createEditorHost(engine);
+    auto* editor = editorOf(host.get());
+    auto* cell = blockControlAt(editor, 1);
+    REQUIRE(cell);
+
+    for (const char* name : {"replScriptButton", "replScriptMenu", "replScriptFileItem", "replSaveScriptItem",
+                             "replSaveScriptAsItem", "replSaveScriptToFileItem", "replLoadScriptItem",
+                             "replLoadScriptFromFileItem", "replDeleteScriptItem"}) {
+        INFO(name);
+        CHECK(cell->findChild<QObject*>(QString::fromLatin1(name)));
+    }
+    CHECK(cell->property("scriptPath").toString().isEmpty());
+
+    const auto textOf = [&] {
+        return cell->property("textControl").value<QObject*>()->property("text").toString();
+    };
+    const auto call = [&](const char* fn, const QString& arg) {
+        QVariant ret;
+        REQUIRE(QMetaObject::invokeMethod(cell, fn, Q_RETURN_ARG(QVariant, ret), Q_ARG(QVariant, arg)));
+        return ret.toBool();
+    };
+    const auto read = [](const QString& path) {
+        QFile f(path);
+        REQUIRE(f.open(QIODevice::ReadOnly));
+        return QString::fromUtf8(f.readAll());
+    };
+
+    const QString one = dir.filePath("one.scm");
+    {
+        QFile f(one);
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("(define loaded 42)\r\n(print loaded)");
+    }
+    const QString original = textOf();
+    REQUIRE(call("loadScriptFrom", one));
+    CHECK(textOf() == "(define loaded 42)\n(print loaded)");
+    CHECK(QDir::fromNativeSeparators(cell->property("scriptPath").toString()) == one);
+    CHECK(cell->findChild<QObject*>("replScriptError")->property("visible").toBool() == false);
+
+    // The page content carries the text, not the path.
+    const QString markdown = evalIn(editor, "blocksModel.serializeContentToMarkdown()").toString();
+    CHECK(markdown.contains("```zinc-repl\n(define loaded 42)\n(print loaded)\n```"));
+    CHECK_FALSE(markdown.contains(dir.path()));
+    CHECK(evalIn(editor, "replLayoutFor('r').scriptTarget.path").toString().endsWith("one.scm"));
+    CHECK(cell->findChild<QObject*>("replScriptFileItem")->property("text").toString() == "one.scm");
+
+    // Undo restores the old text in one step.
+    QMetaObject::invokeMethod(cell->property("textControl").value<QObject*>(), "undo");
+    CHECK(textOf() == original);
+    QMetaObject::invokeMethod(cell->property("textControl").value<QObject*>(), "redo");
+    CHECK(textOf() == "(define loaded 42)\n(print loaded)");
+
+    // Save Script writes the edited text back to the same file.
+    cell->property("textControl").value<QObject*>()->setProperty("text", QStringLiteral("(edited)"));
+    REQUIRE(QMetaObject::invokeMethod(cell, "saveScript"));
+    CHECK(read(one) == "(edited)");
+
+    // Save As another file switches the association.
+    const QString two = dir.filePath("two.scm");
+    REQUIRE(call("saveScriptTo", QUrl::fromLocalFile(two).toString()));
+    CHECK(read(two) == "(edited)");
+    CHECK(QDir::fromNativeSeparators(cell->property("scriptPath").toString()) == two);
+
+    // A failed load shows an error and leaves the text and association alone.
+    CHECK_FALSE(call("loadScriptFrom", dir.filePath("missing.scm")));
+    CHECK(textOf() == "(edited)");
+    CHECK(QDir::fromNativeSeparators(cell->property("scriptPath").toString()) == two);
+    auto* error = cell->findChild<QObject*>("replScriptError");
+    CHECK(error->property("visible").toBool());
+    CHECK_FALSE(error->property("text").toString().isEmpty());
+    REQUIRE(call("saveScriptTo", two));
+    CHECK_FALSE(error->property("visible").toBool());
+}
+
+TEST_CASE("QML: Load Script is disabled in a read-only editor", "[repl][repl-script][blockeditor]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto host = createEditorHost(engine);
+    auto* editor = editorOf(host.get());
+    auto* cell = blockControlAt(editor, 1);
+    REQUIRE(cell);
+    editor->setProperty("readOnly", true);
+    CHECK_FALSE(cell->findChild<QObject*>("replLoadScriptFromFileItem")->property("enabled").toBool());
+    QTemporaryDir dir;
+    QFile f(dir.filePath("a.scm"));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write("x");
+    f.close();
+    QVariant ret;
+    REQUIRE(QMetaObject::invokeMethod(cell, "loadScriptFrom", Q_RETURN_ARG(QVariant, ret),
+                                      Q_ARG(QVariant, f.fileName())));
+    CHECK_FALSE(ret.toBool());
+}
+
+TEST_CASE("QML: the Script menu lists its items in order", "[repl][repl-script][blockeditor]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto host = createEditorHost(engine);
+    auto* editor = editorOf(host.get());
+    auto* cell = blockControlAt(editor, 1);
+    REQUIRE(cell);
+    auto* menu = cell->findChild<QObject*>("replScriptMenu");
+    REQUIRE(menu);
+    QStringList names;
+    for (int i = 0; i < menu->property("count").toInt(); ++i) {
+        QQuickItem* item = nullptr;
+        REQUIRE(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i)));
+        REQUIRE(item);
+        names << (item->objectName().isEmpty() ? QStringLiteral("-") : item->objectName());
+    }
+    CHECK(names == QStringList{"replScriptFileItem", "replSaveScriptItem", "replSaveScriptAsItem",
+                               "replSaveScriptToFileItem", "-", "replLoadScriptItem",
+                               "replLoadScriptFromFileItem", "-", "replDeleteScriptItem"});
+    CHECK(cell->findChild<QObject*>("replScriptFileItem")->property("text").toString() == "Not saved");
+}
+
+TEST_CASE("QML: the Script menu saves, loads and deletes database scripts", "[repl][repl-script][blockeditor]") {
+    HelperEnv helper(ZINC_EXTENSION_HOST_PATH);
+    QQmlEngine engine;
+    auto host = createEditorHost(engine);
+    auto* editor = editorOf(host.get());
+    auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    REQUIRE(store);
+    REQUIRE(store->resetDatabase());
+    auto* cell = blockControlAt(editor, 1);
+    REQUIRE(cell);
+    auto* input = cell->property("textControl").value<QObject*>();
+    const auto textOf = [&] { return input->property("text").toString(); };
+    const auto callMap = [&](const char* fn, const QVariantList& args) {
+        QVariant ret;
+        bool ok = false;
+        if (args.size() == 1) {
+            ok = QMetaObject::invokeMethod(cell, fn, Q_RETURN_ARG(QVariant, ret), Q_ARG(QVariant, args[0]));
+        } else if (args.size() == 2) {
+            ok = QMetaObject::invokeMethod(cell, fn, Q_RETURN_ARG(QVariant, ret), Q_ARG(QVariant, args[0]),
+                                           Q_ARG(QVariant, args[1]));
+        }
+        REQUIRE(ok);
+        return ret;
+    };
+    const auto targetKind = [&] { return cell->property("scriptTargetKind").toString(); };
+
+    // Save Script with no target asks for a name.
+    CHECK(targetKind().isEmpty());
+    REQUIRE(QMetaObject::invokeMethod(cell, "saveScript"));
+    QTest::qWait(50);
+    auto* nameDialog = cell->findChild<QObject*>("replScriptNameDialog");
+    REQUIRE(nameDialog);
+    CHECK(nameDialog->property("visible").toBool());
+    CHECK(cell->findChild<QObject*>("replScriptNameField"));
+    QMetaObject::invokeMethod(nameDialog, "close");
+
+    // Save As a name: a page in the Scripts notebook, and the cell's target.
+    const auto first = callMap("saveScriptToDatabase", {"My Script", ""}).toMap();
+    REQUIRE(first.value("ok").toBool());
+    const auto pageId = first.value("pageId").toString();
+    CHECK(targetKind() == "database");
+    CHECK(cell->findChild<QObject*>("replScriptFileItem")->property("text").toString() == "My Script");
+    CHECK(store->getPage(pageId).value("contentMarkdown").toString() == "```zinc-repl\n(define radius 3)\n```\n");
+
+    // Edit, then Save Script updates the same page, with no duplicate.
+    input->setProperty("text", QStringLiteral("(define radius 4)"));
+    REQUIRE(QMetaObject::invokeMethod(cell, "saveScript"));
+    CHECK(store->getPage(pageId).value("contentMarkdown").toString() == "```zinc-repl\n(define radius 4)\n```\n");
+    CHECK(store->getPagesForNotebook(store->getPage(pageId).value("notebookId").toString()).size() == 1);
+
+    // The target never reaches the page Markdown.
+    const QString markdown = evalIn(editor, "blocksModel.serializeContentToMarkdown()").toString();
+    CHECK_FALSE(markdown.contains("My Script"));
+    CHECK_FALSE(markdown.contains(pageId));
+    CHECK(evalIn(editor, "replLayoutFor('r').scriptTarget.pageId").toString() == pageId);
+
+    // A name in use is reported, not overwritten, until the caller passes the page to replace.
+    input->setProperty("text", QStringLiteral("(other)"));
+    const auto clash = callMap("saveScriptToDatabase", {"my script", ""}).toMap();
+    CHECK(clash.value("exists").toBool());
+    CHECK(store->getPage(pageId).value("contentMarkdown").toString().contains("radius 4"));
+    CHECK(callMap("saveScriptToDatabase", {"my script", pageId}).toMap().value("ok").toBool());
+    CHECK(store->getPage(pageId).value("contentMarkdown").toString().contains("(other)"));
+
+    // Load Script replaces the text in one undo step and makes the script the target.
+    const auto second = callMap("saveScriptToDatabase", {"Second", ""}).toMap();
+    REQUIRE(second.value("ok").toBool());
+    input->setProperty("text", QStringLiteral("(draft)"));
+    REQUIRE(callMap("loadScriptFromDatabase", {pageId}).toBool());
+    CHECK(textOf() == "(other)");
+    CHECK(cell->property("scriptTarget").toMap().value("pageId").toString() == pageId);
+    QMetaObject::invokeMethod(input, "undo");
+    CHECK(textOf() == "(draft)");
+    QMetaObject::invokeMethod(input, "redo");
+    CHECK(textOf() == "(other)");
+
+    // The picker lists the scripts.
+    REQUIRE(QMetaObject::invokeMethod(cell, "loadScript"));
+    QTest::qWait(50);
+    auto* picker = cell->findChild<QObject*>("replScriptPickerDialog");
+    REQUIRE(picker);
+    CHECK(picker->property("scripts").toList().size() == 2);
+    QMetaObject::invokeMethod(picker, "close");
+
+    // Delete Script clears the target when it was this cell's script and moves the page to the trash.
+    REQUIRE(callMap("deleteDatabaseScript", {pageId}).toBool());
+    CHECK(targetKind().isEmpty());
+    CHECK(store->getPage(pageId).isEmpty());
+
+    // Save Script with a vanished script asks for a name instead.
+    REQUIRE(callMap("loadScriptFromDatabase", {second.value("pageId")}).toBool());
+    store->deletePage(second.value("pageId").toString());
+    REQUIRE(QMetaObject::invokeMethod(cell, "saveScript"));
+    QTest::qWait(50);
+    CHECK(targetKind().isEmpty());
+    CHECK(cell->findChild<QObject*>("replScriptNameDialog")->property("visible").toBool());
 }

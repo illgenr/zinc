@@ -4900,6 +4900,52 @@ Use Open Workspace to choose an available folder.</source>
         <translation>Gambit</translation>
     </message>
     <message>
+        <source>Could not replace the cell&apos;s text.</source>
+        <translation>セルのテキストを置き換えられませんでした。</translation>
+    </message>
+    <message>
+        <source>Scripts</source>
+        <translation>スクリプト</translation>
+    </message>
+    <message>
+        <source>Not saved</source>
+        <extracomment>Shown in the Script menu when the cell has not been saved to or loaded from a script yet</extracomment>
+        <translation>未保存</translation>
+    </message>
+    <message>
+        <source>Save Script</source>
+        <extracomment>Script menu item: write the cell&apos;s input to the script or file it came from or was last saved to</extracomment>
+        <translation>スクリプトを保存</translation>
+    </message>
+    <message>
+        <source>Load Script</source>
+        <translation>スクリプトを読み込む</translation>
+    </message>
+    <message>
+        <source>Scheme files (*.scm *.ss *.sld)</source>
+        <translation>Scheme ファイル (*.scm *.ss *.sld)</translation>
+    </message>
+    <message>
+        <source>Save Script to File</source>
+        <translation>スクリプトをファイルに保存</translation>
+    </message>
+    <message>
+        <source>Load Script from File</source>
+        <translation>ファイルからスクリプトを読み込む</translation>
+    </message>
+    <message>
+        <source>All files (*)</source>
+        <translation>すべてのファイル (*)</translation>
+    </message>
+    <message>
+        <source>Python files (*.py)</source>
+        <translation>Python ファイル (*.py)</translation>
+    </message>
+    <message>
+        <source>Text files (*.txt)</source>
+        <translation>テキストファイル (*.txt)</translation>
+    </message>
+    <message>
         <source>Layout</source>
         <extracomment>Button opening the menu that places a Scheme REPL cell&apos;s output (Below, Beside, Pop Out)</extracomment>
         <translation>レイアウト</translation>
@@ -4907,6 +4953,36 @@ Use Open Workspace to choose an available folder.</source>
     <message>
         <source>Output placement</source>
         <translation>出力の位置</translation>
+    </message>
+    <message>
+        <source>Script</source>
+        <extracomment>Button opening the menu that saves a Scheme REPL cell&apos;s input as a script or loads one</extracomment>
+        <translation>スクリプト</translation>
+    </message>
+    <message>
+        <source>Save Script As…</source>
+        <extracomment>Script menu item: ask for a name and save the cell&apos;s input as a script in the database</extracomment>
+        <translation>名前を付けてスクリプトを保存…</translation>
+    </message>
+    <message>
+        <source>Save Script to File…</source>
+        <extracomment>Script menu item: choose a file and write the cell&apos;s input to it</extracomment>
+        <translation>スクリプトをファイルに保存…</translation>
+    </message>
+    <message>
+        <source>Load Script…</source>
+        <extracomment>Script menu item: choose a script saved in the database and replace the cell&apos;s input with it</extracomment>
+        <translation>スクリプトを読み込む…</translation>
+    </message>
+    <message>
+        <source>Load Script from File…</source>
+        <extracomment>Script menu item: choose a file and replace the cell&apos;s input with its text</extracomment>
+        <translation>ファイルからスクリプトを読み込む…</translation>
+    </message>
+    <message>
+        <source>Delete Script…</source>
+        <extracomment>Script menu item: choose a script saved in the database and move it to the trash</extracomment>
+        <translation>スクリプトを削除…</translation>
     </message>
     <message>
         <source>Clear</source>
@@ -4927,6 +5003,34 @@ Use Open Workspace to choose an available folder.</source>
     <message>
         <source>Run the input (Ctrl+Return)</source>
         <translation>入力を実行 (Ctrl+Return)</translation>
+    </message>
+    <message>
+        <source>Save Script As</source>
+        <translation>名前を付けてスクリプトを保存</translation>
+    </message>
+    <message>
+        <source>Name for the script in the Scripts notebook:</source>
+        <translation>「Scripts」ノートブックに保存するスクリプトの名前:</translation>
+    </message>
+    <message>
+        <source>Replace Script?</source>
+        <translation>スクリプトを置き換えますか?</translation>
+    </message>
+    <message>
+        <source>A script named “%1” already exists. Replace it?</source>
+        <translation>「%1」という名前のスクリプトは既に存在します。置き換えますか?</translation>
+    </message>
+    <message>
+        <source>Delete Script</source>
+        <translation>スクリプトを削除</translation>
+    </message>
+    <message>
+        <source>Delete Script?</source>
+        <translation>スクリプトを削除しますか?</translation>
+    </message>
+    <message>
+        <source>Delete script “%1”? It moves to the trash.</source>
+        <translation>スクリプト「%1」を削除しますか? ゴミ箱に移動します。</translation>
     </message>
     <message>
         <source>%1 cannot run yet: %2</source>
@@ -4964,6 +5068,82 @@ Use Open Workspace to choose an available folder.</source>
     <message>
         <source>Select All</source>
         <translation>すべて選択</translation>
+    </message>
+</context>
+<context>
+    <name>ReplScriptPicker</name>
+    <message>
+        <source>Filter scripts</source>
+        <translation>スクリプトを絞り込む</translation>
+    </message>
+    <message>
+        <source>No saved scripts</source>
+        <translation>保存されたスクリプトはありません</translation>
+    </message>
+</context>
+<context>
+    <name>SchemeReplController</name>
+    <message>
+        <source>Choose a file on this device.</source>
+        <extracomment>Error when saving or loading a REPL script and the chosen location is not a local file</extracomment>
+        <translation>このデバイス上のファイルを選択してください。</translation>
+    </message>
+    <message>
+        <source>Could not save %1: %2</source>
+        <extracomment>Error saving a REPL script; %1 is the file name, %2 the system&apos;s reason</extracomment>
+        <translation>%1 を保存できませんでした: %2</translation>
+    </message>
+    <message>
+        <source>%1 is not a regular file.</source>
+        <extracomment>Error loading a REPL script; %1 is the file name</extracomment>
+        <translation>%1 は通常のファイルではありません。</translation>
+    </message>
+    <message>
+        <source>%1 is larger than 1 MiB.</source>
+        <extracomment>Error loading a REPL script that is too large; %1 is the file name</extracomment>
+        <translation>%1 は 1 MiB を超えています。</translation>
+    </message>
+    <message>
+        <source>Could not open %1: %2</source>
+        <extracomment>Error loading a REPL script; %1 is the file name, %2 the system&apos;s reason</extracomment>
+        <translation>%1 を開けませんでした: %2</translation>
+    </message>
+    <message>
+        <source>%1 is not valid UTF-8 text.</source>
+        <extracomment>Error loading a REPL script that is not UTF-8 text; %1 is the file name</extracomment>
+        <translation>%1 は有効な UTF-8 テキストではありません。</translation>
+    </message>
+    <message>
+        <source>The database is not available.</source>
+        <translation>データベースを利用できません。</translation>
+    </message>
+    <message>
+        <source>Enter a name for the script.</source>
+        <translation>スクリプトの名前を入力してください。</translation>
+    </message>
+    <message>
+        <source>The saved script no longer exists.</source>
+        <translation>保存されたスクリプトは既に存在しません。</translation>
+    </message>
+    <message>
+        <source>A script with this name already exists.</source>
+        <translation>この名前のスクリプトは既に存在します。</translation>
+    </message>
+    <message>
+        <source>Could not create the Scripts notebook.</source>
+        <translation>「Scripts」ノートブックを作成できませんでした。</translation>
+    </message>
+    <message>
+        <source>Could not create the script.</source>
+        <translation>スクリプトを作成できませんでした。</translation>
+    </message>
+    <message>
+        <source>Could not save the script.</source>
+        <translation>スクリプトを保存できませんでした。</translation>
+    </message>
+    <message>
+        <source>Could not delete the script.</source>
+        <translation>スクリプトを削除できませんでした。</translation>
     </message>
 </context>
 <context>

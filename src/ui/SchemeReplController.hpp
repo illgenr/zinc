@@ -216,6 +216,20 @@ public:
     // when that range still holds `expected`. False when it does not (the text changed).
     Q_INVOKABLE bool replaceRange(QQuickTextDocument* document, int start, int end,
                                   const QString& expected, const QString& text) const;
+    // Script files (the cell's Script menu). Plain file operations: no session starts and no code
+    // runs. `pathOrUrl` is a local path or a file:// URL. {ok, path, error} and
+    // {ok, path, text, error}; limits and rules are in ReplScriptFile.hpp.
+    Q_INVOKABLE QVariantMap saveScript(const QVariant& pathOrUrl, const QString& text) const;
+    Q_INVOKABLE QVariantMap loadScript(const QVariant& pathOrUrl) const;
+    // "scm", "py" or "txt" for a REPL fence.
+    Q_INVOKABLE QString defaultScriptSuffix(const QString& fence) const;
+    // Scripts saved in the database (pages of the Scripts notebook; ReplScriptStore.hpp). `store` is
+    // the DataStore; with anything else every call fails. Nothing runs.
+    Q_INVOKABLE QVariantList listDatabaseScripts(QObject* store) const;
+    Q_INVOKABLE QVariantMap saveDatabaseScript(QObject* store, const QString& name, const QString& fence,
+                                               const QString& text, const QString& replacePageId = {}) const;
+    Q_INVOKABLE QVariantMap loadDatabaseScript(QObject* store, const QString& pageId) const;
+    Q_INVOKABLE QVariantMap deleteDatabaseScript(QObject* store, const QString& pageId) const;
     // More producers, process-wide. Sources are consulted in addition to the built-in ones.
     static void addAssistSource(std::shared_ptr<extensions::AssistSource> source);
     static void removeAssistSource(const std::shared_ptr<extensions::AssistSource>& source);

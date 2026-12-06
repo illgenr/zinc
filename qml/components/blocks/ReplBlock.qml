@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import QtQuick.Dialogs
 import zinc
 
 // A Scheme REPL cell (plan/scheme-repl.md): a code block whose language is "zinc-repl", shown
@@ -37,6 +38,24 @@ Rectangle {
     property string dockedPlacement: "beside"
     property real splitRatio: 0.5
 
+    // Where Save Script writes: {kind: "file", path} or {kind: "database", pageId, name}, or {} for
+    // none. Device-local: kept in the editor's per-cell layout, never in the block content, the
+    // Markdown or sync.
+    property var scriptTarget: ({})
+    property string scriptError: ""
+    readonly property string scriptTargetKind: scriptTarget && scriptTarget.kind ? scriptTarget.kind : ""
+    readonly property string scriptPath: scriptTargetKind === "file" ? scriptTarget.path : ""
+    readonly property string scriptTargetName: scriptTargetKind === "database" ? (scriptTarget.name || "")
+        : scriptTargetKind === "file" ? scriptTarget.path.split(/[\\/]/).pop() : ""
+    readonly property bool scriptEditable: !!editor && !editor.readOnly && !editor.isFilePage
+    property var scriptDialog: null
+    property bool scriptDialogSaves: false
+    // The page to replace once the user confirms an existing script's name.
+    property string pendingReplacePageId: ""
+    property string pendingScriptName: ""
+    property string pendingDeletePageId: ""
+    property string pendingDeleteName: ""
+
     readonly property alias inputBlock: input
     readonly property alias textControl: input.textControl
     readonly property alias outputWindow: popout
@@ -61,13 +80,200 @@ Rectangle {
         placement = layout.placement || "beside"
         dockedPlacement = layout.dockedPlacement || "beside"
         splitRatio = layout.splitRatio || 0.5
+        scriptTarget = layout.scriptTarget || ({})
     }
 
     function saveLayout() {
         if (editor && editor.setReplLayout) {
             editor.setReplLayout(cellId, { placement: placement, dockedPlacement: dockedPlacement,
-                                           splitRatio: splitRatio })
+                                           splitRatio: splitRatio, scriptTarget: scriptTarget })
         }
+    }
+
+    function setScriptTarget(target) {
+        scriptTarget = target || ({})
+        saveLayout()
+    }
+
+    function fileTarget(path) { return { kind: "file", path: path } }
+    function databaseTarget(pageId, name) { return { kind: "database", pageId: pageId, name: name } }
+
+    // Replaces the input with `text` as one edit through the editor's own path.
+    function replaceInput(text) {
+        const edit = input.textControl
+        const current = edit.text
+        if (current !== text
+                && !controller.replaceRange(edit.textDocument, 0, current.length, current, text)) {
+            scriptError = qsTr("Could not replace the cell's text.")
+            return false
+        }
+        return true
+    }
+
+    // ---- Files ----
+
+    // Writes the input to pathOrUrl (a path or file:// URL) and remembers it for this cell.
+    function saveScriptTo(pathOrUrl) {
+        if (!controller) return false
+        const result = controller.saveScript(pathOrUrl, input.textControl.text)
+        if (!result.ok) {
+            scriptError = result.error
+            return false
+        }
+        scriptError = ""
+        setScriptTarget(fileTarget(result.path))
+        return true
+    }
+
+    function loadScriptFrom(pathOrUrl) {
+        if (!controller || !scriptEditable) return false
+        const result = controller.loadScript(pathOrUrl)
+        if (!result.ok) {
+            scriptError = result.error
+            return false
+        }
+        if (!replaceInput(result.text)) return false
+        scriptError = ""
+        setScriptTarget(fileTarget(result.path))
+        return true
+    }
+
+    function saveScriptToFile() { openScriptDialog(true) }
+    function loadScriptFromFile() { if (scriptEditable) openScriptDialog(false) }
+
+    function openScriptDialog(saves) {
+        if (!controller) return
+        if (!scriptDialog) {
+            scriptDialog = Qt.createQmlObject(
+                "import QtQuick\n" +
+                "import QtQuick.Dialogs\n" +
+                "FileDialog {}",
+                root,
+                "replScriptDialog")
+            scriptDialog.accepted.connect(function() {
+                if (root.scriptDialogSaves) root.saveScriptTo(root.scriptDialog.selectedFile)
+                else root.loadScriptFrom(root.scriptDialog.selectedFile)
+            })
+        }
+        const suffix = controller.defaultScriptSuffix(codeLanguage)
+        scriptDialogSaves = saves
+        scriptDialog.fileMode = saves ? FileDialog.SaveFile : FileDialog.OpenFile
+        scriptDialog.title = saves ? qsTr("Save Script to File") : qsTr("Load Script from File")
+        scriptDialog.defaultSuffix = saves ? suffix : ""
+        scriptDialog.nameFilters = suffix === "scm"
+            ? [qsTr("Scheme files (*.scm *.ss *.sld)"), qsTr("All files (*)")]
+            : suffix === "py"
+                ? [qsTr("Python files (*.py)"), qsTr("All files (*)")]
+                : [qsTr("Text files (*.txt)"), qsTr("All files (*)")]
+        scriptDialog.open()
+    }
+
+    // ---- Database (the Scripts notebook) ----
+
+    // Saves the input as the script `name`. Returns the controller's result; with `exists` set the
+    // name is taken and nothing was written (pass replacePageId to overwrite that script).
+    function saveScriptToDatabase(name, replacePageId) {
+        if (!controller) return { ok: false }
+        const result = controller.saveDatabaseScript(DataStore, name, codeLanguage,
+                                                     input.textControl.text, replacePageId || "")
+        if (result.ok) {
+            scriptError = ""
+            setScriptTarget(databaseTarget(result.pageId, result.name))
+        } else if (!result.exists && !result.missing) {
+            scriptError = result.error
+        }
+        return result
+    }
+
+    function loadScriptFromDatabase(pageId) {
+        if (!controller || !scriptEditable) return false
+        const result = controller.loadDatabaseScript(DataStore, pageId)
+        if (!result.ok) {
+            scriptError = result.error
+            return false
+        }
+        if (!replaceInput(result.text)) return false
+        scriptError = ""
+        setScriptTarget(databaseTarget(result.pageId, result.name))
+        return true
+    }
+
+    function deleteDatabaseScript(pageId) {
+        if (!controller) return false
+        const result = controller.deleteDatabaseScript(DataStore, pageId)
+        if (!result.ok) {
+            scriptError = result.error
+            return false
+        }
+        scriptError = ""
+        if (scriptTargetKind === "database" && scriptTarget.pageId === pageId) setScriptTarget({})
+        return true
+    }
+
+    // ---- Menu actions ----
+
+    // Save Script: to the cell's target; with none (or a script that is gone) asks for a name.
+    function saveScript() {
+        if (scriptTargetKind === "file") return saveScriptTo(scriptTarget.path)
+        if (scriptTargetKind === "database") {
+            const result = saveScriptToDatabase(scriptTarget.name, scriptTarget.pageId)
+            if (result.ok) return true
+            if (!result.missing) return false
+            setScriptTarget({})
+        }
+        saveScriptAs()
+        return false
+    }
+
+    function saveScriptAs() {
+        const dialog = nameDialog.ensure()
+        dialog.initialName = scriptTargetKind === "database" ? scriptTarget.name : ""
+        dialog.open()
+    }
+
+    // The name dialog's OK. A name already in use asks before replacing it.
+    function submitScriptName(name) {
+        const result = saveScriptToDatabase(name, "")
+        if (result.exists) {
+            pendingScriptName = result.name
+            pendingReplacePageId = result.pageId
+            replaceDialog.ensure().open()
+            return false
+        }
+        return !!result.ok
+    }
+
+    function confirmReplaceScript() {
+        const result = saveScriptToDatabase(pendingScriptName, pendingReplacePageId)
+        pendingReplacePageId = ""
+        return !!result.ok
+    }
+
+    function loadScript() {
+        if (!scriptEditable) return
+        const dialog = pickerDialog.ensure()
+        dialog.scripts = controller.listDatabaseScripts(DataStore)
+        dialog.preferredFence = codeLanguage
+        dialog.open()
+    }
+
+    function deleteScript() {
+        const dialog = deletePicker.ensure()
+        dialog.scripts = controller.listDatabaseScripts(DataStore)
+        dialog.preferredFence = codeLanguage
+        dialog.open()
+    }
+
+    function requestDeleteScript(pageId, name) {
+        pendingDeletePageId = pageId
+        pendingDeleteName = name
+        deleteConfirm.ensure().open()
+    }
+
+    function languageLabel(fence) {
+        if (!fence) return ""
+        const provider = controller ? controller.providerForFence(fence) : null
+        return provider && provider.label ? provider.label : fence
     }
 
     function setPlacement(next) {
@@ -174,6 +380,69 @@ Rectangle {
             }
 
             ReplToolbarButton {
+                id: scriptButton
+                objectName: "replScriptButton"
+                //: Button opening the menu that saves a Scheme REPL cell's input as a script or loads one
+                text: qsTr("Script")
+                suffix: " \u25BE" // i18n-ignore: menu arrow
+                Accessible.name: qsTr("Scripts")
+                onClicked: scriptMenu.popup(scriptButton, 0, scriptButton.height)
+                Menu {
+                    id: scriptMenu
+                    objectName: "replScriptMenu"
+                    MenuItem {
+                        objectName: "replScriptFileItem"
+                        enabled: false
+                        //: Shown in the Script menu when the cell has not been saved to or loaded from a script yet
+                        text: root.scriptTargetName !== "" ? root.scriptTargetName : qsTr("Not saved")
+                    }
+                    MenuItem {
+                        objectName: "replSaveScriptItem"
+                        //: Script menu item: write the cell's input to the script or file it came from or was last saved to
+                        text: qsTr("Save Script")
+                        ToolTip.visible: hovered && root.scriptPath !== ""
+                        ToolTip.text: root.scriptPath
+                        onTriggered: root.saveScript()
+                    }
+                    MenuItem {
+                        objectName: "replSaveScriptAsItem"
+                        //: Script menu item: ask for a name and save the cell's input as a script in the database
+                        text: qsTr("Save Script As\u2026")
+                        enabled: root.scriptEditable
+                        onTriggered: root.saveScriptAs()
+                    }
+                    MenuItem {
+                        objectName: "replSaveScriptToFileItem"
+                        //: Script menu item: choose a file and write the cell's input to it
+                        text: qsTr("Save Script to File\u2026")
+                        onTriggered: root.saveScriptToFile()
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        objectName: "replLoadScriptItem"
+                        //: Script menu item: choose a script saved in the database and replace the cell's input with it
+                        text: qsTr("Load Script\u2026")
+                        enabled: root.scriptEditable
+                        onTriggered: root.loadScript()
+                    }
+                    MenuItem {
+                        objectName: "replLoadScriptFromFileItem"
+                        //: Script menu item: choose a file and replace the cell's input with its text
+                        text: qsTr("Load Script from File\u2026")
+                        enabled: root.scriptEditable
+                        onTriggered: root.loadScriptFromFile()
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        objectName: "replDeleteScriptItem"
+                        //: Script menu item: choose a script saved in the database and move it to the trash
+                        text: qsTr("Delete Script\u2026")
+                        onTriggered: root.deleteScript()
+                    }
+                }
+            }
+
+            ReplToolbarButton {
                 id: clearButton
                 objectName: "replClearButton"
                 text: qsTr("Clear")
@@ -193,6 +462,148 @@ Rectangle {
                                            : qsTr("Run the input (Ctrl+Return)")
                 onClicked: root.running ? root.stopRun() : root.runInput()
             }
+        }
+
+        LazyPopup {
+            id: nameDialog
+            parentItem: root
+            component: Component {
+                ThemedDialog {
+                    id: dialog
+                    objectName: "replScriptNameDialog"
+                    property string initialName: ""
+                    readonly property alias nameField: nameField
+                    parent: Overlay.overlay
+                    anchors.centerIn: parent
+                    width: Math.min(420, parent ? parent.width - 32 : 420)
+                    modal: true
+                    title: qsTr("Save Script As")
+                    standardButtons: Dialog.Ok | Dialog.Cancel
+                    background: Rectangle {
+                        color: ThemeManager.surface
+                        border.color: ThemeManager.border
+                        radius: ThemeManager.radiusMedium
+                    }
+                    readonly property bool nameUsable: nameField.text.trim() !== ""
+                    // OK is only available for a usable (non-empty) name.
+                    function updateOk() {
+                        const ok = standardButton(Dialog.Ok)
+                        if (ok) ok.enabled = nameUsable
+                    }
+                    onNameUsableChanged: updateOk()
+                    onAboutToShow: { nameField.text = initialName; updateOk() }
+                    onOpened: { nameField.forceActiveFocus(); nameField.selectAll(); updateOk() }
+                    onAccepted: root.submitScriptName(nameField.text)
+                    contentItem: ColumnLayout {
+                        spacing: ThemeManager.spacingSmall
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Name for the script in the Scripts notebook:")
+                            color: ThemeManager.text
+                            wrapMode: Text.Wrap
+                        }
+                        TextField {
+                            id: nameField
+                            objectName: "replScriptNameField"
+                            Layout.fillWidth: true
+                            maximumLength: 120
+                            color: ThemeManager.text
+                            onAccepted: if (dialog.nameUsable) dialog.accept()
+                        }
+                    }
+                }
+            }
+        }
+
+        LazyPopup {
+            id: replaceDialog
+            parentItem: root
+            component: Component {
+                ThemedDialog {
+                    objectName: "replScriptReplaceDialog"
+                    parent: Overlay.overlay
+                    anchors.centerIn: parent
+                    width: Math.min(420, parent ? parent.width - 32 : 420)
+                    modal: true
+                    title: qsTr("Replace Script?")
+                    standardButtons: Dialog.Ok | Dialog.Cancel
+                    background: Rectangle {
+                        color: ThemeManager.surface
+                        border.color: ThemeManager.border
+                        radius: ThemeManager.radiusMedium
+                    }
+                    contentItem: Label {
+                        text: qsTr("A script named \u201C%1\u201D already exists. Replace it?").arg(root.pendingScriptName)
+                        color: ThemeManager.text
+                        wrapMode: Text.Wrap
+                    }
+                    onAccepted: root.confirmReplaceScript()
+                    onRejected: root.pendingReplacePageId = ""
+                }
+            }
+        }
+
+        LazyPopup {
+            id: pickerDialog
+            parentItem: root
+            component: Component {
+                ReplScriptPicker {
+                    objectName: "replScriptPickerDialog"
+                    title: qsTr("Load Script")
+                    labelForFence: root.languageLabel
+                    onChosen: (pageId, name) => root.loadScriptFromDatabase(pageId)
+                }
+            }
+        }
+
+        LazyPopup {
+            id: deletePicker
+            parentItem: root
+            component: Component {
+                ReplScriptPicker {
+                    objectName: "replDeleteScriptDialog"
+                    title: qsTr("Delete Script")
+                    labelForFence: root.languageLabel
+                    onChosen: (pageId, name) => root.requestDeleteScript(pageId, name)
+                }
+            }
+        }
+
+        LazyPopup {
+            id: deleteConfirm
+            parentItem: root
+            component: Component {
+                ThemedDialog {
+                    objectName: "replDeleteScriptConfirmDialog"
+                    parent: Overlay.overlay
+                    anchors.centerIn: parent
+                    width: Math.min(420, parent ? parent.width - 32 : 420)
+                    modal: true
+                    title: qsTr("Delete Script?")
+                    standardButtons: Dialog.Ok | Dialog.Cancel
+                    background: Rectangle {
+                        color: ThemeManager.surface
+                        border.color: ThemeManager.border
+                        radius: ThemeManager.radiusMedium
+                    }
+                    contentItem: Label {
+                        text: qsTr("Delete script \u201C%1\u201D? It moves to the trash.").arg(root.pendingDeleteName)
+                        color: ThemeManager.text
+                        wrapMode: Text.Wrap
+                    }
+                    onAccepted: root.deleteDatabaseScript(root.pendingDeletePageId)
+                }
+            }
+        }
+
+        Text {
+            objectName: "replScriptError"
+            visible: root.scriptError !== ""
+            Layout.fillWidth: true
+            text: root.scriptError
+            color: ThemeManager.danger
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
         }
 
         // An extension's language that cannot run yet (not trusted, changed since, no interpreter):

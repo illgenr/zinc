@@ -159,6 +159,17 @@ else()
     set(_zinc_gambit_env ${CMAKE_COMMAND} -E env)
 endif()
 
+# Shared Gambit builds use relative library names without an executable RPATH.
+# Give the build-time compiler its private libraries without changing the user's
+# environment or the runtime helper's library lookup.
+if(ZINC_GAMBIT_SHARED AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(_zinc_gambit_library_path "${ZINC_GAMBIT_INSTALL}/lib")
+    if(NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
+        string(APPEND _zinc_gambit_library_path ":$ENV{LD_LIBRARY_PATH}")
+    endif()
+    list(APPEND _zinc_gambit_env "LD_LIBRARY_PATH=${_zinc_gambit_library_path}")
+endif()
+
 function(zinc_gambit_add_scheme out_var)
     cmake_parse_arguments(ARG "" "LINK_NAME" "SOURCES" ${ARGN})
     set(_generated)

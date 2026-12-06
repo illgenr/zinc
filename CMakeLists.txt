@@ -433,6 +433,12 @@ add_library(zinc_ui STATIC
     src/ui/ExtensionCommandController.cpp
     src/ui/SchemeReplController.hpp
     src/ui/SchemeReplController.cpp
+    src/ui/ReplScriptFile.hpp
+    src/ui/ReplScriptFile.cpp
+    src/ui/ReplScriptMarkdown.hpp
+    src/ui/ReplScriptMarkdown.cpp
+    src/ui/ReplScriptStore.hpp
+    src/ui/ReplScriptStore.cpp
     src/ui/Clipboard.hpp
     src/ui/Clipboard.cpp
     src/ui/AttachmentAsyncImageProvider.hpp
@@ -646,6 +652,7 @@ set(ZINC_QML_FILES
 	    qml/components/blocks/CodeBlock.qml
 	    qml/components/blocks/ReplBlock.qml
 	    qml/components/blocks/ReplToolbarButton.qml
+	    qml/components/blocks/ReplScriptPicker.qml
 	    qml/components/blocks/CodeAssist.qml
 	    qml/components/blocks/ReplOutputPane.qml
 	    qml/components/blocks/QuoteBlock.qml
@@ -1564,6 +1571,8 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_geometry_qml.cpp
                     tests/qml/test_extensions_settings_qml.cpp
                     tests/qml/test_scheme_repl_qml.cpp
+                    tests/qml/test_repl_script_file.cpp
+                    tests/qml/test_repl_script_store.cpp
                     tests/qml/test_repl_assist_qml.cpp
                     tests/qml/test_language_service_qml.cpp
                     tests/qml/test_extension_commands_qml.cpp

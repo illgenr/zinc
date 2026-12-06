@@ -1,4 +1,7 @@
 #include "ui/SchemeReplController.hpp"
+#include "ui/ReplScriptFile.hpp"
+#include "ui/DataStore.hpp"
+#include "ui/ReplScriptStore.hpp"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -1492,6 +1495,46 @@ bool SchemeReplController::replaceRange(QQuickTextDocument* document, int start,
     cursor.insertText(text);
     cursor.endEditBlock();
     return true;
+}
+
+QVariantMap SchemeReplController::saveScript(const QVariant& pathOrUrl, const QString& text) const {
+    return saveReplScript(pathOrUrl, text);
+}
+
+QVariantMap SchemeReplController::loadScript(const QVariant& pathOrUrl) const {
+    return loadReplScript(pathOrUrl);
+}
+
+QString SchemeReplController::defaultScriptSuffix(const QString& fence) const {
+    return replScriptSuffixForLanguage(fence, assistInfo(fence).value(QStringLiteral("highlighter")).toString());
+}
+
+namespace {
+QVariantMap noStore() {
+    return {{QStringLiteral("ok"), false},
+            {QStringLiteral("error"), QCoreApplication::translate("SchemeReplController", "The database is not available.")}};
+}
+}  // namespace
+
+QVariantList SchemeReplController::listDatabaseScripts(QObject* store) const {
+    auto* data = qobject_cast<DataStore*>(store);
+    return data ? repl_script_store::listScripts(*data) : QVariantList{};
+}
+
+QVariantMap SchemeReplController::saveDatabaseScript(QObject* store, const QString& name, const QString& fence,
+                                                     const QString& text, const QString& replacePageId) const {
+    auto* data = qobject_cast<DataStore*>(store);
+    return data ? repl_script_store::saveScript(*data, name, fence, text, replacePageId) : noStore();
+}
+
+QVariantMap SchemeReplController::loadDatabaseScript(QObject* store, const QString& pageId) const {
+    auto* data = qobject_cast<DataStore*>(store);
+    return data ? repl_script_store::loadScript(*data, pageId) : noStore();
+}
+
+QVariantMap SchemeReplController::deleteDatabaseScript(QObject* store, const QString& pageId) const {
+    auto* data = qobject_cast<DataStore*>(store);
+    return data ? repl_script_store::deleteScript(*data, pageId) : noStore();
 }
 
 void SchemeReplController::cancelAssist(const QString& cellId) {

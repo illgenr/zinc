@@ -107,6 +107,10 @@ constexpr auto kDefaultNotebookId = "00000000-0000-0000-0000-000000000001";
 // templates by it (templatesNotebookName).
 constexpr auto kTemplatesNotebookId = "00000000-0000-0000-0000-000000000002";
 constexpr auto kTemplatesNotebookName = "Templates"; // i18n-ignore: notebook looked up by name
+// Saved REPL scripts (ReplScriptStore) live here. Same scheme as Templates: a fixed ID, found by
+// name first, English in every language.
+constexpr auto kScriptsNotebookId = "00000000-0000-0000-0000-000000000003";
+constexpr auto kScriptsNotebookName = "Scripts"; // i18n-ignore: notebook looked up by name
 // Built-in pages ship with the app: they cannot be edited, renamed, moved or deleted on their own,
 // and their content is refreshed from the resources at startup.
 constexpr auto kTemplateVariablesPageId = "default-template-variables";
@@ -9864,6 +9868,48 @@ QString DataStore::ensureTemplatesNotebook() {
     insert.addBindValue(seedTs);
     insert.exec();
     return QString::fromLatin1(kTemplatesNotebookId);
+}
+
+QString DataStore::scriptsNotebookId() {
+    if (!m_ready) return {};
+    QSqlQuery existing(m_db);
+    existing.prepare(QStringLiteral("SELECT id FROM notebooks WHERE name = ? ORDER BY sort_order, created_at LIMIT 1"));
+    existing.addBindValue(QString::fromLatin1(kScriptsNotebookName));
+    if (existing.exec() && existing.next()) return existing.value(0).toString();
+    return {};
+}
+
+// Created on the first script saved to the database, never at startup. Found by name so a
+// notebook that arrived by sync is reused; otherwise it gets the fixed ID, so two devices that
+// each create it converge on one row instead of two notebooks.
+QString DataStore::ensureScriptsNotebook() {
+    if (!m_ready) return {};
+    const auto existing = scriptsNotebookId();
+    if (!existing.isEmpty()) return existing;
+
+    const auto id = QString::fromLatin1(kScriptsNotebookId);
+    const auto now = now_timestamp_utc();
+    QSqlQuery insert(m_db);
+    insert.prepare(R"SQL(
+        INSERT INTO notebooks (id, name, sort_order, created_at, updated_at)
+        VALUES (?, ?, 2, ?, ?)
+        ON CONFLICT(id) DO NOTHING;
+    )SQL");
+    insert.addBindValue(id);
+    insert.addBindValue(QString::fromLatin1(kScriptsNotebookName));
+    insert.addBindValue(now);
+    insert.addBindValue(now);
+    if (!insert.exec()) {
+        qWarning() << "DataStore: Failed to create the Scripts notebook:" << insert.lastError().text();
+        return {};
+    }
+    // A notebook deleted earlier must not stay deleted for sync now that it is back.
+    QSqlQuery tombstone(m_db);
+    tombstone.prepare(QStringLiteral("DELETE FROM deleted_notebooks WHERE notebook_id = ?"));
+    tombstone.addBindValue(id);
+    tombstone.exec();
+    emit notebooksChanged();
+    return id;
 }
 
 QString DataStore::ensureDefaultNotebook() {

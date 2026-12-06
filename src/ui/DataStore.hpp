@@ -321,6 +321,10 @@ public:
 
     // Notebooks
     Q_INVOKABLE QString defaultNotebookId() const;
+    // The notebook of saved REPL scripts: the existing one's ID (empty when there is none), and the
+    // same but created when missing.
+    QString scriptsNotebookId();
+    QString ensureScriptsNotebook();
     Q_INVOKABLE QVariantList getAllNotebooks();
     Q_INVOKABLE QVariantMap getNotebook(const QString& notebookId);
     Q_INVOKABLE QString createNotebook(const QString& name);
