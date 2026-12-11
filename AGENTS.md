@@ -168,6 +168,17 @@ scripts/run_capped.sh ./build-tests/zinc_extension_tests "[repl-api]"
 QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ./build-tests/zinc_qml_tests "[cli-process],[application],[cli],[developer-console],[api-ipc],[script-api],[m5]"
 ```
 
+## MCP Server (zinc-mcp)
+
+Plan/docs: `plan/zinc-mcp.md`, `docs/zinc-mcp.md`. `zinc-mcp` (`src/mcp/`, C++20 + Qt Core only) is a stdio MCP (`2025-11-25`) bridge over `zinc api` (exposes 4 read tools and 6 non-destructive write tools; pass `--read-only` to disable writes).
+- **Build & install:** Disabled by default (`-DZINC_MCP=OFF`); enable with `-DZINC_MCP=ON` (independent of `ZINC_EXTENSIONS` and `ZINC_GAMBIT_HELPER`) and install with `cmake --install <build> --prefix <prefix> --component mcp`.
+- **Tests:**
+```bash
+ninja -C ./build-tests zinc-mcp zinc_mcp_fake_zinc zinc_mcp_tests zinc_qml_tests
+scripts/run_capped.sh ctest --test-dir ./build-tests -R zinc_mcp_tests --output-on-failure
+QT_QPA_PLATFORM=offscreen scripts/run_capped.sh ./build-tests/zinc_qml_tests "[mcp]"
+```
+
 ## Single Instance & Windows
 
 Desktop Zinc runs one process per profile (`src/ui/SingleInstance.cpp`, `WindowManager.cpp`); a second launch opens a new window in the running process unless separate storage (`--db`, `ZINC_DB_PATH`, `ZINC_ATTACHMENTS_DIR`), `--workspace-preview`, or `ZINC_ALLOW_MULTIPLE_INSTANCES` is set. Tests: `zinc_qml_tests "[windows]"`.

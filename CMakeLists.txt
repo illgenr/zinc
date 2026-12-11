@@ -33,6 +33,12 @@ else()
     option(ZINC_EXTENSIONS "Desktop extensions: settings page and helper" ON)
 endif()
 
+if(NOT ZINC_BUILD_DESKTOP OR ANDROID OR IOS)
+    set(ZINC_MCP OFF CACHE BOOL "Build the Zinc MCP stdio server (zinc-mcp)" FORCE)
+else()
+    option(ZINC_MCP "Build the Zinc MCP stdio server (zinc-mcp)" OFF)
+endif()
+
 if(ZINC_LTO)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT _zinc_ipo_supported OUTPUT _zinc_ipo_error)
@@ -1305,6 +1311,55 @@ if(ZINC_BUILD_DAEMON)
     )
 endif()
 
+# Zinc MCP stdio server (plan/zinc-mcp.md).
+# Pure C++20 + Qt Core over `zinc api`, independent of ZINC_EXTENSIONS and ZINC_GAMBIT_HELPER.
+if(NOT ANDROID AND NOT IOS AND ZINC_BUILD_DESKTOP AND (ZINC_MCP OR ZINC_BUILD_TESTS))
+    add_library(zinc_mcp_lib STATIC
+        src/mcp/LaunchConfig.hpp
+        src/mcp/LaunchConfig.cpp
+        src/mcp/McpProtocol.hpp
+        src/mcp/McpProtocol.cpp
+        src/mcp/ToolCatalog.hpp
+        src/mcp/ToolCatalog.cpp
+        src/mcp/BackendInterface.hpp
+        src/mcp/ZincBackend.hpp
+        src/mcp/ZincBackend.cpp
+        src/mcp/McpServer.hpp
+        src/mcp/McpServer.cpp
+        src/mcp/StdioTransport.hpp
+        src/mcp/StdioTransport.cpp
+        src/mcp/SignalWatcher.hpp
+        src/mcp/SignalWatcher.cpp
+    )
+    target_include_directories(zinc_mcp_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_features(zinc_mcp_lib PUBLIC cxx_std_20)
+    target_link_libraries(zinc_mcp_lib PUBLIC Qt6::Core)
+    target_compile_definitions(zinc_mcp_lib PRIVATE
+        ZINC_APP_VERSION="${PROJECT_VERSION}"
+    )
+
+    add_executable(zinc-mcp
+        src/mcp/main.cpp
+    )
+    target_link_libraries(zinc-mcp PRIVATE zinc_mcp_lib)
+    target_compile_definitions(zinc-mcp PRIVATE
+        ZINC_APP_VERSION="${PROJECT_VERSION}"
+    )
+    set_target_properties(zinc-mcp PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin
+        WIN32_EXECUTABLE FALSE
+        MACOSX_BUNDLE FALSE
+    )
+
+    if(ZINC_MCP)
+        include(GNUInstallDirs)
+        install(TARGETS zinc-mcp
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            COMPONENT mcp
+        )
+    endif()
+endif()
+
 # Hide internal symbols in static archives so Release builds can dead-strip unused code/typeinfo.
 foreach(_zinc_static_target IN ITEMS
         zinc_core
@@ -1314,6 +1369,7 @@ foreach(_zinc_static_target IN ITEMS
         zinc_service
         zinc_ui
         zinc_daemon_lib
+        zinc_mcp_lib
         zinc_extensions
         zinc_extensions_runtime
         zinc_extensions_runtime_gambit
@@ -1595,6 +1651,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_live_document_seam_qml.cpp
                     tests/qml/test_script_api_qml.cpp
                     tests/qml/test_milestone5_api.cpp
+                    tests/qml/test_mcp_gui_integration.cpp
 			        tests/qml/test_block_editor_enter_logic_qml.cpp
                     tests/qml/test_sync_conflict_queue_qml.cpp
                     tests/qml/test_pairing_logic_qml.cpp
@@ -1736,9 +1793,10 @@ if(ZINC_BUILD_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
     # Characterization tests run the real binary (tests/qml/test_cli_process.cpp).
-    add_dependencies(zinc_qml_tests appzinc)
+    add_dependencies(zinc_qml_tests appzinc zinc-mcp)
     target_compile_definitions(zinc_qml_tests PRIVATE
         ZINC_APP_BINARY_PATH="$<TARGET_FILE:appzinc>"
+        ZINC_MCP_BINARY_PATH="$<TARGET_FILE:zinc-mcp>"
         ZINC_SOURCE_DIR_PATH="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(zinc_qml_tests PRIVATE
         ZINC_EXTENSION_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/extensions/fixtures"
@@ -1813,6 +1871,38 @@ if(ZINC_BUILD_TESTS)
             add_dependencies(zinc_extension_tests zinc_extension_host_gambit zinc_gambit_resources)
         endif()
     endif()
+
+    if(TARGET zinc-mcp)
+        add_executable(zinc_mcp_fake_zinc
+            tests/mcp/fake_zinc_main.cpp
+        )
+        target_compile_features(zinc_mcp_fake_zinc PRIVATE cxx_std_20)
+        target_link_libraries(zinc_mcp_fake_zinc PRIVATE Qt6::Core)
+
+        add_executable(zinc_mcp_tests
+            tests/mcp/test_main.cpp
+            tests/mcp/test_mcp_launch_config.cpp
+            tests/mcp/test_mcp_protocol.cpp
+            tests/mcp/test_mcp_backend_fake.cpp
+            tests/mcp/test_mcp_integration.cpp
+        )
+        target_link_libraries(zinc_mcp_tests PRIVATE
+            zinc_mcp_lib
+            Qt6::Core
+            Qt6::Test
+            Catch2::Catch2
+        )
+        target_include_directories(zinc_mcp_tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+        )
+        add_dependencies(zinc_mcp_tests zinc-mcp zinc_mcp_fake_zinc appzinc)
+        target_compile_definitions(zinc_mcp_tests PRIVATE
+            ZINC_MCP_BINARY_PATH="$<TARGET_FILE:zinc-mcp>"
+            ZINC_MCP_FAKE_ZINC_PATH="$<TARGET_FILE:zinc_mcp_fake_zinc>"
+            ZINC_APP_BINARY_PATH="$<TARGET_FILE:appzinc>"
+            ZINC_APP_VERSION="${PROJECT_VERSION}"
+        )
+    endif()
     endif() # ZINC_BUILD_DESKTOP
 
     include(CTest)
@@ -1827,6 +1917,12 @@ if(ZINC_BUILD_TESTS)
         )
     endif()
     if(ZINC_BUILD_DESKTOP)
+        if(TARGET zinc_mcp_tests)
+            add_test(NAME zinc_mcp_tests
+                COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen $<TARGET_FILE:zinc_mcp_tests>
+                WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+            )
+        endif()
         if(TARGET zinc_extension_tests)
             add_test(NAME zinc_extension_tests COMMAND $<TARGET_FILE:zinc_extension_tests>)
             if(TARGET zinc_extension_host_gambit)
