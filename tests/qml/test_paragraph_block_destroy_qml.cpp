@@ -295,3 +295,65 @@ TEST_CASE("QML: ParagraphBlock list render keeps stable markers and font", "[qml
     REQUIRE(html.count(QStringLiteral("•")) == 4);
     REQUIRE(html.count(QStringLiteral("font-family:")) == 4);
 }
+
+TEST_CASE("QML: ParagraphBlock list render formats inline markdown when unfocused", "[qml][paragraph][lists]") {
+    registerTypesOnce();
+
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(
+        "import QtQuick\n"
+        "import QtQuick.Controls\n"
+        "import zinc\n"
+        "ApplicationWindow {\n"
+        "    width: 800\n"
+        "    height: 600\n"
+        "    visible: true\n"
+        "    ParagraphBlock {\n"
+        "        id: paragraph\n"
+        "        objectName: \"paragraph\"\n"
+        "        content: \"- **Stdio JSON-RPC 2.0:** `stdin`/`stdout`\\n  - *italic* ~~strike~~ [link](https://example.com)\\n1. **10 tools** <u>underline</u> <script>alert(1)</script>\"\n"
+        "        editor: null\n"
+        "        blockIndex: 0\n"
+        "    }\n"
+        "}\n",
+        QUrl(QStringLiteral("qrc:/qt/qml/zinc/tests/ParagraphBlockListInlineRenderHost.qml")));
+
+    if (component.status() == QQmlComponent::Error) {
+        FAIL(formatErrors(component.errors()).toStdString());
+    }
+    REQUIRE(component.status() == QQmlComponent::Ready);
+
+    std::unique_ptr<QObject> root(component.create());
+    REQUIRE(root);
+
+    auto* paragraph = root->findChild<QObject*>(QStringLiteral("paragraph"));
+    REQUIRE(paragraph);
+
+    QVariant renderedHtml;
+    const bool invoked = QMetaObject::invokeMethod(
+        paragraph,
+        "htmlForRender",
+        Q_RETURN_ARG(QVariant, renderedHtml));
+    REQUIRE(invoked);
+
+    const auto html = renderedHtml.toString();
+    REQUIRE(html.contains(QStringLiteral("<strong>Stdio JSON-RPC 2.0:</strong>")));
+    REQUIRE(html.contains(QStringLiteral("<code>stdin</code>/<code>stdout</code>")));
+    REQUIRE(html.contains(QStringLiteral("<em>italic</em>")));
+    REQUIRE(html.contains(QStringLiteral("<del>strike</del>")));
+    REQUIRE(html.contains(QStringLiteral("<a href=\"https://example.com\">link</a>")));
+    REQUIRE(html.contains(QStringLiteral("<strong>10 tools</strong>")));
+    REQUIRE(html.contains(QStringLiteral("<u>underline</u>")));
+    REQUIRE(html.contains(QStringLiteral("•&nbsp;")));
+    REQUIRE(html.contains(QStringLiteral("1.&nbsp;")));
+    REQUIRE(html.contains(QStringLiteral("margin-left:0px")));
+    REQUIRE(html.contains(QStringLiteral("margin-left:22px")));
+    REQUIRE(!html.contains(QStringLiteral("**")));
+    REQUIRE(!html.contains(QStringLiteral("`")));
+    REQUIRE(!html.contains(QStringLiteral("<p>")));
+    REQUIRE(!html.contains(QStringLiteral("<ul")));
+    REQUIRE(!html.contains(QStringLiteral("<li")));
+    REQUIRE(!html.contains(QStringLiteral("<script")));
+    REQUIRE(!html.contains(QStringLiteral("alert(1)")));
+}

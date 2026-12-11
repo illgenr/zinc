@@ -256,13 +256,15 @@ Item {
                 function renderHtml() {
                     const markdown = markup.replace(/\[([ xX])\]/g,
                                                     (match, value) => (value === "x" || value === "X") ? "☑" : "☐")
+                    const pageTitles = DataStore.pageTitles
                     if (BlockRenderStyle.isListText(markdown)) {
                         return BlockRenderStyle.plainListText(markdown,
                                                               ThemeManager.fontFamily,
                                                               ThemeManager.fontSizeNormal,
-                                                              "")
+                                                              "",
+                                                              text => Cmark.toInlineHtml(text, pageTitles))
                     }
-                    return BlockRenderStyle.bodyText(Cmark.toHtml(markdown, DataStore.pageTitles),
+                    return BlockRenderStyle.bodyText(Cmark.toHtml(markdown, pageTitles),
                                                      ThemeManager.fontFamily,
                                                      ThemeManager.fontSizeNormal,
                                                      "")

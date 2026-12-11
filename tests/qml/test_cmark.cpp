@@ -68,3 +68,65 @@ TEST_CASE("Cmark: strips unsafe script tags", "[qml][cmark]") {
     REQUIRE(html.contains(QStringLiteral("X")));
     REQUIRE(html.contains(QStringLiteral("Y")));
 }
+
+TEST_CASE("Cmark: toInlineHtml renders inline markdown without block wrappers", "[qml][cmark]") {
+    zinc::ui::Cmark cmark;
+
+    SECTION("inline formatting, links, dates, and sanitization") {
+        const auto html = cmark.toInlineHtml(
+            QStringLiteral("**Stdio JSON-RPC 2.0:** **`zinc_search_pages`** `stdin`/`stdout` *em* ~~old~~ "
+                           "https://example.com [Old](zinc://page/child) 2026-01-16 "
+                           "<u>U</u> <span style=\"color:#ff0000;\">S</span> <script>alert(1)</script>"),
+            {{QStringLiteral("child"), QStringLiteral("Resolved Title")}});
+
+        REQUIRE(html.contains(QStringLiteral("<strong>Stdio JSON-RPC 2.0:</strong>")));
+        REQUIRE(html.contains(QStringLiteral("<strong><code>zinc_search_pages</code></strong>")));
+        REQUIRE(html.contains(QStringLiteral("<code>stdin</code>/<code>stdout</code>")));
+        REQUIRE(html.contains(QStringLiteral("<em>em</em>")));
+        REQUIRE(html.contains(QStringLiteral("<del>old</del>")));
+        REQUIRE(html.contains(QStringLiteral("<a href=\"https://example.com\">https://example.com</a>")));
+        REQUIRE(html.contains(QStringLiteral("<a href=\"zinc://page/child\">Resolved Title</a>")));
+        REQUIRE(html.contains(QStringLiteral("href=\"zinc://date/2026-01-16\"")));
+        REQUIRE(html.contains(QStringLiteral("<u>U</u>")));
+        REQUIRE(html.contains(QStringLiteral("<span style=\"color:#ff0000;\">S</span>")));
+        REQUIRE(!html.contains(QStringLiteral("<script")));
+        REQUIRE(!html.contains(QStringLiteral("alert(1)")));
+        REQUIRE(!html.contains(QStringLiteral("<p>")));
+        REQUIRE(!html.contains(QStringLiteral("</p>")));
+    }
+
+    SECTION("leading block-like syntax stays inline") {
+        for (const auto& line : {
+                 QStringLiteral("# **Heading**"),
+                 QStringLiteral("1. **Ordered**"),
+                 QStringLiteral("- **Bullet**"),
+                 QStringLiteral("> **Quote**"),
+                 QStringLiteral("---"),
+                 QStringLiteral("[ref]: https://example.com"),
+             }) {
+            const auto html = cmark.toInlineHtml(line);
+            REQUIRE(!html.contains(QStringLiteral("<h1")));
+            REQUIRE(!html.contains(QStringLiteral("<ol")));
+            REQUIRE(!html.contains(QStringLiteral("<ul")));
+            REQUIRE(!html.contains(QStringLiteral("<li")));
+            REQUIRE(!html.contains(QStringLiteral("<blockquote")));
+            REQUIRE(!html.contains(QStringLiteral("<hr")));
+            REQUIRE(!html.contains(QStringLiteral("<p")));
+        }
+        REQUIRE(cmark.toInlineHtml(QStringLiteral("# **Heading**")) ==
+                QStringLiteral("# <strong>Heading</strong>"));
+    }
+
+    SECTION("empty, whitespace-only, and stripped-only inputs return empty") {
+        REQUIRE(cmark.toInlineHtml(QString()).isEmpty());
+        REQUIRE(cmark.toInlineHtml(QStringLiteral("   \t  ")).isEmpty());
+        REQUIRE(cmark.toInlineHtml(QStringLiteral("<script>alert(1)</script>")).isEmpty());
+        REQUIRE(cmark.toInlineHtml(QStringLiteral("<!-- comment -->")).isEmpty());
+    }
+
+    SECTION("multi-line input joins rendered lines with br") {
+        const auto html = cmark.toInlineHtml(QStringLiteral("**First**\n*Second*"));
+        REQUIRE(html == QStringLiteral("<strong>First</strong><br /><em>Second</em>"));
+        REQUIRE(!html.contains(QStringLiteral("<p")));
+    }
+}

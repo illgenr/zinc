@@ -18,6 +18,7 @@ public:
     }
 
     Q_INVOKABLE QString toHtml(const QString& markdown, const QVariantMap& pageTitles = {}) const;
+    Q_INVOKABLE QString toInlineHtml(const QString& markdown, const QVariantMap& pageTitles = {}) const;
 };
 
 } // namespace zinc::ui

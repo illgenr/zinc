@@ -54,13 +54,15 @@ Item {
 
     function htmlForRender() {
         const markdown = root.markdownForRender()
+        const pageTitles = DataStore.pageTitles
         if (BlockRenderStyle.isListText(markdown)) {
             return BlockRenderStyle.plainListText(markdown,
                                                   ThemeManager.fontFamily,
                                                   ThemeManager.fontSizeNormal,
-                                                  "")
+                                                  "",
+                                                  text => Cmark.toInlineHtml(text, pageTitles))
         }
-        return BlockRenderStyle.bodyText(Cmark.toHtml(markdown, DataStore.pageTitles),
+        return BlockRenderStyle.bodyText(Cmark.toHtml(markdown, pageTitles),
                                          ThemeManager.fontFamily,
                                          ThemeManager.fontSizeNormal,
                                          "")

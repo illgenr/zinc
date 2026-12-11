@@ -75,8 +75,9 @@ function isListText(markdown) {
     return hasList
 }
 
-function plainListText(markdown, fontFamily, pixelSize, extra) {
+function plainListText(markdown, fontFamily, pixelSize, extra, renderInline) {
     const baseStyle = fontStyle(fontFamily, pixelSize, extra)
+    const formatInline = typeof renderInline === "function" ? renderInline : escapeHtml
     const markerWidth = 26
     const indentWidth = 22
     const rows = (markdown || "").split("\n").map(function(line) {
@@ -85,13 +86,13 @@ function plainListText(markdown, fontFamily, pixelSize, extra) {
         }
         const item = listLine(line)
         if (!item) {
-            return "<div style=\"" + baseStyle + "\">" + escapeHtml(line) + "</div>"
+            return "<div style=\"" + baseStyle + "\">" + formatInline(line) + "</div>"
         }
         const margin = item.indent * indentWidth
         return "<div style=\"" + baseStyle + "margin-left:" + margin + "px;\">" +
                "<span style=\"display:inline-block;width:" + markerWidth + "px;\">" +
                escapeHtml(item.marker) + "&nbsp;</span>" +
-               escapeHtml(item.text) +
+               formatInline(item.text) +
                "</div>"
     })
     return rows.join("")

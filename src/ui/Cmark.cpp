@@ -387,4 +387,44 @@ QString Cmark::toHtml(const QString& markdown, const QVariantMap& pageTitles) co
     return resolved + out.mid(last);
 }
 
+QString Cmark::toInlineHtml(const QString& markdown, const QVariantMap& pageTitles) const {
+    if (markdown.isEmpty()) {
+        return QString();
+    }
+
+    const auto renderLine = [this, &pageTitles](const QString& line) -> QString {
+        if (line.trimmed().isEmpty()) {
+            return QString();
+        }
+        QString rendered = toHtml(QStringLiteral("x ") + line, pageTitles).trimmed();
+        if (rendered.startsWith(QLatin1StringView("<p>x "))) {
+            rendered.remove(0, 5);
+        } else if (rendered.startsWith(QLatin1StringView("<p>x"))) {
+            rendered.remove(0, 4);
+        } else if (rendered.startsWith(QLatin1StringView("<p>"))) {
+            rendered.remove(0, 3);
+        }
+        if (rendered.endsWith(QLatin1StringView("</p>"))) {
+            rendered.chop(4);
+        }
+        return rendered;
+    };
+
+    QString normalized = markdown;
+    normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    if (!normalized.contains(QLatin1Char('\n'))) {
+        return renderLine(normalized);
+    }
+
+    const QStringList lines = normalized.split(QLatin1Char('\n'));
+    QStringList renderedLines;
+    renderedLines.reserve(lines.size());
+    for (const auto& line : lines) {
+        renderedLines.append(renderLine(line));
+    }
+    return renderedLines.join(QStringLiteral("<br />"));
+}
+
 } // namespace zinc::ui

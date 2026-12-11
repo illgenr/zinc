@@ -8,6 +8,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlError>
+#include <QQuickItem>
 #include <QStringList>
 #include <QUrl>
 #include <memory>
@@ -86,6 +87,15 @@ bool commandsContainType(const QVariant& commands, const QString& type) {
     return false;
 }
 
+QQuickItem* findQuickItemByObjectName(QQuickItem* item, const QString& name) {
+    if (!item) return nullptr;
+    if (item->objectName() == name) return item;
+    for (QQuickItem* child : item->childItems()) {
+        if (auto* found = findQuickItemByObjectName(child, name)) return found;
+    }
+    return nullptr;
+}
+
 } // namespace
 
 TEST_CASE("QML: ColumnsBlock has no resting background and grows with wrapped text", "[qml][columns]") {
@@ -158,4 +168,31 @@ TEST_CASE("QML: ColumnsBlock applies the supported slash formatting subset", "[q
         applyCommand(todo.get(), 0, {{QStringLiteral("type"), QStringLiteral("todo")}}, 0, 5);
         REQUIRE(columnText(todo.get(), 0) == QStringLiteral("- [ ] "));
     }
+}
+
+TEST_CASE("QML: ColumnsBlock list render formats inline markdown", "[qml][columns][lists]") {
+    registerTypesOnce();
+    QQmlEngine engine;
+
+    auto block = createColumnsBlock(
+        engine, QStringLiteral(R"({"cols":["- **Bold** item with `code`","Plain"]})"));
+    REQUIRE(block);
+    QCoreApplication::processEvents();
+    auto* cell = findQuickItemByObjectName(qobject_cast<QQuickItem*>(block.get()),
+                                           QStringLiteral("columnCell_0"));
+    REQUIRE(cell);
+
+    QVariant renderedHtml;
+    const bool invoked = QMetaObject::invokeMethod(
+        cell,
+        "renderHtml",
+        Q_RETURN_ARG(QVariant, renderedHtml));
+    REQUIRE(invoked);
+
+    const auto html = renderedHtml.toString();
+    REQUIRE(html.contains(QStringLiteral("<strong>Bold</strong>")));
+    REQUIRE(html.contains(QStringLiteral("<code>code</code>")));
+    REQUIRE(html.contains(QStringLiteral("•&nbsp;")));
+    REQUIRE(!html.contains(QStringLiteral("**Bold**")));
+    REQUIRE(!html.contains(QStringLiteral("<p>")));
 }
