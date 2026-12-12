@@ -65,6 +65,47 @@ bool readStrictPort(const QJsonObject& params, int* out) {
     return true;
 }
 
+bool existsOrSymlink(const QString& path) {
+    const QFileInfo info(path);
+    return info.exists() || info.isSymLink();
+}
+
+enum class ImplicitWorkspaceAction {
+    OpenExisting,
+    InitializeOrResume,
+    Invalid,
+};
+
+ImplicitWorkspaceAction inspectImplicitWorkspace(const QString& rootPath, QString* error) {
+    const QDir root(rootPath);
+    const bool hasMetadata = existsOrSymlink(root.filePath(QStringLiteral(".zinc/workspace.json")));
+    const bool hasDatabase = existsOrSymlink(root.filePath(QStringLiteral(".zinc/zinc.db")));
+    if (hasMetadata && hasDatabase) {
+        return ImplicitWorkspaceAction::OpenExisting;
+    }
+    if (hasMetadata && !hasDatabase) {
+        return ImplicitWorkspaceAction::InitializeOrResume;
+    }
+    if (!hasMetadata && hasDatabase) {
+        if (error) {
+            *error = QStringLiteral("Invalid workspace directory (database exists without metadata): %1").arg(rootPath);
+        }
+        return ImplicitWorkspaceAction::Invalid;
+    }
+    const QStringList entries = root.entryList(
+        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    for (const QString& entry : entries) {
+        if (entry == QLatin1String(".zinc-workspace.lock")) {
+            continue;
+        }
+        if (error) {
+            *error = QStringLiteral("Default workspace directory is not empty and not a Zinc workspace: %1").arg(rootPath);
+        }
+        return ImplicitWorkspaceAction::Invalid;
+    }
+    return ImplicitWorkspaceAction::InitializeOrResume;
+}
+
 } // namespace
 
 QString DaemonApplication::stateName(LifecycleState state) {
@@ -98,11 +139,19 @@ bool DaemonApplication::start(QString* errorMessage, int* exitCode) {
     };
 
     namespace ep = zinc::application::endpoint;
-    canonicalWorkspace_ = ep::canonicalWorkspacePath(config_.workspace);
-    const QFileInfo wsInfo(canonicalWorkspace_);
-    if (!wsInfo.exists() || !wsInfo.isDir()) {
-        return failStart(QStringLiteral("Workspace directory does not exist: %1").arg(canonicalWorkspace_),
-                         kExitStartupError);
+    if (config_.usedDefaultWorkspace) {
+        QString wsDirErr;
+        if (!ep::preparePrivateDirectory(config_.workspace, &wsDirErr)) {
+            return failStart(wsDirErr, kExitStartupError);
+        }
+        canonicalWorkspace_ = ep::canonicalWorkspacePath(config_.workspace);
+    } else {
+        canonicalWorkspace_ = ep::canonicalWorkspacePath(config_.workspace);
+        const QFileInfo wsInfo(canonicalWorkspace_);
+        if (!wsInfo.exists() || !wsInfo.isDir()) {
+            return failStart(QStringLiteral("Workspace directory does not exist: %1").arg(canonicalWorkspace_),
+                             kExitStartupError);
+        }
     }
 
     const auto cryptoResult = zinc::crypto::init();
@@ -172,8 +221,25 @@ bool DaemonApplication::start(QString* errorMessage, int* exitCode) {
             qWarning() << "DataStore error:" << message;
         });
 
-    const bool opened = store_->openExistingWorkspaceDirectory(QUrl::fromLocalFile(canonicalWorkspace_))
-        && store_->isReady();
+    bool opened = false;
+    if (!config_.usedDefaultWorkspace) {
+        opened = store_->openExistingWorkspaceDirectory(QUrl::fromLocalFile(canonicalWorkspace_))
+            && store_->isReady();
+    } else {
+        QString inspectErr;
+        const auto action = inspectImplicitWorkspace(canonicalWorkspace_, &inspectErr);
+        if (action == ImplicitWorkspaceAction::Invalid) {
+            disconnect(openErrConn);
+            return failStart(inspectErr, kExitStartupError);
+        }
+        if (action == ImplicitWorkspaceAction::OpenExisting) {
+            opened = store_->openExistingWorkspaceDirectory(QUrl::fromLocalFile(canonicalWorkspace_))
+                && store_->isReady();
+        } else {
+            opened = store_->openWorkspaceDirectory(QUrl::fromLocalFile(canonicalWorkspace_))
+                && store_->isReady();
+        }
+    }
     disconnect(openErrConn);
     if (!opened) {
         return failStart(storeErr.isEmpty()

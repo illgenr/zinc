@@ -187,6 +187,7 @@ Desktop Zinc runs one process per profile (`src/ui/SingleInstance.cpp`, `WindowM
 
 - **Version bump:** `scripts/update_version.sh X.Y.Z [YYYY-MM-DD]` updates `CMakeLists.txt`, Windows installer `package.xml`, and Linux metainfo.
 - **Linux AppImage:** `bash scripts/build_appimage.sh` → `./build/appimage/`. Backends: `appimage-builder` (default), `linuxdeploy`, `linuxdeployqt` (`APPIMAGE_BACKEND=...`, `QT_ROOT=...`, `ZINC_PACKAGE_GAMBIT=OFF`). Runs `scripts/check_appdir_qt_libs.sh`.
+- **Debian arm64 (.deb):** `scripts/build_arm64deb.sh` (desktop `zinc_<version>_arm64.deb`) and `scripts/build_zincd_arm64deb.sh` (headless `zincd_<version>_arm64.deb`; selftest: `zinc_build_zincd_arm64deb_selftest`) → `./build/deb/`.
 - **Windows:** `scripts/build_windows_release.ps1` (add `-Installer` for IFW installer) or `scripts/build_windows_installer.ps1` (`-SkipBuild` to repackage `./build/build-release/bin/`).
 - **macOS:** `bash scripts/build_macos_release.sh` → `./build/macos/zinc.app` (and `.dmg` with `ZINC_MACOS_DMG=ON`). Set `ZINC_MACOS_CODESIGN_IDENTITY`, `ZINC_MACOS_NOTARIZE=ON`, `ZINC_MACOS_NOTARY_PROFILE`. Check wiring: `ninja -C ./build/build-debug zinc_macos_codesign_check`.
 - **Upload:** `bash scripts/upload_release.sh [--dry-run]` (Linux/macOS) or `powershell -ExecutionPolicy Bypass -File scripts/upload_release.ps1 [-DryRun]`. Configured via `~/.config/Zinc/release-upload.env` (`ZINC_UPLOAD_HOST`, `ZINC_UPLOAD_DIR`). **Never upload into `_site/`** (build output, wiped). Selftest: `zinc_upload_release_selftest`.

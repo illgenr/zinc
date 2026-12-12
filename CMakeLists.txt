@@ -1284,9 +1284,9 @@ if(ZINC_BUILD_DAEMON)
     )
 
     include(GNUInstallDirs)
-    set(ZINC_SYSTEMD_UNIT_DIR "${CMAKE_INSTALL_LIBDIR}/systemd/system"
+    set(ZINC_SYSTEMD_UNIT_DIR "lib/systemd/system"
         CACHE PATH "Install directory for systemd system unit files")
-    set(ZINC_SYSTEMD_USER_UNIT_DIR "${CMAKE_INSTALL_LIBDIR}/systemd/user"
+    set(ZINC_SYSTEMD_USER_UNIT_DIR "lib/systemd/user"
         CACHE PATH "Install directory for systemd user unit files")
 
     install(TARGETS zincd zincctl
@@ -1294,6 +1294,9 @@ if(ZINC_BUILD_DAEMON)
     )
     install(FILES install/linux/systemd/zincd@.service
         DESTINATION "${ZINC_SYSTEMD_UNIT_DIR}"
+    )
+    install(FILES install/linux/systemd/zincd.service
+        DESTINATION "${ZINC_SYSTEMD_USER_UNIT_DIR}"
     )
     install(FILES install/linux/systemd/zincd-user@.service
         DESTINATION "${ZINC_SYSTEMD_USER_UNIT_DIR}"
@@ -1973,6 +1976,12 @@ if(ZINC_BUILD_TESTS)
             COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_apply_update.sh
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
+        if(ZINC_BUILD_DAEMON)
+            add_test(NAME zinc_build_zincd_arm64deb_selftest
+                COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_build_zincd_arm64deb.sh
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            )
+        endif()
         if(ZINC_BUILD_DESKTOP)
             add_test(NAME zinc_i18n_pseudo_selftest
                 COMMAND ${CMAKE_COMMAND} -E env LRELEASE=$<TARGET_FILE:Qt6::lrelease>

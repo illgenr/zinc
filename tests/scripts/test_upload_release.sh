@@ -56,6 +56,9 @@ STUB
   chmod +x "${stub_bin}/${tool}"
 done
 
+printf '#!/usr/bin/env bash\necho Linux\n' > "${stub_bin}/uname"
+chmod +x "${stub_bin}/uname"
+
 run() {
   : > "${log}"
   env -i PATH="${stub_bin}:${PATH}" HOME="${tmp_dir}/home" "$@" \
@@ -98,8 +101,8 @@ ZINC_UPLOAD_HOST=zinc-release
 ZINC_UPLOAD_DIR="/srv/releases/"
 NOT_ZINC=ignored
 CONF
-upload_args=(linux)
-run || { cat "${tmp_dir}/out.log" >&2; fail "linux upload failed"; }
+upload_args=()
+run || { cat "${tmp_dir}/out.log" >&2; fail "default Linux upload failed without the optional .deb"; }
 assert_contains "${log}" "ssh zinc-release umask 002 && cd '/srv/releases' && rm -rf '.v3.4.5.partial' && mkdir '.v3.4.5.partial' && chmod 2775 '.v3.4.5.partial'"
 assert_contains "${log}" "/build/appimage/Zinc-3.4.5-x86_64.AppImage zinc-release:/srv/releases/.v3.4.5.partial/Zinc-3.4.5-x86_64.AppImage"
 assert_contains "${log}" "mv '.v3.4.5.partial' 'v3.4.5'"
@@ -155,11 +158,22 @@ upload_args=(macos)
 run ZINC_UPLOAD_HOST=other-host || { cat "${tmp_dir}/out.log" >&2; fail "macos upload failed"; }
 assert_contains "${log}" "other-host:/srv/releases/.v3.4.5.partial/Zinc-3.4.5.dmg"
 
-# 4. --dry-run prints the commands and runs nothing.
-upload_args=(--dry-run linux)
+# 4. --dry-run plans Linux artifacts and runs nothing.
+mkdir -p "${repo}/build/deb"
+echo deb > "${repo}/build/deb/zinc_3.4.5_arm64.deb"
+echo zincd-deb > "${repo}/build/deb/zincd_3.4.5_arm64.deb"
+deb_sum="$(sha256sum "${repo}/build/deb/zinc_3.4.5_arm64.deb" | awk '{print $1}')"
+zincd_deb_sum="$(sha256sum "${repo}/build/deb/zincd_3.4.5_arm64.deb" | awk '{print $1}')"
+upload_args=(--dry-run)
 run || { cat "${tmp_dir}/out.log" >&2; fail "dry run failed"; }
 [[ ! -s "${log}" ]] || fail "dry run executed commands"
-assert_contains "${tmp_dir}/out.log" "scp"
+assert_contains "${tmp_dir}/out.log" "scp ${repo}/build/deb/zinc_3.4.5_arm64.deb"
+assert_contains "${tmp_dir}/out.log" "scp ${repo}/build/deb/zincd_3.4.5_arm64.deb"
+assert_contains "${tmp_dir}/out.log" "${deb_sum}  zinc_3.4.5_arm64.deb"
+assert_contains "${tmp_dir}/out.log" "${zincd_deb_sum}  zincd_3.4.5_arm64.deb"
+assert_contains "${tmp_dir}/out.log" "${appimage_sum}  Zinc-3.4.5-x86_64.AppImage"
+assert_contains "${tmp_dir}/out.log" "Dry run: would upload"
+assert_not_contains "${tmp_dir}/out.log" "Uploaded to"
 
 # 5. Explicit files; a missing artifact fails.
 echo zip > "${tmp_dir}/Zinc-3.4.5-windows-x64.zip"

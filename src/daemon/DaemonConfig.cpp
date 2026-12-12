@@ -418,6 +418,22 @@ bool hasInitContradictions(const CliOverrides& cli) {
 
 } // namespace
 
+QString resolveDefaultWorkspacePath(QString* error) {
+    const QString xdgData = qEnvironmentVariable("XDG_DATA_HOME").trimmed();
+    if (!xdgData.isEmpty() && QDir::isAbsolutePath(xdgData)) {
+        return QDir(QDir::cleanPath(xdgData)).filePath(QStringLiteral("zincd/workspace"));
+    }
+    const QString home = qEnvironmentVariable("HOME").trimmed();
+    if (!home.isEmpty() && QDir::isAbsolutePath(home)) {
+        return QDir(QDir::cleanPath(home)).filePath(QStringLiteral(".local/share/zincd/workspace"));
+    }
+    if (error) {
+        *error = QStringLiteral(
+            "Cannot resolve default workspace: set XDG_DATA_HOME or HOME to an absolute path, or pass --workspace");
+    }
+    return {};
+}
+
 QString resolveRuntimeDirectory(const QString& overrideBase) {
     const QString trimmed = overrideBase.trimmed();
     if (trimmed.isEmpty()) {
@@ -432,7 +448,9 @@ QString daemonUsageText() {
         "Usage: zincd [options]\n"
         "\n"
         "Options:\n"
-        "  --workspace <path>               Path to existing Zinc workspace directory\n"
+        "  --workspace <path>               Path to Zinc workspace directory\n"
+        "                                   (default: $XDG_DATA_HOME/zincd/workspace or\n"
+        "                                   $HOME/.local/share/zincd/workspace)\n"
         "  --config <path>                  Path to INI configuration file\n"
         "  --state-dir <path>               Directory for daemon identity and sync state\n"
         "  --runtime-dir <path>             Base runtime directory for local sockets\n"
@@ -506,7 +524,15 @@ DaemonConfigParseResult parseDaemonConfig(const QStringList& arguments) {
     if (cli.logLevel.has_value()) config.logLevel = *cli.logLevel;
 
     if (config.workspace.trimmed().isEmpty()) {
-        return configError(QStringLiteral("A workspace path is required (--workspace or daemon/workspace)"));
+        QString wsError;
+        const QString defaultWs = resolveDefaultWorkspacePath(&wsError);
+        if (defaultWs.isEmpty()) {
+            return configError(wsError);
+        }
+        config.workspace = defaultWs;
+        config.usedDefaultWorkspace = true;
+    } else {
+        config.usedDefaultWorkspace = false;
     }
     config.workspace = zinc::application::endpoint::canonicalWorkspacePath(config.workspace);
 

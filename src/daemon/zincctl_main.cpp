@@ -51,7 +51,9 @@ QString usageText() {
         "Usage: zincctl [options] <command> [args]\n"
         "\n"
         "Global options:\n"
-        "  --workspace <path>      Workspace directory (or ZINC_WORKSPACE_PATH)\n"
+        "  --workspace <path>      Workspace directory (or ZINC_WORKSPACE_PATH;\n"
+        "                          default: $XDG_DATA_HOME/zincd/workspace or\n"
+        "                          $HOME/.local/share/zincd/workspace)\n"
         "  --runtime-dir <path>    Base runtime directory for local sockets\n"
         "  --timeout-ms <ms>       Request timeout (default: 35000 for api, 10000 for control)\n"
         "  --pretty                Indent JSON output\n"
@@ -559,8 +561,12 @@ int main(int argc, char* argv[]) {
         workspace = qEnvironmentVariable("ZINC_WORKSPACE_PATH").trimmed();
     }
     if (workspace.isEmpty()) {
-        err << QStringLiteral("A workspace path is required (--workspace or ZINC_WORKSPACE_PATH)") << Qt::endl;
-        return zinc::daemon::kExitConfigError;
+        QString wsErr;
+        workspace = zinc::daemon::resolveDefaultWorkspacePath(&wsErr);
+        if (workspace.isEmpty()) {
+            err << wsErr << Qt::endl;
+            return zinc::daemon::kExitConfigError;
+        }
     }
 
     namespace ep = zinc::application::endpoint;

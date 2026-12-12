@@ -19,9 +19,11 @@ int main(int argc, char** argv) {
         const QDir root(isolatedRoot.path());
         root.mkpath(QStringLiteral("home"));
         root.mkpath(QStringLiteral("xdg-config"));
+        root.mkpath(QStringLiteral("xdg-data"));
         root.mkpath(QStringLiteral("runtime"));
         qputenv("HOME", root.filePath(QStringLiteral("home")).toUtf8());
         qputenv("XDG_CONFIG_HOME", root.filePath(QStringLiteral("xdg-config")).toUtf8());
+        qputenv("XDG_DATA_HOME", root.filePath(QStringLiteral("xdg-data")).toUtf8());
         qputenv("ZINC_API_RUNTIME_DIR", root.filePath(QStringLiteral("runtime")).toUtf8());
     }
 

@@ -391,7 +391,122 @@ TEST_CASE("DaemonConfig: --help, --version, --init-workspace, and missing --work
     CHECK_FALSE(initConflict.ok);
     CHECK(initConflict.exitCode == kExitConfigError);
 
-    const auto missingWs = parseDaemonConfig({});
-    CHECK_FALSE(missingWs.ok);
-    CHECK(missingWs.exitCode == kExitConfigError);
+    const auto defaultWsRes = parseDaemonConfig({});
+    REQUIRE(defaultWsRes.ok);
+    CHECK(defaultWsRes.exitCode == kExitOk);
+    CHECK(defaultWsRes.config.usedDefaultWorkspace);
+}
+
+TEST_CASE("DaemonConfig: default workspace resolution and precedence", "[daemon][config]") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    const QString xdgData = dir.filePath(QStringLiteral("xdg-data"));
+    const QString homeDir = dir.filePath(QStringLiteral("home"));
+
+    SECTION("resolveDefaultWorkspacePath prefers absolute XDG_DATA_HOME") {
+        ScopedEnv env;
+        env.set("XDG_DATA_HOME", xdgData);
+        env.set("HOME", homeDir);
+
+        QString err;
+        const QString resolved = resolveDefaultWorkspacePath(&err);
+        CHECK(err.isEmpty());
+        CHECK(resolved == QDir(QDir::cleanPath(xdgData)).filePath(QStringLiteral("zincd/workspace")));
+    }
+
+    SECTION("resolveDefaultWorkspacePath falls back to HOME when XDG_DATA_HOME is unset, empty, or relative") {
+        for (int mode = 0; mode < 3; ++mode) {
+            ScopedEnv env;
+            env.set("HOME", homeDir);
+            if (mode == 0) {
+                env.unset("XDG_DATA_HOME");
+            } else if (mode == 1) {
+                env.set("XDG_DATA_HOME", QString());
+            } else {
+                env.set("XDG_DATA_HOME", QStringLiteral("relative/xdg-data"));
+            }
+
+            QString err;
+            const QString resolved = resolveDefaultWorkspacePath(&err);
+            CHECK(err.isEmpty());
+            CHECK(resolved == QDir(QDir::cleanPath(homeDir)).filePath(QStringLiteral(".local/share/zincd/workspace")));
+        }
+    }
+
+    SECTION("resolveDefaultWorkspacePath fails when neither XDG_DATA_HOME nor HOME is usable") {
+        ScopedEnv env;
+        env.unset("XDG_DATA_HOME");
+        env.unset("HOME");
+
+        QString err;
+        CHECK(resolveDefaultWorkspacePath(&err).isEmpty());
+        CHECK_FALSE(err.isEmpty());
+
+        env.set("XDG_DATA_HOME", QStringLiteral("relative/path"));
+        env.set("HOME", QStringLiteral("relative/home"));
+        err.clear();
+        CHECK(resolveDefaultWorkspacePath(&err).isEmpty());
+        CHECK_FALSE(err.isEmpty());
+    }
+
+    SECTION("parseDaemonConfig({}) uses default workspace with sync disabled") {
+        ScopedEnv env;
+        env.unset("STATE_DIRECTORY");
+        env.set("XDG_DATA_HOME", xdgData);
+        env.set("HOME", homeDir);
+
+        const auto res = parseDaemonConfig({});
+        REQUIRE(res.ok);
+        CHECK(res.exitCode == kExitOk);
+        const QString expectedWs = ep::canonicalWorkspacePath(
+            QDir(QDir::cleanPath(xdgData)).filePath(QStringLiteral("zincd/workspace")));
+        CHECK(res.config.usedDefaultWorkspace);
+        CHECK(res.config.workspace == expectedWs);
+        CHECK(res.config.sync.enabled == false);
+        CHECK(res.config.sync.discovery == false);
+        CHECK(res.config.stateDir == QDir(expectedWs).filePath(QStringLiteral(".zinc/local")));
+    }
+
+    SECTION("parseDaemonConfig({}) fails with kExitConfigError when XDG_DATA_HOME and HOME are unset or empty") {
+        ScopedEnv env;
+        env.unset("XDG_DATA_HOME");
+        env.unset("HOME");
+        const auto unsetRes = parseDaemonConfig({});
+        CHECK_FALSE(unsetRes.ok);
+        CHECK(unsetRes.exitCode == kExitConfigError);
+
+        env.set("XDG_DATA_HOME", QString());
+        env.set("HOME", QString());
+        const auto emptyRes = parseDaemonConfig({});
+        CHECK_FALSE(emptyRes.ok);
+        CHECK(emptyRes.exitCode == kExitConfigError);
+    }
+
+    SECTION("explicit precedence: --workspace > INI daemon/workspace > default") {
+        ScopedEnv env;
+        env.unset("STATE_DIRECTORY");
+        env.set("XDG_DATA_HOME", xdgData);
+        env.set("HOME", homeDir);
+
+        const QString iniWs = dir.filePath(QStringLiteral("ini-ws"));
+        const QString cliWs = dir.filePath(QStringLiteral("cli-ws"));
+        const QString iniPath = writeIniFile(dir, QStringLiteral("precedence.ini"),
+                                             QStringLiteral("[daemon]\nworkspace=%1\n").arg(iniWs));
+
+        const auto iniRes = parseDaemonConfig({QStringLiteral("--config"), iniPath});
+        REQUIRE(iniRes.ok);
+        CHECK_FALSE(iniRes.config.usedDefaultWorkspace);
+        CHECK(iniRes.config.workspace == ep::canonicalWorkspacePath(iniWs));
+
+        const auto cliRes = parseDaemonConfig({QStringLiteral("--config"), iniPath, QStringLiteral("--workspace"), cliWs});
+        REQUIRE(cliRes.ok);
+        CHECK_FALSE(cliRes.config.usedDefaultWorkspace);
+        CHECK(cliRes.config.workspace == ep::canonicalWorkspacePath(cliWs));
+
+        const auto cliOnlyRes = parseDaemonConfig({QStringLiteral("--workspace"), cliWs});
+        REQUIRE(cliOnlyRes.ok);
+        CHECK_FALSE(cliOnlyRes.config.usedDefaultWorkspace);
+        CHECK(cliOnlyRes.config.workspace == ep::canonicalWorkspacePath(cliWs));
+    }
 }

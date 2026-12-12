@@ -18,14 +18,17 @@
 # checksum is merged into v<version>/SHA256SUMS (`sha256sum -c` format); the site
 # regenerates that file anyway.
 #
-# Only file names the site recognises are accepted: *x86_64.AppImage,
-# *aarch64.AppImage, *mac.zip, *.dmg, *.exe, *win.7z, *windows-x64.zip.
+# Accepted release names: *x86_64.AppImage, *aarch64.AppImage, *_arm64.deb,
+# *mac.zip, *.dmg, *.exe, *win.7z, *windows-x64.zip.
 #
-# Usage: scripts/upload_release.sh [--dry-run] [linux|macos|FILE...]
-#   linux    build/appimage/Zinc-<version>-x86_64.AppImage
-#   macos    build/macos/Zinc-<version>.dmg
-#   FILE     any file (e.g. the Windows zip or installer copied over)
-#   With no target, picks linux or macos from the host OS.
+# Usage: scripts/upload_release.sh [--dry-run] [linux|arm64deb|zincd-arm64deb|macos|FILE]...
+#   linux          build/appimage/Zinc-<version>-x86_64.AppImage
+#   arm64deb       build/deb/zinc_<version>_arm64.deb
+#   zincd-arm64deb build/deb/zincd_<version>_arm64.deb
+#   macos          build/macos/Zinc-<version>.dmg
+#   FILE           any file (e.g. the Windows zip or installer copied over)
+#   With no target, Linux includes the AppImage and any present ARM64 .deb packages.
+#   With no target on macOS, selects the macos artifact.
 #   --dry-run prints the commands without running them.
 # Afterwards, ask the site maintainer to publish the version
 # (npm run release:update -- --build).
@@ -80,16 +83,18 @@ artifact_for() {
   local target="$1" version="$2"
   case "${target}" in
     linux) echo "${repo_root}/build/appimage/Zinc-${version}-x86_64.AppImage" ;;
+    arm64deb) echo "${repo_root}/build/deb/zinc_${version}_arm64.deb" ;;
+    zincd-arm64deb) echo "${repo_root}/build/deb/zincd_${version}_arm64.deb" ;;
     macos) echo "${repo_root}/build/macos/Zinc-${version}.dmg" ;;
     *) echo "${target}" ;;
   esac
 }
 
-# File names the site lists; it ignores anything else.
+# Release artifact file names accepted by this uploader.
 is_recognised_name() {
   case "$1" in
     SHA256SUMS) return 1 ;;
-    *x86_64.AppImage | *aarch64.AppImage | *mac.zip | *.dmg | *.exe | *win.7z | *windows-x64.zip) return 0 ;;
+    *x86_64.AppImage | *aarch64.AppImage | *_arm64.deb | *mac.zip | *.dmg | *.exe | *win.7z | *windows-x64.zip) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -163,7 +168,17 @@ esac
 
 version="$(project_version)"
 [[ -n "${version}" ]] || die "could not read a plain X.Y.Z project version from CMakeLists.txt"
-[[ ${#targets[@]} -gt 0 ]] || targets=("$(host_target)")
+if [[ ${#targets[@]} -eq 0 ]]; then
+  targets=("$(host_target)")
+  if [[ "${targets[0]}" == linux ]]; then
+    if [[ -f "$(artifact_for arm64deb "${version}")" ]]; then
+      targets+=(arm64deb)
+    fi
+    if [[ -f "$(artifact_for zincd-arm64deb "${version}")" ]]; then
+      targets+=(zincd-arm64deb)
+    fi
+  fi
+fi
 
 files=()
 names=()
@@ -172,7 +187,7 @@ for target in "${targets[@]}"; do
   [[ -f "${file}" ]] || die "missing artifact: ${file}"
   name="$(basename "${file}")"
   is_recognised_name "${name}" \
-    || die "the site ignores ${name}; names must end in x86_64.AppImage, aarch64.AppImage, mac.zip, .dmg, .exe, win.7z or windows-x64.zip"
+    || die "the uploader ignores ${name}; names must end in x86_64.AppImage, aarch64.AppImage, _arm64.deb, mac.zip, .dmg, .exe, win.7z or windows-x64.zip"
   files+=("${file}")
   names+=("${name}")
 done
@@ -197,5 +212,9 @@ for file in "${files[@]}"; do
 done
 run ssh "${ZINC_UPLOAD_HOST}" "$(finalize_command "${remote_base}" "${staging_dir}" "${version_dir}" "${names[@]}" -- "${checksums[@]}")"
 
-echo "Uploaded to ${ZINC_UPLOAD_HOST}:${remote_base}/${version_dir}/"
-echo "Next: ask the site maintainer to publish ${version_dir} (npm run release:update -- --build)."
+if [[ "${dry_run}" -eq 1 ]]; then
+  echo "Dry run: would upload to ${ZINC_UPLOAD_HOST}:${remote_base}/${version_dir}/"
+else
+  echo "Uploaded to ${ZINC_UPLOAD_HOST}:${remote_base}/${version_dir}/"
+  echo "Next: ask the site maintainer to publish ${version_dir} (npm run release:update -- --build)."
+fi

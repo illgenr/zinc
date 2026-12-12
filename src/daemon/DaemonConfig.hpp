@@ -24,6 +24,7 @@ struct DaemonConfig {
     zinc::ui::SyncPolicyConfig sync;
     QString configFile;
     QString initWorkspacePath;
+    bool usedDefaultWorkspace = false;
     bool showHelp = false;
     bool showVersion = false;
 };
@@ -37,6 +38,10 @@ struct DaemonConfigParseResult {
 
 // `arguments` excludes the program name.
 [[nodiscard]] DaemonConfigParseResult parseDaemonConfig(const QStringList& arguments);
+
+// Resolves the default workspace directory from XDG_DATA_HOME or HOME.
+// Returns an empty string and populates `error` if neither is set to an absolute path.
+[[nodiscard]] QString resolveDefaultWorkspacePath(QString* error = nullptr);
 
 // Resolves the runtime socket directory. An empty `overrideBase` uses `endpoint::runtimeDirectory()`,
 // while a non-empty override appends `zinc-api` just like `ZINC_API_RUNTIME_DIR`.

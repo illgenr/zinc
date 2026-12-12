@@ -1,0 +1,20 @@
+[Unit]
+Description=Zinc Headless Daemon
+Documentation=https://github.com/illgenr/zinc
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+UMask=0077
+ExecStart=/usr/bin/zincd --sync
+Restart=on-failure
+RestartSec=5s
+RestartPreventExitStatus=2
+TimeoutStopSec=25s
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
