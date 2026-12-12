@@ -63,6 +63,9 @@ CMakeCache.txt
 # Cursor plans
 .plan*
 
+# Qwen
+.qwen
+
 # Implementation plans
 /docs
 
