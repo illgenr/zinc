@@ -36,6 +36,7 @@
 #include <optional>
 
 #include "core/three_way_merge.hpp"
+#include "network/hello_policy.hpp"
 #include "network/sync_trace.hpp"
 #include "ui/Cmark.hpp"
 #include "ui/LocaleManager.hpp"
@@ -5149,6 +5150,55 @@ bool DataStore::syncAutoSyncEnabled() const {
 bool DataStore::setSyncAutoSyncEnabled(bool enabled) {
     if (!writeSyncSetting(QStringLiteral("Sync/autoSyncEnabled"), enabled)) return false;
     emit syncAutoSyncEnabledChanged();
+    return true;
+}
+
+namespace {
+
+QVariantMap parse_dismissed_client_version_mismatches(const QVariant& raw) {
+    if (raw.typeId() == QMetaType::QVariantMap) {
+        return zinc::network::normalize_dismissed_client_version_mismatches(raw.toMap());
+    }
+    const auto bytes = raw.toString().trimmed().toUtf8();
+    if (bytes.isEmpty()) return {};
+    const auto doc = QJsonDocument::fromJson(bytes);
+    if (!doc.isObject()) return {};
+    return zinc::network::normalize_dismissed_client_version_mismatches(doc.object().toVariantMap());
+}
+
+} // namespace
+
+QString DataStore::clientVersionMismatchKey(const QString& localClientVersion,
+                                            const QString& remoteClientVersion) const {
+    return zinc::network::client_version_mismatch_key(localClientVersion, remoteClientVersion);
+}
+
+QVariantMap DataStore::dismissedClientVersionMismatches() const {
+    auto settings = syncSettings();
+    if (!settings) return {};
+    return parse_dismissed_client_version_mismatches(
+        settings->value(QStringLiteral("Sync/dismissedClientVersionMismatches")));
+}
+
+bool DataStore::isClientVersionMismatchDismissed(const QString& deviceId,
+                                                 const QString& localClientVersion,
+                                                 const QString& remoteClientVersion) const {
+    return zinc::network::is_client_version_mismatch_dismissed(
+        dismissedClientVersionMismatches(), deviceId, localClientVersion, remoteClientVersion);
+}
+
+bool DataStore::dismissClientVersionMismatch(const QString& deviceId,
+                                             const QString& localClientVersion,
+                                             const QString& remoteClientVersion) {
+    if (deviceId.trimmed().isEmpty()) return false;
+    const auto updated = zinc::network::with_client_version_mismatch_dismissed(
+        dismissedClientVersionMismatches(), deviceId, localClientVersion, remoteClientVersion);
+    const auto serialized = QString::fromUtf8(
+        QJsonDocument::fromVariant(updated).toJson(QJsonDocument::Compact));
+    if (!writeSyncSetting(QStringLiteral("Sync/dismissedClientVersionMismatches"), serialized)) {
+        return false;
+    }
+    emit dismissedClientVersionMismatchesChanged();
     return true;
 }
 

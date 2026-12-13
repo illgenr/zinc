@@ -4,6 +4,7 @@
 #include <QString>
 #include <QRegularExpression>
 #include <QStringList>
+#include <QVariantMap>
 
 #include <optional>
 
@@ -112,6 +113,49 @@ struct ClientVersion {
 [[nodiscard]] inline bool client_version_needs_warning(ClientVersionCompatibility compatibility) {
     return compatibility == ClientVersionCompatibility::MinorDifference ||
            compatibility == ClientVersionCompatibility::Unknown;
+}
+
+// Stable key for a (local, remote) client version mismatch pair.
+[[nodiscard]] inline QString client_version_mismatch_key(const QString& local_client_version,
+                                                         const QString& remote_client_version) {
+    const auto local = local_client_version.trimmed();
+    const auto remote = remote_client_version.trimmed();
+    const auto normLocal = local.isEmpty() ? QStringLiteral("unknown") : local;
+    const auto normRemote = remote.isEmpty() ? QStringLiteral("unknown") : remote;
+    return normLocal + QLatin1Char('|') + normRemote;
+}
+
+[[nodiscard]] inline QVariantMap normalize_dismissed_client_version_mismatches(const QVariantMap& raw) {
+    QVariantMap normalized;
+    for (auto it = raw.constBegin(); it != raw.constEnd(); ++it) {
+        const auto key = it.key().trimmed();
+        const auto value = it.value().toString().trimmed();
+        if (key.isEmpty() || value.isEmpty()) continue;
+        normalized.insert(key, value);
+    }
+    return normalized;
+}
+
+[[nodiscard]] inline bool is_client_version_mismatch_dismissed(const QVariantMap& dismissed_by_device,
+                                                               const QString& device_id,
+                                                               const QString& local_client_version,
+                                                               const QString& remote_client_version) {
+    const auto id = device_id.trimmed();
+    if (id.isEmpty()) return false;
+    const auto stored = dismissed_by_device.value(id).toString().trimmed();
+    return !stored.isEmpty() && stored == client_version_mismatch_key(local_client_version, remote_client_version);
+}
+
+[[nodiscard]] inline QVariantMap with_client_version_mismatch_dismissed(QVariantMap dismissed_by_device,
+                                                                        const QString& device_id,
+                                                                        const QString& local_client_version,
+                                                                        const QString& remote_client_version) {
+    auto normalized = normalize_dismissed_client_version_mismatches(dismissed_by_device);
+    const auto id = device_id.trimmed();
+    if (!id.isEmpty()) {
+        normalized.insert(id, client_version_mismatch_key(local_client_version, remote_client_version));
+    }
+    return normalized;
 }
 
 // Trust is per device (the paired list); workspace names play no part. A trusted peer's Hello is

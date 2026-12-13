@@ -142,6 +142,28 @@ TEST_CASE("QML: Main warns on sync compatibility mismatches", "[qml][sync][devic
     REQUIRE(main.contains(QStringLiteral("Update both devices to the same major version of Zinc before syncing.")));
 }
 
+TEST_CASE("QML: Main lets users dismiss client version mismatch reminders for this version", "[qml][sync][devices]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+
+    REQUIRE(main.contains(QStringLiteral("text: qsTr(\"Close and don't remind me for this version\")")));
+    REQUIRE(main.contains(QStringLiteral("SyncPreferences.dismissClientVersionMismatch(")));
+    REQUIRE(main.contains(QStringLiteral("repairRequiredDialog.clearVersionMismatchContext()")));
+
+    const auto incompatiblePos = main.indexOf(QStringLiteral("function onPeerClientVersionIncompatible("));
+    REQUIRE(incompatiblePos >= 0);
+    const auto incompatibleBlock = main.mid(incompatiblePos, 1500);
+    REQUIRE(incompatibleBlock.contains(QStringLiteral("blockedReconnectUntilByDeviceId[deviceId] = Date.now() + 60000")));
+    REQUIRE(incompatibleBlock.contains(QStringLiteral("SyncPreferences.isClientVersionMismatchDismissed(deviceId, localClientVersion, remoteClientVersion)")));
+    REQUIRE(incompatibleBlock.contains(QStringLiteral("repairRequiredDialog.canDismissForVersion = true")));
+
+    const auto mismatchPos = main.indexOf(QStringLiteral("function onPeerClientVersionMismatch("));
+    REQUIRE(mismatchPos >= 0);
+    const auto mismatchBlock = main.mid(mismatchPos, 1500);
+    REQUIRE(mismatchBlock.contains(QStringLiteral("SyncPreferences.isClientVersionMismatchDismissed(deviceId, localClientVersion, remoteClientVersion)")));
+    REQUIRE(mismatchBlock.contains(QStringLiteral("repairRequiredDialog.canDismissForVersion = true")));
+}
+
 TEST_CASE("QML: Main coalesces incoming snapshots before applying", "[qml][sync][performance]") {
     const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
     REQUIRE(!main.isEmpty());

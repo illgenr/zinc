@@ -205,3 +205,53 @@ TEST_CASE("HelloPolicy: first run adopts the name all paired devices agree on", 
     REQUIRE(disagreeing.startsWith(QStringLiteral("zinc-")));
     REQUIRE(initial_legacy_workspace_name({}).startsWith(QStringLiteral("zinc-")));
 }
+
+TEST_CASE("HelloPolicy: client version mismatch key normalizes empty and whitespace", "[qml][sync][hello-policy]") {
+    using zinc::network::client_version_mismatch_key;
+    REQUIRE(client_version_mismatch_key(QStringLiteral(" 2.6.0 "), QStringLiteral(" 2.5.2 ")) ==
+            QStringLiteral("2.6.0|2.5.2"));
+    REQUIRE(client_version_mismatch_key(QStringLiteral("2.6.0"), QString()) ==
+            QStringLiteral("2.6.0|unknown"));
+    REQUIRE(client_version_mismatch_key(QStringLiteral("   "), QStringLiteral("2.5.2")) ==
+            QStringLiteral("unknown|2.5.2"));
+    REQUIRE(client_version_mismatch_key(QStringLiteral("2.6.0"), QStringLiteral("2.5.2")) !=
+            client_version_mismatch_key(QStringLiteral("2.5.2"), QStringLiteral("2.6.0")));
+}
+
+TEST_CASE("HelloPolicy: dismissed client version mismatches match per device and version pair", "[qml][sync][hello-policy]") {
+    using zinc::network::is_client_version_mismatch_dismissed;
+    using zinc::network::normalize_dismissed_client_version_mismatches;
+    using zinc::network::with_client_version_mismatch_dismissed;
+
+    const auto raw = QVariantMap{
+        {QStringLiteral("  "), QStringLiteral("2.6.0|2.5.2")},
+        {QStringLiteral("device-empty"), QStringLiteral("   ")},
+        {QStringLiteral(" device-x "), QStringLiteral(" 2.6.0|2.4.0 ")},
+    };
+    const auto normalized = normalize_dismissed_client_version_mismatches(raw);
+    REQUIRE(normalized.size() == 1);
+    REQUIRE(normalized.value(QStringLiteral("device-x")).toString() == QStringLiteral("2.6.0|2.4.0"));
+
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed({}, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(normalized, QString(), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(normalized, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+
+    const auto dismissed = with_client_version_mismatch_dismissed(
+        normalized, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2"));
+    REQUIRE(is_client_version_mismatch_dismissed(dismissed, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(dismissed, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.3")));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(dismissed, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.7.0")));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(dismissed, QStringLiteral("device-a"), QStringLiteral("2.6.1"), QStringLiteral("2.5.2")));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(dismissed, QStringLiteral("device-a"), QStringLiteral("2.7.0"), QStringLiteral("2.5.2")));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(dismissed, QStringLiteral("device-b"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+
+    const auto replaced = with_client_version_mismatch_dismissed(
+        dismissed, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.7.0"));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(replaced, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+    REQUIRE(is_client_version_mismatch_dismissed(replaced, QStringLiteral("device-a"), QStringLiteral("2.6.0"), QStringLiteral("2.7.0")));
+
+    const auto unknownDismissed = with_client_version_mismatch_dismissed(
+        {}, QStringLiteral("device-u"), QStringLiteral("2.6.0"), QString());
+    REQUIRE(is_client_version_mismatch_dismissed(unknownDismissed, QStringLiteral("device-u"), QStringLiteral("2.6.0"), QString()));
+    REQUIRE_FALSE(is_client_version_mismatch_dismissed(unknownDismissed, QStringLiteral("device-u"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+}

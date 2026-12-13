@@ -146,6 +146,15 @@ public:
 
     Q_INVOKABLE bool syncAutoSyncEnabled() const;
     Q_INVOKABLE bool setSyncAutoSyncEnabled(bool enabled);
+    Q_INVOKABLE QString clientVersionMismatchKey(const QString& localClientVersion,
+                                                 const QString& remoteClientVersion) const;
+    Q_INVOKABLE QVariantMap dismissedClientVersionMismatches() const;
+    Q_INVOKABLE bool isClientVersionMismatchDismissed(const QString& deviceId,
+                                                      const QString& localClientVersion,
+                                                      const QString& remoteClientVersion) const;
+    Q_INVOKABLE bool dismissClientVersionMismatch(const QString& deviceId,
+                                                  const QString& localClientVersion,
+                                                  const QString& remoteClientVersion);
 
     // UI startup behavior:
     // - mode=0: open last viewed page (default)
@@ -482,6 +491,7 @@ public:
     
 signals:
     void syncAutoSyncEnabledChanged();
+    void dismissedClientVersionMismatchesChanged();
     void pageHistoryDefaultDaysChanged();
     void trashRetentionDaysChanged();
     void pageHistorySettingsChanged(const QString& pageId);

@@ -5531,6 +5531,60 @@ TEST_CASE("Workspace auto-sync preference follows the active datastore in QML", 
     REQUIRE_FALSE(preferences->property("autoSyncEnabled").toBool());
 }
 
+TEST_CASE("Dismissed client version mismatches follow the active datastore in QML", "[workspace][qml][sync][workspace-preferences]") {
+    WorkspaceEnvironment environment;
+    QTemporaryDir a, b;
+    QSettings global;
+    global.remove(QStringLiteral("Sync/dismissedClientVersionMismatches"));
+    zinc::ui::registerQmlTypes();
+    QQmlEngine engine;
+    auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    REQUIRE(store);
+    REQUIRE(store->openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
+    auto* preferences = engine.singletonInstance<QObject*>("zinc", "SyncPreferences");
+    REQUIRE(preferences);
+
+    auto invokeBool = [&](const char* method, const QString& deviceId, const QString& localVer, const QString& remoteVer) {
+        QVariant result;
+        const bool ok = QMetaObject::invokeMethod(
+            preferences,
+            method,
+            Q_RETURN_ARG(QVariant, result),
+            Q_ARG(QVariant, deviceId),
+            Q_ARG(QVariant, localVer),
+            Q_ARG(QVariant, remoteVer));
+        REQUIRE(ok);
+        return result.toBool();
+    };
+
+    // Dismiss two distinct peers so the JSON object contains a comma inside sync.ini.
+    REQUIRE(invokeBool("dismissClientVersionMismatch", QStringLiteral("peer-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+    REQUIRE(invokeBool("dismissClientVersionMismatch", QStringLiteral("peer-b"), QStringLiteral("2.6.0"), QStringLiteral("2.4.0")));
+    REQUIRE(invokeBool("isClientVersionMismatchDismissed", QStringLiteral("peer-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+    REQUIRE(invokeBool("isClientVersionMismatchDismissed", QStringLiteral("peer-b"), QStringLiteral("2.6.0"), QStringLiteral("2.4.0")));
+    REQUIRE_FALSE(invokeBool("isClientVersionMismatchDismissed", QStringLiteral("peer-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.3")));
+    REQUIRE_FALSE(invokeBool("isClientVersionMismatchDismissed", QStringLiteral("peer-a"), QStringLiteral("2.6.1"), QStringLiteral("2.5.2")));
+
+    QSettings localA(a.filePath(".zinc/local/sync.ini"), QSettings::IniFormat);
+    REQUIRE(localA.contains(QStringLiteral("Sync/dismissedClientVersionMismatches")));
+    REQUIRE_FALSE(global.contains(QStringLiteral("Sync/dismissedClientVersionMismatches")));
+
+    // Workspace B has its own independent dismissal state.
+    REQUIRE(store->openWorkspaceDirectory(QUrl::fromLocalFile(b.path())));
+    REQUIRE_FALSE(invokeBool("isClientVersionMismatchDismissed", QStringLiteral("peer-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+    REQUIRE_FALSE(invokeBool("isClientVersionMismatchDismissed", QStringLiteral("peer-b"), QStringLiteral("2.6.0"), QStringLiteral("2.4.0")));
+
+    // Switching back to workspace A reloads both peers cleanly from sync.ini.
+    REQUIRE(store->openWorkspaceDirectory(QUrl::fromLocalFile(a.path())));
+    REQUIRE(invokeBool("isClientVersionMismatchDismissed", QStringLiteral("peer-a"), QStringLiteral("2.6.0"), QStringLiteral("2.5.2")));
+    REQUIRE(invokeBool("isClientVersionMismatchDismissed", QStringLiteral("peer-b"), QStringLiteral("2.6.0"), QStringLiteral("2.4.0")));
+
+    // With no active workspace database, dismissal fails and does not leak to global QSettings.
+    REQUIRE(store->closeDatabase());
+    REQUIRE_FALSE(store->dismissClientVersionMismatch(QStringLiteral("peer-c"), QStringLiteral("2.6.0"), QStringLiteral("2.3.0")));
+    REQUIRE_FALSE(global.contains(QStringLiteral("Sync/dismissedClientVersionMismatches")));
+}
+
 TEST_CASE("Failed workspace preference writes do not prune deletion history", "[workspace][datastore][workspace-preferences]") {
     WorkspaceEnvironment environment;
     QTemporaryDir temporary;

@@ -2304,6 +2304,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Close and don&apos;t remind me for this version</source>
+        <translation>閉じて、このバージョンでは今後通知しない</translation>
+    </message>
+    <message>
         <source>Share Contact Request</source>
         <translation type="unfinished"></translation>
     </message>

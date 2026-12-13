@@ -4433,12 +4433,24 @@ ApplicationWindow {
         property string titleText: qsTr("Re-pair Required")
         property string details: ""
         property bool canRemovePairing: false
+        property bool canDismissForVersion: false
+        property string mismatchDeviceId: ""
+        property string mismatchLocalVersion: ""
+        property string mismatchRemoteVersion: ""
+
+        function clearVersionMismatchContext() {
+            canDismissForVersion = false
+            mismatchDeviceId = ""
+            mismatchLocalVersion = ""
+            mismatchRemoteVersion = ""
+        }
 
         onClosed: {
             pairedDeviceId = ""
             titleText = qsTr("Re-pair Required")
             details = ""
             canRemovePairing = false
+            clearVersionMismatchContext()
         }
 
         background: Rectangle {
@@ -4506,6 +4518,20 @@ ApplicationWindow {
                         text: qsTr("Close")
                         onClicked: {
                             rejectRepairUntilManual(repairRequiredDialog.pairedDeviceId)
+                            repairRequiredDialog.close()
+                        }
+                    }
+
+                    Button {
+                        objectName: "dismissVersionMismatchButton"
+                        text: qsTr("Close and don't remind me for this version")
+                        visible: repairRequiredDialog.canDismissForVersion && repairRequiredDialog.mismatchDeviceId !== ""
+                        onClicked: {
+                            SyncPreferences.dismissClientVersionMismatch(
+                                repairRequiredDialog.mismatchDeviceId,
+                                repairRequiredDialog.mismatchLocalVersion,
+                                repairRequiredDialog.mismatchRemoteVersion
+                            )
                             repairRequiredDialog.close()
                         }
                     }
@@ -6577,6 +6603,7 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = expectedDeviceId
             repairRequiredDialog.titleText = qsTr("Re-pair Required")
             repairRequiredDialog.canRemovePairing = true
+            repairRequiredDialog.clearVersionMismatchContext()
             //: %1 and %2 are device IDs, %3:%4 the host and port
             repairRequiredDialog.details = qsTr("This paired device was reset/reinstalled.\n\n"
                                                 + "Expected deviceId: %1\n"
@@ -6600,6 +6627,7 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = deviceId
             repairRequiredDialog.titleText = qsTr("Sync Blocked")
             repairRequiredDialog.canRemovePairing = false
+            repairRequiredDialog.clearVersionMismatchContext()
             //: %1 is the peer (device ID and name), %2 and %3 schema version numbers, %4:%5 the host and port
             repairRequiredDialog.details = qsTr("Sync was blocked because the database schema versions do not match.\n\n"
                                                 + "Peer: %1\n"
@@ -6618,6 +6646,7 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = ""
             repairRequiredDialog.titleText = qsTr("Pairing Removed")
             repairRequiredDialog.canRemovePairing = false
+            repairRequiredDialog.clearVersionMismatchContext()
             //: %1 is the other device (ID and name)
             repairRequiredDialog.details = qsTr("%1 removed its pairing with this device, so sync with it has stopped.\n\n"
                                                 + "To sync again, remove this device from Blocked Devices in that device's "
@@ -6630,6 +6659,7 @@ ApplicationWindow {
             console.log("SYNCUI: peerClientVersionIncompatible", deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)
             if (!deviceId || deviceId === "") return
             blockedReconnectUntilByDeviceId[deviceId] = Date.now() + 60000
+            if (SyncPreferences.isClientVersionMismatchDismissed(deviceId, localClientVersion, remoteClientVersion)) return
 
             const promptKey = "client-version:" + deviceId
             const promptedUntil = repairPromptedUntilByDeviceId[promptKey]
@@ -6639,6 +6669,10 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = ""
             repairRequiredDialog.titleText = qsTr("Sync Blocked")
             repairRequiredDialog.canRemovePairing = false
+            repairRequiredDialog.canDismissForVersion = true
+            repairRequiredDialog.mismatchDeviceId = deviceId
+            repairRequiredDialog.mismatchLocalVersion = localClientVersion || ""
+            repairRequiredDialog.mismatchRemoteVersion = remoteClientVersion || ""
             //: %1 is the peer (device ID and name), %2 and %3 app versions, %4:%5 the host and port
             repairRequiredDialog.details = qsTr("Sync was blocked because the devices are running different major versions of Zinc.\n\n"
                                                 + "Peer: %1\n"
@@ -6654,6 +6688,7 @@ ApplicationWindow {
         function onPeerClientVersionMismatch(deviceId, remoteClientVersion, localClientVersion, deviceName, host, port) {
             console.log("SYNCUI: peerClientVersionMismatch", deviceId, remoteClientVersion, localClientVersion, deviceName, host, port)
             if (!deviceId || deviceId === "") return
+            if (SyncPreferences.isClientVersionMismatchDismissed(deviceId, localClientVersion, remoteClientVersion)) return
             const promptKey = "client-version:" + deviceId
             const promptedUntil = repairPromptedUntilByDeviceId[promptKey]
             if (promptedUntil && Date.now() < promptedUntil) return
@@ -6662,6 +6697,10 @@ ApplicationWindow {
             repairRequiredDialog.pairedDeviceId = ""
             repairRequiredDialog.titleText = qsTr("Sync Warning")
             repairRequiredDialog.canRemovePairing = false
+            repairRequiredDialog.canDismissForVersion = true
+            repairRequiredDialog.mismatchDeviceId = deviceId
+            repairRequiredDialog.mismatchLocalVersion = localClientVersion || ""
+            repairRequiredDialog.mismatchRemoteVersion = remoteClientVersion || ""
             //: %1 is the peer (device ID and name), %2 and %3 app versions, %4:%5 the host and port
             repairRequiredDialog.details = qsTr("The connected devices are running different Zinc versions. Sync will continue, but behavior may differ.\n\n"
                                                 + "Peer: %1\n"
