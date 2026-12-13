@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 
+#include "daemon/AutoExportRule.hpp"
 #include "ui/controllers/SyncServicePolicy.hpp"
 
 namespace zinc::daemon {
@@ -22,6 +24,7 @@ struct DaemonConfig {
     int shutdownTimeoutMs = 15000;
     QString logLevel = QStringLiteral("info"); // debug | info | warning | error
     zinc::ui::SyncPolicyConfig sync;
+    QList<AutoExportRule> autoExports;
     QString configFile;
     QString initWorkspacePath;
     bool usedDefaultWorkspace = false;

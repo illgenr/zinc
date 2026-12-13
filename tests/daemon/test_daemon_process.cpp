@@ -434,7 +434,7 @@ TEST_CASE("Process: symlink workspace, status schema, private runtime permission
     const QSet<QString> expectedTopKeys{
         QStringLiteral("version"), QStringLiteral("pid"), QStringLiteral("state"),
         QStringLiteral("ready"), QStringLiteral("uptimeMs"), QStringLiteral("workspace"),
-        QStringLiteral("api"), QStringLiteral("sync"),
+        QStringLiteral("api"), QStringLiteral("sync"), QStringLiteral("exports"),
     };
     const QStringList actualKeysList = status.keys();
     CHECK(QSet<QString>(actualKeysList.begin(), actualKeysList.end()) == expectedTopKeys);

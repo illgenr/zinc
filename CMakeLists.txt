@@ -1249,6 +1249,10 @@ endif() # ZINC_BUILD_DESKTOP
 
 if(ZINC_BUILD_DAEMON)
     add_library(zinc_daemon_lib STATIC
+        src/daemon/AutoExportRule.hpp
+        src/daemon/AutoExportRule.cpp
+        src/daemon/AutoExportManager.hpp
+        src/daemon/AutoExportManager.cpp
         src/daemon/DaemonConfig.hpp
         src/daemon/DaemonConfig.cpp
         src/daemon/SignalWatcher.hpp
@@ -1565,6 +1569,7 @@ if(ZINC_BUILD_TESTS)
     if(ZINC_BUILD_DAEMON)
         add_executable(zinc_daemon_tests
             tests/daemon/test_main.cpp
+            tests/daemon/test_daemon_auto_export.cpp
             tests/daemon/test_daemon_config.cpp
             tests/daemon/test_daemon_endpoint_ownership.cpp
             tests/daemon/test_daemon_process.cpp

@@ -62,3 +62,18 @@ max_pending_pairings=32
 
 # Policy for incoming direct-share requests from peers: reject | queue
 incoming_direct_shares=reject
+
+# Optional notebook auto-export rules. Each rule uses an [export.<id>] section.
+# Pages are exported directly into `directory` (no notebook subfolder or manifest),
+# and stale Zinc-generated files are pruned on rename/delete without touching unrelated files.
+# When running under zincd@.service with ProtectSystem=strict, add the target directory
+# to ReadWritePaths in a systemd drop-in override.
+#
+# [export.website]
+# notebook=Public Site
+# directory=/srv/www/notes
+# format=html
+# includeAttachments=false
+# debounceMs=250
+# exportOnStart=true
+# enabled=true

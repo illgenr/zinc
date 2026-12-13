@@ -510,3 +510,131 @@ TEST_CASE("DaemonConfig: default workspace resolution and precedence", "[daemon]
         CHECK(cliOnlyRes.config.workspace == ep::canonicalWorkspacePath(cliWs));
     }
 }
+
+TEST_CASE("DaemonConfig: auto-export INI sections", "[daemon][config][auto-export]") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    ScopedEnv env;
+    env.unset("STATE_DIRECTORY");
+
+    const QString ws = dir.filePath(QStringLiteral("ws"));
+    const QString state = dir.filePath(QStringLiteral("state"));
+    const QString runtime = dir.filePath(QStringLiteral("runtime"));
+    const QString outHtml = dir.filePath(QStringLiteral("www-html"));
+    const QString outMd = dir.filePath(QStringLiteral("www-md"));
+
+    SECTION("parses multiple export sections sorted by id with defaults and format normalization") {
+        const QString iniPath = writeIniFile(dir, QStringLiteral("export-ok.ini"), QStringLiteral(
+            "[daemon]\n"
+            "workspace=%1\n"
+            "stateDir=%2\n"
+            "runtimeDir=%3\n"
+            "\n"
+            "[export.site]\n"
+            "notebook=Public Site\n"
+            "directory=%4\n"
+            "\n"
+            "[export.docs]\n"
+            "notebook=Docs\n"
+            "directory=%5\n"
+            "format=md\n"
+            "includeAttachments=true\n"
+            "debounceMs=100\n"
+            "exportOnStart=false\n"
+            "enabled=false\n")
+            .arg(ws, state, runtime, outHtml, outMd));
+
+        const auto res = parseDaemonConfig({QStringLiteral("--config"), iniPath});
+        REQUIRE(res.ok);
+        REQUIRE(res.config.autoExports.size() == 2);
+
+        const auto& docs = res.config.autoExports.at(0);
+        CHECK(docs.id == QStringLiteral("docs"));
+        CHECK(docs.notebook == QStringLiteral("Docs"));
+        CHECK(docs.directory == normalizeExportDirectory(outMd));
+        CHECK(docs.format == QStringLiteral("markdown"));
+        CHECK(docs.includeAttachments == true);
+        CHECK(docs.debounceMs == 100);
+        CHECK(docs.exportOnStart == false);
+        CHECK(docs.enabled == false);
+        CHECK(docs.source == AutoExportSource::Config);
+
+        const auto& site = res.config.autoExports.at(1);
+        CHECK(site.id == QStringLiteral("site"));
+        CHECK(site.notebook == QStringLiteral("Public Site"));
+        CHECK(site.directory == normalizeExportDirectory(outHtml));
+        CHECK(site.format == QStringLiteral("html"));
+        CHECK(site.includeAttachments == false);
+        CHECK(site.debounceMs == kDefaultAutoExportDebounceMs);
+        CHECK(site.exportOnStart == true);
+        CHECK(site.enabled == true);
+        CHECK(site.source == AutoExportSource::Config);
+    }
+
+    SECTION("normalizes htm format alias to html") {
+        const QString iniPath = writeIniFile(dir, QStringLiteral("export-htm.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.web]\nnotebook=Web\ndirectory=%2\nformat=HTM\n")
+            .arg(ws, outHtml));
+        const auto res = parseDaemonConfig({QStringLiteral("--config"), iniPath});
+        REQUIRE(res.ok);
+        REQUIRE(res.config.autoExports.size() == 1);
+        CHECK(res.config.autoExports.at(0).format == QStringLiteral("html"));
+    }
+
+    SECTION("rejects invalid export sections and keys") {
+        const QString missingId = writeIniFile(dir, QStringLiteral("export-no-id.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export]\nnotebook=A\ndirectory=%2\n").arg(ws, outHtml));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), missingId}).ok);
+
+        const QString badId = writeIniFile(dir, QStringLiteral("export-bad-id.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.bad id]\nnotebook=A\ndirectory=%2\n").arg(ws, outHtml));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), badId}).ok);
+
+        const QString unknownField = writeIniFile(dir, QStringLiteral("export-unknown.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.blog]\nnotebook=A\ndirectory=%2\nnonsense=1\n").arg(ws, outHtml));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), unknownField}).ok);
+
+        const QString missingNb = writeIniFile(dir, QStringLiteral("export-no-nb.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.blog]\ndirectory=%2\n").arg(ws, outHtml));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), missingNb}).ok);
+
+        const QString missingDir = writeIniFile(dir, QStringLiteral("export-no-dir.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.blog]\nnotebook=A\n").arg(ws));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), missingDir}).ok);
+
+        const QString badFmt = writeIniFile(dir, QStringLiteral("export-bad-fmt.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.blog]\nnotebook=A\ndirectory=%2\nformat=pdf\n").arg(ws, outHtml));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), badFmt}).ok);
+
+        const QString badDebounce = writeIniFile(dir, QStringLiteral("export-bad-db.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.blog]\nnotebook=A\ndirectory=%2\ndebounceMs=-1\n").arg(ws, outHtml));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), badDebounce}).ok);
+    }
+
+    SECTION("rejects duplicate target directories and unsafe daemon directories") {
+        const QString dupDir = writeIniFile(dir, QStringLiteral("export-dup.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n"
+            "[export.a]\nnotebook=A\ndirectory=%2\n"
+            "[export.b]\nnotebook=B\ndirectory=%2\n").arg(ws, outHtml));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), dupDir}).ok);
+
+        const QString wsRoot = writeIniFile(dir, QStringLiteral("export-ws.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.a]\nnotebook=A\ndirectory=%1\n").arg(ws));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), wsRoot}).ok);
+
+        const QString wsInternal = writeIniFile(dir, QStringLiteral("export-zinc.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\n[export.a]\nnotebook=A\ndirectory=%2\n")
+            .arg(ws, QDir(ws).filePath(QStringLiteral(".zinc/out"))));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), wsInternal}).ok);
+
+        const QString inState = writeIniFile(dir, QStringLiteral("export-state.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\nstateDir=%2\n[export.a]\nnotebook=A\ndirectory=%3\n")
+            .arg(ws, state, QDir(state).filePath(QStringLiteral("site"))));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), inState}).ok);
+
+        const QString inRuntime = writeIniFile(dir, QStringLiteral("export-rt.ini"), QStringLiteral(
+            "[daemon]\nworkspace=%1\nruntimeDir=%2\n[export.a]\nnotebook=A\ndirectory=%3\n")
+            .arg(ws, runtime, QDir(runtime).filePath(QStringLiteral("zinc-api/out"))));
+        CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), inRuntime}).ok);
+    }
+}

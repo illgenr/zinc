@@ -428,6 +428,16 @@ public:
     Q_INVOKABLE QUrl parentFolder(const QUrl& folder) const;
 
     // Export
+    struct NotebookDirectExportResult {
+        bool ok = false;
+        QString error;
+        QStringList managedFiles; // sorted relative paths written/kept (e.g. "Page.html", "attachments/<uuid>.png")
+        int pageCount = 0;
+        int attachmentCount = 0;
+        int filesWritten = 0;
+        int filesUnchanged = 0;
+    };
+
     // - notebookIds empty => export all notebooks
     // - destinationFolder must be a local file URL
     // - format: "markdown" | "html"
@@ -440,6 +450,12 @@ public:
                                      const QUrl& destinationFolder,
                                      const QString& format,
                                      bool includeAttachments);
+    // Exports a single notebook's pages directly into destinationDir (no notebook subfolder,
+    // no zinc-export.json manifest), skipping writes when the existing file bytes are identical.
+    NotebookDirectExportResult exportNotebookDirect(const QString& notebookId,
+                                                    const QString& destinationDir,
+                                                    const QString& format,
+                                                    bool includeAttachments = false);
 
     // Import (backup/restore)
     // - sourceFolder must be a local folder URL containing a Zinc export

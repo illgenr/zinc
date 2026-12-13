@@ -333,6 +333,19 @@ const QSet<QString>& allowedIniKeys() {
     return keys;
 }
 
+const QSet<QString>& allowedExportFields() {
+    static const QSet<QString> fields{
+        QStringLiteral("notebook"),
+        QStringLiteral("directory"),
+        QStringLiteral("format"),
+        QStringLiteral("includeAttachments"),
+        QStringLiteral("debounceMs"),
+        QStringLiteral("exportOnStart"),
+        QStringLiteral("enabled"),
+    };
+    return fields;
+}
+
 bool loadIniConfig(const QString& configPath, DaemonConfig* config, QString* error) {
     const QFileInfo info(configPath);
     if (!info.exists() || !info.isFile() || !info.isReadable()) {
@@ -347,8 +360,32 @@ bool loadIniConfig(const QString& configPath, DaemonConfig* config, QString* err
     }
 
     const auto& allowed = allowedIniKeys();
+    const auto& exportFields = allowedExportFields();
+    QSet<QString> exportRuleIdSet;
     const QStringList keys = settings.allKeys();
     for (const QString& key : keys) {
+        const int slash = key.indexOf(QLatin1Char('/'));
+        if (slash > 0) {
+            const QString section = key.left(slash);
+            const QString field = key.mid(slash + 1);
+            if (section == QLatin1String("export") || section == QLatin1String("export.")) {
+                *error = QStringLiteral("Export section must specify a rule id: [export.<id>]");
+                return false;
+            }
+            if (section.startsWith(QLatin1String("export."))) {
+                const QString ruleId = section.mid(7);
+                if (!isValidExportRuleId(ruleId)) {
+                    *error = QStringLiteral("Invalid export rule id '%1' in section '[%2]'").arg(ruleId, section);
+                    return false;
+                }
+                if (!exportFields.contains(field)) {
+                    *error = QStringLiteral("Unknown configuration key: '%1'").arg(key);
+                    return false;
+                }
+                exportRuleIdSet.insert(ruleId);
+                continue;
+            }
+        }
         if (!allowed.contains(key)) {
             *error = QStringLiteral("Unknown configuration key: '%1'").arg(key);
             return false;
@@ -396,6 +433,43 @@ bool loadIniConfig(const QString& configPath, DaemonConfig* config, QString* err
     if (!readIntKey(QStringLiteral("sync/pairingRequestTtlSec"), &config->sync.pairingRequestTtlSec)) return false;
     if (!readIntKey(QStringLiteral("sync/maxPendingPairings"), &config->sync.maxPendingPairings)) return false;
     readStringKey(QStringLiteral("sync/incomingDirectShares"), &config->sync.incomingDirectShares);
+
+    QStringList exportRuleIds = exportRuleIdSet.values();
+    exportRuleIds.sort();
+    for (const QString& ruleId : exportRuleIds) {
+        const QString prefix = QStringLiteral("export.%1/").arg(ruleId);
+        AutoExportRule rule;
+        rule.id = ruleId;
+        rule.source = AutoExportSource::Config;
+
+        readStringKey(prefix + QStringLiteral("notebook"), &rule.notebook);
+        rule.notebook = rule.notebook.trimmed();
+
+        QString rawDir;
+        readStringKey(prefix + QStringLiteral("directory"), &rawDir);
+        rule.directory = normalizeExportDirectory(rawDir);
+
+        const QString formatKey = prefix + QStringLiteral("format");
+        if (settings.contains(formatKey)) {
+            const QString rawFormat = readIniString(settings.value(formatKey));
+            rule.format = normalizeExportFormat(rawFormat);
+            if (rule.format.isEmpty()) {
+                *error = QStringLiteral("Export rule '%1' has invalid format '%2' (expected html or markdown)")
+                             .arg(ruleId, rawFormat);
+                return false;
+            }
+        }
+
+        if (!readBoolKey(prefix + QStringLiteral("includeAttachments"), &rule.includeAttachments)) return false;
+        if (!readIntKey(prefix + QStringLiteral("debounceMs"), &rule.debounceMs)) return false;
+        if (!readBoolKey(prefix + QStringLiteral("exportOnStart"), &rule.exportOnStart)) return false;
+        if (!readBoolKey(prefix + QStringLiteral("enabled"), &rule.enabled)) return false;
+
+        if (!validateAutoExportRule(rule, error)) {
+            return false;
+        }
+        config->autoExports.append(std::move(rule));
+    }
 
     config->configFile = info.canonicalFilePath().isEmpty() ? info.absoluteFilePath() : info.canonicalFilePath();
     return true;
@@ -604,6 +678,21 @@ DaemonConfigParseResult parseDaemonConfig(const QStringList& arguments) {
     config.sync.stateDir = config.stateDir;
 
     config.runtimeDir = resolveRuntimeDirectory(config.runtimeDir);
+
+    for (auto& rule : config.autoExports) {
+        rule.directory = normalizeExportDirectory(rule.directory);
+        rule.format = normalizeExportFormat(rule.format);
+        if (!validateAutoExportRule(rule, &error)) {
+            return configError(error);
+        }
+        if (!validateAutoExportDirectorySafety(
+                rule.directory, config.workspace, config.stateDir, config.runtimeDir, &error)) {
+            return configError(error);
+        }
+    }
+    if (!validateRuleDirectoryUniqueness(config.autoExports, &error)) {
+        return configError(error);
+    }
 
     return DaemonConfigParseResult{true, kExitOk, config, {}};
 }
