@@ -3,9 +3,13 @@ set -euo pipefail
 
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 script="$repo_dir/scripts/build_zincd_arm64deb.sh"
+amd64_script="$repo_dir/scripts/build_zincd_amd64deb.sh"
+generic_script="$repo_dir/scripts/build_zincd_deb.sh"
 
 command -v dpkg-deb >/dev/null || { echo "FAIL: dpkg-deb not found" >&2; exit 1; }
-[[ -x "$script" ]] || { echo "FAIL: $script is not executable" >&2; exit 1; }
+for s in "$script" "$amd64_script" "$generic_script"; do
+    [[ -x "$s" ]] || { echo "FAIL: $s is not executable" >&2; exit 1; }
+done
 
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -182,3 +186,24 @@ assert_fails "rejects leftover RUNPATH" \
 assert_fails "rejects GUI package in dpkg-shlibdeps output" \
     env STUB_SHLIB_DEPENDS="libc6 (>= 2.41), libqt6core6t64 (>= 6.8.2), libqt6network6 (>= 6.8.2), libqt6sql6 (>= 6.8.2), libqt6gui6 (>= 6.8.2)" \
     "$script" "$(make_build_dir gui-shlib)" "$tmp/out-gui-shlib"
+
+# 3. amd64 (x86_64)
+amd64_out="$tmp/out-amd64"
+env PATH="$stub_bin:$PATH" STUB_ELF_MACHINE="Advanced Micro Devices X86-64" \
+    "$amd64_script" "$(make_build_dir amd64)" "$amd64_out" >/dev/null
+amd64_deb="$amd64_out/zincd_1.2.3_amd64.deb"
+[[ -f "$amd64_deb" ]] || fail "amd64 build did not create $amd64_deb"
+amd64_control=$(dpkg-deb -f "$amd64_deb")
+grep -Fxq 'Architecture: amd64' <<<"$amd64_control" || fail "amd64 deb missing Architecture: amd64"
+grep -Fxq 'Package: zincd' <<<"$amd64_control" || fail "amd64 deb missing Package: zincd"
+amd64_files=$(dpkg-deb -c "$amd64_deb" | awk '{print $6}' | sed 's|^\./|/|' | grep -v '/$' | LC_ALL=C sort)
+[[ "$amd64_files" == "$expected_files" ]] || fail "amd64 deb file list mismatch"
+pass "amd64 deb contents and control metadata"
+
+assert_fails "amd64 rejects AArch64 ELF" \
+    "$amd64_script" "$(make_build_dir amd64-arm)" "$tmp/out-amd64-arm"
+
+assert_fails "rejects unknown architecture" \
+    "$generic_script" i386 "$(make_build_dir i386)" "$tmp/out-i386"
+
+assert_fails "rejects missing architecture" "$generic_script"

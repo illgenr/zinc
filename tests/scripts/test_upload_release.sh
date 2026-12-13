@@ -162,6 +162,8 @@ assert_contains "${log}" "other-host:/srv/releases/.v3.4.5.partial/Zinc-3.4.5.dm
 mkdir -p "${repo}/build/deb"
 echo deb > "${repo}/build/deb/zinc_3.4.5_arm64.deb"
 echo zincd-deb > "${repo}/build/deb/zincd_3.4.5_arm64.deb"
+echo zincd-amd64-deb > "${repo}/build/deb/zincd_3.4.5_amd64.deb"
+zincd_amd64_sum="$(sha256sum "${repo}/build/deb/zincd_3.4.5_amd64.deb" | awk '{print $1}')"
 deb_sum="$(sha256sum "${repo}/build/deb/zinc_3.4.5_arm64.deb" | awk '{print $1}')"
 zincd_deb_sum="$(sha256sum "${repo}/build/deb/zincd_3.4.5_arm64.deb" | awk '{print $1}')"
 upload_args=(--dry-run)
@@ -171,6 +173,8 @@ assert_contains "${tmp_dir}/out.log" "scp ${repo}/build/deb/zinc_3.4.5_arm64.deb
 assert_contains "${tmp_dir}/out.log" "scp ${repo}/build/deb/zincd_3.4.5_arm64.deb"
 assert_contains "${tmp_dir}/out.log" "${deb_sum}  zinc_3.4.5_arm64.deb"
 assert_contains "${tmp_dir}/out.log" "${zincd_deb_sum}  zincd_3.4.5_arm64.deb"
+assert_contains "${tmp_dir}/out.log" "scp ${repo}/build/deb/zincd_3.4.5_amd64.deb"
+assert_contains "${tmp_dir}/out.log" "${zincd_amd64_sum}  zincd_3.4.5_amd64.deb"
 assert_contains "${tmp_dir}/out.log" "${appimage_sum}  Zinc-3.4.5-x86_64.AppImage"
 assert_contains "${tmp_dir}/out.log" "Dry run: would upload"
 assert_not_contains "${tmp_dir}/out.log" "Uploaded to"
@@ -225,6 +229,12 @@ if run; then fail "expected explicit linux target to fail without AppImage"; fi
 assert_contains "${tmp_dir}/out.log" "Zinc-3.4.5-x86_64.AppImage"
 [[ ! -s "${log}" ]] || fail "explicit linux target ran scp/ssh without AppImage"
 
+upload_args=(zincd-amd64deb)
+run || { cat "${tmp_dir}/out.log" >&2; fail "explicit zincd-amd64deb upload failed"; }
+assert_contains "${log}" "scp ${repo}/build/deb/zincd_3.4.5_amd64.deb"
+assert_not_contains "${log}" "zincd_3.4.5_arm64.deb"
+rm "${repo}/build/deb/zincd_3.4.5_amd64.deb"
+
 rm "${repo}/build/deb/zinc_3.4.5_arm64.deb"
 upload_args=()
 run || { cat "${tmp_dir}/out.log" >&2; fail "default Linux upload failed with only zincd .deb"; }
@@ -238,6 +248,7 @@ upload_args=()
 if run; then fail "expected failure when no Linux artifacts exist"; fi
 assert_contains "${tmp_dir}/out.log" "Zinc-3.4.5-x86_64.AppImage"
 assert_contains "${tmp_dir}/out.log" "zincd_3.4.5_arm64.deb"
+assert_contains "${tmp_dir}/out.log" "zincd_3.4.5_amd64.deb"
 [[ ! -s "${log}" ]] || fail "ran scp/ssh with no Linux artifacts"
 
 echo "test_upload_release: OK"

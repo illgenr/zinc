@@ -1977,8 +1977,8 @@ if(ZINC_BUILD_TESTS)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
         if(ZINC_BUILD_DAEMON)
-            add_test(NAME zinc_build_zincd_arm64deb_selftest
-                COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_build_zincd_arm64deb.sh
+            add_test(NAME zinc_build_zincd_deb_selftest
+                COMMAND ${ZINC_BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_build_zincd_deb.sh
                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             )
         endif()
