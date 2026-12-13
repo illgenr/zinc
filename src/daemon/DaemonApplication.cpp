@@ -18,6 +18,7 @@
 
 #include "application/Endpoint.hpp"
 #include "crypto/keys.hpp"
+#include "daemon/AutoExportManager.hpp"
 #include "daemon/DaemonControlServer.hpp"
 #include "ui/DataStore.hpp"
 #include "ui/application/DataStoreServices.hpp"
@@ -273,6 +274,10 @@ bool DaemonApplication::start(QString* errorMessage, int* exitCode) {
         }
     }
 
+    autoExportManager_ = std::make_unique<AutoExportManager>(
+        store_.get(), canonicalWorkspace_, config_.stateDir, config_.runtimeDir, config_.autoExports, this);
+    autoExportManager_->start();
+
     state_ = LifecycleState::Ready;
     exitCode_ = kExitOk;
     uptime_.start();
@@ -302,6 +307,15 @@ ControlResponse DaemonApplication::handleControlCommand(const ControlRequest& re
             syncObj.insert(QStringLiteral("enabled"), false);
         }
 
+        QJsonObject exportsObj;
+        if (autoExportManager_) {
+            exportsObj = autoExportManager_->summaryJson();
+        } else {
+            exportsObj.insert(QStringLiteral("ruleCount"), 0);
+            exportsObj.insert(QStringLiteral("enabledCount"), 0);
+            exportsObj.insert(QStringLiteral("failingCount"), 0);
+        }
+
         QJsonObject result;
         result.insert(QStringLiteral("version"), QStringLiteral(ZINC_APP_VERSION));
         result.insert(QStringLiteral("pid"), static_cast<qint64>(QCoreApplication::applicationPid()));
@@ -311,6 +325,7 @@ ControlResponse DaemonApplication::handleControlCommand(const ControlRequest& re
         result.insert(QStringLiteral("workspace"), workspaceObj);
         result.insert(QStringLiteral("api"), apiObj);
         result.insert(QStringLiteral("sync"), syncObj);
+        result.insert(QStringLiteral("exports"), exportsObj);
         return okResponse(std::move(result));
     }
 
@@ -533,6 +548,79 @@ ControlResponse DaemonApplication::handleControlCommand(const ControlRequest& re
         });
     }
 
+    if (cmd == QLatin1String("export.list")) {
+        if (!autoExportManager_) {
+            return okResponse(QJsonObject{{QStringLiteral("rules"), QJsonArray{}}});
+        }
+        return okResponse(QJsonObject{
+            {QStringLiteral("rules"), autoExportManager_->listRulesJson()},
+        });
+    }
+
+    if (cmd == QLatin1String("export.add")) {
+        if (!autoExportManager_) {
+            return errorResponse(QStringLiteral("not-ready"), QStringLiteral("Auto-export manager is not ready"));
+        }
+        QString parseErr;
+        auto parsed = ruleFromJson(request.params, AutoExportSource::Dynamic, &parseErr);
+        if (!parsed) {
+            return errorResponse(QStringLiteral("invalid-arguments"), parseErr);
+        }
+        const auto addRes = autoExportManager_->addDynamicRule(std::move(*parsed));
+        if (!addRes.ok) {
+            return errorResponse(addRes.errorCode, addRes.errorMessage);
+        }
+        return okResponse(QJsonObject{
+            {QStringLiteral("added"), true},
+            {QStringLiteral("rule"), addRes.ruleJson},
+        });
+    }
+
+    if (cmd == QLatin1String("export.remove")) {
+        if (!autoExportManager_) {
+            return errorResponse(QStringLiteral("not-ready"), QStringLiteral("Auto-export manager is not ready"));
+        }
+        const QString id = request.params.value(QStringLiteral("id")).toString().trimmed();
+        if (id.isEmpty()) {
+            return errorResponse(QStringLiteral("invalid-arguments"),
+                                 QStringLiteral("export.remove requires 'id'"));
+        }
+        const auto rmRes = autoExportManager_->removeDynamicRule(id);
+        if (!rmRes.ok) {
+            return errorResponse(rmRes.errorCode, rmRes.errorMessage);
+        }
+        return okResponse(QJsonObject{
+            {QStringLiteral("removed"), true},
+            {QStringLiteral("id"), id},
+        });
+    }
+
+    if (cmd == QLatin1String("export.run")) {
+        if (!autoExportManager_) {
+            return errorResponse(QStringLiteral("not-ready"), QStringLiteral("Auto-export manager is not ready"));
+        }
+        const QString id = request.params.value(QStringLiteral("id")).toString().trimmed();
+        if (!id.isEmpty()) {
+            const auto runRes = autoExportManager_->runRuleNow(id);
+            if (!runRes.found) {
+                return errorResponse(QStringLiteral("not-found"), runRes.error);
+            }
+            if (!runRes.ok) {
+                return errorResponse(QStringLiteral("export-failed"), runRes.error);
+            }
+            return okResponse(QJsonObject{
+                {QStringLiteral("results"), QJsonArray{runRes.json}},
+            });
+        }
+        const auto allRes = autoExportManager_->runAllEnabledNow();
+        if (!allRes.ok) {
+            return errorResponse(QStringLiteral("export-failed"), allRes.summaryError);
+        }
+        return okResponse(QJsonObject{
+            {QStringLiteral("results"), allRes.results},
+        });
+    }
+
     return errorResponse(QStringLiteral("unknown-command"),
                          QStringLiteral("Unknown control command: %1").arg(cmd));
 }
@@ -548,6 +636,12 @@ void DaemonApplication::teardown(const QString& reason) {
         syncPolicy_.reset();
     }
     syncController_.reset();
+    if (autoExportManager_) {
+        const bool flushPending = (reason != QLatin1String("startup-failed")
+                                   && reason != QLatin1String("destroyed"));
+        autoExportManager_->shutdown(flushPending);
+        autoExportManager_.reset();
+    }
     services_.reset();
     store_.reset();
     apiHost_.shutdown(reason);

@@ -43,6 +43,13 @@ struct CliOptions {
     QString reason;
     QString resolution;
 
+    QString notebook;
+    QString directory;
+    QString format;
+    bool includeAttachments = false;
+    int debounceMs = -1;
+    bool noExportOnStart = false;
+
     QStringList positional;
 };
 
@@ -76,7 +83,13 @@ QString usageText() {
         "  sync unblock --id <uuid>            Remove a device from the blocklist\n"
         "  conflicts list                      List unresolved page conflicts\n"
         "  conflicts show --id <pageId>        Show conflict details and merge preview\n"
-        "  conflicts resolve --id <pageId> --resolution <local|remote|merge>\n");
+        "  conflicts resolve --id <pageId> --resolution <local|remote|merge>\n"
+        "  export list                         List configured and dynamic auto-export rules\n"
+        "  export add --id <id> --notebook <name-or-id> --dir <path>\n"
+        "             [--format <html|markdown>] [--include-attachments]\n"
+        "             [--debounce-ms <ms>] [--no-export-on-start]\n"
+        "  export remove --id <id>             Remove a dynamic auto-export rule\n"
+        "  export run [--id <id>]              Run one or all enabled auto-export rules now\n");
 }
 
 bool readValue(const QStringList& args, int& index, const QString& flag, QString* value, QString* error) {
@@ -117,6 +130,17 @@ bool parsePositiveInt(const QString& raw, const QString& flag, int* out, QString
     return true;
 }
 
+bool parseNonNegativeInt(const QString& raw, const QString& flag, int* out, QString* error) {
+    bool ok = false;
+    const int val = raw.trimmed().toInt(&ok, 10);
+    if (!ok || val < 0) {
+        *error = QStringLiteral("Option '%1' requires a non-negative integer (got '%2')").arg(flag, raw);
+        return false;
+    }
+    *out = val;
+    return true;
+}
+
 bool parseArguments(const QStringList& args, CliOptions* opts, QString* error) {
     for (int i = 0; i < args.size(); ++i) {
         const QString& arg = args.at(i);
@@ -144,6 +168,14 @@ bool parseArguments(const QStringList& args, CliOptions* opts, QString* error) {
         }
         if (arg == QLatin1String("--block")) {
             opts->block = true;
+            continue;
+        }
+        if (arg == QLatin1String("--include-attachments")) {
+            opts->includeAttachments = true;
+            continue;
+        }
+        if (arg == QLatin1String("--no-export-on-start")) {
+            opts->noExportOnStart = true;
             continue;
         }
 
@@ -243,6 +275,51 @@ bool parseArguments(const QStringList& args, CliOptions* opts, QString* error) {
         if (matchEquals(arg, QStringLiteral("--resolution="), &val, error)) {
             if (!error->isEmpty()) return false;
             opts->resolution = val;
+            continue;
+        }
+
+        if (arg == QLatin1String("--notebook")) {
+            if (!readValue(args, i, arg, &val, error)) return false;
+            opts->notebook = val;
+            continue;
+        }
+        if (matchEquals(arg, QStringLiteral("--notebook="), &val, error)) {
+            if (!error->isEmpty()) return false;
+            opts->notebook = val;
+            continue;
+        }
+
+        if (arg == QLatin1String("--dir") || arg == QLatin1String("--directory")) {
+            if (!readValue(args, i, arg, &val, error)) return false;
+            opts->directory = val;
+            continue;
+        }
+        if (matchEquals(arg, QStringLiteral("--dir="), &val, error)
+            || matchEquals(arg, QStringLiteral("--directory="), &val, error)) {
+            if (!error->isEmpty()) return false;
+            opts->directory = val;
+            continue;
+        }
+
+        if (arg == QLatin1String("--format")) {
+            if (!readValue(args, i, arg, &val, error)) return false;
+            opts->format = val;
+            continue;
+        }
+        if (matchEquals(arg, QStringLiteral("--format="), &val, error)) {
+            if (!error->isEmpty()) return false;
+            opts->format = val;
+            continue;
+        }
+
+        if (arg == QLatin1String("--debounce-ms")) {
+            if (!readValue(args, i, arg, &val, error)) return false;
+            if (!parseNonNegativeInt(val, arg, &opts->debounceMs, error)) return false;
+            continue;
+        }
+        if (matchEquals(arg, QStringLiteral("--debounce-ms="), &val, error)) {
+            if (!error->isEmpty()) return false;
+            if (!parseNonNegativeInt(val, QStringLiteral("--debounce-ms"), &opts->debounceMs, error)) return false;
             continue;
         }
 
@@ -362,7 +439,8 @@ bool buildControlRequest(const CliOptions& opts, zinc::daemon::ControlRequest* r
                                       bool allowId,
                                       bool allowFingerprint,
                                       bool allowReject,
-                                      bool allowResolution) -> bool {
+                                      bool allowResolution,
+                                      bool allowExportAdd = false) -> bool {
         if (!allowWait && opts.wait) {
             *error = QStringLiteral("Option '--wait' is only supported for 'stop'");
             return false;
@@ -385,6 +463,12 @@ bool buildControlRequest(const CliOptions& opts, zinc::daemon::ControlRequest* r
         }
         if (!allowResolution && !opts.resolution.isEmpty()) {
             *error = QStringLiteral("Option '--resolution' is only supported for 'conflicts resolve'");
+            return false;
+        }
+        if (!allowExportAdd
+            && (!opts.notebook.isEmpty() || !opts.directory.isEmpty() || !opts.format.isEmpty()
+                || opts.includeAttachments || opts.debounceMs != -1 || opts.noExportOnStart)) {
+            *error = QStringLiteral("Export rule options are only supported for 'export add'");
             return false;
         }
         return true;
@@ -509,6 +593,49 @@ bool buildControlRequest(const CliOptions& opts, zinc::daemon::ControlRequest* r
         req->params.insert(QStringLiteral("resolution"), res);
         return true;
     }
+    if (joined == QLatin1String("export list")) {
+        if (!rejectExtraFlags(false, false, false, false, false, false)) return false;
+        req->command = QStringLiteral("export.list");
+        return true;
+    }
+    if (joined == QLatin1String("export add")) {
+        if (!rejectExtraFlags(false, false, true, false, false, false, true)) return false;
+        if (opts.id.trimmed().isEmpty() || opts.notebook.trimmed().isEmpty() || opts.directory.trimmed().isEmpty()) {
+            *error = QStringLiteral("export add requires --id <id>, --notebook <name-or-id>, and --dir <path>");
+            return false;
+        }
+        req->command = QStringLiteral("export.add");
+        req->params.insert(QStringLiteral("id"), opts.id.trimmed());
+        req->params.insert(QStringLiteral("notebook"), opts.notebook.trimmed());
+        req->params.insert(QStringLiteral("directory"), opts.directory.trimmed());
+        if (!opts.format.trimmed().isEmpty()) {
+            req->params.insert(QStringLiteral("format"), opts.format.trimmed());
+        }
+        req->params.insert(QStringLiteral("includeAttachments"), opts.includeAttachments);
+        if (opts.debounceMs != -1) {
+            req->params.insert(QStringLiteral("debounceMs"), opts.debounceMs);
+        }
+        req->params.insert(QStringLiteral("exportOnStart"), !opts.noExportOnStart);
+        return true;
+    }
+    if (joined == QLatin1String("export remove")) {
+        if (!rejectExtraFlags(false, false, true, false, false, false)) return false;
+        if (opts.id.trimmed().isEmpty()) {
+            *error = QStringLiteral("export remove requires --id <id>");
+            return false;
+        }
+        req->command = QStringLiteral("export.remove");
+        req->params.insert(QStringLiteral("id"), opts.id.trimmed());
+        return true;
+    }
+    if (joined == QLatin1String("export run")) {
+        if (!rejectExtraFlags(false, false, true, false, false, false)) return false;
+        req->command = QStringLiteral("export.run");
+        if (!opts.id.trimmed().isEmpty()) {
+            req->params.insert(QStringLiteral("id"), opts.id.trimmed());
+        }
+        return true;
+    }
 
     *error = QStringLiteral("Unknown command: '%1'").arg(joined);
     return false;
@@ -583,7 +710,9 @@ int main(int argc, char* argv[]) {
     if (opts.positional.size() == 1 && opts.positional.first() == QLatin1String("api")) {
         if (opts.wait || !opts.host.isEmpty() || opts.port != -1 || !opts.id.isEmpty()
             || !opts.fingerprint.isEmpty() || opts.block || !opts.reason.isEmpty()
-            || !opts.resolution.isEmpty()) {
+            || !opts.resolution.isEmpty() || !opts.notebook.isEmpty()
+            || !opts.directory.isEmpty() || !opts.format.isEmpty()
+            || opts.includeAttachments || opts.debounceMs != -1 || opts.noExportOnStart) {
             err << QStringLiteral("Control-specific options cannot be combined with 'api'") << Qt::endl;
             return zinc::daemon::kExitConfigError;
         }

@@ -20,6 +20,7 @@ class SyncServicePolicy;
 
 namespace zinc::daemon {
 
+class AutoExportManager;
 class DaemonControlServer;
 
 /**
@@ -74,6 +75,7 @@ private:
     std::unique_ptr<zinc::ui::DataStoreServices> services_;
     std::unique_ptr<zinc::ui::SyncController> syncController_;
     std::unique_ptr<zinc::ui::SyncServicePolicy> syncPolicy_;
+    std::unique_ptr<AutoExportManager> autoExportManager_;
 };
 
 } // namespace zinc::daemon

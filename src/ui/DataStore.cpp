@@ -8983,6 +8983,193 @@ bool DataStore::exportNotebooks(const QVariantList& notebookIds,
     return true;
 }
 
+DataStore::NotebookDirectExportResult DataStore::exportNotebookDirect(const QString& notebookId,
+                                                                      const QString& destinationDir,
+                                                                      const QString& format,
+                                                                      bool includeAttachments) {
+    NotebookDirectExportResult result;
+
+    if (!m_ready) {
+        result.error = QStringLiteral("Export failed: database not initialized"); // i18n-ignore: daemon auto-export diagnostic
+        return result;
+    }
+    if (notebookId.trimmed().isEmpty()) {
+        result.error = QStringLiteral("Export failed: notebook id is empty"); // i18n-ignore: daemon auto-export diagnostic
+        return result;
+    }
+    const auto nb = getNotebook(notebookId);
+    if (nb.isEmpty()) {
+        result.error = QStringLiteral("Export failed: notebook not found: %1").arg(notebookId); // i18n-ignore: daemon auto-export diagnostic
+        return result;
+    }
+    const auto normalizedFormat = normalize_export_format(format);
+    if (normalizedFormat.isEmpty()) {
+        result.error = QStringLiteral("Export failed: unsupported format: %1").arg(format); // i18n-ignore: daemon auto-export diagnostic
+        return result;
+    }
+    if (destinationDir.trimmed().isEmpty()) {
+        result.error = QStringLiteral("Export failed: invalid destination folder"); // i18n-ignore: daemon auto-export diagnostic
+        return result;
+    }
+
+    const auto rootPath = QDir(destinationDir).absolutePath();
+    if (rootPath.isEmpty()) {
+        result.error = QStringLiteral("Export failed: invalid destination folder"); // i18n-ignore: daemon auto-export diagnostic
+        return result;
+    }
+    if (!QDir().mkpath(rootPath)) {
+        result.error = QStringLiteral("Export failed: could not create destination folder: %1").arg(rootPath); // i18n-ignore: daemon auto-export diagnostic
+        return result;
+    }
+
+    const auto writeBytesIfChanged = [&](const QString& filePath, const QByteArray& bytes, bool* wrote) -> bool {
+        const QFileInfo info(filePath);
+        if (info.exists() && info.isFile() && !info.isSymLink() && info.size() == bytes.size()) {
+            const auto existing = read_file_bytes(filePath);
+            if (existing && *existing == bytes) {
+                if (wrote) *wrote = false;
+                return true;
+            }
+        }
+        if (!write_bytes_atomic(filePath, bytes)) {
+            return false;
+        }
+        if (wrote) *wrote = true;
+        return true;
+    };
+
+    QSqlQuery q(m_db);
+    q.prepare(R"SQL(
+        SELECT id, title, content_markdown, sort_order, created_at
+        FROM pages
+        WHERE notebook_id = ?
+        ORDER BY sort_order, created_at, id
+    )SQL");
+    q.addBindValue(notebookId);
+    if (!q.exec()) {
+        result.error = QStringLiteral("Export failed: could not query pages: %1").arg(q.lastError().text()); // i18n-ignore: daemon auto-export diagnostic
+        return result;
+    }
+
+    struct PageRow {
+        QString pageId;
+        QString title;
+        QString markdown;
+    };
+
+    QList<PageRow> pages;
+    QSet<QString> attachmentIdSet;
+    while (q.next()) {
+        PageRow row;
+        row.pageId = q.value(0).toString();
+        row.title = normalize_title(q.value(1));
+        row.markdown = q.value(2).toString();
+        pages.append(row);
+        if (includeAttachments) {
+            attachmentIdSet.unite(collect_attachment_ids_from_markdown(row.markdown));
+        }
+    }
+
+    QStringList managedFiles;
+    int filesWritten = 0;
+    int filesUnchanged = 0;
+
+    QHash<QString, QString> attachmentIdToRelativePath;
+    if (includeAttachments && !attachmentIdSet.isEmpty()) {
+        QStringList sortedAttachmentIds = attachmentIdSet.values();
+        sortedAttachmentIds.sort();
+
+        const auto attachmentsDirPath = QDir(rootPath).filePath(QStringLiteral("attachments"));
+        if (!QDir().mkpath(attachmentsDirPath)) {
+            result.error = QStringLiteral("Export failed: could not create attachments folder: %1").arg(attachmentsDirPath); // i18n-ignore: daemon auto-export diagnostic
+            return result;
+        }
+
+        QSqlQuery a(m_db);
+        a.prepare(QStringLiteral("SELECT mime_type, file_name FROM attachments WHERE id = ?"));
+
+        for (const auto& attachmentId : sortedAttachmentIds) {
+            a.bindValue(0, attachmentId);
+            if (!a.exec() || !a.next()) {
+                result.error = QStringLiteral("Export failed: missing attachment %1").arg(attachmentId); // i18n-ignore: daemon auto-export diagnostic
+                return result;
+            }
+            const auto mime = a.value(0).toString();
+            const auto fileName = a.value(1).toString().isEmpty() ? attachmentId : a.value(1).toString();
+            a.finish();
+
+            const auto srcPath = attachmentFilePath(fileName);
+            const auto bytes = read_file_bytes(srcPath);
+            if (!bytes || bytes->isEmpty()) {
+                result.error = QStringLiteral("Export failed: missing attachment file %1").arg(attachmentId); // i18n-ignore: daemon auto-export diagnostic
+                return result;
+            }
+
+            const auto ext = attachment_extension_for_mime(mime);
+            const auto outFileName = attachmentId + QLatin1Char('.') + ext;
+            const auto relPath = QStringLiteral("attachments/%1").arg(outFileName);
+            const auto dstPath = QDir(attachmentsDirPath).filePath(outFileName);
+            bool wrote = false;
+            if (!writeBytesIfChanged(dstPath, *bytes, &wrote)) {
+                result.error = QStringLiteral("Export failed: could not write attachment %1").arg(attachmentId); // i18n-ignore: daemon auto-export diagnostic
+                return result;
+            }
+            if (wrote) ++filesWritten;
+            else ++filesUnchanged;
+
+            attachmentIdToRelativePath.insert(attachmentId, relPath);
+            managedFiles.append(relPath);
+        }
+    }
+
+    const auto extension = (normalizedFormat == QStringLiteral("html")) ? QStringLiteral("html") : QStringLiteral("md");
+    QHash<QString, QString> pageIdToFileName;
+    pageIdToFileName.reserve(pages.size());
+    QSet<QString> usedFileNames;
+    for (const auto& row : pages) {
+        const auto sanitized = sanitize_export_component(row.title);
+        const auto stem = sanitized.isEmpty() ? QStringLiteral("Untitled") : sanitized; // i18n-ignore: exported filename fallback
+        const auto fileName = unique_file_name_for_stem(stem, extension, usedFileNames);
+        usedFileNames.insert(fileName);
+        pageIdToFileName.insert(row.pageId, fileName);
+    }
+
+    const auto allPageTitles = (normalizedFormat == QStringLiteral("html")) ? pageTitles() : QVariantMap{};
+
+    for (const auto& row : pages) {
+        const auto markdown = includeAttachments
+            ? rewrite_attachment_urls_in_markdown(row.markdown, attachmentIdToRelativePath)
+            : row.markdown;
+
+        const auto fileName = pageIdToFileName.value(row.pageId);
+        const auto filePath = QDir(rootPath).filePath(fileName);
+
+        const auto payloadText = (normalizedFormat == QStringLiteral("html"))
+            ? html_document_for_page(row.title, markdown, row.pageId, notebookId, pageIdToFileName, allPageTitles)
+            : (markdown.endsWith(QLatin1Char('\n')) ? markdown : (markdown + QLatin1Char('\n')));
+        const auto payloadBytes = payloadText.toUtf8();
+
+        bool wrote = false;
+        if (!writeBytesIfChanged(filePath, payloadBytes, &wrote)) {
+            result.error = QStringLiteral("Export failed: could not write file %1").arg(filePath); // i18n-ignore: daemon auto-export diagnostic
+            return result;
+        }
+        if (wrote) ++filesWritten;
+        else ++filesUnchanged;
+
+        managedFiles.append(fileName);
+    }
+
+    managedFiles.sort();
+    result.ok = true;
+    result.managedFiles = managedFiles;
+    result.pageCount = pages.size();
+    result.attachmentCount = attachmentIdToRelativePath.size();
+    result.filesWritten = filesWritten;
+    result.filesUnchanged = filesUnchanged;
+    return result;
+}
+
 bool DataStore::importNotebooks(const QUrl& sourceFolder,
                                 const QString& format,
                                 bool replaceExisting) {
