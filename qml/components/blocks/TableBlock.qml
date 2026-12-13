@@ -85,6 +85,7 @@ FocusScope {
         }
         commitEdit()
         if (!isCellSelected(row, column)) selectCell(row, column, false)
+        root.focusCell(root.activeRow, root.activeColumn)
         designatorsMenu.popup(x, y)
         return true
     }
@@ -519,8 +520,10 @@ FocusScope {
         resetReference()
         editingRow = -1
         editingColumn = -1
-        Qt.callLater(() => root.focusCell(nextRow, nextColumn))
         blockFocused()
+        if (!root.focusCell(nextRow, nextColumn)) {
+            Qt.callLater(() => root.focusCell(nextRow, nextColumn))
+        }
         return true
     }
 
@@ -639,6 +642,82 @@ FocusScope {
         return true
     }
 
+    function copySelectedCellsToClipboard() {
+        if (!Clipboard.setTableCells) return false
+        const rows = []
+        for (let row = selectionTop; row <= selectionBottom; ++row) {
+            const values = []
+            for (let column = selectionLeft; column <= selectionRight; ++column) {
+                values.push(cellText(row, column))
+            }
+            rows.push(values)
+        }
+        Clipboard.setTableCells(rows)
+        return true
+    }
+
+    function cutSelectedCellsToClipboard() {
+        if (!copySelectedCellsToClipboard()) return false
+        return clearSelectedCells()
+    }
+
+    function pasteIntoCells() {
+        if (Clipboard.blocksMarkdown && Clipboard.blocksMarkdown().length > 0 &&
+            root.editor && root.editor.pasteFromClipboard) {
+            return root.editor.pasteFromClipboard(root.blockIndex)
+        }
+        const pasted = Clipboard.tableRowsForCellPaste ? Clipboard.tableRowsForCellPaste() : []
+        if (!pasted || pasted.length === 0) return false
+
+        const pastedHeight = pasted.length
+        let pastedWidth = 1
+        for (let r = 0; r < pastedHeight; ++r) {
+            const row = pasted[r]
+            if (row && row.length > pastedWidth) pastedWidth = row.length
+        }
+
+        if (pastedHeight === 1 && pastedWidth === 1 &&
+            (selectionTop !== selectionBottom || selectionLeft !== selectionRight)) {
+            const fillValue = pasted[0] && pasted[0].length > 0 ? String(pasted[0][0] || "") : ""
+            tableRows = tableRows.map((row, rowIndex) => row.map((value, columnIndex) =>
+                isCellSelected(rowIndex, columnIndex) ? fillValue : value))
+            emitContent()
+            return true
+        }
+
+        const startRow = selectionTop
+        const startCol = selectionLeft
+        const nextRowCount = Math.max(rowCount, startRow + pastedHeight)
+        const nextColCount = Math.max(columnCount, startCol + pastedWidth)
+        const nextRows = []
+        for (let r = 0; r < nextRowCount; ++r) {
+            const row = []
+            const existing = r < rowCount ? tableRows[r] : null
+            for (let c = 0; c < nextColCount; ++c) {
+                row.push(existing && c < existing.length ? existing[c] : "")
+            }
+            nextRows.push(row)
+        }
+        for (let r = 0; r < pastedHeight; ++r) {
+            const sourceRow = pasted[r] || []
+            for (let c = 0; c < pastedWidth; ++c) {
+                const value = c < sourceRow.length && sourceRow[c] !== null && sourceRow[c] !== undefined
+                    ? String(sourceRow[c])
+                    : ""
+                nextRows[startRow + r][startCol + c] = value
+            }
+        }
+        tableRows = nextRows
+        activeRow = startRow
+        activeColumn = startCol
+        selectionAnchorRow = startRow
+        selectionAnchorColumn = startCol
+        selectionFocusRow = startRow + pastedHeight - 1
+        selectionFocusColumn = startCol + pastedWidth - 1
+        emitContent()
+        return true
+    }
+
     function beginEdit(row, column, replacement) {
         selectCell(row, column, false)
         editOriginalText = cellText(row, column)
@@ -695,6 +774,23 @@ FocusScope {
     implicitHeight: tableLayout.implicitHeight
     onImplicitHeightChanged: {
         if (editor && !suppressCursorReveal) editor.scheduleEnsureFocusedCursorVisible()
+    }
+
+    Keys.onPressed: function(event) {
+        if (root.editingRow >= 0) return
+        const control = !!(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+        const crossBlock = !!(root.editor && root.editor.hasCrossBlockSelection)
+        if ((event.matches(StandardKey.Cut) || (control && event.key === Qt.Key_X)) && !crossBlock) {
+            event.accepted = root.cutSelectedCellsToClipboard()
+        } else if ((event.matches(StandardKey.Copy) || (control && event.key === Qt.Key_C)) && !crossBlock) {
+            event.accepted = root.copySelectedCellsToClipboard()
+        } else if (event.matches(StandardKey.Paste) || (control && event.key === Qt.Key_V)) {
+            event.accepted = root.pasteIntoCells()
+        } else if (event.key === Qt.Key_Delete) {
+            event.accepted = root.clearSelectedCells()
+        } else if (control && event.key === Qt.Key_A) {
+            event.accepted = root.selectAllCells()
+        }
     }
 
     Column {
@@ -878,7 +974,7 @@ FocusScope {
                                     return
                                 }
                                 const shift = !!(event.modifiers & Qt.ShiftModifier)
-                                const control = !!(event.modifiers & Qt.ControlModifier)
+                                const control = !!(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
 
                                 if (event.key === Qt.Key_Menu || (shift && event.key === Qt.Key_F10)) {
                                     if (cellFrame.editing && root.editor) {
@@ -920,26 +1016,34 @@ FocusScope {
 
                                 if (control && event.key === Qt.Key_A) {
                                     event.accepted = root.selectAllCells()
+                                } else if ((event.matches(StandardKey.Cut) || (control && event.key === Qt.Key_X)) &&
+                                           !(root.editor && root.editor.hasCrossBlockSelection)) {
+                                    event.accepted = root.cutSelectedCellsToClipboard()
+                                } else if ((event.matches(StandardKey.Copy) || (control && event.key === Qt.Key_C)) &&
+                                           !(root.editor && root.editor.hasCrossBlockSelection)) {
+                                    event.accepted = root.copySelectedCellsToClipboard()
+                                } else if (event.matches(StandardKey.Paste) || (control && event.key === Qt.Key_V)) {
+                                    event.accepted = root.pasteIntoCells()
                                 } else if (control && event.key === Qt.Key_Space) {
                                     event.accepted = root.selectCurrentColumn()
                                 } else if (shift && event.key === Qt.Key_Space) {
                                     event.accepted = root.selectCurrentRow()
                                 } else if (event.key === Qt.Key_Left) {
-                                    event.accepted = control
+                                    event.accepted = (control
                                         ? root.selectCell(root.activeRow, 0, shift)
-                                        : root.moveSelection(0, -1, shift)
+                                        : root.moveSelection(0, -1, shift)) || shift
                                 } else if (event.key === Qt.Key_Right) {
-                                    event.accepted = control
+                                    event.accepted = (control
                                         ? root.selectCell(root.activeRow, root.columnCount - 1, shift)
-                                        : root.moveSelection(0, 1, shift)
+                                        : root.moveSelection(0, 1, shift)) || shift
                                 } else if (event.key === Qt.Key_Up) {
-                                    event.accepted = control
+                                    event.accepted = (control
                                         ? root.selectCell(0, root.activeColumn, shift)
-                                        : root.moveSelection(-1, 0, shift)
+                                        : root.moveSelection(-1, 0, shift)) || shift
                                 } else if (event.key === Qt.Key_Down) {
-                                    event.accepted = control
+                                    event.accepted = (control
                                         ? root.selectCell(root.rowCount - 1, root.activeColumn, shift)
-                                        : root.moveSelection(1, 0, shift)
+                                        : root.moveSelection(1, 0, shift)) || shift
                                 } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
                                     event.accepted = root.movePage(event.key === Qt.Key_PageUp ? -1 : 1, shift)
                                 } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
@@ -1092,12 +1196,61 @@ FocusScope {
         }
     }
 
-    TableDesignatorsMenu {
+    Menu {
         id: designatorsMenu
         objectName: "tableDesignatorsMenu"
-        pageId: root.pageId
-        enabled: true
+        palette.window: ThemeManager.surface
+        palette.base: ThemeManager.surface
+        palette.windowText: ThemeManager.text
+        palette.text: ThemeManager.text
+        palette.buttonText: ThemeManager.text
+        palette.highlight: ThemeManager.accent
+        palette.highlightedText: ThemeManager.text
+        onClosed: {
+            const win = root.Window.window
+            const focused = win ? win.activeFocusItem : null
+            if (root.editingRow < 0 && (!focused || focused === win.contentItem || focused === root)) {
+                Qt.callLater(() => root.focusCell(root.activeRow, root.activeColumn))
+            }
+        }
+
+        MenuItem {
+            objectName: "tableCellCut"
+            text: qsTr("Cut")
+            onTriggered: {
+                root.cutSelectedCellsToClipboard()
+                Qt.callLater(() => root.focusCell(root.activeRow, root.activeColumn))
+            }
+        }
+        MenuItem {
+            objectName: "tableCellCopy"
+            text: qsTr("Copy")
+            onTriggered: {
+                root.copySelectedCellsToClipboard()
+                Qt.callLater(() => root.focusCell(root.activeRow, root.activeColumn))
+            }
+        }
+        MenuItem {
+            objectName: "tableCellPaste"
+            text: qsTr("Paste")
+            onTriggered: {
+                root.pasteIntoCells()
+                Qt.callLater(() => root.focusCell(root.activeRow, root.activeColumn))
+            }
+        }
+        MenuItem {
+            objectName: "tableCellDelete"
+            text: qsTr("Delete")
+            onTriggered: {
+                root.clearSelectedCells()
+                Qt.callLater(() => root.focusCell(root.activeRow, root.activeColumn))
+            }
+        }
         MenuSeparator {}
+        TableDesignatorsMenu {
+            pageId: root.pageId
+            enabled: true
+        }
         Menu {
             id: cellBordersMenu
             objectName: "tableBordersMenu"

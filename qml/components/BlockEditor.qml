@@ -1506,6 +1506,9 @@ FocusScope {
         if (pasteBlocksFromClipboard(atIndex)) {
             return true
         }
+        if (pasteTableFromClipboard(atIndex)) {
+            return true
+        }
         if (Clipboard.hasImage && Clipboard.hasImage()) {
             return pasteImageFromClipboard(atIndex)
         }
@@ -1534,7 +1537,7 @@ FocusScope {
 
     // Raw markdown for these block types is never useful inside a text block.
     function parsedBlocksNeedBlockPaste(parsed) {
-        return parsed.some(block => block.blockType === "code" || block.blockType === "image")
+        return parsed.some(block => block.blockType === "code" || block.blockType === "image" || block.blockType === "table")
     }
 
     function pasteBlocksFromClipboard(atIndex) {
@@ -1655,6 +1658,76 @@ FocusScope {
                 })
                 blockModel.endUndoMacro()
             }
+        }
+    }
+
+    function pasteTableFromClipboard(atIndex) {
+        if (!Clipboard.tableJson) return false
+        const tableContent = Clipboard.tableJson()
+        if (!tableContent || tableContent.length === 0) return false
+
+        const target = (atIndex >= 0 && atIndex < blockModel.count) ? atIndex : currentBlockIndex
+        if (target >= 0 && target < blockModel.count) {
+            const existing = blockModel.get(target)
+            if (existing.blockType === "code" || existing.blockType === "table") {
+                return false
+            }
+        }
+
+        root.finalizeTypingMacro()
+        const before = currentFocusSnapshot()
+        blockModel.beginUndoMacro("Paste table")
+        let ended = false
+        try {
+        const tableBlock = {
+            blockId: generateUuid(),
+            blockType: "table",
+            content: tableContent,
+            depth: 0,
+            checked: false,
+            collapsed: false,
+            language: "",
+            headingLevel: 0
+        }
+
+        let insertAt = Math.max(0, target + 1)
+        let insertedIndex = -1
+        if (target >= 0 && target < blockModel.count) {
+            const current = blockModel.get(target)
+            if (current.blockType === "paragraph" && (current.content || "") === "") {
+                blockModel.remove(target)
+                blockModel.insert(target, tableBlock)
+                insertedIndex = target
+            } else {
+                blockModel.insert(insertAt, tableBlock)
+                insertedIndex = insertAt
+            }
+        } else {
+            blockModel.append(tableBlock)
+            insertedIndex = blockModel.count - 1
+        }
+
+        blockModel.endUndoMacro()
+        ended = true
+        const undoIndex = blockModel.undoIndex ? blockModel.undoIndex() : -1
+        cursorUndoStack.push({
+            kind: "Paste table",
+            undoIndexAfter: undoIndex,
+            beforeIndex: before.index,
+            beforePos: before.pos,
+            afterIndex: insertedIndex,
+            afterPos: 0
+        })
+        cursorRedoStack = []
+        scheduleAutosave()
+        clearCrossBlockSelection()
+        focusTimer.targetIndex = insertedIndex >= 0 ? insertedIndex : Math.max(0, target)
+        focusTimer.targetCursorPos = 0
+        focusTimer.attemptsRemaining = 10
+        focusTimer.start()
+        return true
+        } finally {
+            if (!ended) blockModel.endUndoMacro()
         }
     }
 

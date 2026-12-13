@@ -1,4 +1,5 @@
 #include "ui/Clipboard.hpp"
+#include "ui/ClipboardTable.hpp"
 #include "ui/UserProfileGui.hpp"
 
 #include <QClipboard>
@@ -58,6 +59,105 @@ QString Clipboard::blocksMarkdown() const {
     const auto* mime = clipboard ? clipboard->mimeData() : nullptr;
     if (!mime || !mime->hasFormat(QString::fromLatin1(kBlocksMimeType))) return {};
     return QString::fromUtf8(mime->data(QString::fromLatin1(kBlocksMimeType)));
+}
+
+namespace {
+
+QVariantList rows_to_variant_list(const QList<QStringList>& rows) {
+    QVariantList result;
+    result.reserve(rows.size());
+    for (const QStringList& row : rows) {
+        result.append(row);
+    }
+    return result;
+}
+
+QList<QStringList> variant_list_to_rows(const QVariantList& rows) {
+    QList<QStringList> result;
+    result.reserve(rows.size());
+    for (const QVariant& entry : rows) {
+        QStringList cells;
+        if (entry.canConvert<QStringList>() && entry.typeId() == QMetaType::QStringList) {
+            cells = entry.toStringList();
+        } else if (entry.canConvert<QVariantList>()) {
+            const auto list = entry.toList();
+            cells.reserve(list.size());
+            for (const QVariant& cell : list) {
+                cells.append(cell.toString());
+            }
+        } else {
+            continue;
+        }
+        result.append(cells);
+    }
+    return result;
+}
+
+} // namespace
+
+QString Clipboard::tableJson() const {
+    const auto* clipboard = QGuiApplication::clipboard();
+    const auto* mime = clipboard ? clipboard->mimeData() : nullptr;
+    if (!mime) return {};
+
+    if (mime->hasHtml()) {
+        const auto parsed = clipboard_table::parse_html_table(mime->html());
+        if (parsed.kind == clipboard_table::HtmlTableKind::MultiCell) {
+            return clipboard_table::table_rows_to_json(parsed.rows);
+        }
+        if (parsed.kind == clipboard_table::HtmlTableKind::SingleCell) {
+            return {};
+        }
+    }
+
+    if (mime->hasText()) {
+        if (const auto parsed = clipboard_table::parse_tsv_table(mime->text(), false)) {
+            return clipboard_table::table_rows_to_json(*parsed);
+        }
+    }
+
+    return {};
+}
+
+QVariantList Clipboard::tableRowsForCellPaste() const {
+    const auto* clipboard = QGuiApplication::clipboard();
+    const auto* mime = clipboard ? clipboard->mimeData() : nullptr;
+    if (!mime) return {};
+
+    if (mime->hasHtml()) {
+        const auto parsed = clipboard_table::parse_html_table(mime->html());
+        if (parsed.kind == clipboard_table::HtmlTableKind::MultiCell ||
+            parsed.kind == clipboard_table::HtmlTableKind::SingleCell) {
+            return rows_to_variant_list(parsed.rows);
+        }
+    }
+
+    if (mime->hasText()) {
+        if (const auto parsed = clipboard_table::parse_tsv_table(mime->text(), true)) {
+            return rows_to_variant_list(*parsed);
+        }
+    }
+
+    return {};
+}
+
+void Clipboard::setTableCells(const QVariantList& rows) {
+    auto* clipboard = QGuiApplication::clipboard();
+    if (!clipboard) return;
+    const auto parsed = variant_list_to_rows(rows);
+    if (parsed.isEmpty()) return;
+
+    qsizetype totalCells = 0;
+    for (const QStringList& row : parsed) {
+        totalCells += row.size();
+    }
+
+    auto* mime = new QMimeData;
+    mime->setText(clipboard_table::format_tsv_table(parsed));
+    if (totalCells >= 2) {
+        mime->setHtml(clipboard_table::format_html_table(parsed));
+    }
+    clipboard->setMimeData(mime);
 }
 
 namespace {
@@ -278,6 +378,11 @@ bool Clipboard::hasImage() const {
     if (!clipboard) return false;
     const auto* mime = clipboard->mimeData();
     if (!mime) return false;
+    if (mime->hasHtml() &&
+        clipboard_table::parse_html_table(mime->html()).kind !=
+            clipboard_table::HtmlTableKind::None) {
+        return false;
+    }
     return mime->hasImage() || first_image_url(*mime).has_value();
 }
 

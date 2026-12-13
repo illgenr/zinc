@@ -451,6 +451,8 @@ add_library(zinc_ui STATIC
     src/ui/ReplScriptStore.cpp
     src/ui/Clipboard.hpp
     src/ui/Clipboard.cpp
+    src/ui/ClipboardTable.hpp
+    src/ui/ClipboardTable.cpp
     src/ui/AttachmentAsyncImageProvider.hpp
     src/ui/AttachmentAsyncImageProvider.cpp
     src/ui/WindowManager.hpp
@@ -1750,6 +1752,7 @@ if(ZINC_BUILD_TESTS)
                         tests/qml/test_layout_padding_qml.cpp
                         tests/qml/test_user_profile.cpp
                         tests/qml/test_clipboard_image_urls.cpp
+                        tests/qml/test_clipboard_table.cpp
                         tests/qml/test_page_tree_hover_stability_qml.cpp
                         tests/qml/test_page_tree_sync_scroll_stability_qml.cpp
                         tests/qml/test_page_tree_remote_cursor_scroll_stability_qml.cpp
