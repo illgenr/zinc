@@ -2302,42 +2302,47 @@ Item {
         const actualTitle = persisted && persisted.title ? persisted.title : requestedTitle
         const actualIcon = persisted && persisted.icon ? persisted.icon : "📄"
 
-        const newPage = {
-            pageId: id,
-            notebookId: resolvedNotebookId,
-            title: actualTitle,
-            icon: actualIcon,
-            parentId: parentId || "",
-            depth: depth,
-            sortOrder: insertIndex,
-            createdAt: persisted && persisted.createdAt ? persisted.createdAt : "",
-            updatedAt: persisted && persisted.updatedAt ? persisted.updatedAt : ""
-        }
-        insertIndex = sortedInsertIndexForPage(newPage)
-
-        const existingIndex = indexOfPageId(id)
-        if (existingIndex < 0) {
-            pageModel.insert(insertIndex, {
-                kind: "page",
+        const persistedNotebookId = persisted && persisted.notebookId ? persisted.notebookId : resolvedNotebookId
+        if (hasOutgoingNotebookShare(persistedNotebookId)) {
+            loadPagesFromStorage()
+        } else {
+            const newPage = {
                 pageId: id,
                 notebookId: resolvedNotebookId,
                 title: actualTitle,
                 icon: actualIcon,
                 parentId: parentId || "",
-                expanded: true,
                 depth: depth,
                 sortOrder: insertIndex,
-                createdAt: newPage.createdAt,
-                updatedAt: newPage.updatedAt,
-                hasChildren: false,
-                rowVisible: true
-            })
-        } else {
-            insertIndex = existingIndex
-            pageModel.setProperty(existingIndex, "title", actualTitle)
-            pageModel.setProperty(existingIndex, "icon", actualIcon)
+                createdAt: persisted && persisted.createdAt ? persisted.createdAt : "",
+                updatedAt: persisted && persisted.updatedAt ? persisted.updatedAt : ""
+            }
+            insertIndex = sortedInsertIndexForPage(newPage)
+
+            const existingIndex = indexOfPageId(id)
+            if (existingIndex < 0) {
+                pageModel.insert(insertIndex, {
+                    kind: "page",
+                    pageId: id,
+                    notebookId: resolvedNotebookId,
+                    title: actualTitle,
+                    icon: actualIcon,
+                    parentId: parentId || "",
+                    expanded: true,
+                    depth: depth,
+                    sortOrder: insertIndex,
+                    createdAt: newPage.createdAt,
+                    updatedAt: newPage.updatedAt,
+                    hasChildren: false,
+                    rowVisible: true
+                })
+            } else {
+                insertIndex = existingIndex
+                pageModel.setProperty(existingIndex, "title", actualTitle)
+                pageModel.setProperty(existingIndex, "icon", actualIcon)
+            }
+            refreshTreeDerivedState()
         }
-        refreshTreeDerivedState()
 
         // Save to storage when incremental create API is unavailable.
         if (!(DataStore && DataStore.createPage)) {
@@ -2429,9 +2434,8 @@ Item {
     function updatePageTitlePreview(pageId, newTitle) {
         for (let i = 0; i < pageModel.count; i++) {
             const row = pageModel.get(i)
-            if (row && row.kind === "page" && row.pageId === pageId) {
+            if (row && (row.kind === "page" || row.kind === "shared-out-page") && row.pageId === pageId) {
                 pageModel.setProperty(i, "title", newTitle)
-                break
             }
         }
     }
@@ -2439,9 +2443,8 @@ Item {
     function updatePageIconPreview(pageId, icon) {
         for (let i = 0; i < pageModel.count; i++) {
             const row = pageModel.get(i)
-            if (row && row.kind === "page" && row.pageId === pageId) {
+            if (row && (row.kind === "page" || row.kind === "shared-out-page") && row.pageId === pageId) {
                 pageModel.setProperty(i, "icon", icon && icon !== "" ? icon : "📄")
-                break
             }
         }
     }
@@ -2491,8 +2494,8 @@ Item {
 
     // Pages and notebooks may hold a stored placeholder; section rows are labelled by the model.
     function rowDisplayTitle(kind, title) {
-        if (kind === "page") return Placeholders.pageTitle(title)
-        if (kind === "notebook") return Placeholders.notebookName(title)
+        if (kind === "page" || kind === "shared-out-page") return Placeholders.pageTitle(title)
+        if (kind === "notebook" || kind === "shared-out-notebook") return Placeholders.notebookName(title)
         return title
     }
 
@@ -3372,21 +3375,22 @@ Item {
         setExpandedForAllRows(true)
     }
 
-    // "Shared by me" rows stand in for local pages and notebooks: open the page or reveal the notebook.
+    function hasOutgoingNotebookShare(notebookId) {
+        if (!notebookId || notebookId === "") return false
+        for (let i = 0; i < pageModel.count; i++) {
+            const row = pageModel.get(i)
+            if (row && row.kind === "shared-out-notebook" && row.entry && row.entry.notebookId === notebookId) {
+                return true
+            }
+        }
+        return false
+    }
+
+    // "Shared by me" page rows stand in for local pages; notebook rows expand via handleGroupTap.
     function activateOutgoingShareRow(kind, pageId, notebookId, title) {
-        if (kind === "shared-out-page") {
-            root.selectedPageId = pageId
-            root.pageSelected(pageId, title)
-            return true
-        }
-        if (kind !== "shared-out-notebook") return false
-        const idx = pageModel.count > 0 ? indexOfNodeKey(nodeKeyForParts(kind, "", notebookId)) : -1
-        const entry = idx >= 0 ? (pageModel.get(idx).entry || {}) : {}
-        const notebookIndex = indexOfNotebookId(entry.notebookId || "")
-        if (notebookIndex >= 0) {
-            setCurrentListRow(notebookIndex)
-            positionListAtRow(notebookIndex, ListView.Contain)
-        }
+        if (kind !== "shared-out-page") return false
+        root.selectedPageId = pageId
+        root.pageSelected(pageId, title)
         return true
     }
 

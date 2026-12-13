@@ -464,3 +464,91 @@ TEST_CASE("PageTreeModel: outgoing shares are grouped under Shared by me per con
     CHECK(model.count() == 9);
     CHECK(model.get(8).value(QStringLiteral("pageId")).toString() == QStringLiteral("lists"));
 }
+
+TEST_CASE("PageTreeModel: outgoing shared notebooks list their pages and subpages",
+          "[qml][model][pagetree][share]") {
+    const QVariantList notebooks{notebook(QStringLiteral("docs"), QStringLiteral("ZincDocs"))};
+    const QVariantList pages{
+        page(QStringLiteral("alpha"), QStringLiteral("Alpha"), QStringLiteral("docs")),
+        page(QStringLiteral("child"), QStringLiteral("Child"), QStringLiteral("docs"),
+             QStringLiteral("alpha")),
+        page(QStringLiteral("beta"), QStringLiteral("Beta"), QStringLiteral("docs")),
+    };
+    const QVariantList outgoing{
+        outgoingGrant(QStringLiteral("notebook"), QStringLiteral("docs"), QStringLiteral("alice-id"), QStringLiteral("Alice")),
+        // Already included via the notebook grant to Alice; must not be duplicated at depth 3.
+        outgoingGrant(QStringLiteral("page"), QStringLiteral("beta"), QStringLiteral("alice-id"), QStringLiteral("Alice")),
+        // Shared with Bob as a notebook too, to verify independent expansion keys.
+        outgoingGrant(QStringLiteral("notebook"), QStringLiteral("docs"), QStringLiteral("bob-id"), QStringLiteral("Bob")),
+        // Shared with Carol as an individual page only; still appears at depth 3 under Carol.
+        outgoingGrant(QStringLiteral("page"), QStringLiteral("beta"), QStringLiteral("carol-id"), QStringLiteral("Carol")),
+    };
+
+    zinc::ui::PageTreeModel model;
+    model.setSharedPagesFirst(true);
+    model.rebuild(pages, notebooks, QVariantMap{}, QStringLiteral("alphabetical"), {}, outgoing);
+
+    CHECK(outline(model) == QStringList{
+        QStringLiteral("0 shared-root Shared"),
+        QStringLiteral("1 shared-direction Shared by me"),
+        QStringLiteral("2 shared-user Alice"),
+        QStringLiteral("3 shared-out-notebook ZincDocs"),
+        QStringLiteral("4 shared-out-page alpha"),
+        QStringLiteral("5 shared-out-page child"),
+        QStringLiteral("4 shared-out-page beta"),
+        QStringLiteral("2 shared-user Bob"),
+        QStringLiteral("3 shared-out-notebook ZincDocs"),
+        QStringLiteral("4 shared-out-page alpha"),
+        QStringLiteral("5 shared-out-page child"),
+        QStringLiteral("4 shared-out-page beta"),
+        QStringLiteral("2 shared-user Carol"),
+        QStringLiteral("3 shared-out-page beta"),
+        QStringLiteral("0 notebook ZincDocs"),
+        QStringLiteral("1 page alpha"),
+        QStringLiteral("2 page child"),
+        QStringLiteral("1 page beta"),
+    });
+
+    const auto aliceDocs = model.get(3);
+    const auto bobDocs = model.get(8);
+    CHECK(aliceDocs.value(QStringLiteral("hasChildren")).toBool());
+    CHECK(bobDocs.value(QStringLiteral("hasChildren")).toBool());
+    CHECK(aliceDocs.value(QStringLiteral("notebookId")).toString()
+          != bobDocs.value(QStringLiteral("notebookId")).toString());
+
+    // Collapsing Alice's shared notebook hides only Alice's rows, leaving Bob's expanded.
+    model.setProperty(3, QStringLiteral("expanded"), false);
+    model.refreshDerivedState();
+    CHECK_FALSE(model.get(4).value(QStringLiteral("rowVisible")).toBool());
+    CHECK_FALSE(model.get(5).value(QStringLiteral("rowVisible")).toBool());
+    CHECK_FALSE(model.get(6).value(QStringLiteral("rowVisible")).toBool());
+    CHECK(model.get(9).value(QStringLiteral("rowVisible")).toBool());
+    CHECK(model.get(10).value(QStringLiteral("rowVisible")).toBool());
+    CHECK(model.get(11).value(QStringLiteral("rowVisible")).toBool());
+
+    model.setProperty(3, QStringLiteral("expanded"), true);
+    model.refreshDerivedState();
+    CHECK(model.get(4).value(QStringLiteral("rowVisible")).toBool());
+    CHECK(model.get(5).value(QStringLiteral("rowVisible")).toBool());
+    CHECK(model.get(6).value(QStringLiteral("rowVisible")).toBool());
+
+    // Shared-only mode still includes pages under outgoing shared notebooks.
+    model.setSharedOnly(true);
+    model.rebuild(pages, notebooks, QVariantMap{}, QStringLiteral("alphabetical"), {}, outgoing);
+    CHECK(outline(model) == QStringList{
+        QStringLiteral("0 shared-root Shared"),
+        QStringLiteral("1 shared-direction Shared by me"),
+        QStringLiteral("2 shared-user Alice"),
+        QStringLiteral("3 shared-out-notebook ZincDocs"),
+        QStringLiteral("4 shared-out-page alpha"),
+        QStringLiteral("5 shared-out-page child"),
+        QStringLiteral("4 shared-out-page beta"),
+        QStringLiteral("2 shared-user Bob"),
+        QStringLiteral("3 shared-out-notebook ZincDocs"),
+        QStringLiteral("4 shared-out-page alpha"),
+        QStringLiteral("5 shared-out-page child"),
+        QStringLiteral("4 shared-out-page beta"),
+        QStringLiteral("2 shared-user Carol"),
+        QStringLiteral("3 shared-out-page beta"),
+    });
+}
