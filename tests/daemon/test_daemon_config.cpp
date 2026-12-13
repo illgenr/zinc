@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QFileInfo>
 #include <QTemporaryDir>
 
@@ -121,7 +122,8 @@ TEST_CASE("DaemonConfig: INI overrides defaults and CLI overrides INI", "[daemon
         "reconnectMaxMs=4000\n"
         "pairingRequestTtlSec=120\n"
         "maxPendingPairings=8\n"
-        "incomingDirectShares=queue\n")
+        "incomingDirectShares=queue\n"
+        "userName=Ini User\n")
         .arg(iniWs, iniState, iniRuntime));
 
     // INI overrides defaults.
@@ -145,6 +147,7 @@ TEST_CASE("DaemonConfig: INI overrides defaults and CLI overrides INI", "[daemon
     CHECK(iniRes.config.sync.pairingRequestTtlSec == 120);
     CHECK(iniRes.config.sync.maxPendingPairings == 8);
     CHECK(iniRes.config.sync.incomingDirectShares == QStringLiteral("queue"));
+    CHECK(iniRes.config.sync.userName == QStringLiteral("Ini User"));
 
     // CLI overrides INI (testing both `--flag value` and `--flag=value` forms).
     const auto cliRes = parseDaemonConfig({
@@ -636,5 +639,49 @@ TEST_CASE("DaemonConfig: auto-export INI sections", "[daemon][config][auto-expor
             "[daemon]\nworkspace=%1\nruntimeDir=%2\n[export.a]\nnotebook=A\ndirectory=%3\n")
             .arg(ws, runtime, QDir(runtime).filePath(QStringLiteral("zinc-api/out"))));
         CHECK_FALSE(parseDaemonConfig({QStringLiteral("--config"), inRuntime}).ok);
+    }
+}
+
+TEST_CASE("Daemon config: the shipped example configuration parses", "[daemon][config]") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QFile example(QStringLiteral(ZINC_DAEMON_EXAMPLE_INI));
+    REQUIRE(example.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString original = QString::fromUtf8(example.readAll());
+
+    const auto withTempPaths = [&](QString text) {
+        text.replace(QStringLiteral("/srv/zinc/workspace"), dir.filePath(QStringLiteral("ws")));
+        text.replace(QStringLiteral("/var/lib/zinc/default"), dir.filePath(QStringLiteral("state")));
+        text.replace(QStringLiteral("/run/zinc/default"), dir.filePath(QStringLiteral("run")));
+        text.replace(QStringLiteral("/srv/www/notes"), dir.filePath(QStringLiteral("www")));
+        return text;
+    };
+
+    SECTION("as shipped") {
+        const auto res = parseDaemonConfig({QStringLiteral("--config"),
+            writeIniFile(dir, QStringLiteral("example.ini"), withTempPaths(original))});
+        INFO(res.error.toStdString());
+        REQUIRE(res.ok);
+        CHECK(res.config.sync.incomingDirectShares == QStringLiteral("reject"));
+        CHECK(res.config.shutdownTimeoutMs == 15000);
+        CHECK(res.config.autoExports.isEmpty());
+    }
+
+    SECTION("with every commented-out key enabled") {
+        // ';' lines are disabled keys and the sample export rule.
+        static const QRegularExpression disabledKey(QStringLiteral("^;(\\[export\\.[a-z]+\\]|[A-Za-z]+=.*)$"));
+        QStringList lines;
+        for (const auto& raw : original.split(QLatin1Char('\n'))) {
+            const auto m = disabledKey.match(raw);
+            lines.append(m.hasMatch() ? m.captured(1) : raw);
+        }
+        const auto res = parseDaemonConfig({QStringLiteral("--config"),
+            writeIniFile(dir, QStringLiteral("example-all.ini"), withTempPaths(lines.join(QLatin1Char('\n'))))});
+        INFO(res.error.toStdString());
+        REQUIRE(res.ok);
+        CHECK(res.config.sync.userName == QStringLiteral("Team Server"));
+        CHECK(res.config.sync.deviceName == QStringLiteral("zinc-server"));
+        CHECK(res.config.sync.discoveryBackend == QStringLiteral("udp"));
+        CHECK(res.config.autoExports.size() == 1);
     }
 }

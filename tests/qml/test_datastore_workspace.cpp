@@ -5218,10 +5218,10 @@ TEST_CASE("Settings workspace actions follow close and reopen while user prefere
         settings->setProperty("exportDestinationFolder", QUrl::fromLocalFile(directory.path()));
         settings->setProperty("importSourceFolder", QUrl::fromLocalFile(directory.path()));
     } else if (type == "DevicesSettingsPage") {
-        actions = {"Pair from Available Devices", "Save Name"};
+        actions = {"Pair from Available Devices", "Save Name", "Add Share Contact…"};
         settings->setProperty("pendingDeviceName", "Device");
     } else {
-        actions = {"Pair"};
+        actions = {};
         auto* username = settings->findChild<QObject*>("userNameField");
         REQUIRE(username);
         REQUIRE(username->setProperty("text", "Local user"));

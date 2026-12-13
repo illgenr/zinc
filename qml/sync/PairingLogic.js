@@ -67,3 +67,17 @@ function probeLabel(probe) {
 function probeAwaitsHost(probe, host, port) {
     return !!probe && !!probe.byHost && !probe.deviceId && probe.host === host && probe.port === port
 }
+
+// A share response answers the pending share request when it carries the request's channel. A
+// request sent to a typed address has no device ID yet: the response is where it is learned.
+function shareResponseMatches(pending, deviceId, channelId) {
+    if (!pending || !pending.channelId || channelId !== pending.channelId) return false
+    return !pending.deviceId || pending.deviceId === deviceId
+}
+
+// Where to reach a new shared contact. A typed address (a Tailscale name, say) outlives the IP
+// address the response arrived from, so it is kept; otherwise use the responder's endpoint.
+function sharedContactEndpoint(pending, host, port) {
+    if (pending && pending.host) return { host: pending.host, port: pending.port > 0 ? pending.port : port }
+    return { host: host, port: port }
+}

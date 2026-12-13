@@ -135,10 +135,10 @@ TEST_CASE("QML: SettingsDialog search ranks label prefixes first and matches tab
     REQUIRE_FALSE(found.isEmpty());
     CHECK(field(found.first(), "label") == QStringLiteral("Theme"));
 
-    search(*host, QStringLiteral("devices"));
+    search(*host, QStringLiteral("sync & sharing"));
     found = results(*host);
     REQUIRE_FALSE(found.isEmpty());
-    CHECK(field(found.first(), "label") == QStringLiteral("Devices"));
+    CHECK(field(found.first(), "label") == QStringLiteral("Sync & Sharing"));
     CHECK(field(found.first(), "kind") == QStringLiteral("tab"));
 }
 

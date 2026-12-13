@@ -23,6 +23,7 @@
 #include "ui/DataStore.hpp"
 #include "ui/application/DataStoreServices.hpp"
 #include "ui/controllers/SyncController.hpp"
+#include "ui/controllers/ShareContactService.hpp"
 #include "ui/controllers/SyncServicePolicy.hpp"
 
 #ifndef ZINC_APP_VERSION
@@ -286,6 +287,132 @@ bool DaemonApplication::start(QString* errorMessage, int* exitCode) {
     return true;
 }
 
+ControlResponse DaemonApplication::handleShareCommand(const ControlRequest& request) {
+    const QString& cmd = request.command;
+    if (!config_.sync.enabled || !syncPolicy_) {
+        return errorResponse(QStringLiteral("sync-disabled"), QStringLiteral("Sync is disabled"));
+    }
+    if (!store_ || !store_->isReady()) {
+        return errorResponse(QStringLiteral("not-ready"), QStringLiteral("Workspace is not ready"));
+    }
+    const auto param = [&request](const char* key) {
+        return request.params.value(QLatin1String(key)).toString().trimmed();
+    };
+
+    if (cmd == QLatin1String("share.contacts")) {
+        return okResponse(QJsonObject{
+            {QStringLiteral("userName"), syncPolicy_->shareUserName()},
+            {QStringLiteral("contacts"), QJsonArray::fromVariantList(syncPolicy_->listShareContacts())},
+            {QStringLiteral("outgoingRequests"),
+             QJsonArray::fromVariantList(syncPolicy_->listOutgoingShareRequests())},
+        });
+    }
+
+    if (cmd == QLatin1String("share.request")) {
+        const QString host = param("host");
+        int port = 0;
+        if (host.isEmpty() || !readStrictPort(request.params, &port)) {
+            return errorResponse(QStringLiteral("invalid-arguments"),
+                                 QStringLiteral("share.request requires 'host' and valid 'port' (1..65535)"));
+        }
+        QString err;
+        const auto channelId = syncPolicy_->requestShare(host, port, param("deviceId"), &err);
+        if (channelId.isEmpty()) {
+            return errorResponse(QStringLiteral("sync-error"), err);
+        }
+        return okResponse(QJsonObject{
+            {QStringLiteral("requested"), true},
+            {QStringLiteral("host"), host},
+            {QStringLiteral("port"), port},
+            {QStringLiteral("shareChannelId"), channelId},
+        });
+    }
+
+    const QString contactId = param("contactId");
+    if (cmd == QLatin1String("share.grants")) {
+        QJsonArray grants;
+        for (const auto& entry : store_->getOutgoingShareGrants()) {
+            const auto map = entry.toMap();
+            if (contactId.isEmpty() || map.value(QStringLiteral("contactId")).toString() == contactId) {
+                grants.append(QJsonObject::fromVariantMap(map));
+            }
+        }
+        return okResponse(QJsonObject{{QStringLiteral("grants"), grants}});
+    }
+
+    if (contactId.isEmpty()) {
+        return errorResponse(QStringLiteral("invalid-arguments"),
+                             QStringLiteral("%1 requires 'contactId'").arg(cmd));
+    }
+
+    if (cmd == QLatin1String("share.remove")) {
+        QString err;
+        if (!syncPolicy_->removeShareContact(contactId, &err)) {
+            return errorResponse(QStringLiteral("not-found"), err);
+        }
+        return okResponse(QJsonObject{
+            {QStringLiteral("removed"), true},
+            {QStringLiteral("contactId"), contactId},
+        });
+    }
+
+    if (cmd != QLatin1String("share.grant") && cmd != QLatin1String("share.revoke")) {
+        return errorResponse(QStringLiteral("unknown-command"),
+                             QStringLiteral("Unknown command: %1").arg(cmd));
+    }
+
+    if (!syncPolicy_->shareService() || !syncPolicy_->shareService()->contact(contactId)) {
+        return errorResponse(QStringLiteral("not-found"), QStringLiteral("No shared contact %1").arg(contactId));
+    }
+    const QString notebookSelector = param("notebook");
+    const QString pageId = param("pageId");
+    if (notebookSelector.isEmpty() == pageId.isEmpty()) {
+        return errorResponse(QStringLiteral("invalid-arguments"),
+                             QStringLiteral("%1 requires exactly one of 'notebook' or 'pageId'").arg(cmd));
+    }
+    QString notebookId;
+    if (!notebookSelector.isEmpty()) {
+        QString err;
+        if (resolveNotebookSelector(store_.get(), notebookSelector, &notebookId, &err)
+            != NotebookResolveState::Found) {
+            return errorResponse(QStringLiteral("not-found"), err);
+        }
+    } else if (store_->getPage(pageId).isEmpty()) {
+        return errorResponse(QStringLiteral("not-found"), QStringLiteral("Page '%1' not found").arg(pageId));
+    }
+
+    QJsonObject result{
+        {QStringLiteral("contactId"), contactId},
+        {QStringLiteral("kind"), notebookId.isEmpty() ? QStringLiteral("page") : QStringLiteral("notebook")},
+        {QStringLiteral("id"), notebookId.isEmpty() ? pageId : notebookId},
+    };
+
+    if (cmd == QLatin1String("share.revoke")) {
+        if (notebookId.isEmpty()) {
+            store_->revokePageShareAccess(pageId, contactId);
+        } else {
+            store_->revokeNotebookShareAccess(notebookId, contactId);
+        }
+        result.insert(QStringLiteral("revoked"), true);
+        return okResponse(result);
+    }
+
+    const QString mode = param("mode").isEmpty() ? QStringLiteral("view") : param("mode").toLower();
+    if (mode != QLatin1String("view") && mode != QLatin1String("edit")) {
+        return errorResponse(QStringLiteral("invalid-arguments"),
+                             QStringLiteral("share.grant 'mode' must be 'view' or 'edit' (got '%1')").arg(mode));
+    }
+    if (notebookId.isEmpty()) {
+        store_->setPageShareAccess(pageId, contactId, mode,
+                                   request.params.value(QStringLiteral("includeChildPages")).toBool(false));
+    } else {
+        store_->setNotebookShareAccess(notebookId, contactId, mode);
+    }
+    result.insert(QStringLiteral("granted"), true);
+    result.insert(QStringLiteral("accessMode"), mode);
+    return okResponse(result);
+}
+
 ControlResponse DaemonApplication::handleControlCommand(const ControlRequest& request) {
     const QString& cmd = request.command;
 
@@ -354,6 +481,7 @@ ControlResponse DaemonApplication::handleControlCommand(const ControlRequest& re
                 {QStringLiteral("enabled"), false},
                 {QStringLiteral("deviceId"), QString()},
                 {QStringLiteral("deviceName"), QString()},
+                {QStringLiteral("userName"), QString()},
                 {QStringLiteral("publicKeyFingerprint"), QString()},
             });
         }
@@ -361,6 +489,7 @@ ControlResponse DaemonApplication::handleControlCommand(const ControlRequest& re
             {QStringLiteral("enabled"), true},
             {QStringLiteral("deviceId"), syncController_->localDeviceId()},
             {QStringLiteral("deviceName"), syncController_->deviceName()},
+            {QStringLiteral("userName"), syncPolicy_ ? syncPolicy_->shareUserName() : QString()},
             {QStringLiteral("publicKeyFingerprint"), syncController_->localPublicKeyFingerprint()},
         });
     }
@@ -482,6 +611,10 @@ ControlResponse DaemonApplication::handleControlCommand(const ControlRequest& re
             {QStringLiteral("unblocked"), true},
             {QStringLiteral("deviceId"), deviceId},
         });
+    }
+
+    if (cmd.startsWith(QLatin1String("share."))) {
+        return handleShareCommand(request);
     }
 
     if (cmd == QLatin1String("conflicts.list")) {

@@ -576,6 +576,17 @@ void SyncController::init() {
             });
     connect(sync_manager_.get(), &network::SyncManager::peerRekeyed,
             this, [this](const Uuid& placeholder_id, const Uuid& device_id) {
+                // A share requested by host learns the device id from the Hello. When an older
+                // connection to that device wins the dedupe, no peerHelloReceived follows, so
+                // send over whichever connection is ready now.
+                if (pending_direct_share_request_ && pending_direct_share_request_->by_host &&
+                    pending_direct_share_request_->device_id == placeholder_id) {
+                    pending_direct_share_request_->device_id = device_id;
+                    pending_direct_share_request_->by_host = false;
+                    if (sync_manager_->isPeerReadyForPairing(device_id)) {
+                        sendPendingDirectShareRequest(device_id);
+                    }
+                }
                 if (!pending_device_pairing_request_ || !pending_device_pairing_request_->by_host ||
                     pending_device_pairing_request_->device_id != placeholder_id) {
                     return;
@@ -599,7 +610,7 @@ void SyncController::init() {
                 upsertDiscoveredPeer(
                     QString::fromStdString(device_id.to_string()),
                     device_name,
-                    QString{},
+                    sync_manager_->peerUserName(device_id),
                     host,
                     static_cast<int>(port));
                 if (snapshot_session_generation_ != generation) return;
@@ -1778,11 +1789,11 @@ QString SyncController::requestDirectShare(const QString& deviceId,
         return {};
     }
     if (trimmedUserName.isEmpty()) {
-        emit error(tr("Set a username before pairing with another user"));
+        emit error(tr("Set a username before adding a share contact"));
         return {};
     }
     if (!sync_manager_->isSyncing()) {
-        emit error(tr("Sync must be running to discover shared users"));
+        emit error(tr("Sync must be running to connect to share contacts"));
         return {};
     }
 
@@ -1792,6 +1803,34 @@ QString SyncController::requestDirectShare(const QString& deviceId,
     sync_manager_->connectToEndpoint(
         *parsed, trimmedHost, static_cast<uint16_t>(port), false, true);
     sendPendingDirectShareRequest(*parsed);
+    return channelId;
+}
+
+QString SyncController::requestDirectShareByHost(const QString& host,
+                                                 int port,
+                                                 const QString& userName) {
+    const auto trimmedHost = host.trimmed();
+    const auto trimmedUserName = userName.trimmed();
+    if (trimmedHost.isEmpty() || port <= 0 || port > 65535) {
+        emit error(tr("Invalid share device endpoint"));
+        return {};
+    }
+    if (trimmedUserName.isEmpty()) {
+        emit error(tr("Set a username before adding a share contact"));
+        return {};
+    }
+    if (!sync_manager_->isSyncing()) {
+        emit error(tr("Sync must be running to connect to share contacts"));
+        return {};
+    }
+
+    // Like requestDevicePairingByHost: connect under a placeholder id that the Hello replaces.
+    const auto placeholder = Uuid::generate();
+    const auto channelId = QString::fromStdString(Uuid::generate().to_string());
+    pending_direct_share_request_ = PendingDirectShareRequest{
+        placeholder, channelId, trimmedUserName, false, true};
+    sync_manager_->connectToEndpoint(
+        placeholder, trimmedHost, static_cast<uint16_t>(port), true, true);
     return channelId;
 }
 
@@ -2053,6 +2092,17 @@ bool SyncController::isPeerConnected(const QString& deviceId) const {
         return false;
     }
     return sync_manager_->isPeerConnected(*parsed);
+}
+
+QString SyncController::peerUserName(const QString& deviceId) const {
+    if (!sync_manager_) {
+        return {};
+    }
+    const auto parsed = Uuid::parse(deviceId.toStdString());
+    if (!parsed) {
+        return {};
+    }
+    return sync_manager_->peerUserName(*parsed);
 }
 
 void SyncController::sendPageSnapshot(const QString& jsonPayload) {

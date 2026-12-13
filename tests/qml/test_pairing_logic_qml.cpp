@@ -5,6 +5,7 @@
 #include <QQmlError>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 #include <memory>
 
 namespace {
@@ -141,4 +142,35 @@ TEST_CASE("QML: PairingLogic labels and resolves a pairing started by network ad
     REQUIRE_FALSE(root->property("resolved").toBool());
     REQUIRE_FALSE(root->property("discovered").toBool());
     REQUIRE_FALSE(root->property("none").toBool());
+}
+
+TEST_CASE("QML: PairingLogic matches share responses and keeps a typed share address", "[qml][share][pairing]") {
+    QQmlEngine engine;
+    auto root = createLogicHost(engine,
+        "  property var byDevice: ({ deviceId: \"dev-1\", channelId: \"ch-1\", host: \"\", port: 0 })\n"
+        "  property var byHost: ({ deviceId: \"\", channelId: \"ch-2\", host: \"server.tail1.ts.net\", port: 47999 })\n"
+        "  property bool deviceMatch: Pairing.shareResponseMatches(byDevice, \"dev-1\", \"ch-1\")\n"
+        "  property bool otherDevice: Pairing.shareResponseMatches(byDevice, \"dev-2\", \"ch-1\")\n"
+        "  property bool otherChannel: Pairing.shareResponseMatches(byDevice, \"dev-1\", \"ch-9\")\n"
+        "  property bool hostAnyDevice: Pairing.shareResponseMatches(byHost, \"dev-7\", \"ch-2\")\n"
+        "  property bool hostOtherChannel: Pairing.shareResponseMatches(byHost, \"dev-7\", \"ch-1\")\n"
+        "  property bool nothingPending: Pairing.shareResponseMatches(null, \"dev-1\", \"ch-1\")\n"
+        "  property bool emptyChannel: Pairing.shareResponseMatches({ deviceId: \"\", channelId: \"\" }, \"dev-1\", \"\")\n"
+        "  property var typed: Pairing.sharedContactEndpoint(byHost, \"100.64.0.5\", 47888)\n"
+        "  property var replied: Pairing.sharedContactEndpoint(byDevice, \"192.168.1.9\", 47888)\n");
+
+    REQUIRE(root->property("deviceMatch").toBool());
+    REQUIRE_FALSE(root->property("otherDevice").toBool());
+    REQUIRE_FALSE(root->property("otherChannel").toBool());
+    REQUIRE(root->property("hostAnyDevice").toBool());
+    REQUIRE_FALSE(root->property("hostOtherChannel").toBool());
+    REQUIRE_FALSE(root->property("nothingPending").toBool());
+    REQUIRE_FALSE(root->property("emptyChannel").toBool());
+
+    const auto typed = root->property("typed").toMap();
+    REQUIRE(typed.value(QStringLiteral("host")).toString() == QStringLiteral("server.tail1.ts.net"));
+    REQUIRE(typed.value(QStringLiteral("port")).toInt() == 47999);
+    const auto replied = root->property("replied").toMap();
+    REQUIRE(replied.value(QStringLiteral("host")).toString() == QStringLiteral("192.168.1.9"));
+    REQUIRE(replied.value(QStringLiteral("port")).toInt() == 47888);
 }

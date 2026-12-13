@@ -25,6 +25,7 @@ struct CliOverrides {
     std::optional<bool> syncDiscovery;
     std::optional<QString> syncDiscoveryBackend;
     std::optional<QString> deviceName;
+    std::optional<QString> userName;
     std::optional<int> shutdownTimeoutMs;
     std::optional<QString> logLevel;
     std::optional<QString> initWorkspacePath;
@@ -256,6 +257,17 @@ bool parseCliArguments(const QStringList& arguments, CliOverrides* out, QString*
             continue;
         }
 
+        if (arg == QLatin1String("--user-name")) {
+            if (!readOptionValue(arguments, i, arg, &val, error)) return false;
+            out->userName = val;
+            continue;
+        }
+        if (splitEqualsOption(arg, QStringLiteral("--user-name="), &val, error)) {
+            if (!error->isEmpty()) return false;
+            out->userName = val;
+            continue;
+        }
+
         if (arg == QLatin1String("--shutdown-timeout-ms")) {
             if (!readOptionValue(arguments, i, arg, &val, error)) return false;
             int ms = 0;
@@ -318,6 +330,7 @@ const QSet<QString>& allowedIniKeys() {
         QStringLiteral("daemon/logLevel"),
         QStringLiteral("sync/enabled"),
         QStringLiteral("sync/deviceName"),
+        QStringLiteral("sync/userName"),
         QStringLiteral("sync/bindAddress"),
         QStringLiteral("sync/port"),
         QStringLiteral("sync/allowPortFallback"),
@@ -422,6 +435,7 @@ bool loadIniConfig(const QString& configPath, DaemonConfig* config, QString* err
 
     if (!readBoolKey(QStringLiteral("sync/enabled"), &config->sync.enabled)) return false;
     readStringKey(QStringLiteral("sync/deviceName"), &config->sync.deviceName);
+    readStringKey(QStringLiteral("sync/userName"), &config->sync.userName);
     readStringKey(QStringLiteral("sync/bindAddress"), &config->sync.bindAddress);
     if (!readIntKey(QStringLiteral("sync/port"), &config->sync.port)) return false;
     if (!readBoolKey(QStringLiteral("sync/allowPortFallback"), &config->sync.allowPortFallback)) return false;
@@ -486,6 +500,7 @@ bool hasInitContradictions(const CliOverrides& cli) {
         || cli.syncDiscovery.has_value()
         || cli.syncDiscoveryBackend.has_value()
         || cli.deviceName.has_value()
+        || cli.userName.has_value()
         || cli.shutdownTimeoutMs.has_value()
         || cli.logLevel.has_value();
 }
@@ -536,6 +551,7 @@ QString daemonUsageText() {
         "  --sync-discovery-backend <auto|udp|mdns>\n"
         "                                   Discovery backend selection\n"
         "  --device-name <name>             Device name advertised to sync peers\n"
+        "  --user-name <name>               User name shared contacts see for this daemon\n"
         "  --shutdown-timeout-ms <ms>       Graceful shutdown timeout >= 100 (default: 15000)\n"
         "  --log-level <debug|info|warning|error>\n"
         "                                   Log verbosity level (default: info)\n"
@@ -594,6 +610,7 @@ DaemonConfigParseResult parseDaemonConfig(const QStringList& arguments) {
     if (cli.syncDiscovery.has_value()) config.sync.discovery = *cli.syncDiscovery;
     if (cli.syncDiscoveryBackend.has_value()) config.sync.discoveryBackend = *cli.syncDiscoveryBackend;
     if (cli.deviceName.has_value()) config.sync.deviceName = *cli.deviceName;
+    if (cli.userName.has_value()) config.sync.userName = cli.userName->trimmed();
     if (cli.shutdownTimeoutMs.has_value()) config.shutdownTimeoutMs = *cli.shutdownTimeoutMs;
     if (cli.logLevel.has_value()) config.logLevel = *cli.logLevel;
 

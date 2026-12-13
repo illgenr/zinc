@@ -842,6 +842,18 @@
         <translation>デバイス名を保存しました。</translation>
     </message>
     <message>
+        <source>Sync Settings</source>
+        <translation type="unfinished">同期の設定</translation>
+    </message>
+    <message>
+        <source>Enable sync</source>
+        <translation type="unfinished">同期を有効にする</translation>
+    </message>
+    <message>
+        <source>Auto sync</source>
+        <translation type="unfinished">自動同期</translation>
+    </message>
+    <message>
         <source>This Device</source>
         <translation>このデバイス</translation>
     </message>
@@ -856,6 +868,10 @@
     <message>
         <source>Available Devices</source>
         <translation>利用可能なデバイス</translation>
+    </message>
+    <message>
+        <source>Devices on your local network. Pairing syncs your entire workspace.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No devices discovered</source>
@@ -894,12 +910,16 @@
         <translation>ペアリング</translation>
     </message>
     <message>
-        <source>Pair by Address…</source>
-        <translation>アドレスでペアリング…</translation>
+        <source>Synced Devices</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Paired Devices</source>
-        <translation>ペアリング済みのデバイス</translation>
+        <source>Full workspace sync: all notebooks, pages, and attachments stay in sync across these devices.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pair by Address…</source>
+        <translation>アドレスでペアリング…</translation>
     </message>
     <message>
         <source>No devices paired</source>
@@ -922,18 +942,6 @@
         <translation>利用可能なデバイスからペアリング</translation>
     </message>
     <message>
-        <source>Shared User Devices</source>
-        <translation>共有ユーザーのデバイス</translation>
-    </message>
-    <message>
-        <source>No shared user devices paired</source>
-        <translation>ペアリング済みの共有ユーザーのデバイスはありません</translation>
-    </message>
-    <message>
-        <source>Shared user device</source>
-        <translation>共有ユーザーのデバイス</translation>
-    </message>
-    <message>
         <source>Unknown user</source>
         <translation>不明なユーザー</translation>
     </message>
@@ -954,8 +962,28 @@
         <translation>オフライン</translation>
     </message>
     <message>
+        <source>Share Contacts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share selected pages or notebooks only. The rest of your workspace is never synced.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No share contacts added yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>unknown endpoint</source>
         <translation>接続先不明</translation>
+    </message>
+    <message>
+        <source>Share contact</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add Share Contact…</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Blocked Devices</source>
@@ -2264,16 +2292,43 @@
         <translation>子ページを含める</translation>
     </message>
     <message>
-        <source>Choose a previously paired user.</source>
-        <translation>以前ペアリングしたユーザーを選択してください。</translation>
+        <source>Choose a contact to share with. Only this item is shared — not your full workspace.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>No users have been paired for sharing yet.</source>
-        <translation>共有用にペアリングしたユーザーはまだいません。</translation>
+        <source>No share contacts yet. Add a contact to share specific pages or notebooks.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Pair to Share</source>
-        <translation>ペアリングして共有</translation>
+        <source>Add Contact…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Share Contact Request</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Accepting lets you share selected pages or notebooks with %1. Your full workspace will not be synced.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full workspace sync: this device wants to sync all notebooks and pages in your workspace. Allow it only if you recognize the person and device.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Workspace Sync Pairing Request</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Full workspace sync: accepting pairs the two devices so all notebooks and pages in this workspace merge and stay in sync.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 removed its pairing with this device, so sync with it has stopped.
+
+To sync again, remove this device from Blocked Devices in that device&apos;s Settings → Sync &amp; Sharing, then pair the devices again.</source>
+        <extracomment>%1 is the other device (ID and name)</extracomment>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Close</source>
@@ -2358,10 +2413,6 @@ Latest version: %2</source>
         <translation>ペアリング済みのデバイスがリセットまたは再インストールされました。再ペアリングが必要です。</translation>
     </message>
     <message>
-        <source>Accepting pairs the two devices. Your notes stay here and are merged with theirs when sync starts.</source>
-        <translation>承認すると、両方のデバイスがペアリングされます。このデバイスのノートは残り、同期の開始時に相手のノートと統合されます。</translation>
-    </message>
-    <message>
         <source>Open Devices</source>
         <translation>デバイス設定を開く</translation>
     </message>
@@ -2370,16 +2421,8 @@ Latest version: %2</source>
         <translation>ペアリングを解除</translation>
     </message>
     <message>
-        <source>Share Request</source>
-        <translation>共有リクエスト</translation>
-    </message>
-    <message>
         <source>Could not send the response</source>
         <translation>応答を送信できませんでした</translation>
-    </message>
-    <message>
-        <source>%1 wants to share pages with you.</source>
-        <translation>%1 がページを共有しようとしています。</translation>
     </message>
     <message>
         <source>Accept</source>
@@ -2398,20 +2441,12 @@ Latest version: %2</source>
         <translation>同期接続を許可しますか?</translation>
     </message>
     <message>
-        <source>This device wants to sync with yours. Allow it only if you recognize the person and device.</source>
-        <translation>このデバイスがあなたのデバイスとの同期を求めています。相手とデバイスに心当たりがある場合のみ許可してください。</translation>
-    </message>
-    <message>
         <source>Reject</source>
         <translation>拒否</translation>
     </message>
     <message>
         <source>Allow</source>
         <translation>許可</translation>
-    </message>
-    <message>
-        <source>Device Pairing Request</source>
-        <translation>デバイスのペアリング要求</translation>
     </message>
     <message>
         <source>Block Device</source>
@@ -2520,15 +2555,6 @@ Update both devices to compatible Zinc versions before syncing.</source>
     <message>
         <source>Pairing Removed</source>
         <translation>ペアリング解除</translation>
-    </message>
-    <message>
-        <source>%1 removed its pairing with this device, so sync with it has stopped.
-
-To sync again, remove this device from Blocked Devices in that device&apos;s Settings → Devices, then pair the devices again.</source>
-        <extracomment>%1 is the other device (ID and name)</extracomment>
-        <translation>%1 がこのデバイスとのペアリングを解除したため、同期は停止しました。
-
-再び同期するには、相手のデバイスの「設定 → デバイス」で「ブロック中のデバイス」からこのデバイスを削除してから、もう一度ペアリングしてください。</translation>
     </message>
     <message>
         <source>Sync was blocked because the devices are running different major versions of Zinc.
@@ -4665,9 +4691,9 @@ Endpoint: %4:%5</source>
         <translation>デバイスをペアリングしました</translation>
     </message>
     <message>
-        <source>%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.</source>
+        <source>%1 has blocked this device. Unblock it in Settings → Sync &amp; Sharing on %1, then try again.</source>
         <extracomment>%1 is the other device&apos;s name</extracomment>
-        <translation>%1 はこのデバイスをブロックしています。%1 の「設定 → デバイス」でブロックを解除してから、もう一度お試しください。</translation>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No available devices found</source>
@@ -5257,11 +5283,6 @@ Use Open Workspace to choose an available folder.</source>
         <translation>接続が確立しました。</translation>
     </message>
     <message>
-        <source>%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.</source>
-        <extracomment>%1 is the other device&apos;s name</extracomment>
-        <translation>%1 はこのデバイスをブロックしています。%1 の「設定 → デバイス」でブロックを解除してから、もう一度お試しください。</translation>
-    </message>
-    <message>
         <source>Connection failed or was closed before handshake completed.</source>
         <translation>ハンドシェイクの完了前に接続に失敗したか、接続が閉じられました。</translation>
     </message>
@@ -5314,12 +5335,13 @@ Use Open Workspace to choose an available folder.</source>
         <translation>LLM</translation>
     </message>
     <message>
-        <source>Sync</source>
-        <translation>同期</translation>
+        <source>%1 has blocked this device. Unblock it in Settings → Sync &amp; Sharing on %1, then try again.</source>
+        <extracomment>%1 is the other device&apos;s name</extracomment>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Devices</source>
-        <translation>デバイス</translation>
+        <source>Sync &amp; Sharing</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Data</source>
@@ -5438,8 +5460,8 @@ This will delete all your notes.</source>
 <context>
     <name>SharedUserPairingDialog</name>
     <message>
-        <source>Pair Shared User</source>
-        <translation>共有ユーザーとペアリング</translation>
+        <source>Add Share Contact</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Unknown user</source>
@@ -5450,6 +5472,14 @@ This will delete all your notes.</source>
         <translation>共有リクエストを送信しました</translation>
     </message>
     <message>
+        <source>Invalid port</source>
+        <translation>ポートが無効です</translation>
+    </message>
+    <message>
+        <source>Share request sent. Waiting for %1 to accept.</source>
+        <translation>共有リクエストを送信しました。%1 の承認を待っています。</translation>
+    </message>
+    <message>
         <source>This user blocked the request</source>
         <translation>このユーザーはリクエストをブロックしました</translation>
     </message>
@@ -5458,8 +5488,16 @@ This will delete all your notes.</source>
         <translation>要求は承認されませんでした</translation>
     </message>
     <message>
-        <source>Shared user paired</source>
-        <translation>共有ユーザーとペアリングしました</translation>
+        <source>Share contact added</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Connect to share individual pages or notebooks only. This does not sync your full workspace.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Request</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>No available devices found</source>
@@ -5470,8 +5508,17 @@ This will delete all your notes.</source>
         <translation>不明なデバイス</translation>
     </message>
     <message>
-        <source>Pair</source>
-        <translation>ペアリング</translation>
+        <source>Or enter the address of the other user&apos;s device, such as a Tailscale name (server.tail1234.ts.net), a local name (server.local), or an IP address. Zinc must be running there with sync turned on.</source>
+        <translation>または、相手のユーザーのデバイスのアドレスを入力してください。Tailscale 名（server.tail1234.ts.net）、ローカル名（server.local）、IP アドレスなどを使用できます。相手のデバイスで Zinc が起動し、同期がオンになっている必要があります。</translation>
+    </message>
+    <message>
+        <source>Hostname or IP address</source>
+        <translation>ホスト名または IP アドレス</translation>
+    </message>
+    <message>
+        <source>Port (%1)</source>
+        <extracomment>%1 is the default sync port number</extracomment>
+        <translation>ポート（%1）</translation>
     </message>
 </context>
 <context>
@@ -6095,21 +6142,6 @@ This will delete all your notes.</source>
     </message>
 </context>
 <context>
-    <name>SyncSettingsPage</name>
-    <message>
-        <source>Sync Settings</source>
-        <translation>同期の設定</translation>
-    </message>
-    <message>
-        <source>Enable sync</source>
-        <translation>同期を有効にする</translation>
-    </message>
-    <message>
-        <source>Auto sync</source>
-        <translation>自動同期</translation>
-    </message>
-</context>
-<context>
     <name>TableBlock</name>
     <message>
         <source>Top border</source>
@@ -6303,14 +6335,6 @@ This will delete all your notes.</source>
     <message>
         <source>Profile color %1</source>
         <translation>プロフィールの色 %1</translation>
-    </message>
-    <message>
-        <source>Shared Users</source>
-        <translation>共有ユーザー</translation>
-    </message>
-    <message>
-        <source>Pair</source>
-        <translation>ペアリング</translation>
     </message>
 </context>
 <context>
@@ -7893,12 +7917,12 @@ This will delete all your notes.</source>
         <translation>共有先デバイスの接続先が無効です</translation>
     </message>
     <message>
-        <source>Set a username before pairing with another user</source>
-        <translation>別のユーザーとペアリングする前に、ユーザー名を設定してください</translation>
+        <source>Set a username before adding a share contact</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Sync must be running to discover shared users</source>
-        <translation>共有ユーザーを検出するには、同期を実行している必要があります</translation>
+        <source>Sync must be running to connect to share contacts</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Invalid direct share request</source>

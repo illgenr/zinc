@@ -11,6 +11,7 @@
 #include "core/types.hpp"
 #include "crypto/keys.hpp"
 #include "network/sync_manager.hpp"
+#include "ui/DataStore.hpp"
 #include "ui/controllers/SyncController.hpp"
 
 namespace {
@@ -888,4 +889,63 @@ TEST_CASE("SyncController: forwards sync warnings separately from errors", "[qml
     REQUIRE(warnings.size() == 1);
     REQUIRE(warnings.first().first().toString() == QStringLiteral("Sync warning: versions differ"));
     REQUIRE(errors.isEmpty());
+}
+
+TEST_CASE("SyncManager: direct share payloads work on an approved sync connection too",
+          "[qml][sync][share]") {
+    EnvVarGuard discoveryGuard("ZINC_SYNC_DISABLE_DISCOVERY");
+    qputenv("ZINC_SYNC_DISABLE_DISCOVERY", "1");
+
+    const auto deviceA = zinc::Uuid::generate();
+    const auto deviceB = zinc::Uuid::generate();
+    const auto channelId = QString::fromStdString(zinc::Uuid::generate().to_string());
+
+    zinc::network::SyncManager a;
+    zinc::network::SyncManager b;
+    a.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Workspace1"),
+                 QStringLiteral("Laptop"), deviceA, QStringLiteral("Alice"));
+    b.initialize(zinc::crypto::generate_keypair(), QStringLiteral("Workspace1"),
+                 QStringLiteral("Desktop"), deviceB, QStringLiteral("Bob"));
+    a.setCompatibilityInfo(QString{}, zinc::ui::DataStore::kCurrentSchemaVersion);
+    b.setCompatibilityInfo(QString{}, zinc::ui::DataStore::kCurrentSchemaVersion);
+    a.setTrustedPeerIds({deviceB});
+    b.setTrustedPeerIds({deviceA});
+
+    if (!a.start(0) || !b.start(0) || a.listeningPort() == 0 || b.listeningPort() == 0) {
+        SKIP("TCP listen/connect not permitted in this environment");
+    }
+
+    bool connectedA = false;
+    bool approvedB = false;
+    QObject::connect(&a, &zinc::network::SyncManager::peerConnected,
+                     &a, [&](const zinc::Uuid& peerId) { if (peerId == deviceB) connectedA = true; });
+    QObject::connect(&b, &zinc::network::SyncManager::peerApprovalRequired,
+                     &b, [&](const zinc::Uuid& peerId, const QString&, const QString&, uint16_t, const QString&) {
+                         if (peerId == deviceA) {
+                             b.approvePeer(peerId, true);
+                             approvedB = true;
+                         }
+                     });
+    QObject::connect(&b, &zinc::network::SyncManager::peerConnected,
+                     &b, [&](const zinc::Uuid& peerId) { if (peerId == deviceA) approvedB = true; });
+
+    int directPayloadsReceived = 0;
+    QString receivedChannelId;
+    QObject::connect(&b, &zinc::network::SyncManager::directSharePayloadReceived,
+                     &b, [&](const zinc::Uuid& peerId, const QString& shareChannelId, const QByteArray&) {
+                         if (peerId != deviceA) return;
+                         ++directPayloadsReceived;
+                         receivedChannelId = shareChannelId;
+                     });
+
+    a.connectToEndpoint(deviceB, QStringLiteral("127.0.0.1"), b.listeningPort(), false, false);
+    REQUIRE(spinUntil([&]() { return connectedA && approvedB; }, 5000));
+
+    const QByteArray sharedPayload(
+        R"({"kind":"directSharePages","sharedPages":[{"id":"shared-on-sync"}]})");
+    REQUIRE(a.sendDirectSharePayload(
+        deviceB, channelId,
+        std::vector<uint8_t>(sharedPayload.begin(), sharedPayload.end())));
+    REQUIRE(spinUntil([&]() { return directPayloadsReceived == 1; }, 5000));
+    REQUIRE(receivedChannelId == channelId);
 }

@@ -16,13 +16,13 @@ QString readAllText(const QString& path) {
 } // namespace
 
 TEST_CASE("QML: Sync settings have no workspace name", "[qml][settings][sync]") {
-    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/SyncSettingsPage.qml"));
+    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
     REQUIRE(!qml.isEmpty());
     // Devices sync with their paired devices; there is no workspace to name or save.
     REQUIRE_FALSE(qml.contains(QStringLiteral("workspaceNameField")));
     REQUIRE_FALSE(qml.contains(QStringLiteral("Save Workspace")));
     REQUIRE_FALSE(qml.contains(QStringLiteral("Workspace name")));
-    REQUIRE_FALSE(qml.contains(QStringLiteral("saveIdentity")));
+    REQUIRE(qml.contains(QStringLiteral("label: qsTr(\"Enable sync\")")));
     REQUIRE(qml.contains(QStringLiteral("label: qsTr(\"Auto sync\")")));
     // Deletion records are kept forever (docs/page-trash-spec.md), so there is no limit to set.
     REQUIRE_FALSE(qml.contains(QStringLiteral("Deleted pages history")));

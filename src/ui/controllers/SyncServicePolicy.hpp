@@ -11,9 +11,12 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <functional>
+
 namespace zinc::ui {
 
 class DataStore;
+class ShareContactService;
 class SyncController;
 
 /**
@@ -33,6 +36,8 @@ struct SyncPolicyConfig {
     int pairingRequestTtlSec = 300;
     int maxPendingPairings = 32;
     QString incomingDirectShares = QStringLiteral("reject"); // "reject" | "queue"
+    // Name shared contacts see for this device's user; empty uses DataStore::currentUserName().
+    QString userName;
     QString stateDir;
 };
 
@@ -83,6 +88,18 @@ public:
     bool unblockDevice(const QString& deviceId, QString* error = nullptr);
     void triggerSyncNow();
 
+    // Contact sharing: asks the user at host:port to become a shared contact. Their device id
+    // comes from the Hello when deviceId is empty. Returns the new share channel id.
+    QString requestShare(const QString& host,
+                         int port,
+                         const QString& deviceId,
+                         QString* error = nullptr);
+    [[nodiscard]] QVariantList listShareContacts() const;
+    [[nodiscard]] QVariantList listOutgoingShareRequests() const;
+    bool removeShareContact(const QString& contactId, QString* error = nullptr);
+    [[nodiscard]] QString shareUserName() const;
+    [[nodiscard]] ShareContactService* shareService() const { return share_service_; }
+
     [[nodiscard]] QVariantMap statusSnapshot() const;
     [[nodiscard]] QVariantMap detailedStatus() const;
 
@@ -90,12 +107,36 @@ public:
 
 signals:
     void pendingRequestsChanged();
+    void outgoingShareRequestsChanged();
 
 private:
     struct PeerRetryState {
         int attempt = 0;
         qint64 nextAttemptMs = 0;
     };
+    struct OutgoingShareRequest {
+        QString channelId;
+        QString host;
+        int port = 0;
+        QString deviceId;
+        QString state; // "pending" | "accepted" | "rejected" | "blocked"
+        QString reason;
+        QDateTime requestedAt;
+    };
+
+    void reconnectEndpoint(const QString& retryKey,
+                           bool connected,
+                           qint64 nowMs,
+                           const std::function<void()>& connectFn);
+    void onDirectShareResponse(const QString& deviceId,
+                               const QString& deviceName,
+                               const QString& userName,
+                               bool accepted,
+                               bool blocked,
+                               const QString& reason,
+                               const QString& shareChannelId,
+                               const QString& host,
+                               int port);
 
     void connectPolicySignals();
     void disconnectPolicySignals();
@@ -117,6 +158,8 @@ private:
     QList<QMetaObject::Connection> policy_connections_;
     QList<PendingPeerRequest> pending_requests_;
     QHash<QString, PeerRetryState> peer_retry_state_;
+    QList<OutgoingShareRequest> outgoing_share_requests_;
+    ShareContactService* share_service_ = nullptr;
     QTimer reconnect_timer_;
     QTimer expiry_timer_;
 };

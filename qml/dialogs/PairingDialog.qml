@@ -110,7 +110,7 @@ ThemedDialog {
             if (deviceId !== root.pendingDeviceId) return
             const label = root.pendingDeviceName !== "" ? root.pendingDeviceName : deviceId
             //: %1 is the other device's name
-            root.statusMessage = qsTr("%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.")
+            root.statusMessage = qsTr("%1 has blocked this device. Unblock it in Settings → Sync & Sharing on %1, then try again.")
                 .arg(label)
             root.pendingDeviceId = ""
         }

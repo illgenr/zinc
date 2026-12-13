@@ -2200,6 +2200,46 @@ TEST_CASE("DataStore: outgoing share grants are listed for the page tree", "[qml
     REQUIRE(rows == expected);
 }
 
+TEST_CASE("DataStore: saveSharedContact keeps distinct contacts with the same display name", "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto cleanup = qScopeGuard([&] { store.resetDatabase(); });
+
+    store.saveSharedContact(
+        QStringLiteral("contact-one"), QStringLiteral("Raleigh"),
+        QStringLiteral("Laptop"), QStringLiteral("channel-1"),
+        QStringLiteral("10.0.0.1"), 47888);
+    store.saveSharedContact(
+        QStringLiteral("contact-two"), QStringLiteral("Raleigh"),
+        QStringLiteral("thirdStone"), QStringLiteral("channel-2"),
+        QStringLiteral("10.0.0.2"), 47888);
+    store.saveSharedContact(
+        QStringLiteral("contact-three"), QStringLiteral("Raleigh"),
+        QStringLiteral("thirdStone"), QStringLiteral("channel-3"),
+        QStringLiteral("10.0.0.3"), 47888);
+    store.saveSharedContact(
+        QStringLiteral("contact-daemon"), QStringLiteral("This Device"),
+        QStringLiteral("vps-0b71770b"), QStringLiteral("channel-4"),
+        QStringLiteral("100.74.156.123"), 47888);
+
+    const auto users = store.getSharedUsers();
+    QMap<QString, QString> nameById;
+    for (const auto& entry : users) {
+        const auto m = entry.toMap();
+        nameById.insert(m.value(QStringLiteral("contactId")).toString(),
+                        m.value(QStringLiteral("displayName")).toString());
+    }
+    CHECK(nameById.value(QStringLiteral("contact-one")) == QStringLiteral("Raleigh"));
+    CHECK(nameById.value(QStringLiteral("contact-two")) == QStringLiteral("Raleigh (thirdStone)"));
+    CHECK(nameById.value(QStringLiteral("contact-three")) == QStringLiteral("Raleigh (2)"));
+    CHECK(nameById.value(QStringLiteral("contact-daemon")) == QStringLiteral("vps-0b71770b"));
+    store.removeSharedContact(QStringLiteral("contact-one"));
+    store.removeSharedContact(QStringLiteral("contact-two"));
+    store.removeSharedContact(QStringLiteral("contact-three"));
+    store.removeSharedContact(QStringLiteral("contact-daemon"));
+}
+
 TEST_CASE("DataStore: individual page shares do not disclose notebook metadata", "[qml][datastore][share][privacy]") {
     zinc::ui::DataStore store;
     REQUIRE(store.initialize());
@@ -3041,7 +3081,7 @@ TEST_CASE("sync sim: both devices appending different blocks keep both and conve
 
 // ---------------------------------------------------------------------------------------------
 // Two users sharing one page (shared users, not devices): each holds its own page ID. The
-// payload exchange below is what ShareContactSync sends and applies.
+// payload exchange below is what ShareContactService sends and applies.
 // ---------------------------------------------------------------------------------------------
 namespace {
 
@@ -3094,7 +3134,7 @@ struct SharedPair {
         applyShare(p.a, QString::fromLatin1(kSam), sharePayload(p.b, QString::fromLatin1(kMaya)));
     }
     // One reconnect: both send their page, each applies the other's, and every receiver that
-    // merged sends its result back (what ShareContactSync does after an auto-merge).
+    // merged sends its result back (what ShareContactService does after an auto-merge).
     void reconnect(bool mayaFirst) {
         const auto fromMaya = sharePayload(p.a, QString::fromLatin1(kSam));
         const auto fromSam = sharePayload(p.b, QString::fromLatin1(kMaya));
@@ -3155,4 +3195,92 @@ TEST_CASE("shared pages: same-line offline edits raise a conflict on both users"
 
     CHECK(hasConflict(sp.p.a, sp.mayaId));
     CHECK(hasConflict(sp.p.b, sp.samId));
+}
+
+TEST_CASE("DataStore: user name override and fallback precedence", "[qml][datastore][share][user-profile]") {
+    SettingsKeyGuard userNameGuard(QStringLiteral("user/display_name"));
+    SettingsKeyGuard deviceNameGuard(QStringLiteral("sync/device_name"));
+    QSettings settings;
+    settings.remove(QStringLiteral("user/display_name"));
+    settings.setValue(QStringLiteral("sync/device_name"), QStringLiteral("DeviceName"));
+
+    zinc::ui::DataStore store;
+    QSignalSpy changed(&store, &zinc::ui::DataStore::currentUserNameChanged);
+
+    CHECK(store.currentUserName() == QStringLiteral("DeviceName"));
+
+    store.setUserNameFallback(QStringLiteral("FallbackName"));
+    CHECK(store.currentUserName() == QStringLiteral("FallbackName"));
+    CHECK(changed.count() == 1);
+
+    // Setting QSettings user/display_name beats the fallback.
+    settings.setValue(QStringLiteral("user/display_name"), QStringLiteral("SettingsName"));
+    CHECK(store.currentUserName() == QStringLiteral("SettingsName"));
+
+    // Override beats QSettings user/display_name.
+    store.setUserNameOverride(QStringLiteral("OverrideName"));
+    CHECK(store.currentUserName() == QStringLiteral("OverrideName"));
+    CHECK(changed.count() == 2);
+
+    // Setting the same override does not emit again.
+    store.setUserNameOverride(QStringLiteral("  OverrideName  "));
+    CHECK(changed.count() == 2);
+
+    // Clearing the override falls back to QSettings user/display_name.
+    store.setUserNameOverride(QString());
+    CHECK(store.currentUserName() == QStringLiteral("SettingsName"));
+    CHECK(changed.count() == 3);
+
+    // Clearing QSettings falls back to m_userNameFallback.
+    settings.remove(QStringLiteral("user/display_name"));
+    CHECK(store.currentUserName() == QStringLiteral("FallbackName"));
+
+    // Clearing fallback falls back to device name.
+    store.setUserNameFallback(QString());
+    CHECK(store.currentUserName() == QStringLiteral("DeviceName"));
+    CHECK(changed.count() == 4);
+}
+
+TEST_CASE("DataStore: saveSharedContact is a no-op when disambiguated contact is unchanged",
+          "[qml][datastore][share]") {
+    zinc::ui::DataStore store;
+    REQUIRE(store.initialize());
+    REQUIRE(store.resetDatabase());
+    const auto cleanup = qScopeGuard([&] { store.resetDatabase(); });
+
+    store.saveSharedContact(
+        QStringLiteral("contact-a"), QStringLiteral("Alex"),
+        QStringLiteral("Laptop"), QStringLiteral("ch-a"),
+        QStringLiteral("10.0.0.1"), 47888);
+    store.saveSharedContact(
+        QStringLiteral("contact-b"), QStringLiteral("Alex"),
+        QStringLiteral("Server"), QStringLiteral("ch-b"),
+        QStringLiteral("10.0.0.2"), 47888);
+
+    QSignalSpy changed(&store, &zinc::ui::DataStore::sharedUsersChanged);
+    // Re-saving contact-b with its base name ("Alex") resolves to "Alex (Server)" — unchanged row.
+    store.saveSharedContact(
+        QStringLiteral("contact-b"), QStringLiteral("Alex"),
+        QStringLiteral("Server"), QStringLiteral("ch-b"),
+        QStringLiteral("10.0.0.2"), 47888);
+    CHECK(changed.count() == 0);
+
+    // Changing contact-b's display name updates the row and emits once.
+    store.saveSharedContact(
+        QStringLiteral("contact-b"), QStringLiteral("Zinc Server"),
+        QStringLiteral("Server"), QStringLiteral("ch-b"),
+        QStringLiteral("10.0.0.2"), 47888);
+    CHECK(changed.count() == 1);
+
+    QString updatedName;
+    for (const auto& entry : store.getSharedUsers()) {
+        const auto m = entry.toMap();
+        if (m.value(QStringLiteral("contactId")).toString() == QStringLiteral("contact-b")) {
+            updatedName = m.value(QStringLiteral("displayName")).toString();
+        }
+    }
+    CHECK(updatedName == QStringLiteral("Zinc Server"));
+
+    store.removeSharedContact(QStringLiteral("contact-a"));
+    store.removeSharedContact(QStringLiteral("contact-b"));
 }

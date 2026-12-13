@@ -3,6 +3,7 @@
 #include "core/types.hpp"
 #include "network/hello_policy.hpp"
 #include "ui/DataStore.hpp"
+#include "ui/controllers/ShareContactService.hpp"
 #include "ui/controllers/SyncController.hpp"
 
 #include <QCoreApplication>
@@ -137,6 +138,9 @@ bool SyncServicePolicy::start(QString* error) {
             }
         });
 
+    store_->setUserNameOverride(config_.userName.trimmed());
+    store_->setUserNameFallback(effectiveDeviceName);
+
     const bool configured = controller_->configure(legacyName, effectiveDeviceName);
     bool started = false;
     if (configured) {
@@ -150,6 +154,12 @@ bool SyncServicePolicy::start(QString* error) {
         set_error(error, capturedError.isEmpty() ? QStringLiteral("Failed to start sync service") : capturedError); // i18n-ignore: daemon control protocol text stays English
         return false;
     }
+
+    if (!share_service_) {
+        share_service_ = new ShareContactService(controller_, this);
+    }
+    share_service_->setEnabled(true);
+    share_service_->refreshContacts();
 
     reconnect_timer_.start();
     expiry_timer_.start();
@@ -291,7 +301,7 @@ void SyncServicePolicy::connectPolicySignals() {
             const bool blocked = store_->isDeviceUnpaired(deviceId);
             if (blocked || config_.incomingDirectShares != QLatin1String("queue")) {
                 controller_->respondToDirectShare(
-                    deviceId, shareChannelId, userName, false, blocked,
+                    deviceId, shareChannelId, shareUserName(), false, blocked,
                     QStringLiteral("rejected")); // i18n-ignore: protocol reason
                 return;
             }
@@ -306,6 +316,9 @@ void SyncServicePolicy::connectPolicySignals() {
             req.publicKeyFingerprint = controller_->peerPublicKeyFingerprint(deviceId);
             enqueuePendingRequest(std::move(req));
         }));
+
+    policy_connections_.append(connect(controller_, &SyncController::directShareResponseReceived,
+                                       this, &SyncServicePolicy::onDirectShareResponse));
 }
 
 void SyncServicePolicy::disconnectPolicySignals() {
@@ -333,13 +346,32 @@ void SyncServicePolicy::setPeerCooldown(const QString& deviceId, qint64 cooldown
     state.nextAttemptMs = QDateTime::currentMSecsSinceEpoch() + cooldownMs;
 }
 
+void SyncServicePolicy::reconnectEndpoint(const QString& retryKey,
+                                          bool connected,
+                                          qint64 nowMs,
+                                          const std::function<void()>& connectFn) {
+    if (connected) {
+        peer_retry_state_.remove(retryKey);
+        return;
+    }
+    const int minMs = std::max(100, config_.reconnectMinMs);
+    const int maxMs = std::max(minMs, config_.reconnectMaxMs);
+    auto& state = peer_retry_state_[retryKey];
+    if (nowMs < state.nextAttemptMs) {
+        return;
+    }
+    connectFn();
+    const int shift = std::min(state.attempt, 20);
+    const qint64 delay = std::min<qint64>(maxMs, static_cast<qint64>(minMs) * (1LL << shift));
+    state.attempt += 1;
+    state.nextAttemptMs = nowMs + delay;
+}
+
 void SyncServicePolicy::onReconnectTick() {
     if (!controller_ || !controller_->isSyncing() || !store_) {
         return;
     }
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    const int minMs = std::max(100, config_.reconnectMinMs);
-    const int maxMs = std::max(minMs, config_.reconnectMaxMs);
 
     for (const auto& entry : store_->getPairedDevices()) {
         const auto map = entry.toMap();
@@ -349,19 +381,21 @@ void SyncServicePolicy::onReconnectTick() {
         if (deviceId.isEmpty() || host.isEmpty() || port <= 0 || port > 65535) {
             continue;
         }
-        if (controller_->isPeerConnected(deviceId)) {
-            peer_retry_state_.remove(deviceId);
-            continue;
+        reconnectEndpoint(deviceId, controller_->isPeerConnected(deviceId), nowMs, [&]() {
+            controller_->connectToPeer(deviceId, host, port);
+        });
+    }
+
+    // Shared contacts use pairing-only connections that carry only their granted pages.
+    if (share_service_) {
+        for (const auto& contact : share_service_->contacts()) {
+            if (!contact.hasEndpoint()) {
+                continue;
+            }
+            const auto id = contact.contactId;
+            reconnectEndpoint(QStringLiteral("share:") + id, share_service_->isContactReady(id), nowMs,
+                              [&]() { share_service_->connectContact(id); });
         }
-        auto& state = peer_retry_state_[deviceId];
-        if (nowMs < state.nextAttemptMs) {
-            continue;
-        }
-        controller_->connectToPeer(deviceId, host, port);
-        const int shift = std::min(state.attempt, 20);
-        const qint64 delay = std::min<qint64>(maxMs, static_cast<qint64>(minMs) * (1LL << shift));
-        state.attempt += 1;
-        state.nextAttemptMs = nowMs + delay;
     }
 }
 
@@ -391,7 +425,7 @@ void SyncServicePolicy::enqueuePendingRequest(PendingPeerRequest request) {
                 controller_->approvePeer(request.deviceId, false);
             } else if (request.kind == QLatin1String("direct-share")) {
                 controller_->respondToDirectShare(
-                    request.deviceId, request.shareChannelId, request.userName,
+                    request.deviceId, request.shareChannelId, shareUserName(),
                     false, false, QStringLiteral("busy")); // i18n-ignore: protocol reason
             }
         }
@@ -417,7 +451,7 @@ void SyncServicePolicy::pruneExpiredRequests() {
                     controller_->approvePeer(req.deviceId, false);
                 } else if (req.kind == QLatin1String("direct-share")) {
                     controller_->respondToDirectShare(
-                        req.deviceId, req.shareChannelId, req.userName,
+                        req.deviceId, req.shareChannelId, shareUserName(),
                         false, false, QStringLiteral("expired")); // i18n-ignore: protocol reason
                 }
             }
@@ -610,8 +644,14 @@ bool SyncServicePolicy::approvePendingRequest(const QString& deviceId,
         }
         controller_->approvePeer(req.deviceId, true);
     } else if (req.kind == QLatin1String("direct-share")) {
-        controller_->respondToDirectShare(
-            req.deviceId, req.shareChannelId, req.userName, true, false, QString());
+        if (!controller_->respondToDirectShare(
+                req.deviceId, req.shareChannelId, shareUserName(), true, false, QString())) {
+            set_error(error, QStringLiteral("Could not send the share response to device %1").arg(trimmedId)); // i18n-ignore: daemon control protocol text stays English
+            return false;
+        }
+        const auto displayName = req.userName.trimmed().isEmpty() ? storedName : req.userName.trimmed();
+        store_->saveSharedContact(req.deviceId, displayName, req.deviceName.trimmed(),
+                                  req.shareChannelId, req.host.trimmed(), req.port);
     } else {
         set_error(error, QStringLiteral("Unknown pending request kind: %1").arg(req.kind)); // i18n-ignore: daemon control protocol text stays English
         return false;
@@ -658,7 +698,7 @@ bool SyncServicePolicy::rejectPendingRequest(const QString& deviceId,
         controller_->approvePeer(req.deviceId, false);
     } else if (req.kind == QLatin1String("direct-share")) {
         controller_->respondToDirectShare(
-            req.deviceId, req.shareChannelId, req.userName, false, block, effectiveReason);
+            req.deviceId, req.shareChannelId, shareUserName(), false, block, effectiveReason);
     }
 
     if (block) {
@@ -780,7 +820,169 @@ void SyncServicePolicy::triggerSyncNow() {
             controller_->connectToPeer(deviceId, host, port);
         }
     }
+    if (share_service_) {
+        for (const auto& contact : share_service_->contacts()) {
+            if (!share_service_->isContactReady(contact.contactId)) {
+                share_service_->connectContact(contact.contactId);
+            } else {
+                share_service_->sendPages(contact.contactId);
+            }
+        }
+    }
     controller_->requestManualSync();
+}
+
+QString SyncServicePolicy::shareUserName() const {
+    const auto configured = config_.userName.trimmed();
+    if (!configured.isEmpty()) {
+        return configured;
+    }
+    if (store_) {
+        const auto fromStore = store_->currentUserName().trimmed();
+        if (!fromStore.isEmpty()
+            && fromStore.compare(QStringLiteral("This Device"), Qt::CaseInsensitive) != 0) { // i18n-ignore: placeholder comparison
+            return fromStore;
+        }
+    }
+    if (controller_) {
+        const auto controllerDeviceName = controller_->deviceName().trimmed();
+        if (!controllerDeviceName.isEmpty()) {
+            return controllerDeviceName;
+        }
+    }
+    const auto configuredDeviceName = config_.deviceName.trimmed();
+    if (!configuredDeviceName.isEmpty()) {
+        return configuredDeviceName;
+    }
+    const auto hostName = QHostInfo::localHostName().trimmed();
+    if (!hostName.isEmpty()) {
+        return hostName;
+    }
+    return QStringLiteral("Zinc Service"); // i18n-ignore: advertised to peers
+}
+
+QString SyncServicePolicy::requestShare(const QString& host,
+                                        int port,
+                                        const QString& deviceId,
+                                        QString* error) {
+    if (!controller_ || !controller_->isSyncing() || !share_service_) {
+        set_error(error, QStringLiteral("Sync must be running before requesting a share")); // i18n-ignore: daemon control protocol text stays English
+        return {};
+    }
+    const auto trimmedHost = host.trimmed();
+    if (trimmedHost.isEmpty() || port <= 0 || port > 65535) {
+        set_error(error, QStringLiteral("Invalid peer host or port")); // i18n-ignore: daemon control protocol text stays English
+        return {};
+    }
+    const auto trimmedId = deviceId.trimmed();
+    if (!trimmedId.isEmpty() && !Uuid::parse(trimmedId.toStdString())) {
+        set_error(error, QStringLiteral("Invalid peer device ID: %1").arg(trimmedId)); // i18n-ignore: daemon control protocol text stays English
+        return {};
+    }
+
+    QString capturedError;
+    const auto errConn = connect(controller_, &SyncController::error, this,
+        [&capturedError](const QString& message) {
+            if (capturedError.isEmpty()) {
+                capturedError = message;
+            }
+        });
+    const auto userName = shareUserName();
+    const auto channelId = trimmedId.isEmpty()
+        ? controller_->requestDirectShareByHost(trimmedHost, port, userName)
+        : controller_->requestDirectShare(trimmedId, trimmedHost, port, userName);
+    disconnect(errConn);
+
+    if (channelId.isEmpty()) {
+        set_error(error, capturedError.isEmpty() ? QStringLiteral("Failed to request share") : capturedError); // i18n-ignore: daemon control protocol text stays English
+        return {};
+    }
+
+    // SyncController keeps one outgoing request at a time; a new one supersedes pending ones.
+    for (auto& req : outgoing_share_requests_) {
+        if (req.state == QLatin1String("pending")) {
+            req.state = QStringLiteral("superseded");
+        }
+    }
+    outgoing_share_requests_.append(OutgoingShareRequest{
+        channelId, trimmedHost, port, trimmedId, QStringLiteral("pending"), QString(),
+        QDateTime::currentDateTimeUtc()});
+    constexpr qsizetype kMaxOutgoingHistory = 16;
+    while (outgoing_share_requests_.size() > kMaxOutgoingHistory) {
+        outgoing_share_requests_.removeFirst();
+    }
+    emit outgoingShareRequestsChanged();
+    return channelId;
+}
+
+void SyncServicePolicy::onDirectShareResponse(const QString& deviceId,
+                                              const QString& deviceName,
+                                              const QString& userName,
+                                              bool accepted,
+                                              bool blocked,
+                                              const QString& reason,
+                                              const QString& shareChannelId,
+                                              const QString& host,
+                                              int port) {
+    auto it = std::find_if(outgoing_share_requests_.begin(), outgoing_share_requests_.end(),
+        [&](const OutgoingShareRequest& req) {
+            return req.channelId == shareChannelId && req.state == QLatin1String("pending");
+        });
+    if (it == outgoing_share_requests_.end() || !store_) {
+        return; // Not a request this service made, or already answered.
+    }
+    it->deviceId = deviceId;
+    it->reason = reason;
+    it->state = accepted ? QStringLiteral("accepted")
+                         : (blocked ? QStringLiteral("blocked") : QStringLiteral("rejected"));
+    if (accepted) {
+        const auto displayName = !userName.trimmed().isEmpty() ? userName.trimmed()
+            : (!deviceName.trimmed().isEmpty() ? deviceName.trimmed()
+                                               : QStringLiteral("Shared user")); // i18n-ignore: stored contact name
+        // Prefer the endpoint the request was sent to: a typed host name outlives addresses.
+        const auto contactHost = it->host.isEmpty() ? host : it->host;
+        const int contactPort = it->port > 0 ? it->port : port;
+        store_->saveSharedContact(deviceId, displayName, deviceName, shareChannelId, contactHost, contactPort);
+    }
+    emit outgoingShareRequestsChanged();
+}
+
+QVariantList SyncServicePolicy::listShareContacts() const {
+    return share_service_ ? share_service_->contactsVariantList() : QVariantList{};
+}
+
+QVariantList SyncServicePolicy::listOutgoingShareRequests() const {
+    QVariantList out;
+    for (const auto& req : outgoing_share_requests_) {
+        out.append(QVariantMap{
+            {QStringLiteral("shareChannelId"), req.channelId},
+            {QStringLiteral("host"), req.host},
+            {QStringLiteral("port"), req.port},
+            {QStringLiteral("deviceId"), req.deviceId},
+            {QStringLiteral("state"), req.state},
+            {QStringLiteral("reason"), req.reason},
+            {QStringLiteral("requestedAt"), req.requestedAt.toString(Qt::ISODate)},
+        });
+    }
+    return out;
+}
+
+bool SyncServicePolicy::removeShareContact(const QString& contactId, QString* error) {
+    if (!store_) {
+        set_error(error, QStringLiteral("Sync service is not initialized")); // i18n-ignore: daemon control protocol text stays English
+        return false;
+    }
+    const auto trimmedId = contactId.trimmed();
+    const auto known = share_service_ && share_service_->contact(trimmedId).has_value();
+    if (!known) {
+        set_error(error, QStringLiteral("No shared contact %1").arg(trimmedId)); // i18n-ignore: daemon control protocol text stays English
+        return false;
+    }
+    // Queues revocations for everything shared with the contact and sends them while the
+    // channel is still known (ShareContactService handles sharedContactRevocationReady).
+    store_->removeSharedContact(trimmedId);
+    peer_retry_state_.remove(QStringLiteral("share:") + trimmedId);
+    return true;
 }
 
 QVariantMap SyncServicePolicy::statusSnapshot() const {
@@ -793,6 +995,7 @@ QVariantMap SyncServicePolicy::statusSnapshot() const {
         {QStringLiteral("configured"), controller_ ? controller_->isConfigured() : false},
         {QStringLiteral("deviceId"), controller_ ? controller_->localDeviceId() : QString{}},
         {QStringLiteral("deviceName"), controller_ ? controller_->deviceName() : QString{}},
+        {QStringLiteral("userName"), shareUserName()},
         {QStringLiteral("publicKeyFingerprint"), controller_ ? controller_->localPublicKeyFingerprint() : QString{}},
         {QStringLiteral("bindAddress"), listenAddr.isNull() ? config_.bindAddress : listenAddr.toString()},
         {QStringLiteral("listeningPort"), controller_ ? controller_->listeningPort() : 0},
@@ -802,6 +1005,7 @@ QVariantMap SyncServicePolicy::statusSnapshot() const {
         {QStringLiteral("pairedDeviceCount"), store_ ? store_->getPairedDevices().size() : 0},
         {QStringLiteral("pendingRequestCount"), pending.size()},
         {QStringLiteral("unresolvedConflicts"), store_ ? store_->getPageConflicts().size() : 0},
+        {QStringLiteral("shareContactCount"), share_service_ ? share_service_->contacts().size() : 0},
     };
 }
 
@@ -812,6 +1016,8 @@ QVariantMap SyncServicePolicy::detailedStatus() const {
     out.insert(QStringLiteral("discoveredPeers"), controller_ ? controller_->discoveredPeers() : QVariantList{});
     out.insert(QStringLiteral("pendingRequests"), pendingRequestsVariantList());
     out.insert(QStringLiteral("unpairedDevices"), store_ ? store_->getUnpairedDevices() : QVariantList{});
+    out.insert(QStringLiteral("shareContacts"), listShareContacts());
+    out.insert(QStringLiteral("outgoingShareRequests"), listOutgoingShareRequests());
     return out;
 }
 
@@ -819,6 +1025,9 @@ void SyncServicePolicy::shutdown(int timeoutMs) {
     reconnect_timer_.stop();
     expiry_timer_.stop();
     disconnectPolicySignals();
+    if (share_service_) {
+        share_service_->setEnabled(false);
+    }
 
     if (!controller_) {
         return;

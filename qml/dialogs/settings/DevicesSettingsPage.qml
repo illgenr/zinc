@@ -9,6 +9,7 @@ SettingsPage {
     enabled: DataStore && DataStore.schemaVersion >= 0
 
     signal pairDevice()
+    signal addShareContact()
 
     property var syncController: null
     property var pairedDevicesModel: null
@@ -55,6 +56,10 @@ SettingsPage {
     }
 
     function focusFirstControl() {
+        if (syncEnabledSwitch && syncEnabledSwitch.visible && syncEnabledSwitch.enabled) {
+            syncEnabledSwitch.forceActiveFocus()
+            return true
+        }
         if (!pairNewDeviceButton || !pairNewDeviceButton.visible || !pairNewDeviceButton.enabled) {
             console.log("DevicesSettingsPage focus: pairNewDeviceButton unavailable visible=",
                         pairNewDeviceButton ? pairNewDeviceButton.visible : "n/a",
@@ -135,6 +140,30 @@ SettingsPage {
     }
 
     SettingsSection {
+        title: qsTr("Sync Settings")
+
+        SettingsRow {
+            label: qsTr("Enable sync")
+            SettingsSwitch {
+                id: syncEnabledSwitch
+                checked: page.syncController ? page.syncController.syncEnabled : true
+                enabled: page.syncController !== null
+                onToggled: page.syncController.syncEnabled = checked
+            }
+        }
+
+        SettingsRow {
+            label: qsTr("Auto sync")
+
+            SettingsSwitch {
+                id: autoSyncSwitch
+                checked: SyncPreferences.autoSyncEnabled
+                onToggled: SyncPreferences.autoSyncEnabled = checked
+            }
+        }
+    }
+
+    SettingsSection {
         title: qsTr("This Device")
 
         Text {
@@ -181,6 +210,14 @@ SettingsPage {
 
     SettingsSection {
         title: qsTr("Available Devices")
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Devices on your local network. Pairing syncs your entire workspace.")
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
 
         DeviceEmptyState {
             visible: page.availableDevicesModel && page.availableDevicesModel.count === 0
@@ -238,7 +275,15 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: qsTr("Paired Devices")
+        title: qsTr("Synced Devices")
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Full workspace sync: all notebooks, pages, and attachments stay in sync across these devices.")
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
 
         DeviceEmptyState {
             visible: page.pairedDevicesModel && page.pairedDevicesModel.count === 0
@@ -315,11 +360,19 @@ SettingsPage {
     }
 
     SettingsSection {
-        title: qsTr("Shared User Devices")
+        title: qsTr("Share Contacts")
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Share selected pages or notebooks only. The rest of your workspace is never synced.")
+            color: ThemeManager.textSecondary
+            font.pixelSize: ThemeManager.fontSizeSmall
+            wrapMode: Text.Wrap
+        }
 
         DeviceEmptyState {
             visible: page.sharedUserDevices.length === 0
-            text: qsTr("No shared user devices paired")
+            text: qsTr("No share contacts added yet")
         }
 
         Repeater {
@@ -335,7 +388,7 @@ SettingsPage {
                         ? modelData.host + ":" + modelData.port
                         : qsTr("unknown endpoint")
                 glyph: "\u2194"
-                glyphToolTip: qsTr("Shared user device")
+                glyphToolTip: qsTr("Share contact")
                 glyphItem.objectName: "sharedUserDeviceIcon"
                 glyphItem.color: ThemeManager.accent
 
@@ -344,6 +397,20 @@ SettingsPage {
                     text: qsTr("Remove")
                     onClicked: DataStore.removeSharedContact(modelData.contactId)
                 }
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            Layout.topMargin: ThemeManager.spacingTiny
+            spacing: ThemeManager.spacingSmall
+
+            DeviceActionButton {
+                objectName: "addShareContactButton"
+                kind: "primary"
+                touchSized: true
+                text: qsTr("Add Share Contact…")
+                onClicked: page.addShareContact()
             }
         }
     }

@@ -50,13 +50,14 @@ TEST_CASE("QML: Available devices prefer paired device names", "[qml][settings][
     REQUIRE(devicesPageQml.contains(QStringLiteral("if (pairedName && pairedName !== \"\") return Placeholders.deviceName(pairedName)")));
 }
 
-TEST_CASE("QML: Devices settings identifies shared user devices", "[qml][settings][devices][share]") {
+TEST_CASE("QML: Devices settings identifies share contacts", "[qml][settings][devices][share]") {
     const auto devicesPageQml =
         readAllText(QStringLiteral(":/qt/qml/zinc/qml/dialogs/settings/DevicesSettingsPage.qml"));
     REQUIRE(!devicesPageQml.isEmpty());
     REQUIRE(devicesPageQml.contains(QStringLiteral("property var sharedUserDevices: []")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("DataStore.getSharedUsers()")));
-    REQUIRE(devicesPageQml.contains(QStringLiteral("title: qsTr(\"Shared User Devices\")")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("title: qsTr(\"Share Contacts\")")));
+    REQUIRE(devicesPageQml.contains(QStringLiteral("objectName: \"addShareContactButton\"")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("objectName: \"sharedUserDeviceIcon\"")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("glyph: \"\\u2194\"")));
     REQUIRE(devicesPageQml.contains(QStringLiteral("glyphItem.color: ThemeManager.accent")));

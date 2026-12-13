@@ -153,6 +153,8 @@ public:
     void sendPairingRequest(const Uuid& device_id);
     // Name the peer announced in its Hello; empty when unknown.
     [[nodiscard]] QString peerDeviceName(const Uuid& device_id) const;
+    // User name the peer announced in its Hello; empty when unknown.
+    [[nodiscard]] QString peerUserName(const Uuid& device_id) const;
     void sendPairingResponse(const Uuid& device_id,
                              bool accepted,
                              const QString& reason);

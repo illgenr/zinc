@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <utility>
 
 #include "application/Dispatcher.hpp"
 #include "application/Endpoint.hpp"
@@ -50,7 +51,20 @@ struct CliOptions {
     int debounceMs = -1;
     bool noExportOnStart = false;
 
+    QString contact;
+    QString page;
+    QString mode;
+    bool includeChildren = false;
+
     QStringList positional;
+
+    [[nodiscard]] bool hasShareOptions() const {
+        return !contact.isEmpty() || !page.isEmpty() || !mode.isEmpty() || includeChildren;
+    }
+    [[nodiscard]] bool hasExportOptions() const {
+        return !notebook.isEmpty() || !directory.isEmpty() || !format.isEmpty()
+            || includeAttachments || debounceMs != -1 || noExportOnStart;
+    }
 };
 
 QString usageText() {
@@ -69,6 +83,7 @@ QString usageText() {
         "  -v, --version           Show version information\n"
         "\n"
         "Commands:\n"
+        "  help                                Show this help message\n"
         "  api                                 Read one API JSON request from stdin and write response\n"
         "  status                              Show daemon status\n"
         "  stop [--wait]                       Stop the running daemon\n"
@@ -89,7 +104,18 @@ QString usageText() {
         "             [--format <html|markdown>] [--include-attachments]\n"
         "             [--debounce-ms <ms>] [--no-export-on-start]\n"
         "  export remove --id <id>             Remove a dynamic auto-export rule\n"
-        "  export run [--id <id>]              Run one or all enabled auto-export rules now\n");
+        "  export run [--id <id>]              Run one or all enabled auto-export rules now\n"
+        "  share contacts                      List shared contacts (other users) and share requests\n"
+        "  share request --host <h> --port <p> [--id <uuid>]\n"
+        "                                      Ask another user's device to become a shared contact\n"
+        "  share grant --contact <id> (--notebook <name-or-id> | --page <id> [--include-children])\n"
+        "              [--mode <view|edit>]    Share a notebook or page with a contact (default: view)\n"
+        "  share revoke --contact <id> (--notebook <name-or-id> | --page <id>)\n"
+        "  share grants [--contact <id>]       List what is shared, optionally for one contact\n"
+        "  share remove --contact <id>         Remove a contact and revoke everything shared with it\n"
+        "\n"
+        "Incoming share requests appear in 'sync pair list' (kind \"direct-share\") when\n"
+        "[sync] incomingDirectShares=queue; accept them with 'sync pair approve'.\n");
 }
 
 bool readValue(const QStringList& args, int& index, const QString& flag, QString* value, QString* error) {
@@ -176,6 +202,38 @@ bool parseArguments(const QStringList& args, CliOptions* opts, QString* error) {
         }
         if (arg == QLatin1String("--no-export-on-start")) {
             opts->noExportOnStart = true;
+            continue;
+        }
+        if (arg == QLatin1String("--include-children")) {
+            opts->includeChildren = true;
+            continue;
+        }
+
+        const auto stringOption = [&](const char* name, QString* target) -> int {
+            const QString flag = QLatin1String(name);
+            if (arg == flag) {
+                return readValue(args, i, arg, target, error) ? 1 : -1;
+            }
+            QString value;
+            if (matchEquals(arg, flag + QLatin1Char('='), &value, error)) {
+                if (!error->isEmpty()) return -1;
+                *target = value;
+                return 1;
+            }
+            return 0;
+        };
+        bool handled = false;
+        for (const auto& [name, target] : {std::pair<const char*, QString*>{"--contact", &opts->contact},
+                                           {"--page", &opts->page},
+                                           {"--mode", &opts->mode}}) {
+            const int res = stringOption(name, target);
+            if (res < 0) return false;
+            if (res > 0) {
+                handled = true;
+                break;
+            }
+        }
+        if (handled) {
             continue;
         }
 
@@ -429,10 +487,118 @@ void printControlError(const CliOptions& opts,
     }
 }
 
+bool buildShareRequest(const CliOptions& opts,
+                       const QString& joined,
+                       zinc::daemon::ControlRequest* req,
+                       QString* error) {
+    if (opts.wait || !opts.fingerprint.isEmpty() || opts.block || !opts.reason.isEmpty()
+        || !opts.resolution.isEmpty() || !opts.directory.isEmpty() || !opts.format.isEmpty()
+        || opts.includeAttachments || opts.debounceMs != -1 || opts.noExportOnStart) {
+        *error = QStringLiteral("Option not supported for '%1'").arg(joined);
+        return false;
+    }
+    const bool isRequest = joined == QLatin1String("share request");
+    const bool isGrant = joined == QLatin1String("share grant");
+    const bool isRevoke = joined == QLatin1String("share revoke");
+    if (!isRequest && (!opts.host.isEmpty() || opts.port != -1 || !opts.id.isEmpty())) {
+        *error = QStringLiteral("Options '--host', '--port' and '--id' are only supported for 'share request'");
+        return false;
+    }
+    if (!isGrant && !isRevoke && (!opts.notebook.isEmpty() || !opts.page.isEmpty())) {
+        *error = QStringLiteral("Options '--notebook' and '--page' are only supported for 'share grant' and 'share revoke'");
+        return false;
+    }
+    if (!isGrant && (!opts.mode.isEmpty() || opts.includeChildren)) {
+        *error = QStringLiteral("Options '--mode' and '--include-children' are only supported for 'share grant'");
+        return false;
+    }
+    const QString contact = opts.contact.trimmed();
+    if ((isRequest || joined == QLatin1String("share contacts")) && !contact.isEmpty()) {
+        *error = QStringLiteral("Option '--contact' is not supported for '%1'").arg(joined);
+        return false;
+    }
+
+    if (joined == QLatin1String("share contacts")) {
+        req->command = QStringLiteral("share.contacts");
+        return true;
+    }
+    if (isRequest) {
+        if (opts.host.trimmed().isEmpty() || opts.port <= 0 || opts.port > 65535) {
+            *error = QStringLiteral("share request requires --host <host> and --port <1..65535>");
+            return false;
+        }
+        req->command = QStringLiteral("share.request");
+        req->params.insert(QStringLiteral("host"), opts.host.trimmed());
+        req->params.insert(QStringLiteral("port"), opts.port);
+        if (!opts.id.trimmed().isEmpty()) {
+            req->params.insert(QStringLiteral("deviceId"), opts.id.trimmed());
+        }
+        return true;
+    }
+    if (joined == QLatin1String("share grants")) {
+        req->command = QStringLiteral("share.grants");
+        if (!contact.isEmpty()) {
+            req->params.insert(QStringLiteral("contactId"), contact);
+        }
+        return true;
+    }
+    if (contact.isEmpty()) {
+        *error = QStringLiteral("%1 requires --contact <id>").arg(joined);
+        return false;
+    }
+    req->params.insert(QStringLiteral("contactId"), contact);
+    if (joined == QLatin1String("share remove")) {
+        req->command = QStringLiteral("share.remove");
+        return true;
+    }
+    if (!isGrant && !isRevoke) {
+        *error = QStringLiteral("Unknown command: '%1'").arg(joined);
+        return false;
+    }
+    const QString notebook = opts.notebook.trimmed();
+    const QString page = opts.page.trimmed();
+    if (notebook.isEmpty() == page.isEmpty()) {
+        *error = QStringLiteral("%1 requires exactly one of --notebook <name-or-id> or --page <id>").arg(joined);
+        return false;
+    }
+    if (!notebook.isEmpty()) {
+        req->params.insert(QStringLiteral("notebook"), notebook);
+    } else {
+        req->params.insert(QStringLiteral("pageId"), page);
+    }
+    if (isRevoke) {
+        req->command = QStringLiteral("share.revoke");
+        return true;
+    }
+    if (opts.includeChildren && page.isEmpty()) {
+        *error = QStringLiteral("Option '--include-children' requires --page");
+        return false;
+    }
+    const QString mode = opts.mode.trimmed().toLower();
+    if (!mode.isEmpty() && mode != QLatin1String("view") && mode != QLatin1String("edit")) {
+        *error = QStringLiteral("share grant --mode must be 'view' or 'edit'");
+        return false;
+    }
+    req->command = QStringLiteral("share.grant");
+    req->params.insert(QStringLiteral("mode"), mode.isEmpty() ? QStringLiteral("view") : mode);
+    if (opts.includeChildren) {
+        req->params.insert(QStringLiteral("includeChildPages"), true);
+    }
+    return true;
+}
+
 bool buildControlRequest(const CliOptions& opts, zinc::daemon::ControlRequest* req, QString* error) {
     const QString joined = opts.positional.join(QLatin1Char(' '));
     req->version = zinc::daemon::kControlProtocolVersion;
     req->params = QJsonObject{};
+
+    if (opts.positional.value(0) == QLatin1String("share")) {
+        return buildShareRequest(opts, joined, req, error);
+    }
+    if (opts.hasShareOptions()) {
+        *error = QStringLiteral("Options '--contact', '--page', '--mode' and '--include-children' are only supported for 'share' commands");
+        return false;
+    }
 
     const auto rejectExtraFlags = [&](bool allowWait,
                                       bool allowHostPort,
@@ -446,7 +612,7 @@ bool buildControlRequest(const CliOptions& opts, zinc::daemon::ControlRequest* r
             return false;
         }
         if (!allowHostPort && (!opts.host.isEmpty() || opts.port != -1)) {
-            *error = QStringLiteral("Options '--host' and '--port' are only supported for 'sync pair request'");
+            *error = QStringLiteral("Options '--host' and '--port' are only supported for 'sync pair request' and 'share request'");
             return false;
         }
         if (!allowId && !opts.id.isEmpty()) {
@@ -465,9 +631,7 @@ bool buildControlRequest(const CliOptions& opts, zinc::daemon::ControlRequest* r
             *error = QStringLiteral("Option '--resolution' is only supported for 'conflicts resolve'");
             return false;
         }
-        if (!allowExportAdd
-            && (!opts.notebook.isEmpty() || !opts.directory.isEmpty() || !opts.format.isEmpty()
-                || opts.includeAttachments || opts.debounceMs != -1 || opts.noExportOnStart)) {
+        if (!allowExportAdd && opts.hasExportOptions()) {
             *error = QStringLiteral("Export rule options are only supported for 'export add'");
             return false;
         }
@@ -662,7 +826,7 @@ int main(int argc, char* argv[]) {
         return zinc::daemon::kExitConfigError;
     }
 
-    if (opts.showHelp) {
+    if (opts.showHelp || (!opts.positional.isEmpty() && opts.positional.first() == QLatin1String("help"))) {
         out << usageText();
         out.flush();
         return zinc::daemon::kExitOk;
@@ -712,7 +876,8 @@ int main(int argc, char* argv[]) {
             || !opts.fingerprint.isEmpty() || opts.block || !opts.reason.isEmpty()
             || !opts.resolution.isEmpty() || !opts.notebook.isEmpty()
             || !opts.directory.isEmpty() || !opts.format.isEmpty()
-            || opts.includeAttachments || opts.debounceMs != -1 || opts.noExportOnStart) {
+            || opts.includeAttachments || opts.debounceMs != -1 || opts.noExportOnStart
+            || opts.hasShareOptions()) {
             err << QStringLiteral("Control-specific options cannot be combined with 'api'") << Qt::endl;
             return zinc::daemon::kExitConfigError;
         }

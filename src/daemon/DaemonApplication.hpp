@@ -58,6 +58,7 @@ public:
 
 private:
     ControlResponse handleControlCommand(const ControlRequest& request);
+    ControlResponse handleShareCommand(const ControlRequest& request);
     void teardown(const QString& reason);
 
     DaemonConfig config_;

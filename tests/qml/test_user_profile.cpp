@@ -2,6 +2,7 @@
 
 #include <QBuffer>
 #include <QColor>
+#include <QDateTime>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -22,6 +23,8 @@
 #include "ui/DataStore.hpp"
 #include "ui/UserProfile.hpp"
 #include "ui/UserProfileGui.hpp"
+#include "ui/controllers/ShareContactService.hpp"
+#include "ui/controllers/SyncController.hpp"
 #include "ui/qml_types.hpp"
 
 namespace profile = zinc::ui::user_profile;
@@ -217,61 +220,44 @@ TEST_CASE("Clipboard: importing a profile picture produces a valid avatar", "[us
     CHECK(clipboard.importAvatarImage(QUrl::fromLocalFile(dir.filePath(QStringLiteral("missing.png")))).isEmpty());
 }
 
-TEST_CASE("QML: direct share payloads carry the sender profile", "[user-profile][share][direct-sync]") {
+TEST_CASE("Share service: direct share payloads carry the sender profile", "[user-profile][share][direct-sync]") {
     const auto restore = preserveUserProfileSettings();
     zinc::ui::registerQmlTypes();
     QQmlEngine engine;
-    QQmlComponent component(&engine);
-    component.setData(R"(
-        import QtQuick
-        import zinc
-        Item {
-            id: hostRoot
-            property string sentPayload: ""
-            property alias sync: sync
-            QtObject {
-                id: fakeController
-                signal peerDisconnected(string id)
-                function isPeerConnected(id) { return false }
-                function connectDirectSharePeer(id, host, port) {}
-                function sendDirectSharePayload(id, channel, json) { hostRoot.sentPayload = json; return true }
-            }
-            ShareContactSync {
-                id: sync
-                syncController: fakeController
-                contact: ({ contactId: "contact-bob", shareChannelId: "channel-1" })
-            }
-            function prepare(avatar) {
-                DataStore.resetDatabase()
-                DataStore.setCurrentUserColor("#3a8fd6")
-                DataStore.setCurrentUserAvatar(avatar)
-                const pageId = DataStore.createPage("Shared plan", "", "", 0, 0)
-                DataStore.setPageShareAccess(pageId, "contact-bob", "view")
-            }
-            function receive(json) { sync.applyPayload(json) }
-        }
-    )", QUrl("qrc:/qt/qml/zinc/ShareProfileTest.qml"));
-    INFO(component.errorString().toStdString());
-    std::unique_ptr<QObject> host(component.create());
-    REQUIRE(host);
     auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
     REQUIRE(store);
+    zinc::ui::SyncController controller(store);
+    zinc::ui::ShareContactService service(&controller);
+    QString sentPayload;
+    service.setPayloadSender([&](const QString& contactId, const QString& channelId, const QString& json) {
+        CHECK(contactId == QStringLiteral("contact-bob"));
+        CHECK(channelId == QStringLiteral("channel-1"));
+        sentPayload = json;
+        return true;
+    });
 
+    REQUIRE(store->resetDatabase());
+    store->setCurrentUserColor(QStringLiteral("#3a8fd6"));
     const auto avatar = profile::avatar_data_url(solidImage(70, 70, Qt::darkGreen));
-    REQUIRE(QMetaObject::invokeMethod(host.get(), "prepare", Q_ARG(QVariant, avatar)));
-    REQUIRE(QMetaObject::invokeMethod(host->property("sync").value<QObject*>(), "sendPages"));
-    const auto sent = QJsonDocument::fromJson(host->property("sentPayload").toString().toUtf8()).object();
-    const auto sentProfile = sent.value(QStringLiteral("senderProfile")).toObject();
+    REQUIRE(store->setCurrentUserAvatar(avatar));
+    const auto pageId = store->createPage(QStringLiteral("Shared plan"), QString(), QString(), 0, 0);
+    store->setPageShareAccess(pageId, QStringLiteral("contact-bob"), QStringLiteral("view"));
+    store->saveSharedContact(QStringLiteral("contact-bob"), QStringLiteral("Bob"), QString(),
+                             QStringLiteral("channel-1"), QString(), 0);
+    REQUIRE(service.contact(QStringLiteral("contact-bob")).has_value());
+
+    const auto sendProfile = [&]() {
+        REQUIRE(service.sendPages(QStringLiteral("contact-bob")));
+        return QJsonDocument::fromJson(sentPayload.toUtf8()).object().value(QStringLiteral("senderProfile")).toObject();
+    };
+    const auto sentProfile = sendProfile();
+    const auto sent = QJsonDocument::fromJson(sentPayload.toUtf8()).object();
+    CHECK(sent.value(QStringLiteral("kind")).toString() == QStringLiteral("directSharePages"));
+    CHECK(sent.value(QStringLiteral("sharedPages")).toArray().size() == 1);
     CHECK(sentProfile.value(QStringLiteral("color")).toString() == QStringLiteral("#3a8fd6"));
     CHECK(sentProfile.value(QStringLiteral("avatar")).toString() == avatar);
     CHECK(sentProfile.value(QStringLiteral("avatarHash")).toString() == profile::avatar_hash(avatar));
 
-    auto* sync = host->property("sync").value<QObject*>();
-    const auto sendProfile = [&]() {
-        REQUIRE(QMetaObject::invokeMethod(sync, "sendPages"));
-        return QJsonDocument::fromJson(host->property("sentPayload").toString().toUtf8())
-            .object().value(QStringLiteral("senderProfile")).toObject();
-    };
     // Later payloads on the same connection carry only the hash.
     auto repeat = sendProfile();
     CHECK_FALSE(repeat.contains(QStringLiteral("avatar")));
@@ -284,21 +270,23 @@ TEST_CASE("QML: direct share payloads carry the sender profile", "[user-profile]
     CHECK_FALSE(sendProfile().contains(QStringLiteral("avatar")));
 
     // After a disconnect the peer may have missed it, so the next connection resends the picture.
-    auto* controller = sync->property("syncController").value<QObject*>();
-    REQUIRE(QMetaObject::invokeMethod(controller, "peerDisconnected", Q_ARG(QString, QStringLiteral("contact-bob"))));
+    emit controller.peerDisconnected(QStringLiteral("contact-bob"));
     CHECK(sendProfile().value(QStringLiteral("avatar")).toString() == newAvatar);
 
-    // The receiving side stores the profile under the contact that sent it.
+    // The receiving side stores the profile under the contact that sent it, on its channel only.
     QJsonObject incoming = sent;
     incoming.insert(QStringLiteral("shareChannelId"), QStringLiteral("channel-1"));
-    QJsonObject peerProfile{{QStringLiteral("color"), QStringLiteral("#c955b0")},
-                            {QStringLiteral("avatar"), avatar}};
-    incoming.insert(QStringLiteral("senderProfile"), peerProfile);
-    REQUIRE(QMetaObject::invokeMethod(host.get(), "receive", Q_ARG(QVariant, QString::fromUtf8(
-        QJsonDocument(incoming).toJson(QJsonDocument::Compact)))));
+    incoming.insert(QStringLiteral("sharedPages"), QJsonArray{});
+    incoming.insert(QStringLiteral("senderProfile"), QJsonObject{{QStringLiteral("color"), QStringLiteral("#c955b0")},
+                                                                 {QStringLiteral("avatar"), avatar}});
+    const auto incomingJson = QString::fromUtf8(QJsonDocument(incoming).toJson(QJsonDocument::Compact));
+    CHECK_FALSE(service.applyPayload(QStringLiteral("contact-bob"), QStringLiteral("channel-2"), incomingJson));
+    CHECK_FALSE(service.applyPayload(QStringLiteral("contact-eve"), QStringLiteral("channel-1"), incomingJson));
+    REQUIRE(service.applyPayload(QStringLiteral("contact-bob"), QStringLiteral("channel-1"), incomingJson));
     const auto stored = store->sharedUserProfile(QStringLiteral("contact-bob"));
     CHECK(stored.value(QStringLiteral("color")).toString() == QStringLiteral("#c955b0"));
     CHECK(stored.value(QStringLiteral("avatar")).toString() == avatar);
+    store->removeSharedContact(QStringLiteral("contact-bob"));
 }
 
 TEST_CASE("QML: page tree shows the shared user's avatar", "[user-profile][qml][pagetree][share]") {
@@ -426,78 +414,69 @@ TEST_CASE("QML: user settings edits the profile picture and color", "[user-profi
     CHECK_FALSE(removeButton->isEnabled());
 }
 
-TEST_CASE("QML: a shared page auto-merged from the peer is sent back to it", "[share][direct-sync][shared-merge]") {
+TEST_CASE("Share service: a shared page auto-merged from the peer is sent back to it", "[share][direct-sync][shared-merge]") {
     zinc::ui::registerQmlTypes();
     QQmlEngine engine;
-    QQmlComponent component(&engine);
-    component.setData(R"(
-        import QtQuick
-        import zinc
-        Item {
-            id: hostRoot
-            property int sendCount: 0
-            property string lastSent: ""
-            property string mirrorId: ""
-            property var sync: sync
-            QtObject {
-                id: fakeController
-                signal peerDisconnected(string id)
-                function isPeerConnected(id) { return false }
-                function connectDirectSharePeer(id, host, port) {}
-                function sendDirectSharePayload(id, channel, json) {
-                    hostRoot.sendCount++; hostRoot.lastSent = json; return true }
-            }
-            ShareContactSync {
-                id: sync
-                syncController: fakeController
-                contact: ({ contactId: "contact-maya", shareChannelId: "channel-1" })
-            }
-            function doc(a, b) { return a + "\nline two\nline three\n" + b + "\n" }
-            // This device is Sam: a mirror of Maya's page, edited here on one line while a newer
-            // version of Maya's page with a different line edited arrives.
-            function prepare() {
-                DataStore.resetDatabase()
-                const ownerId = DataStore.createPage("Weekend trip plan", "", "", 0, 0)
-                DataStore.savePageContentMarkdown(ownerId, doc("one", "four"))
-                DataStore.setPageShareAccess(ownerId, "contact-sam", "edit")
-                const pages = DataStore.getSharePagesForContact("contact-sam")
-                DataStore.deletePage(ownerId)
-                DataStore.applyIncomingSharedPages("contact-maya", pages)
-                for (const p of DataStore.getAllPages()) if (p.sourcePageId === ownerId) mirrorId = p.pageId
-                DataStore.savePageContentMarkdown(mirrorId, doc("one", "four-Sam"))
-                const mayaEdit = Object.assign({}, pages[0])
-                mayaEdit.contentMarkdown = doc("one-Maya", "four")
-                mayaEdit.updatedAt = new Date(Date.now() + 5000).toISOString()
-                delete mayaEdit.contentPatch
-                return JSON.stringify({ kind: "directSharePages", shareChannelId: "channel-1",
-                                        sharedPages: [mayaEdit] })
-            }
-            function receive(json) { sendCount = 0; sync.applyPayload(json) }
-            function mirrorText() { return DataStore.getPageContentMarkdown(mirrorId) }
-        }
-    )", QUrl("qrc:/qt/qml/zinc/ShareMergeBackTest.qml"));
-    INFO(component.errorString().toStdString());
-    std::unique_ptr<QObject> host(component.create());
-    REQUIRE(host);
+    auto* store = engine.singletonInstance<zinc::ui::DataStore*>("zinc", "DataStore");
+    REQUIRE(store);
+    zinc::ui::SyncController controller(store);
+    zinc::ui::ShareContactService service(&controller);
+    int sendCount = 0;
+    QString lastSent;
+    service.setPayloadSender([&](const QString&, const QString&, const QString& json) {
+        ++sendCount;
+        lastSent = json;
+        return true;
+    });
 
-    QVariant payload;
-    REQUIRE(QMetaObject::invokeMethod(host.get(), "prepare", Q_RETURN_ARG(QVariant, payload)));
+    const auto doc = [](const QString& a, const QString& b) {
+        return a + QStringLiteral("\nline two\nline three\n") + b + QStringLiteral("\n");
+    };
+    // This device is Sam: a mirror of Maya's page, edited here on one line while a newer
+    // version of Maya's page with a different line edited arrives.
+    REQUIRE(store->resetDatabase());
+    const auto ownerId = store->createPage(QStringLiteral("Weekend trip plan"), QString(), QString(), 0, 0);
+    REQUIRE(store->savePageContentMarkdown(ownerId, doc(QStringLiteral("one"), QStringLiteral("four"))));
+    store->setPageShareAccess(ownerId, QStringLiteral("contact-sam"), QStringLiteral("edit"));
+    const auto pages = store->getSharePagesForContact(QStringLiteral("contact-sam"));
+    REQUIRE(pages.size() == 1);
+    store->deletePage(ownerId);
+    store->saveSharedContact(QStringLiteral("contact-maya"), QStringLiteral("Maya"), QString(),
+                             QStringLiteral("channel-1"), QString(), 0);
+    store->applyIncomingSharedPages(QStringLiteral("contact-maya"), pages);
+    QString mirrorId;
+    for (const auto& p : store->getAllPages()) {
+        if (p.toMap().value(QStringLiteral("sourcePageId")).toString() == ownerId)
+            mirrorId = p.toMap().value(QStringLiteral("pageId")).toString();
+    }
+    REQUIRE_FALSE(mirrorId.isEmpty());
+    REQUIRE(store->savePageContentMarkdown(mirrorId, doc(QStringLiteral("one"), QStringLiteral("four-Sam"))));
+    auto mayaEdit = pages.first().toMap();
+    mayaEdit.insert(QStringLiteral("contentMarkdown"), doc(QStringLiteral("one-Maya"), QStringLiteral("four")));
+    mayaEdit.insert(QStringLiteral("updatedAt"),
+                    QDateTime::currentDateTimeUtc().addSecs(5).toString(Qt::ISODateWithMs));
+    mayaEdit.remove(QStringLiteral("contentPatch"));
+    const auto payload = QString::fromUtf8(QJsonDocument(QJsonObject{
+        {QStringLiteral("kind"), QStringLiteral("directSharePages")},
+        {QStringLiteral("shareChannelId"), QStringLiteral("channel-1")},
+        {QStringLiteral("sharedPages"), QJsonArray{QJsonObject::fromVariantMap(mayaEdit)}},
+    }).toJson(QJsonDocument::Compact));
+
     // Let the sends triggered by the local setup go out, then watch only what the merge causes.
     QTest::qWait(500);
-    REQUIRE(QMetaObject::invokeMethod(host.get(), "receive", Q_ARG(QVariant, payload)));
+    sendCount = 0;
+    REQUIRE(service.applyPayload(QStringLiteral("contact-maya"), QStringLiteral("channel-1"), payload));
 
-    QVariant text;
-    REQUIRE(QMetaObject::invokeMethod(host.get(), "mirrorText", Q_RETURN_ARG(QVariant, text)));
     const QString merged = QStringLiteral("one-Maya\nline two\nline three\nfour-Sam\n");
-    REQUIRE(text.toString() == merged); // merged here, no conflict
+    REQUIRE(store->getPageContentMarkdown(mirrorId) == merged); // merged here, no conflict
+    CHECK(sendCount == 0); // nothing goes out while the incoming batch is applied
 
     // The merged page goes back to the peer once the incoming batch is applied.
-    for (int waited = 0; waited < 2000 && host->property("sendCount").toInt() == 0; waited += 50)
+    for (int waited = 0; waited < 2000 && sendCount == 0; waited += 50)
         QTest::qWait(50);
-    REQUIRE(host->property("sendCount").toInt() > 0);
-    const auto sent = QJsonDocument::fromJson(
-        host->property("lastSent").toString().toUtf8()).object();
-    const auto pages = sent.value(QStringLiteral("sharedPages")).toArray();
-    REQUIRE(pages.size() == 1);
-    CHECK(pages.at(0).toObject().value(QStringLiteral("contentMarkdown")).toString() == merged);
+    REQUIRE(sendCount > 0);
+    const auto sentPages = QJsonDocument::fromJson(lastSent.toUtf8()).object().value(QStringLiteral("sharedPages")).toArray();
+    REQUIRE(sentPages.size() == 1);
+    CHECK(sentPages.at(0).toObject().value(QStringLiteral("contentMarkdown")).toString() == merged);
+    store->removeSharedContact(QStringLiteral("contact-maya"));
 }

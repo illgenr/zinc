@@ -24,6 +24,7 @@
 #include "daemon/DaemonConfig.hpp"
 #include "network/sync_manager.hpp"
 #include "ui/DataStore.hpp"
+#include "ui/controllers/ShareContactService.hpp"
 #include "ui/controllers/SyncController.hpp"
 #include "ui/controllers/SyncServicePolicy.hpp"
 
@@ -168,11 +169,11 @@ public:
     SyncDaemonGuard(const SyncDaemonGuard&) = delete;
     SyncDaemonGuard& operator=(const SyncDaemonGuard&) = delete;
 
-    void start(const QString& deviceName) {
+    void start(const QString& deviceName, const QStringList& extraArgs = {}) {
         stopOrKill();
         proc_ = std::make_unique<QProcess>();
         proc_->setProcessEnvironment(env_);
-        proc_->start(QStringLiteral(ZINCD_BINARY_PATH), {
+        proc_->start(QStringLiteral(ZINCD_BINARY_PATH), extraArgs + QStringList{
             QStringLiteral("--workspace"), workspace_,
             QStringLiteral("--state-dir"), stateDir_,
             QStringLiteral("--runtime-dir"), runtimeBase_,
@@ -690,4 +691,374 @@ TEST_CASE("SyncServicePolicy: TTL expiry, bounded pending queue, direct-share re
         CHECK_FALSE(hostCtrl.isSyncing());
         hostStore.closeDatabase();
     }
+}
+
+namespace {
+
+// The local mirror of a page another user shares, or an empty string.
+QString mirrorOf(DataStore& store, const QString& sourcePageId) {
+    for (const auto& entry : store.getAllPages()) {
+        const auto map = entry.toMap();
+        if (map.value(QStringLiteral("sourcePageId")).toString() == sourcePageId) {
+            return map.value(QStringLiteral("pageId")).toString();
+        }
+    }
+    return {};
+}
+
+bool mirrorIsActive(DataStore& store, const QString& sourcePageId) {
+    const auto mirror = mirrorOf(store, sourcePageId);
+    if (mirror.isEmpty()) return false;
+    const auto state = store.pageShareState(mirror);
+    return state.value(QStringLiteral("isIncomingSharedPage")).toBool()
+        && state.value(QStringLiteral("shareState")).toString() != QLatin1String("revoked");
+}
+
+} // namespace
+
+TEST_CASE("Daemon contact sharing: zincctl shares one notebook with another user, not the workspace",
+          "[daemon][share][sync]") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const auto env = headlessSyncEnv(dir);
+    const QString rtBase = dir.filePath(QStringLiteral("rt"));
+    const QString wsA = dir.filePath(QStringLiteral("wsA"));
+    const QString stateA = dir.filePath(QStringLiteral("stateA"));
+    const QString configPath = dir.filePath(QStringLiteral("zincd.ini"));
+    {
+        QFile cfg(configPath);
+        REQUIRE(cfg.open(QIODevice::WriteOnly));
+        cfg.write("[sync]\nincomingDirectShares=queue\nreconnectMinMs=200\nreconnectMaxMs=1000\n");
+    }
+
+    REQUIRE(runProcessPumping(QStringLiteral(ZINCD_BINARY_PATH), {QStringLiteral("--init-workspace"), wsA}, env).exitCode == kExitOk);
+    SyncDaemonGuard daemon(wsA, stateA, rtBase, env);
+    daemon.start(QStringLiteral("DaemonNode"),
+                 {QStringLiteral("--config"), configPath, QStringLiteral("--user-name"), QStringLiteral("Daemon User")});
+    const auto status = daemon.waitReadyAndSyncing();
+    const int daemonPort = status.value(QStringLiteral("sync")).toObject().value(QStringLiteral("listeningPort")).toInt();
+    CHECK(status.value(QStringLiteral("sync")).toObject().value(QStringLiteral("userName")).toString()
+          == QStringLiteral("Daemon User"));
+    REQUIRE(daemonPort > 0);
+
+    int code = -1;
+    const QJsonObject idObj = runCtlJson(wsA, rtBase, env, {QStringLiteral("sync"), QStringLiteral("identity")}, &code);
+    REQUIRE(code == 0);
+    const QString daemonId = idObj.value(QStringLiteral("deviceId")).toString();
+    CHECK(idObj.value(QStringLiteral("userName")).toString() == QStringLiteral("Daemon User"));
+
+    // Workspace content on the daemon: one notebook to share, one that must stay private.
+    const auto apiResult = [&](const QString& id, const QString& method, const QJsonObject& params) {
+        int apiExit = -1;
+        const auto resp = callApi(wsA, rtBase, env, id, method, params, &apiExit);
+        INFO(QJsonDocument(resp).toJson().toStdString());
+        REQUIRE(apiExit == 0);
+        return resp.value(QStringLiteral("result")).toObject();
+    };
+    const auto sharedNb = apiResult(QStringLiteral("nb1"), QStringLiteral("notebooks.create"),
+                                    {{QStringLiteral("name"), QStringLiteral("Shared")}})
+                              .value(QStringLiteral("notebookId")).toString();
+    const auto privateNb = apiResult(QStringLiteral("nb2"), QStringLiteral("notebooks.create"),
+                                     {{QStringLiteral("name"), QStringLiteral("Private")}})
+                               .value(QStringLiteral("notebookId")).toString();
+    const auto makePage = [&](const QString& reqId, const QString& title, const QString& nb, const QString& md) {
+        const auto pageId = apiResult(reqId, QStringLiteral("pages.create"),
+                                      {{QStringLiteral("title"), title}, {QStringLiteral("notebookId"), nb}})
+                                .value(QStringLiteral("pageId")).toString();
+        const auto rev = apiResult(reqId + QStringLiteral("-get"), QStringLiteral("pages.get"),
+                                   {{QStringLiteral("pageId"), pageId}})
+                             .value(QStringLiteral("page")).toObject().value(QStringLiteral("revision")).toString();
+        apiResult(reqId + QStringLiteral("-md"), QStringLiteral("pages.setMarkdown"),
+                  {{QStringLiteral("pageId"), pageId}, {QStringLiteral("expectedRevision"), rev},
+                   {QStringLiteral("markdown"), md}, {QStringLiteral("flush"), true}});
+        return pageId;
+    };
+    const auto sharedPage = makePage(QStringLiteral("p1"), QStringLiteral("Trip plan"), sharedNb,
+                                     QStringLiteral("# Trip plan\n\nPack boots.\n"));
+    const auto privatePage = makePage(QStringLiteral("p2"), QStringLiteral("Diary"), privateNb,
+                                      QStringLiteral("# Diary\n\nSecret.\n"));
+
+    // Another user's desktop: its own workspace, with the C++ share service the desktop UI runs.
+    DataStore storeB;
+    SyncController peerB(&storeB);
+    configureInProcessPeer(storeB, peerB, dir.filePath(QStringLiteral("wsB")),
+                           dir.filePath(QStringLiteral("peerB-identity.ini")),
+                           QStringLiteral("Desk Workspace"), QStringLiteral("DeskNode"));
+    if (!peerB.startSync() || peerB.listeningPort() <= 0) {
+        SKIP("TCP listen not permitted in this environment");
+    }
+    ShareContactService sharesB(&peerB);
+    const QString userId = peerB.localDeviceId();
+
+    // 1. The user asks the daemon to share; zincd queues it until approved with zincctl.
+    QSignalSpy responsesB(&peerB, &SyncController::directShareResponseReceived);
+    const auto channel = peerB.requestDirectShare(daemonId, QStringLiteral("127.0.0.1"), daemonPort,
+                                                  QStringLiteral("Desk User"));
+    REQUIRE_FALSE(channel.isEmpty());
+    REQUIRE(spinUntil([&]() {
+        const auto obj = runCtlJson(wsA, rtBase, env, {QStringLiteral("sync"), QStringLiteral("pair"), QStringLiteral("list")}, &code);
+        for (const auto& r : obj.value(QStringLiteral("requests")).toArray()) {
+            const auto o = r.toObject();
+            if (o.value(QStringLiteral("kind")).toString() == QLatin1String("direct-share")
+                && o.value(QStringLiteral("deviceId")).toString() == userId) {
+                return true;
+            }
+        }
+        return false;
+    }));
+    runCtlJson(wsA, rtBase, env, {QStringLiteral("sync"), QStringLiteral("pair"), QStringLiteral("approve"),
+                                  QStringLiteral("--id"), userId}, &code);
+    REQUIRE(code == 0);
+    REQUIRE(spinUntil([&]() { return responsesB.count() >= 1; }));
+    const auto response = responsesB.at(0);
+    CHECK(response.at(2).toString() == QStringLiteral("Daemon User"));
+    REQUIRE(response.at(3).toBool());
+    // The user's side stores the contact as SharedUserPairingDialog does.
+    storeB.saveSharedContact(daemonId, response.at(2).toString(), response.at(1).toString(), channel,
+                             response.at(7).toString(), response.at(8).toInt());
+
+    const auto contacts = runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("contacts")}, &code);
+    REQUIRE(code == 0);
+    CHECK(contacts.value(QStringLiteral("userName")).toString() == QStringLiteral("Daemon User"));
+    REQUIRE(contacts.value(QStringLiteral("contacts")).toArray().size() == 1);
+    const auto contact = contacts.value(QStringLiteral("contacts")).toArray().first().toObject();
+    CHECK(contact.value(QStringLiteral("contactId")).toString() == userId);
+    CHECK(contact.value(QStringLiteral("displayName")).toString() == QStringLiteral("Desk User"));
+
+    // Nothing is granted yet, so nothing arrives.
+    QTest::qWait(500);
+    CHECK(mirrorOf(storeB, sharedPage).isEmpty());
+
+    // 2. Grant the notebook by name: its pages arrive, the private notebook does not, and
+    //    neither side became a paired sync device.
+    const auto grant = runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("grant"),
+                                                     QStringLiteral("--contact"), userId,
+                                                     QStringLiteral("--notebook"), QStringLiteral("Shared"),
+                                                     QStringLiteral("--mode"), QStringLiteral("edit")}, &code);
+    REQUIRE(code == 0);
+    CHECK(grant.value(QStringLiteral("id")).toString() == sharedNb);
+    REQUIRE(spinUntil([&]() { return mirrorIsActive(storeB, sharedPage); }));
+    CHECK(peerB.peerUserName(daemonId) == QStringLiteral("Daemon User"));
+    const auto mirror = mirrorOf(storeB, sharedPage);
+    CHECK(storeB.getPage(mirror).value(QStringLiteral("shareOwnerName")).toString() == QStringLiteral("Daemon User"));
+    CHECK(storeB.getPageContentMarkdown(mirror).contains(QStringLiteral("Pack boots.")));
+    CHECK(mirrorOf(storeB, privatePage).isEmpty());
+    CHECK(storeB.getPairedDevices().isEmpty());
+    CHECK(runCtlJson(wsA, rtBase, env, {QStringLiteral("sync"), QStringLiteral("status")}, &code)
+              .value(QStringLiteral("pairedDevices")).toArray().isEmpty());
+
+    const auto grants = runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("grants"),
+                                                      QStringLiteral("--contact"), userId}, &code);
+    REQUIRE(code == 0);
+    REQUIRE(grants.value(QStringLiteral("grants")).toArray().size() == 1);
+    CHECK(grants.value(QStringLiteral("grants")).toArray().first().toObject().value(QStringLiteral("accessMode")).toString()
+          == QStringLiteral("edit"));
+
+    // 3. With edit access, the user's change comes back to the daemon's page.
+    REQUIRE(storeB.savePageContentMarkdown(mirror, QStringLiteral("# Trip plan\n\nPack boots and a map.\n")));
+    REQUIRE(spinUntil([&]() {
+        int c = -1;
+        const auto got = callApi(wsA, rtBase, env, QStringLiteral("get-shared"), QStringLiteral("pages.get"),
+                                 QJsonObject{{QStringLiteral("pageId"), sharedPage}}, &c);
+        return c == 0 && got.value(QStringLiteral("result")).toObject().value(QStringLiteral("markdown"))
+                             .toString().contains(QStringLiteral("and a map"));
+    }));
+
+    // 4. Revoking the notebook revokes the user's mirror.
+    runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("revoke"), QStringLiteral("--contact"), userId,
+                                  QStringLiteral("--notebook"), sharedNb}, &code);
+    REQUIRE(code == 0);
+    REQUIRE(spinUntil([&]() { return !mirrorIsActive(storeB, sharedPage); }));
+
+    // 5. Remove the contact on both sides, then let the daemon ask by host instead.
+    runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("remove"), QStringLiteral("--contact"), userId}, &code);
+    REQUIRE(code == 0);
+    storeB.removeSharedContact(daemonId);
+    CHECK(runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("contacts")}, &code)
+              .value(QStringLiteral("contacts")).toArray().isEmpty());
+
+    QSignalSpy requestsB(&peerB, &SyncController::directShareRequestReceived);
+    const auto requested = runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("request"),
+                                                         QStringLiteral("--host"), QStringLiteral("127.0.0.1"),
+                                                         QStringLiteral("--port"), QString::number(peerB.listeningPort())}, &code);
+    REQUIRE(code == 0);
+    const auto channel2 = requested.value(QStringLiteral("shareChannelId")).toString();
+    REQUIRE_FALSE(channel2.isEmpty());
+    REQUIRE(spinUntil([&]() { return requestsB.count() >= 1; }));
+    const auto req = requestsB.at(0);
+    CHECK(req.at(0).toString() == daemonId); // learned from the Hello
+    CHECK(req.at(2).toString() == QStringLiteral("Daemon User"));
+    CHECK(req.at(5).toString() == channel2);
+    // The user accepts as the desktop Share Request dialog does.
+    REQUIRE(peerB.respondToDirectShare(daemonId, channel2, QStringLiteral("Desk User"), true, false, QString()));
+    storeB.saveSharedContact(daemonId, req.at(2).toString(), req.at(1).toString(), channel2,
+                             req.at(3).toString(), req.at(4).toInt());
+
+    REQUIRE(spinUntil([&]() {
+        const auto obj = runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("contacts")}, &code);
+        const auto out = obj.value(QStringLiteral("outgoingRequests")).toArray();
+        return obj.value(QStringLiteral("contacts")).toArray().size() == 1 && !out.isEmpty()
+            && out.last().toObject().value(QStringLiteral("state")).toString() == QLatin1String("accepted");
+    }));
+    runCtlJson(wsA, rtBase, env, {QStringLiteral("share"), QStringLiteral("grant"), QStringLiteral("--contact"), userId,
+                                  QStringLiteral("--page"), sharedPage}, &code);
+    REQUIRE(code == 0);
+    REQUIRE(spinUntil([&]() { return mirrorIsActive(storeB, sharedPage); }));
+    CHECK(mirrorOf(storeB, privatePage).isEmpty());
+
+    // 5b. Peer B can also share a page back to the daemon after accepting 'share request'.
+    const auto peerSharedPage = storeB.createPage(QStringLiteral("From Desk"), QString(), QString(), 0, 0);
+    REQUIRE(storeB.savePageContentMarkdown(peerSharedPage, QStringLiteral("# From Desk\n\nHello daemon.\n")));
+    storeB.setPageShareAccess(peerSharedPage, daemonId, QStringLiteral("view"));
+    REQUIRE(spinUntil([&]() {
+        int c = -1;
+        const auto listed = callApi(wsA, rtBase, env, QStringLiteral("list-from-desk"), QStringLiteral("pages.list"),
+                                    QJsonObject{}, &c);
+        if (c != 0) return false;
+        for (const auto& entry : listed.value(QStringLiteral("result")).toObject().value(QStringLiteral("pages")).toArray()) {
+            if (entry.toObject().value(QStringLiteral("title")).toString() == QStringLiteral("From Desk")) {
+                return true;
+            }
+        }
+        return false;
+    }));
+
+    // 6. Argument errors are reported, not guessed at.
+    const auto ctl = [&](const QStringList& args) {
+        return runProcessPumping(QStringLiteral(ZINCCTL_BINARY_PATH),
+                                 QStringList{QStringLiteral("--workspace"), wsA, QStringLiteral("--runtime-dir"), rtBase} + args,
+                                 env).exitCode;
+    };
+    CHECK(ctl({QStringLiteral("share"), QStringLiteral("grant"), QStringLiteral("--notebook"), QStringLiteral("Shared")}) == kExitConfigError);
+    CHECK(ctl({QStringLiteral("share"), QStringLiteral("grant"), QStringLiteral("--contact"), userId,
+               QStringLiteral("--notebook"), QStringLiteral("Shared"), QStringLiteral("--page"), sharedPage}) == kExitConfigError);
+    CHECK(ctl({QStringLiteral("share"), QStringLiteral("grant"), QStringLiteral("--contact"), userId,
+               QStringLiteral("--notebook"), QStringLiteral("Shared"), QStringLiteral("--mode"), QStringLiteral("admin")}) == kExitConfigError);
+    CHECK(ctl({QStringLiteral("sync"), QStringLiteral("status"), QStringLiteral("--contact"), userId}) == kExitConfigError);
+    CHECK(ctl({QStringLiteral("share"), QStringLiteral("grant"), QStringLiteral("--contact"), QStringLiteral("nobody"),
+               QStringLiteral("--notebook"), QStringLiteral("Shared")}) == 1);
+    CHECK(ctl({QStringLiteral("share"), QStringLiteral("grant"), QStringLiteral("--contact"), userId,
+               QStringLiteral("--notebook"), QStringLiteral("No such notebook")}) == 1);
+
+    sharesB.setEnabled(false);
+    peerB.shutdownWorkspaceSession();
+    storeB.closeDatabase();
+    daemon.stopWait();
+}
+
+TEST_CASE("zincctl help exits 0 and prints usage text", "[daemon][sync][cli]") {
+    const auto res = runProcessPumping(QStringLiteral(ZINCCTL_BINARY_PATH),
+                                       {QStringLiteral("help")},
+                                       QProcessEnvironment::systemEnvironment());
+    CHECK(res.exitCode == 0);
+    CHECK(res.stdoutBytes.contains("Usage: zincctl"));
+    CHECK(res.stdoutBytes.contains("help"));
+    CHECK(res.stdoutBytes.contains("share request"));
+}
+
+TEST_CASE("zincd without --user-name advertises device name instead of 'This Device'", "[daemon][sync][share]") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const auto env = headlessSyncEnv(dir);
+    const QString ws = dir.filePath(QStringLiteral("ws"));
+    const QString rt = dir.filePath(QStringLiteral("rt"));
+    const QString state = dir.filePath(QStringLiteral("state"));
+    REQUIRE(runProcessPumping(QStringLiteral(ZINCD_BINARY_PATH), {QStringLiteral("--init-workspace"), ws}, env).exitCode == kExitOk);
+    SyncDaemonGuard daemon(ws, state, rt, env);
+    daemon.start(QStringLiteral("server-box"));
+    const auto status = daemon.waitReadyAndSyncing();
+    CHECK(status.value(QStringLiteral("sync")).toObject().value(QStringLiteral("userName")).toString()
+          == QStringLiteral("server-box"));
+
+    int code = -1;
+    const auto identity = runCtlJson(ws, rt, env, {QStringLiteral("sync"), QStringLiteral("identity")}, &code);
+    REQUIRE(code == 0);
+    CHECK(identity.value(QStringLiteral("userName")).toString() == QStringLiteral("server-box"));
+
+    const auto contacts = runCtlJson(ws, rt, env, {QStringLiteral("share"), QStringLiteral("contacts")}, &code);
+    REQUIRE(code == 0);
+    CHECK(contacts.value(QStringLiteral("userName")).toString() == QStringLiteral("server-box"));
+    daemon.stopWait();
+}
+
+TEST_CASE("zincd reads [user] display_name from Zinc.conf and updates existing share contact on reconnect",
+          "[daemon][sync][share]") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const auto env = headlessSyncEnv(dir);
+    const QString rt = dir.filePath(QStringLiteral("rt"));
+    const QString ws = dir.filePath(QStringLiteral("ws"));
+    const QString state = dir.filePath(QStringLiteral("state"));
+    const QString zincConfDir = dir.filePath(QStringLiteral("xdg-config/Zinc"));
+    REQUIRE(QDir().mkpath(zincConfDir));
+
+    REQUIRE(runProcessPumping(QStringLiteral(ZINCD_BINARY_PATH), {QStringLiteral("--init-workspace"), ws}, env).exitCode == kExitOk);
+
+    // First start without any user name configured in Zinc.conf.
+    SyncDaemonGuard daemon(ws, state, rt, env);
+    daemon.start(QStringLiteral("server-box"));
+    const auto status1 = daemon.waitReadyAndSyncing();
+    const int daemonPort1 = status1.value(QStringLiteral("sync")).toObject().value(QStringLiteral("listeningPort")).toInt();
+    REQUIRE(daemonPort1 > 0);
+    CHECK(status1.value(QStringLiteral("sync")).toObject().value(QStringLiteral("userName")).toString()
+          == QStringLiteral("server-box"));
+
+    int code = -1;
+    const QString daemonId = runCtlJson(ws, rt, env, {QStringLiteral("sync"), QStringLiteral("identity")}, &code)
+                                 .value(QStringLiteral("deviceId")).toString();
+    REQUIRE(code == 0);
+    REQUIRE_FALSE(daemonId.isEmpty());
+    daemon.stopWait();
+
+    // Desktop peer already has the daemon stored as a share contact under its device name.
+    DataStore storeB;
+    SyncController peerB(&storeB);
+    configureInProcessPeer(storeB, peerB, dir.filePath(QStringLiteral("wsB")),
+                           dir.filePath(QStringLiteral("peerB-identity.ini")),
+                           QStringLiteral("Desk Workspace"), QStringLiteral("DeskNode"));
+    if (!peerB.startSync() || peerB.listeningPort() <= 0) {
+        SKIP("TCP listen not permitted in this environment");
+    }
+    ShareContactService sharesB(&peerB);
+
+    // Configure [user] display_name in Zinc.conf (Qt QSettings path) and restart zincd.
+    {
+        QFile conf(QDir(zincConfDir).filePath(QStringLiteral("Zinc.conf")));
+        REQUIRE(conf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        conf.write("[user]\ndisplay_name=Zinc Server\n");
+    }
+    daemon.start(QStringLiteral("server-box"));
+    const auto status2 = daemon.waitReadyAndSyncing();
+    const int daemonPort2 = status2.value(QStringLiteral("sync")).toObject().value(QStringLiteral("listeningPort")).toInt();
+    REQUIRE(daemonPort2 > 0);
+    CHECK(status2.value(QStringLiteral("sync")).toObject().value(QStringLiteral("userName")).toString()
+          == QStringLiteral("Zinc Server"));
+
+    const auto identity2 = runCtlJson(ws, rt, env, {QStringLiteral("sync"), QStringLiteral("identity")}, &code);
+    REQUIRE(code == 0);
+    CHECK(identity2.value(QStringLiteral("userName")).toString() == QStringLiteral("Zinc Server"));
+
+    const auto contacts2 = runCtlJson(ws, rt, env, {QStringLiteral("share"), QStringLiteral("contacts")}, &code);
+    REQUIRE(code == 0);
+    CHECK(contacts2.value(QStringLiteral("userName")).toString() == QStringLiteral("Zinc Server"));
+
+    storeB.saveSharedContact(daemonId, QStringLiteral("server-box"), QStringLiteral("server-box"),
+                             QStringLiteral("ch-reconnect"), QStringLiteral("127.0.0.1"), daemonPort2);
+
+    const auto daemonDisplayName = [&]() -> QString {
+        for (const auto& entry : storeB.getSharedUsers()) {
+            const auto map = entry.toMap();
+            if (map.value(QStringLiteral("contactId")).toString() == daemonId) {
+                return map.value(QStringLiteral("displayName")).toString();
+            }
+        }
+        return {};
+    };
+    REQUIRE(spinUntil([&]() { return daemonDisplayName() == QStringLiteral("Zinc Server"); }));
+    CHECK(peerB.peerUserName(daemonId) == QStringLiteral("Zinc Server"));
+
+    sharesB.setEnabled(false);
+    peerB.shutdownWorkspaceSession();
+    storeB.closeDatabase();
+    daemon.stopWait();
 }

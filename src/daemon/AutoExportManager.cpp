@@ -412,25 +412,23 @@ void AutoExportManager::scheduleAllEnabled(bool attachmentsOnly) {
     }
 }
 
-bool AutoExportManager::resolveNotebook(const QString& selector,
-                                        QString* notebookIdOut,
-                                        QString* stateOut,
-                                        QString* errorOut) const {
-    if (!store_ || !store_->isReady()) {
-        if (stateOut) *stateOut = QStringLiteral("error");
+NotebookResolveState resolveNotebookSelector(zinc::ui::DataStore* store,
+                                             const QString& selector,
+                                             QString* notebookIdOut,
+                                             QString* errorOut) {
+    if (!store || !store->isReady()) {
         if (errorOut) *errorOut = QStringLiteral("Workspace database is not ready");
-        return false;
+        return NotebookResolveState::NotReady;
     }
 
     const QString trimmed = selector.trimmed();
-    const auto byId = store_->getNotebook(trimmed);
-    if (!byId.isEmpty()) {
+    if (!trimmed.isEmpty() && !store->getNotebook(trimmed).isEmpty()) {
         if (notebookIdOut) *notebookIdOut = trimmed;
-        return true;
+        return NotebookResolveState::Found;
     }
 
     QStringList matchedIds;
-    const auto notebooks = store_->getAllNotebooks();
+    const auto notebooks = store->getAllNotebooks();
     for (const auto& item : notebooks) {
         const auto map = item.toMap();
         if (map.value(QStringLiteral("name")).toString() == trimmed) {
@@ -442,20 +440,30 @@ bool AutoExportManager::resolveNotebook(const QString& selector,
     }
 
     if (matchedIds.isEmpty()) {
-        if (stateOut) *stateOut = QStringLiteral("waiting");
         if (errorOut) *errorOut = QStringLiteral("Notebook '%1' not found").arg(trimmed);
-        return false;
+        return NotebookResolveState::NotFound;
     }
     if (matchedIds.size() > 1) {
-        if (stateOut) *stateOut = QStringLiteral("error");
         if (errorOut) {
             *errorOut = QStringLiteral("Ambiguous notebook name '%1'; specify its notebookId instead").arg(trimmed);
         }
-        return false;
+        return NotebookResolveState::Ambiguous;
     }
 
     if (notebookIdOut) *notebookIdOut = matchedIds.first();
-    return true;
+    return NotebookResolveState::Found;
+}
+
+bool AutoExportManager::resolveNotebook(const QString& selector,
+                                        QString* notebookIdOut,
+                                        QString* stateOut,
+                                        QString* errorOut) const {
+    const auto state = resolveNotebookSelector(store_, selector, notebookIdOut, errorOut);
+    if (stateOut && state != NotebookResolveState::Found) {
+        *stateOut = state == NotebookResolveState::NotFound ? QStringLiteral("waiting")
+                                                             : QStringLiteral("error");
+    }
+    return state == NotebookResolveState::Found;
 }
 
 AutoExportManager::RunResult AutoExportManager::executeRule(const QString& id) {

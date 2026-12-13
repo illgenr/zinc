@@ -171,14 +171,18 @@ QString current_device_name() {
     return name.isEmpty() ? QStringLiteral("This Device") : name; // i18n-ignore: advertised to peers
 }
 
+QString configured_user_name() {
+    QSettings settings;
+    return settings.value(QString::fromLatin1(kSettingsUserDisplayName)).toString().trimmed();
+}
+
 QString normalized_user_name(const QString& name) {
     const auto trimmed = name.trimmed();
     return trimmed.isEmpty() ? current_device_name() : trimmed;
 }
 
 QString current_user_name() {
-    QSettings settings;
-    return normalized_user_name(settings.value(QString::fromLatin1(kSettingsUserDisplayName)).toString());
+    return normalized_user_name(configured_user_name());
 }
 
 QStringList local_author_aliases(QSettings& settings) {
@@ -5320,19 +5324,46 @@ void DataStore::setPageTreeSidebarWidth(int width) {
 }
 
 QString DataStore::currentUserName() const {
-    return current_user_name();
+    if (!m_userNameOverride.isEmpty()) {
+        return m_userNameOverride;
+    }
+    const auto configured = configured_user_name();
+    if (!configured.isEmpty()) {
+        return configured;
+    }
+    if (!m_userNameFallback.isEmpty()) {
+        return m_userNameFallback;
+    }
+    return current_device_name();
+}
+
+void DataStore::setUserNameOverride(const QString& userName) {
+    const auto previous = currentUserName();
+    m_userNameOverride = userName.trimmed();
+    if (previous != currentUserName()) {
+        emit currentUserNameChanged();
+    }
+}
+
+void DataStore::setUserNameFallback(const QString& userName) {
+    const auto previous = currentUserName();
+    m_userNameFallback = userName.trimmed();
+    if (previous != currentUserName()) {
+        emit currentUserNameChanged();
+    }
 }
 
 void DataStore::setCurrentUserName(const QString& userName) {
     const auto normalized = normalized_user_name(userName);
-    const auto previous = current_user_name();
+    const auto previousEffective = currentUserName();
+    const auto previousStored = current_user_name();
 
     QSettings settings;
-    add_local_author_alias(settings, previous);
+    add_local_author_alias(settings, previousStored);
     add_local_author_alias(settings, current_device_name());
     settings.setValue(QString::fromLatin1(kSettingsUserDisplayName), normalized);
 
-    if (previous != normalized) {
+    if (previousEffective != currentUserName()) {
         emit currentUserNameChanged();
         emit pagesChanged();
     }
@@ -5699,6 +5730,10 @@ void DataStore::savePairedDevice(const QString& deviceId,
     emit pairedDevicesChanged();
 }
 
+bool is_default_device_placeholder(const QString& value) {
+    return value.trimmed().compare(QStringLiteral("This Device"), Qt::CaseInsensitive) == 0; // i18n-ignore: placeholder comparison
+}
+
 QVariantList DataStore::getSharedUsers() {
     QVariantList users;
     if (!m_ready) return users;
@@ -5712,9 +5747,17 @@ QVariantList DataStore::getSharedUsers() {
 
     while (query.next()) {
         QVariantMap user;
-        user["displayName"] = query.value(0).toString();
+        const auto storedDisplayName = query.value(0).toString();
+        const auto deviceName = query.value(2).toString();
+        const auto displayName =
+            is_default_device_placeholder(storedDisplayName) &&
+                    !deviceName.trimmed().isEmpty() &&
+                    !is_default_device_placeholder(deviceName)
+                ? deviceName.trimmed()
+                : storedDisplayName;
+        user["displayName"] = displayName;
         user["contactId"] = query.value(1).toString();
-        user["deviceName"] = query.value(2).toString();
+        user["deviceName"] = deviceName;
         user["shareChannelId"] = query.value(3).toString();
         user["host"] = query.value(4).toString();
         user["port"] = query.value(5).toInt();
@@ -5762,9 +5805,68 @@ void DataStore::saveSharedContact(const QString& contactId,
                                   int port) {
     if (!m_ready) return;
     const auto id = contactId.trimmed();
-    const auto name = displayName.trimmed();
+    const auto dev = deviceName.trimmed();
     const auto channel = shareChannelId.trimmed();
-    if (id.isEmpty() || name.isEmpty() || channel.isEmpty()) return;
+    if (id.isEmpty() || channel.isEmpty()) return;
+
+    auto baseName = displayName.trimmed();
+    if (baseName.isEmpty() ||
+        (is_default_device_placeholder(baseName) && !dev.isEmpty() && !is_default_device_placeholder(dev))) {
+        baseName = !dev.isEmpty() ? dev : id.left(8);
+    }
+
+    const auto nameTakenByOther = [this, &id](const QString& candidate) {
+        QSqlQuery check(m_db);
+        check.prepare("SELECT 1 FROM shared_users WHERE display_name = ? AND contact_id <> ? LIMIT 1");
+        check.addBindValue(candidate);
+        check.addBindValue(id);
+        return check.exec() && check.next();
+    };
+
+    QString name = baseName;
+    if (nameTakenByOther(name)) {
+        if (!dev.isEmpty() && dev.compare(baseName, Qt::CaseInsensitive) != 0) {
+            const auto withDevice = QStringLiteral("%1 (%2)").arg(baseName, dev);
+            if (!nameTakenByOther(withDevice)) {
+                name = withDevice;
+            }
+        }
+        if (nameTakenByOther(name)) {
+            for (int suffix = 2;; ++suffix) {
+                const auto candidate = QStringLiteral("%1 (%2)").arg(baseName).arg(suffix);
+                if (!nameTakenByOther(candidate)) {
+                    name = candidate;
+                    break;
+                }
+            }
+        }
+    }
+
+    // A null QString binds as SQL NULL; these columns are NOT NULL, so a missing name or host is ''.
+    const auto notNull = [](const QString& value) { return value.isNull() ? QStringLiteral("") : value; };
+    const auto boundDev = notNull(dev);
+    const auto boundHost = notNull(host.trimmed());
+    const int boundPort = std::max(port, 0);
+
+    QString pairedAt;
+    QSqlQuery existing(m_db);
+    existing.prepare(
+        "SELECT display_name, device_name, share_channel_id, host, port, paired_at "
+        "FROM shared_users WHERE contact_id = ? LIMIT 1");
+    existing.addBindValue(id);
+    if (existing.exec() && existing.next()) {
+        const auto existingName = existing.value(0).toString();
+        const auto existingDev = existing.value(1).toString();
+        const auto existingChannel = existing.value(2).toString();
+        const auto existingHost = existing.value(3).toString();
+        const int existingPort = existing.value(4).toInt();
+        pairedAt = existing.value(5).toString();
+        if (existingName == name && existingDev == boundDev && existingChannel == channel &&
+            existingHost == boundHost && existingPort == boundPort) {
+            return;
+        }
+    }
+    existing.finish();
 
     QSqlQuery removeDuplicate(m_db);
     removeDuplicate.prepare("DELETE FROM shared_users WHERE contact_id = ? AND display_name <> ?");
@@ -5773,6 +5875,7 @@ void DataStore::saveSharedContact(const QString& contactId,
     removeDuplicate.exec();
 
     const auto now = now_timestamp_utc();
+    const auto effectivePairedAt = pairedAt.trimmed().isEmpty() ? now : pairedAt;
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
         INSERT INTO shared_users (
@@ -5788,11 +5891,11 @@ void DataStore::saveSharedContact(const QString& contactId,
     )SQL");
     query.addBindValue(name);
     query.addBindValue(id);
-    query.addBindValue(deviceName.trimmed());
+    query.addBindValue(boundDev);
     query.addBindValue(channel);
-    query.addBindValue(host.trimmed());
-    query.addBindValue(std::max(port, 0));
-    query.addBindValue(now);
+    query.addBindValue(boundHost);
+    query.addBindValue(boundPort);
+    query.addBindValue(effectivePairedAt);
     query.addBindValue(now);
     if (!query.exec()) {
         qWarning() << "DataStore: Failed to save shared contact:" << query.lastError().text();
@@ -5885,7 +5988,7 @@ void DataStore::removeSharedContact(const QString& contactId) {
     }
     emit pagesChanged();
 
-    // QML direct-share workers handle this synchronously while the contact and
+    // ShareContactService handles this synchronously while the contact and
     // its channel are still available.
     emit sharedContactRevocationReady(id);
 
@@ -6063,13 +6166,17 @@ QVariantList DataStore::getOutgoingShareGrants() {
     QSqlQuery query(m_db);
     if (!query.exec(R"SQL(
         SELECT 'page', g.page_id, g.contact_id,
-               COALESCE(NULLIF(u.display_name, ''), g.contact_id), g.access_mode
+               COALESCE(NULLIF(CASE WHEN lower(u.display_name) = 'this device' THEN '' ELSE u.display_name END, ''),
+                        NULLIF(u.device_name, ''), g.contact_id),
+               g.access_mode
         FROM page_share_grants g
         JOIN pages p ON p.id = g.page_id
         LEFT JOIN shared_users u ON u.contact_id = g.contact_id
         UNION ALL
         SELECT 'notebook', g.notebook_id, g.contact_id,
-               COALESCE(NULLIF(u.display_name, ''), g.contact_id), g.access_mode
+               COALESCE(NULLIF(CASE WHEN lower(u.display_name) = 'this device' THEN '' ELSE u.display_name END, ''),
+                        NULLIF(u.device_name, ''), g.contact_id),
+               g.access_mode
         FROM notebook_share_grants g
         JOIN notebooks n ON n.id = g.notebook_id
         LEFT JOIN shared_users u ON u.contact_id = g.contact_id
@@ -6096,7 +6203,8 @@ QVariantList DataStore::getPageShareGrants(const QString& pageId) {
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
         SELECT g.contact_id,
-               COALESCE(NULLIF(u.display_name, ''), g.contact_id),
+               COALESCE(NULLIF(CASE WHEN lower(u.display_name) = 'this device' THEN '' ELSE u.display_name END, ''),
+                        NULLIF(u.device_name, ''), g.contact_id),
                COALESCE(u.device_name, ''),
                g.access_mode
         FROM page_share_grants g
@@ -6124,7 +6232,8 @@ QVariantList DataStore::getNotebookShareGrants(const QString& notebookId) {
     QSqlQuery query(m_db);
     query.prepare(R"SQL(
         SELECT g.contact_id,
-               COALESCE(NULLIF(u.display_name, ''), g.contact_id),
+               COALESCE(NULLIF(CASE WHEN lower(u.display_name) = 'this device' THEN '' ELSE u.display_name END, ''),
+                        NULLIF(u.device_name, ''), g.contact_id),
                COALESCE(u.device_name, ''),
                g.access_mode
         FROM notebook_share_grants g

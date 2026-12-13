@@ -539,11 +539,18 @@ bool SyncManager::sendDirectShareResponse(const Uuid& device_id,
     return it->second->connection->send(MessageType::PagesSnapshot, payload).is_ok();
 }
 
+static QHostAddress normalize_peer_address(const QHostAddress& addr) {
+    bool ok = false;
+    const auto v4 = addr.toIPv4Address(&ok);
+    return ok ? QHostAddress(v4) : addr;
+}
+
 bool SyncManager::sendDirectSharePayload(const Uuid& device_id,
                                          const QString& share_channel_id,
                                          const std::vector<uint8_t>& payload) {
     auto it = peers_.find(device_id);
-    if (it == peers_.end() || !it->second || !it->second->pairing_only ||
+    if (it == peers_.end() || !it->second || !it->second->hello_received ||
+        (!it->second->pairing_only && !it->second->approved) ||
         !it->second->connection || !it->second->connection->isConnected() ||
         share_channel_id.trimmed().isEmpty()) {
         return false;
@@ -716,6 +723,11 @@ bool SyncManager::isPeerConnected(const Uuid& device_id) const {
 QString SyncManager::peerDeviceName(const Uuid& device_id) const {
     const auto it = peers_.find(device_id);
     return it == peers_.end() || !it->second ? QString{} : it->second->device_name.trimmed();
+}
+
+QString SyncManager::peerUserName(const Uuid& device_id) const {
+    const auto it = peers_.find(device_id);
+    return it == peers_.end() || !it->second ? QString{} : it->second->user_name.trimmed();
 }
 
 QString SyncManager::peerHost(const Uuid& device_id) const {
@@ -1123,7 +1135,8 @@ void SyncManager::onMessageReceived(MessageType type,
                 reinterpret_cast<const char*>(payload.data()),
                 static_cast<int>(payload.size()));
             const bool needsPairingMetadata =
-                !peer_ptr || !peer_ptr->approved || peer_ptr->pairing_only;
+                !peer_ptr || !peer_ptr->approved || peer_ptr->pairing_only ||
+                data.contains("\"directShare");
             const auto objOpt = needsPairingMetadata
                 ? parse_object(payload, nullptr)
                 : std::optional<QJsonObject>{};
@@ -1150,7 +1163,7 @@ void SyncManager::onMessageReceived(MessageType type,
                         shareChannelId, peer_ptr->host.toString(), peer_ptr->port);
                     break;
                 }
-                if (peer_ptr && peer_ptr->pairing_only &&
+                if (peer_ptr && (peer_ptr->pairing_only || peer_ptr->approved) &&
                     kind == QStringLiteral("directSharePages") &&
                     !shareChannelId.isEmpty()) {
                     emit directSharePayloadReceived(peer_id, shareChannelId, data);
@@ -1385,7 +1398,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
     currentIt->second->pairing_only = currentIt->second->pairing_only || remotePairingOnly;
     const auto pairingOnly = currentIt->second->pairing_only;
     const auto helloPeerPort = port > 0 && port <= 65535 ? static_cast<uint16_t>(port) : conn.peerPort();
-    const auto helloHostStr = conn.peerAddress().toString();
+    const auto helloHostStr = normalize_peer_address(conn.peerAddress()).toString();
     const bool remoteTrusted = isTrustedPeer(remoteId) && !isBlockedPeer(remoteId);
     currentIt->second->remote_workspace_name = remoteWorkspaceName;
     currentIt->second->remote_paired_trust = remotePairedTrust;
@@ -1561,7 +1574,7 @@ void SyncManager::handleHello(Connection& conn, const std::vector<uint8_t>& payl
             && obj.value("documentTombstones").toDouble() == 1.0;
         peer.device_name = name;
         peer.user_name = userName;
-        peer.host = conn.peerAddress();
+        peer.host = normalize_peer_address(conn.peerAddress());
         peer.port = port > 0 && port <= 65535 ? static_cast<uint16_t>(port) : conn.peerPort();
 
         if (sync_debug_enabled()) {

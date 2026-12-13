@@ -7,8 +7,6 @@ import zinc
 SettingsPage {
     id: page
 
-    signal pairUser()
-
     property string statusMessage: ""
     property bool statusIsError: false
     property var profile: DataStore ? DataStore.currentUserProfile() : ({})
@@ -209,22 +207,6 @@ SettingsPage {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    SettingsSection {
-        title: qsTr("Shared Users")
-
-        Flow {
-            Layout.fillWidth: true
-            spacing: ThemeManager.spacingSmall
-
-            SettingsButton {
-                text: qsTr("Pair")
-                enabled: DataStore && DataStore.schemaVersion >= 0
-                width: Math.min(180, Math.max(140, page.width - ThemeManager.spacingLarge * 2))
-                onClicked: page.pairUser()
             }
         }
     }

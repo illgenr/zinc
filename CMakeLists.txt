@@ -9,7 +9,7 @@ if(APPLE AND ZINC_IOS_SIMULATOR)
     endif()
 endif()
 
-project(zinc VERSION 2.5.1 LANGUAGES C CXX)
+project(zinc VERSION 2.5.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -330,6 +330,10 @@ if(ZINC_BUILD_DESKTOP OR ZINC_BUILD_DAEMON)
         src/ui/controllers/SyncOutboundCoordinator.cpp
         src/ui/controllers/SyncServicePolicy.hpp
         src/ui/controllers/SyncServicePolicy.cpp
+        src/ui/controllers/DirectSharePayload.hpp
+        src/ui/controllers/DirectSharePayload.cpp
+        src/ui/controllers/ShareContactService.hpp
+        src/ui/controllers/ShareContactService.cpp
         src/ui/application/MarkdownSplice.hpp
         src/ui/application/MarkdownSplice.cpp
         src/ui/application/DataStoreServices.hpp
@@ -590,7 +594,6 @@ set(ZINC_QML_FILES
     qml/sync/SnapshotBuilder.js
     qml/sync/ConflictQueue.js
     qml/sync/PairingLogic.js
-    qml/sync/ShareContactSync.qml
     qml/editor/EditorPreferences.qml
     qml/llm/LlmPreferences.qml
     qml/llm/LlmRoutes.js
@@ -695,7 +698,6 @@ set(ZINC_QML_FILES
     qml/dialogs/settings/EditorSettingsPage.qml
     qml/dialogs/settings/KeyboardShortcutsSettingsPage.qml
     qml/dialogs/settings/LlmSettingsPage.qml
-    qml/dialogs/settings/SyncSettingsPage.qml
     qml/dialogs/settings/DevicesSettingsPage.qml
     qml/dialogs/settings/DataSettingsPage.qml
     qml/dialogs/settings/DeveloperSettingsPage.qml
@@ -1574,6 +1576,7 @@ if(ZINC_BUILD_TESTS)
             tests/daemon/test_daemon_endpoint_ownership.cpp
             tests/daemon/test_daemon_process.cpp
             tests/daemon/test_daemon_sync.cpp
+            tests/daemon/test_daemon_share.cpp
         )
         target_link_libraries(zinc_daemon_tests PRIVATE
             zinc_daemon_lib
@@ -1588,6 +1591,7 @@ if(ZINC_BUILD_TESTS)
             ZINCD_BINARY_PATH="$<TARGET_FILE:zincd>"
             ZINCCTL_BINARY_PATH="$<TARGET_FILE:zincctl>"
             ZINC_APP_VERSION="${PROJECT_VERSION}"
+            ZINC_DAEMON_EXAMPLE_INI="${CMAKE_CURRENT_SOURCE_DIR}/install/linux/systemd/zincd.ini.example"
         )
     endif()
 
@@ -1649,6 +1653,7 @@ if(ZINC_BUILD_TESTS)
                     tests/qml/test_settings_dialog_device_name_qml.cpp
                     tests/qml/test_user_settings_qml.cpp
                     tests/qml/test_share_menus_qml.cpp
+                    tests/qml/test_shared_user_pairing_dialog_qml.cpp
                     tests/qml/test_devices_settings_connect_feedback_qml.cpp
                     tests/qml/test_devices_settings_layout_qml.cpp
                     tests/qml/test_settings_row_layout_qml.cpp

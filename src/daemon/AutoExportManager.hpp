@@ -21,6 +21,14 @@ class DataStore;
 
 namespace zinc::daemon {
 
+enum class NotebookResolveState { Found, NotFound, Ambiguous, NotReady };
+
+// Resolves a notebook selector: an exact notebook id first, then a unique exact name.
+[[nodiscard]] NotebookResolveState resolveNotebookSelector(zinc::ui::DataStore* store,
+                                                           const QString& selector,
+                                                           QString* notebookIdOut,
+                                                           QString* errorOut = nullptr);
+
 /**
  * AutoExportManager - Watches DataStore changes and exports configured notebooks
  * directly into target directories with debouncing and stale-file pruning.

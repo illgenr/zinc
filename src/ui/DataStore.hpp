@@ -189,6 +189,9 @@ public:
     // Human-facing author name used for page createdBy/lastUpdatedBy metadata.
     Q_INVOKABLE QString currentUserName() const;
     Q_INVOKABLE void setCurrentUserName(const QString& userName);
+    // In-memory (non-persisted) user name override/fallback for headless daemon operation.
+    void setUserNameOverride(const QString& userName);
+    void setUserNameFallback(const QString& userName);
     // Local profile shown to share peers: { color: "#rrggbb", avatar: PNG data URL or "" }.
     // A random palette color is chosen and persisted the first time it is read.
     Q_INVOKABLE QVariantMap currentUserProfile() const;
@@ -603,6 +606,8 @@ private:
     bool m_ready = false;
     QVariantMap m_pageTitles;
     bool m_pageTitlesValid = false;
+    QString m_userNameOverride;
+    QString m_userNameFallback;
 };
 
 } // namespace zinc::ui

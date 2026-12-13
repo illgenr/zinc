@@ -340,7 +340,7 @@ SettingsPages.ThemedDialog {
     }
 
     function openDevicesTab() {
-        settingsTabs.currentIndex = tabIndexByKey("devices")
+        settingsTabs.currentIndex = tabIndexByKey("sync")
     }
 
     function openExtensionsTab() {
@@ -502,7 +502,7 @@ SettingsPages.ThemedDialog {
             const label = deviceName && deviceName !== "" ? deviceName
                         : (connectProbePending.deviceName !== "" ? connectProbePending.deviceName : deviceId)
             //: %1 is the other device's name
-            resolveConnectProbe(false, qsTr("%1 has blocked this device. Unblock it in Settings → Devices on %1, then try again.")
+            resolveConnectProbe(false, qsTr("%1 has blocked this device. Unblock it in Settings → Sync & Sharing on %1, then try again.")
                                 .arg(label))
         }
 
@@ -825,8 +825,7 @@ SettingsPages.ThemedDialog {
         { key: "editor", label: qsTr("Editor"), icon: "✍️" },
         { key: "shortcuts", label: qsTr("Shortcuts"), icon: "⌨️" },
         { key: "llm", label: qsTr("LLM"), icon: "AI" },
-        { key: "sync", label: qsTr("Sync"), icon: "🔄" },
-        { key: "devices", label: qsTr("Devices"), icon: "📱" },
+        { key: "sync", label: qsTr("Sync & Sharing"), icon: "🔄" },
         //{ key: "security", label: qsTr("Security"), icon: "🔒" },
         { key: "data", label: qsTr("Data"), icon: "💾" },
         { key: "developer", label: qsTr("Developer"), icon: "🛠️" },
@@ -1011,16 +1010,10 @@ SettingsPages.ThemedDialog {
 
                 SettingsPages.GeneralSettingsPage {}
                 SettingsPages.PageTreeSettingsPage {}
-                SettingsPages.UserSettingsPage {
-                    onPairUser: {
-                        root.pairUserRequested()
-                        root.close()
-                    }
-                }
+                SettingsPages.UserSettingsPage {}
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
                 SettingsPages.LlmSettingsPage {}
-                SettingsPages.SyncSettingsPage { syncController: root.syncController }
                 SettingsPages.DevicesSettingsPage {
                     pairedDevicesModel: pairedDevicesModel
                     availableDevicesModel: availableDevicesModel
@@ -1059,6 +1052,7 @@ SettingsPages.ThemedDialog {
                     }
                     openPairByAddressDialog: root.openPairByAddressDialog
                     onPairDevice: { root.pairDeviceRequested(); root.close() }
+                    onAddShareContact: { root.pairUserRequested(); root.close() }
                 }
                 SettingsPages.DataSettingsPage {
                     changeDatabase: root.changeDatabase
@@ -1148,16 +1142,10 @@ SettingsPages.ThemedDialog {
 
                 SettingsPages.GeneralSettingsPage {}
                 SettingsPages.PageTreeSettingsPage {}
-                SettingsPages.UserSettingsPage {
-                    onPairUser: {
-                        root.pairUserRequested()
-                        root.close()
-                    }
-                }
+                SettingsPages.UserSettingsPage {}
                 SettingsPages.EditorSettingsPage {}
                 SettingsPages.KeyboardShortcutsSettingsPage {}
                 SettingsPages.LlmSettingsPage {}
-                SettingsPages.SyncSettingsPage { syncController: root.syncController }
                 SettingsPages.DevicesSettingsPage {
                     pairedDevicesModel: pairedDevicesModel
                     availableDevicesModel: availableDevicesModel
@@ -1196,6 +1184,7 @@ SettingsPages.ThemedDialog {
                     }
                     openPairByAddressDialog: root.openPairByAddressDialog
                     onPairDevice: { root.pairDeviceRequested(); root.close() }
+                    onAddShareContact: { root.pairUserRequested(); root.close() }
                 }
                 SettingsPages.DataSettingsPage {
                     changeDatabase: root.changeDatabase

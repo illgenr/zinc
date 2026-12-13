@@ -60,7 +60,9 @@ TEST_CASE("QML: Main routes page tree and editor share actions", "[qml][share][m
     REQUIRE(qml.contains(QStringLiteral("onPairUserRequested:")));
     REQUIRE(pairing.contains(QStringLiteral("syncController.discoveredPeers")));
     REQUIRE(pairing.contains(QStringLiteral("requestDirectShare(")));
-    REQUIRE(pairing.contains(QStringLiteral("text: qsTr(\"Pair\")")));
+    REQUIRE(pairing.contains(QStringLiteral("text: qsTr(\"Request\")")));
+    REQUIRE(pairing.contains(QStringLiteral("title: qsTr(\"Add Share Contact\")")));
+    REQUIRE(qml.contains(QStringLiteral("text: qsTr(\"Add Contact…\")")));
     REQUIRE(pairing.contains(QStringLiteral("userName")));
     REQUIRE(pairing.contains(QStringLiteral("deviceName")));
     REQUIRE_FALSE(pairing.contains(QStringLiteral("pairedContactIds[device.deviceId]")));
@@ -93,33 +95,15 @@ TEST_CASE("QML: shared view-only pages disable editor focus and selection", "[qm
     REQUIRE(main.contains(QStringLiteral("isReadOnly: !!page.isReadOnly")));
 }
 
-TEST_CASE("QML: direct share sync is contact-scoped", "[qml][share][direct-sync]") {
-    const auto qml = readAllText(QStringLiteral(":/qt/qml/zinc/qml/sync/ShareContactSync.qml"));
-    REQUIRE(!qml.isEmpty());
-    REQUIRE(qml.contains(QStringLiteral("property string channelId")));
-    REQUIRE(qml.contains(QStringLiteral("property var syncController")));
-    REQUIRE(qml.contains(QStringLiteral("connectDirectSharePeer(")));
-    REQUIRE(qml.contains(QStringLiteral("sendDirectSharePayload(")));
-    REQUIRE(qml.contains(QStringLiteral("onDirectSharePayloadReceived")));
-    REQUIRE(qml.contains(QStringLiteral("kind: \"directSharePages\"")));
-    REQUIRE(qml.contains(QStringLiteral("DataStore.getSharePagesForContact(contactId)")));
-    REQUIRE(qml.contains(QStringLiteral("DataStore.applyIncomingSharedPages(contactId")));
-    REQUIRE(qml.contains(QStringLiteral("DataStore.revokeIncomingSharedPages(contactId")));
-    REQUIRE(qml.contains(QStringLiteral("onSharedContactRevocationReady")));
-    REQUIRE_FALSE(qml.contains(QStringLiteral("configureDirectShare(")));
-    REQUIRE_FALSE(qml.contains(QStringLiteral("SyncController {")));
-
-    const auto helloHandlerStart =
-        qml.indexOf(QStringLiteral("function onPeerHelloReceived("));
-    const auto helloHandlerEnd =
-        qml.indexOf(QStringLiteral("function onPeerConnected("), helloHandlerStart);
-    REQUIRE(helloHandlerStart >= 0);
-    REQUIRE(helloHandlerEnd > helloHandlerStart);
-
-    const auto helloHandler =
-        qml.mid(helloHandlerStart, helloHandlerEnd - helloHandlerStart);
-    REQUIRE(helloHandler.indexOf(QStringLiteral("root.sendPages()")) <
-            helloHandler.indexOf(QStringLiteral("DataStore.saveSharedContact(")));
+TEST_CASE("QML: direct share sync runs in the C++ share service", "[qml][share][direct-sync]") {
+    const auto main = readAllText(QStringLiteral(":/qt/qml/zinc/qml/Main.qml"));
+    REQUIRE(!main.isEmpty());
+    REQUIRE(main.contains(QStringLiteral("ShareContactService {")));
+    REQUIRE(main.contains(QStringLiteral("syncController: root.appSyncController")));
+    REQUIRE(main.contains(QStringLiteral("enabled: root.hostsAppServices")));
+    // The QML worker it replaced is gone, so desktop and zincd cannot drift apart.
+    REQUIRE_FALSE(QFile::exists(QStringLiteral(":/qt/qml/zinc/qml/sync/ShareContactSync.qml")));
+    REQUIRE_FALSE(main.contains(QStringLiteral("ShareContactSync")));
 }
 
 TEST_CASE("QML: page tree snapshot includes incoming share state",

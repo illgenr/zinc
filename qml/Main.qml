@@ -7,7 +7,6 @@ import Zinc 1.0
 import "components"
 import "dialogs"
 import "dialogs/settings" as SettingsPages
-import "sync" as Sync
 import "sync/ConflictQueue.js" as ConflictQueue
 import "sync/PairingLogic.js" as PairingLogic
 import "components/Placeholders.js" as Placeholders
@@ -92,7 +91,6 @@ ApplicationWindow {
             }
         }
     }
-    property var shareContacts: []
     property var pendingShareTarget: null
     property bool sidebarCollapsed: false
 
@@ -3807,16 +3805,6 @@ ApplicationWindow {
         sharedWithDialog.openForTarget(kind, targetId, title || "")
     }
 
-    function refreshShareContacts() {
-        const users = DataStore && DataStore.getSharedUsers ? DataStore.getSharedUsers() : []
-        const contacts = []
-        for (let i = 0; i < users.length; i++) {
-            const user = users[i] || {}
-            if (user.contactId && user.shareChannelId) contacts.push(user)
-        }
-        shareContacts = contacts
-    }
-
     function grantShareTarget(target, contactId) {
         if (!target || !target.id || !contactId) return
         if (target.kind === "notebook") {
@@ -3826,13 +3814,13 @@ ApplicationWindow {
         DataStore.setPageShareAccess(target.id, contactId, target.accessMode, !!target.includeChildPages)
     }
 
-    Instantiator {
-        model: root.shareContacts
-        delegate: Sync.ShareContactSync {
-            contact: modelData
-            syncController: appSyncController
-            debugSyncUi: root.debugSyncUi
-        }
+    // Exchanges shared pages with every shared contact (C++; zincd runs the same service).
+    // Only the window hosting app services runs it, so one process sends each payload once.
+    ShareContactService {
+        objectName: "shareContactService"
+        syncController: root.appSyncController
+        enabled: root.hostsAppServices
+        debugLogging: root.debugSyncUi
     }
 
     readonly property bool bothAutoSyncEnabled: SyncPreferences.autoSyncEnabled &&
@@ -3941,7 +3929,6 @@ ApplicationWindow {
         Connections {
             target: DataStore
             function onSharedUsersChanged() {
-                root.refreshShareContacts()
                 if (shareTargetDialog.visible) shareTargetDialog.refreshSharedUsers()
             }
         }
@@ -3989,8 +3976,8 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 text: sharedUsersModel.count > 0
-                      ? qsTr("Choose a previously paired user.")
-                      : qsTr("No users have been paired for sharing yet.")
+                      ? qsTr("Choose a contact to share with. Only this item is shared — not your full workspace.")
+                      : qsTr("No share contacts yet. Add a contact to share specific pages or notebooks.")
                 color: ThemeManager.textSecondary
                 font.pixelSize: ThemeManager.fontSizeSmall
                 wrapMode: Text.Wrap
@@ -4001,7 +3988,10 @@ ApplicationWindow {
 
                 Button {
                     Layout.fillWidth: true
-                    text: model.displayName
+                    text: model.deviceName && model.deviceName !== "" &&
+                          model.deviceName.toLowerCase() !== model.displayName.toLowerCase()
+                          ? model.displayName + " (" + model.deviceName + ")"
+                          : model.displayName
                     enabled: model.contactId !== "" && model.shareChannelId !== ""
                     onClicked: {
                         shareTargetDialog.grantAccess(model)
@@ -4023,7 +4013,7 @@ ApplicationWindow {
                 spacing: ThemeManager.spacingSmall
 
                 Button {
-                    text: qsTr("Pair to Share")
+                    text: qsTr("Add Contact…")
                     onClicked: shareTargetDialog.pairToShare()
                 }
 
@@ -4528,7 +4518,7 @@ ApplicationWindow {
         id: incomingDirectShareDialog
         parent: Overlay.overlay
         modal: true
-        title: qsTr("Share Request")
+        title: qsTr("Share Contact Request")
         standardButtons: Dialog.NoButton
         width: Math.min(420, root.width * 0.9)
 
@@ -4552,7 +4542,14 @@ ApplicationWindow {
                 return
             }
             if (accepted) {
-                const displayName = userName !== "" ? userName : deviceName
+                const trimmedUser = userName.trim()
+                const trimmedDevice = deviceName.trim()
+                const userIsPlaceholder =
+                    trimmedUser === "" || trimmedUser.toLowerCase() === "this device"
+                const displayName =
+                    userIsPlaceholder && trimmedDevice !== "" && trimmedDevice.toLowerCase() !== "this device"
+                        ? trimmedDevice
+                        : (trimmedUser !== "" ? trimmedUser : deviceName)
                 DataStore.saveSharedContact(
                     deviceId, displayName, deviceName,
                     shareChannelId, host, port)
@@ -4587,10 +4584,17 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 text: {
-                    const requester = incomingDirectShareDialog.userName !== ""
-                        ? incomingDirectShareDialog.userName
-                        : Placeholders.deviceName(incomingDirectShareDialog.deviceName)
-                    return qsTr("%1 wants to share pages with you.").arg(requester)
+                    const trimmedUser = incomingDirectShareDialog.userName.trim()
+                    const trimmedDevice = incomingDirectShareDialog.deviceName.trim()
+                    const userIsPlaceholder =
+                        trimmedUser === "" || trimmedUser.toLowerCase() === "this device"
+                    const requester =
+                        userIsPlaceholder && trimmedDevice !== "" && trimmedDevice.toLowerCase() !== "this device"
+                            ? Placeholders.deviceName(trimmedDevice)
+                            : (trimmedUser !== ""
+                                ? trimmedUser
+                                : Placeholders.deviceName(incomingDirectShareDialog.deviceName))
+                    return qsTr("Accepting lets you share selected pages or notebooks with %1. Your full workspace will not be synced.").arg(requester)
                 }
                 color: ThemeManager.text
                 font.pixelSize: ThemeManager.fontSizeNormal
@@ -4647,7 +4651,7 @@ ApplicationWindow {
         id: incomingPairDialog
         objectName: "incomingPairDialog"
         heading: qsTr("Allow Sync Connection?")
-        message: qsTr("This device wants to sync with yours. Allow it only if you recognize the person and device.")
+        message: qsTr("Full workspace sync: this device wants to sync all notebooks and pages in your workspace. Allow it only if you recognize the person and device.")
 
         onClosed: {
             deviceId = ""
@@ -4703,8 +4707,8 @@ ApplicationWindow {
     PeerRequestDialog {
         id: incomingHostnamePairDialog
         objectName: "incomingHostnamePairDialog"
-        heading: qsTr("Device Pairing Request")
-        message: qsTr("Accepting pairs the two devices. Your notes stay here and are merged with theirs when sync starts.")
+        heading: qsTr("Workspace Sync Pairing Request")
+        message: qsTr("Full workspace sync: accepting pairs the two devices so all notebooks and pages in this workspace merge and stay in sync.")
 
         onClosed: {
             deviceId = ""
@@ -4805,7 +4809,6 @@ ApplicationWindow {
     // Initial page (desktop only)
     Component.onCompleted: {
         if (root.hostsAppServices) LiveDocuments.registerNavigationHost(root)
-        root.refreshShareContacts()
         if (root.debugUi) {
             console.log("DEBUG_UI: Main startup",
                         "isMobile=", root.isMobile,
@@ -5058,7 +5061,6 @@ ApplicationWindow {
             root.pendingSearchBlockId = ""
             root.pendingShareTarget = null
             root.pendingSyncConflicts = []
-            root.shareContacts = []
             root.localCursorPageId = ""
             root.localCursorBlockIndex = -1
             root.localCursorPos = -1
@@ -5080,7 +5082,6 @@ ApplicationWindow {
         if (root.databaseActive) appSyncController.dataStore = DataStore
         root.workspaceChanging = false
         if (changed && root.databaseActive) {
-            root.refreshShareContacts()
             root.applyStartupPageDesktop()
             root.applyStartupPageMobile()
         }
@@ -6620,7 +6621,7 @@ ApplicationWindow {
             //: %1 is the other device (ID and name)
             repairRequiredDialog.details = qsTr("%1 removed its pairing with this device, so sync with it has stopped.\n\n"
                                                 + "To sync again, remove this device from Blocked Devices in that device's "
-                                                + "Settings → Devices, then pair the devices again.")
+                                                + "Settings → Sync & Sharing, then pair the devices again.")
                 .arg(root.peerLabel(deviceId, deviceName))
             repairRequiredDialog.open()
         }

@@ -136,6 +136,10 @@ public:
                                            const QString& host,
                                            int port,
                                            const QString& userName);
+    // Share request to a device known only by a network name; its id comes from the Hello.
+    Q_INVOKABLE QString requestDirectShareByHost(const QString& host,
+                                                 int port,
+                                                 const QString& userName);
     Q_INVOKABLE bool respondToDirectShare(const QString& deviceId,
                                           const QString& shareChannelId,
                                           const QString& userName,
@@ -154,6 +158,7 @@ public:
     Q_INVOKABLE void unpairDevice(const QString& deviceId);
     Q_INVOKABLE int listeningPort() const;
     Q_INVOKABLE bool isPeerConnected(const QString& deviceId) const;
+    Q_INVOKABLE QString peerUserName(const QString& deviceId) const;
     Q_INVOKABLE void sendPageSnapshot(const QString& jsonPayload);
     Q_INVOKABLE void flushPendingIncomingSnapshots();
     Q_INVOKABLE void resetPendingIncomingSnapshots();
@@ -404,6 +409,7 @@ private:
         QString channel_id;
         QString user_name;
         bool sent = false;
+        bool by_host = false;
     };
     std::optional<PendingDirectShareRequest> pending_direct_share_request_;
     struct PendingDirectShareResponse {
