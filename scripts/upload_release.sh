@@ -27,7 +27,7 @@
 #   zincd-arm64deb build/deb/zincd_<version>_arm64.deb
 #   macos          build/macos/Zinc-<version>.dmg
 #   FILE           any file (e.g. the Windows zip or installer copied over)
-#   With no target, Linux includes the AppImage and any present ARM64 .deb packages.
+#   With no target, Linux includes any present AppImage and ARM64 .deb packages.
 #   With no target on macOS, selects the macos artifact.
 #   --dry-run prints the commands without running them.
 # Afterwards, ask the site maintainer to publish the version
@@ -169,14 +169,18 @@ esac
 version="$(project_version)"
 [[ -n "${version}" ]] || die "could not read a plain X.Y.Z project version from CMakeLists.txt"
 if [[ ${#targets[@]} -eq 0 ]]; then
-  targets=("$(host_target)")
-  if [[ "${targets[0]}" == linux ]]; then
-    if [[ -f "$(artifact_for arm64deb "${version}")" ]]; then
-      targets+=(arm64deb)
+  default_target="$(host_target)"
+  if [[ "${default_target}" == linux ]]; then
+    for candidate in linux arm64deb zincd-arm64deb; do
+      if [[ -f "$(artifact_for "${candidate}" "${version}")" ]]; then
+        targets+=("${candidate}")
+      fi
+    done
+    if [[ ${#targets[@]} -eq 0 ]]; then
+      die "missing Linux artifacts for ${version}: none of $(artifact_for linux "${version}"), $(artifact_for arm64deb "${version}"), $(artifact_for zincd-arm64deb "${version}") exist"
     fi
-    if [[ -f "$(artifact_for zincd-arm64deb "${version}")" ]]; then
-      targets+=(zincd-arm64deb)
-    fi
+  else
+    targets=("${default_target}")
   fi
 fi
 

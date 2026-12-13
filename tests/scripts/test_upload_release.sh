@@ -209,4 +209,35 @@ upload_args=(linux)
 run "ZINC_UPLOAD_DIR=/srv/it's" || { cat "${tmp_dir}/out.log" >&2; fail "quoting run failed"; }
 assert_contains "${log}" "cd '/srv/it'\\''s'"
 
+# 8. Default Linux upload works without the x86_64 AppImage when .deb packages
+#    are present, explicit `linux` still fails, and having no Linux artifacts fails.
+rm "${repo}/build/appimage/Zinc-3.4.5-x86_64.AppImage"
+upload_args=()
+run || { cat "${tmp_dir}/out.log" >&2; fail "default Linux upload failed without AppImage"; }
+assert_contains "${log}" "scp ${repo}/build/deb/zinc_3.4.5_arm64.deb"
+assert_contains "${log}" "scp ${repo}/build/deb/zincd_3.4.5_arm64.deb"
+assert_contains "${log}" "${deb_sum}  zinc_3.4.5_arm64.deb"
+assert_contains "${log}" "${zincd_deb_sum}  zincd_3.4.5_arm64.deb"
+assert_not_contains "${log}" "Zinc-3.4.5-x86_64.AppImage"
+
+upload_args=(linux)
+if run; then fail "expected explicit linux target to fail without AppImage"; fi
+assert_contains "${tmp_dir}/out.log" "Zinc-3.4.5-x86_64.AppImage"
+[[ ! -s "${log}" ]] || fail "explicit linux target ran scp/ssh without AppImage"
+
+rm "${repo}/build/deb/zinc_3.4.5_arm64.deb"
+upload_args=()
+run || { cat "${tmp_dir}/out.log" >&2; fail "default Linux upload failed with only zincd .deb"; }
+assert_contains "${log}" "scp ${repo}/build/deb/zincd_3.4.5_arm64.deb"
+assert_contains "${log}" "${zincd_deb_sum}  zincd_3.4.5_arm64.deb"
+assert_not_contains "${log}" "Zinc-3.4.5-x86_64.AppImage"
+assert_not_contains "${log}" "zinc_3.4.5_arm64.deb"
+
+rm "${repo}/build/deb/zincd_3.4.5_arm64.deb"
+upload_args=()
+if run; then fail "expected failure when no Linux artifacts exist"; fi
+assert_contains "${tmp_dir}/out.log" "Zinc-3.4.5-x86_64.AppImage"
+assert_contains "${tmp_dir}/out.log" "zincd_3.4.5_arm64.deb"
+[[ ! -s "${log}" ]] || fail "ran scp/ssh with no Linux artifacts"
+
 echo "test_upload_release: OK"
